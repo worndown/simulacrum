@@ -1,0 +1,294 @@
+using Microsoft.Extensions.AI;
+
+namespace Simulacrum.AI
+{
+    /// <summary>
+    /// Registry of known AI models and their configurations.
+    /// </summary>
+    public class ModelRegistry
+    {
+        #region Anthropic ReasoningCapabilities instances
+
+        private static readonly ReasoningCapabilities AnthropicAdaptive = new()
+        {
+            IsSupported = true,
+            CanDisable = true,
+            Strategy = ReasoningStrategy.Adaptive,
+            SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High],
+            RequiredTemperature = 1.0f,
+            ClearTopP = true,
+        };
+
+        private static readonly ReasoningCapabilities AnthropicAdaptiveMax = new()
+        {
+            IsSupported = true,
+            CanDisable = true,
+            Strategy = ReasoningStrategy.Adaptive,
+            SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh],
+            RequiredTemperature = 1.0f,
+            ClearTopP = true,
+        };
+
+        private static readonly ReasoningCapabilities AnthropicTokenBudget = new()
+        {
+            IsSupported = true,
+            CanDisable = true,
+            Strategy = ReasoningStrategy.TokenBudget,
+            SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High],
+            RequiredTemperature = 1.0f,
+            ClearTopP = true,
+            MinTokenBudget = 1024,
+        };
+
+        #endregion
+
+        #region OpenAI ReasoningCapabilities instances
+
+        private static readonly ReasoningCapabilities OpenAIEffortNoneToMax = new()
+        {
+            IsSupported = true,
+            CanDisable = true,
+            Strategy = ReasoningStrategy.EffortLevel,
+            SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh],
+            ClearTopP = true,
+        };
+
+        private static readonly ReasoningCapabilities OpenAIEffortMediumOnly = new()
+        {
+            IsSupported = true,
+            CanDisable = false,
+            Strategy = ReasoningStrategy.EffortLevel,
+            SupportedEfforts = [ReasoningEffort.Medium],
+            DefaultEffort = ReasoningEffort.Medium,
+            ClearTopP = true,
+        };
+
+        private static readonly ReasoningCapabilities OpenAIEffortHighOnly = new()
+        {
+            IsSupported = true,
+            CanDisable = false,
+            Strategy = ReasoningStrategy.EffortLevel,
+            SupportedEfforts = [ReasoningEffort.High],
+            DefaultEffort = ReasoningEffort.High,
+            ClearTopP = true,
+        };
+
+        #endregion
+
+        #region Google ReasoningCapabilities instances
+
+        private static readonly ReasoningCapabilities GeminiFlash = new()
+        {
+            IsSupported = true,
+            CanDisable = true,
+            Strategy = ReasoningStrategy.EffortLevel,
+            SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High],
+        };
+
+        private static readonly ReasoningCapabilities GeminiPro = new()
+        {
+            IsSupported = true,
+            CanDisable = false,
+            Strategy = ReasoningStrategy.EffortLevel,
+            SupportedEfforts = [ReasoningEffort.Low, ReasoningEffort.High],
+            DefaultEffort = ReasoningEffort.High,
+        };
+
+        #endregion
+
+        #region DeepSeek ReasoningCapabilities instances
+
+        /// <summary>
+        /// In thinking mode DeepSeek ignores `temperature`, `top_p`, `presence_penalty`, and `frequency_penalty`.
+        /// Presence of any of these parameters won't trigger an error - instead they are silently ignored.
+        /// </summary>
+        private static readonly ReasoningCapabilities DeepSeek4 = new()
+        {
+            IsSupported = true,
+            CanDisable = true,
+            Strategy = ReasoningStrategy.EffortLevel,
+            SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.High, ReasoningEffort.ExtraHigh],
+            DefaultEffort = ReasoningEffort.High
+        };
+
+        #endregion
+
+        /// <summary>
+        /// OpenAI model definitions.
+        /// </summary>
+        public static class OpenAI
+        {
+            public static readonly IModelInfo Gpt53Chat = new ModelInfo(Provider.OpenAI, "gpt-5.3-chat-latest", "GPT-5.3 chat", 16384, 128000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration,
+                reasoning: OpenAIEffortMediumOnly);
+
+            public static readonly IModelInfo Gpt54 = new ModelInfo(Provider.OpenAI, "gpt-5.4", "GPT-5.4", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration,
+                reasoning: OpenAIEffortNoneToMax);
+
+            public static readonly IModelInfo Gpt54Pro = new ModelInfo(Provider.OpenAI, "gpt-5.4-pro", "GPT-5.4 pro", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration,
+                reasoning: OpenAIEffortHighOnly);
+
+            public static readonly IModelInfo Gpt54Mini = new ModelInfo(Provider.OpenAI, "gpt-5.4-mini", "GPT-5.4 mini", 128000, 400000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration,
+                reasoning: OpenAIEffortNoneToMax);
+
+            public static readonly IModelInfo Gpt54Nano = new ModelInfo(Provider.OpenAI, "gpt-5.4-nano", "GPT-5.4 nano", 128000, 400000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration,
+                reasoning: OpenAIEffortNoneToMax);
+
+            public static IReadOnlyList<IModelInfo> AllModels =>
+            [
+                Gpt53Chat,
+                Gpt54,
+                Gpt54Pro,
+                Gpt54Mini,
+                Gpt54Nano
+            ];
+        }
+
+        /// <summary>
+        /// Azure OpenAI model definitions (at the moment identical to OpenAI at this).
+        /// </summary>
+        public static class AzureOpenAI
+        {
+            public static readonly IModelInfo Gpt54 = new ModelInfo(Provider.Azure, "gpt-5.4", "GPT-5.4", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.None,
+                reasoning: OpenAIEffortNoneToMax);
+
+            public static readonly IModelInfo Gpt54Pro = new ModelInfo(Provider.Azure, "gpt-5.4-pro", "GPT-5.4 pro", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.None,
+                reasoning: OpenAIEffortHighOnly);
+
+            public static readonly IModelInfo Gpt54Mini = new ModelInfo(Provider.Azure, "gpt-5.4-mini", "GPT-5.4 mini", 128000, 400000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.None,
+                reasoning: OpenAIEffortNoneToMax);
+
+            public static readonly IModelInfo Gpt54Nano = new ModelInfo(Provider.Azure, "gpt-5.4-nano", "GPT-5.4 nano", 128000, 400000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.None,
+                reasoning: OpenAIEffortNoneToMax);
+
+            public static IReadOnlyList<IModelInfo> AllModels =>
+            [
+                Gpt54,
+                Gpt54Pro,
+                Gpt54Mini,
+                Gpt54Nano
+            ];
+        }
+
+        /// <summary>
+        /// Anthropic model definitions.
+        /// </summary>
+        public static class Anthropic
+        {
+            public static readonly IModelInfo ClaudeHaiku45 = new ModelInfo(Provider.Anthropic, "claude-haiku-4-5", "Claude Haiku 4.5", 64000, 200000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
+                reasoning: AnthropicTokenBudget);
+
+            public static readonly IModelInfo ClaudeSonnet46 = new ModelInfo(Provider.Anthropic, "claude-sonnet-4-6", "Claude Sonnet 4.6", 64000, 200000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
+                reasoning: AnthropicAdaptive);
+
+            public static readonly IModelInfo ClaudeOpus46 = new ModelInfo(Provider.Anthropic, "claude-opus-4-6", "Claude Opus 4.6", 128000, 200000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
+                reasoning: AnthropicAdaptiveMax);
+
+            public static IReadOnlyList<IModelInfo> AllModels =>
+            [
+                ClaudeHaiku45,
+                ClaudeSonnet46,
+                ClaudeOpus46
+            ];
+        }
+
+        /// <summary>
+        /// Google model definitions.
+        /// </summary>
+        public static class Google
+        {
+            public static readonly IModelInfo Gemini3Flash = new ModelInfo(Provider.Google, "gemini-3-flash-preview", "Gemini 3 Flash", 65536, 1048576,
+                Features.Functions,
+                Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.CodeExecution,
+                reasoning: GeminiFlash);
+
+            public static readonly IModelInfo Gemini31Pro = new ModelInfo(Provider.Google, "gemini-3.1-pro-preview", "Gemini 3.1 Pro", 65536, 1048576,
+                Features.Functions,
+                Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.CodeExecution,
+                reasoning: GeminiPro);
+
+            public static IReadOnlyList<IModelInfo> AllModels =>
+            [
+                Gemini3Flash,
+                Gemini31Pro
+            ];
+        }
+
+        /// <summary>
+        /// DeepSeek model definitions.
+        /// </summary>
+        public static class DeepSeek
+        {
+            public static readonly IModelInfo DeepSeek4Flash = new ModelInfo(Provider.DeepSeek, "deepseek-v4-flash", "DeepSeek-V4-Flash", 384000, 1000000,
+                Features.Functions,
+                Modalities.Text,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.CodeExecution,
+                reasoning: DeepSeek4);
+
+            public static readonly IModelInfo DeepSeek4Pro = new ModelInfo(Provider.DeepSeek, "deepseek-v4-pro", "DeepSeek-V4-Pro", 384000, 1000000,
+                Features.Functions,
+                Modalities.Text,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.CodeExecution,
+                reasoning: DeepSeek4);
+
+            public static IReadOnlyList<IModelInfo> AllModels =>
+            [
+                DeepSeek4Flash,
+                DeepSeek4Pro
+            ];
+        }
+    }
+}

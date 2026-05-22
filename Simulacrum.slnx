@@ -1,0 +1,20 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Abstractions/Abstractions.csproj" />
+    <Project Path="src/AI/AI.csproj" />
+    <Project Path="src/Core/Core.csproj" />
+    <Project Path="src/Tools/Tools.csproj" />
+  </Folder>
+  <Folder Name="/src/Providers/">
+    <Project Path="src/Providers/Anthropic/Anthropic.csproj" />
+    <Project Path="src/Providers/Azure/Azure.csproj" />
+    <Project Path="src/Providers/DeepSeek/DeepSeek.csproj" />
+    <Project Path="src/Providers/Google/Google.csproj" />
+    <Project Path="src/Providers/OpenAI/OpenAI.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Azure.Tests/Azure.Tests.csproj" Id="5ba5ca42-9098-4e3e-b037-5366fd2f626d" />
+    <Project Path="tests/Core.Tests/Core.Tests.csproj" />
+    <Project Path="tests/DeepSeek.Tests/DeepSeek.Tests.csproj" />
+  </Folder>
+</Solution>

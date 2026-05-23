@@ -1,7 +1,9 @@
 ﻿using System.Runtime.CompilerServices;
 using Anthropic;
+using Anthropic.Models.Messages;
 using Anthropic.Services;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Utilities;
 using Type = System.Type;
 
 namespace Simulacrum.AI.Providers
@@ -48,25 +50,139 @@ namespace Simulacrum.AI.Providers
             this.ValidateReasoningOptions(options?.Reasoning);
 
             ChatMessage responseMessage = new ChatMessage(ChatRole.Assistant, new List<AIContent>());
-            ChatFinishReason? finishReason = null;
-            UsageDetails? usageDetails = null;
-            string? modelId = null;
-            string? messageId = null;
-            DateTimeOffset timestamp = DateTimeOffset.UtcNow;
+            MessageCreateParams messageCreateParams = AnthropicConverter.ToMessageCreateParams(messages, this.ModelInfo, options);
+            Message message = await this.client.Create(messageCreateParams, cancellationToken).ConfigureAwait(false);
 
-            // TODO: implement
-
-            ChatResponse response = new ChatResponse
+            foreach (ContentBlock contentBlock in message.Content)
             {
-                Messages = new List<ChatMessage> { responseMessage },
-                CreatedAt = timestamp,
-                FinishReason = finishReason,
-                Usage = usageDetails,
-                ModelId = modelId,
-                ResponseId = messageId
-            };
+                if (contentBlock.TryPickText(out TextBlock? textBlock))
+                {
+                    responseMessage.Contents.Add(AnthropicConverter.ToTextContent(textBlock));
+                }
+                else if (contentBlock.TryPickThinking(out ThinkingBlock? thinkingBlock))
+                {
+                    responseMessage.Contents.Add(
+                        new TextReasoningContent(thinkingBlock.Thinking)
+                        {
+                            ProtectedData = thinkingBlock.Signature,
+                            RawRepresentation = new ContentBlockParam(
+                                new ThinkingBlockParam
+                                {
+                                    Thinking = thinkingBlock.Thinking,
+                                    Signature = thinkingBlock.Signature,
 
-            return response;
+                                })
+                        });
+                }
+                else if (contentBlock.TryPickRedactedThinking(out RedactedThinkingBlock? redactedThinkingBlock))
+                {
+                    // Redacted thinking blocks are encrypted by Anthropic, and we can't see what's inside.
+                    responseMessage.Contents.Add(
+                        new TextReasoningContent(null)
+                        {
+                            ProtectedData = redactedThinkingBlock.Data,
+                            RawRepresentation = new ContentBlockParam(new RedactedThinkingBlockParam
+                            {
+                                Data = redactedThinkingBlock.Data
+                            })
+                        });
+                }
+                else if (contentBlock.TryPickToolUse(out ToolUseBlock? toolUseBlock))
+                {
+                    FunctionCallContent fcc = new FunctionCallContent(
+                        toolUseBlock.ID,
+                        toolUseBlock.Name,
+                        JsonUtil.Convert(toolUseBlock.Input))
+                    {
+                        RawRepresentation = new ContentBlockParam(new ToolUseBlockParam
+                        {
+                            ID = toolUseBlock.ID,
+                            Name = toolUseBlock.Name,
+                            Input = toolUseBlock.Input
+                        })
+                    };
+
+                    responseMessage.Contents.Add(fcc);
+                }
+                else if (contentBlock.TryPickServerToolUse(out ServerToolUseBlock? serverToolUseBlock))
+                {
+                    // TODO: how to convert this one?
+                    //ContentBlockParam content = new ContentBlockParam(
+                    //    new ServerToolUseBlockParam
+                    //    {
+                    //        ID = serverToolUseBlock.ID,
+                    //        Name = serverToolUseBlock.Name.Raw(),
+                    //        Input = serverToolUseBlock.Input,
+                    //        Type = serverToolUseBlock.Type
+                    //    });
+
+                    //AnthropicConverter.AddMessage(
+                    //    ref messageCreateParams,
+                    //    new MessageParam
+                    //    {
+                    //        Role = Role.Assistant,
+                    //        Content = new MessageParamContent([content])
+                    //    });
+                }
+                else if (contentBlock.TryPickWebSearchToolResult(out WebSearchToolResultBlock? webSearchToolResultBlock))
+                {
+                    // TODO: ???
+                    //if (webSearchToolResultBlock.Content.TryPickWebSearchResultBlocks(out IReadOnlyList<WebSearchResultBlock>? results))
+                    //{
+                    //    List<WebSearchResultBlockParam> content = new List<WebSearchResultBlockParam>(results.Count);
+                    //    foreach (WebSearchResultBlock block in results)
+                    //    {
+                    //        content.Add(new WebSearchResultBlockParam
+                    //        {
+                    //            Url = block.Url,
+                    //            Title = block.Title,
+                    //            EncryptedContent = block.EncryptedContent,
+                    //            PageAge = block.PageAge,
+                    //            Type = block.Type
+                    //        });
+                    //    }
+
+                    //    WebSearchToolResultBlockParam webSearchResult = new WebSearchToolResultBlockParam
+                    //    {
+                    //        ToolUseID = webSearchToolResultBlock.ToolUseID,
+                    //        Content = new WebSearchToolResultBlockParamContent(content)
+                    //    };
+
+                    //    AnthropicConverter.AddMessage(
+                    //        ref messageCreateParams,
+                    //        new MessageParam
+                    //        {
+                    //            Role = Role.Assistant,
+                    //            Content = new MessageParamContent([new ContentBlockParam(webSearchResult)])
+                    //        });
+                    //}
+                    //else
+                    //{
+                    //    throw new SimulacrumChatException(this.ModelInfo, $"Unexpected Web Search tool result: {webSearchToolResultBlock}");
+                    //}
+                }
+                else if (contentBlock.TryPickCodeExecutionToolResult(out CodeExecutionToolResultBlock? codeExecutionResult))
+                {
+                    // TODO: how do we handle encrypted response and what AI type to use for it?
+                    //  Looks like we must do another turn in order to retrieve results?...
+                    Microsoft.Extensions.AI.WebSearchToolResultContent xxx = new WebSearchToolResultContent(codeExecutionResult.ToolUseID);
+
+                }
+                else
+                {
+                    throw new SimulacrumChatException(this.ModelInfo, $"Unsupported content block type: {contentBlock.GetType().Name}.");
+                }
+            }
+
+            return new ChatResponse
+            {
+                Messages = [ responseMessage ],
+                CreatedAt = DateTimeOffset.UtcNow,
+                FinishReason = AnthropicConverter.ToChatFinishReason(message.StopReason),
+                Usage = AnthropicConverter.ToUsageDetails(message.Usage),
+                ModelId = message.Model.Raw(),
+                ResponseId = message.ID
+            };
         }
 
         /// <summary>Sends chat messages and streams the response.</summary>

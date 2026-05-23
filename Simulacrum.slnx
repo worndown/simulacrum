@@ -13,6 +13,7 @@
     <Project Path="src/Providers/OpenAI/OpenAI.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="Anthropic.Tests/Anthropic.Tests.csproj" Id="eaf9c5eb-dda1-443a-8023-63c41f8f80d5" />
     <Project Path="tests/Azure.Tests/Azure.Tests.csproj" Id="5ba5ca42-9098-4e3e-b037-5366fd2f626d" />
     <Project Path="tests/Core.Tests/Core.Tests.csproj" />
     <Project Path="tests/DeepSeek.Tests/DeepSeek.Tests.csproj" />

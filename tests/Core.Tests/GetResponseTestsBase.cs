@@ -504,7 +504,8 @@ namespace Simulacrum.AI.Tests
             ChatOptions options = new ChatOptions
             {
                 Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
-                Tools = [new HostedWebSearchTool()]
+                Tools = [new HostedWebSearchTool()],
+                ToolMode = ChatToolMode.Auto
             };
 
             using IAIProvider provider = AIProviderFactory.Default.CreateProvider(this.providerType);

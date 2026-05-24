@@ -102,6 +102,7 @@ namespace DeepSeek.Tests
         }
 
         [TestMethod]
+        [Ignore("Not supported by DeepSeek")]
         [DataRow(ReasoningEffort.None)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_HostedWebSearch_Annotations(ReasoningEffort reasoningEffort)

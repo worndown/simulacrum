@@ -2,20 +2,20 @@
 using Simulacrum.AI;
 using Simulacrum.AI.Tests;
 
-namespace Anthropic.Tests
+namespace OpenAI.Tests
 {
     [TestClass]
     public class GetStreamingResponseTests : GetStreamingResponseTestsBase
     {
         public GetStreamingResponseTests()
-            : base(Provider.Anthropic)
+            : base(Provider.OpenAI)
         {
         }
 
         [TestMethod]
         public async Task GetStreamingResponse_Ping_OptionsNull()
         {
-            await this.Test_Ping_NullOptions(ModelRegistry.Anthropic.ClaudeSonnet46);
+            await this.Test_Ping_NullOptions(ModelRegistry.OpenAI.Gpt54Mini);
         }
 
         [TestMethod]
@@ -23,7 +23,7 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetStreamingResponse_BasicPrompt_OptionsDefault(ReasoningEffort reasoningEffort)
         {
-            await this.Test_Prompt_OptionsDefault(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
+            await this.Test_Prompt_OptionsDefault(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]
@@ -31,7 +31,7 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetStreamingResponse_BasicPrompt_OptionsInstructions(ReasoningEffort reasoningEffort)
         {
-            await this.Test_Prompt_OptionsInstructions(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
+            await this.Test_Prompt_OptionsInstructions(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]
@@ -39,7 +39,7 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetStreamingResponse_BasicPrompt_OptionsSystemMessage(ReasoningEffort reasoningEffort)
         {
-            await this.Test_Prompt_OptionsSystemMessage(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
+            await this.Test_Prompt_OptionsSystemMessage(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]
@@ -47,7 +47,7 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetStreamingResponse_Conversation_MultipleTurns(ReasoningEffort reasoningEffort)
         {
-            await this.Test_Conversation_MultipleTurns(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
+            await this.Test_Conversation_MultipleTurns(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]
@@ -55,7 +55,7 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetStreamingResponse_ToolCall_Single_NoArguments(ReasoningEffort reasoningEffort)
         {
-            await this.Test_ToolCall_Single_NoArguments(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
+            await this.Test_ToolCall_Single_NoArguments(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]
@@ -63,7 +63,7 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetStreamingResponse_ToolCall_Single_WithArguments(ReasoningEffort reasoningEffort)
         {
-            await this.Test_ToolCall_Single_WithArguments(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
+            await this.Test_ToolCall_Single_WithArguments(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]
@@ -71,13 +71,13 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetStreamingResponse_ToolCall_MultipleTurns(ReasoningEffort reasoningEffort)
         {
-            await this.Test_ToolCall_MultipleTurns(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
+            await this.Test_ToolCall_MultipleTurns(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]
         public async Task GetStreamingResponse_LengthFinishReason()
         {
-            await this.Test_LengthFinishReason(ModelRegistry.Anthropic.ClaudeSonnet46);
+            await this.Test_LengthFinishReason(ModelRegistry.OpenAI.Gpt54Mini);
         }
 
         [TestMethod]
@@ -85,19 +85,19 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetStreamingResponse_ToolCall_MultipleCalls_SameAssistantTurn(ReasoningEffort reasoningEffort)
         {
-            await this.Test_ToolCall_MultipleCalls_SameAssistantTurn(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
+            await this.Test_ToolCall_MultipleCalls_SameAssistantTurn(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]
         public async Task GetStreamingResponse_ResponseFormat_Json()
         {
-            await this.Test_ResponseFormat_Json(ModelRegistry.Anthropic.ClaudeSonnet46);
+            await this.Test_ResponseFormat_Json(ModelRegistry.OpenAI.Gpt54Mini);
         }
 
         [TestMethod]
         public async Task GetStreamingResponse_ResponseFormat_JsonSchema()
         {
-            await this.Test_ResponseFormat_JsonSchema(ModelRegistry.Anthropic.ClaudeSonnet46);
+            await this.Test_ResponseFormat_JsonSchema(ModelRegistry.OpenAI.Gpt54Mini);
         }
 
         [TestMethod]
@@ -105,13 +105,13 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetStreamingResponse_UsageDetails_Mapped(ReasoningEffort reasoningEffort)
         {
-            await this.Test_UsageDetails_Mapped(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
+            await this.Test_UsageDetails_Mapped(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]
         public async Task GetStreamingResponse_ReasoningEffort_ModeBehavior()
         {
-            await this.Test_ReasoningEffort_ModeBehavior(ModelRegistry.Anthropic.ClaudeSonnet46);
+            await this.Test_ReasoningEffort_ModeBehavior(ModelRegistry.OpenAI.Gpt54Mini);
         }
 
         [TestMethod]
@@ -119,19 +119,20 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetStreamingResponse_ConversationHistory_AssistantRoundTrip(ReasoningEffort reasoningEffort)
         {
-            await this.Test_ConversationHistory_AssistantRoundTrip(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
+            await this.Test_ConversationHistory_AssistantRoundTrip(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]
         public async Task GetStreamingResponse_DeveloperRole_Input()
         {
-            await this.Test_DeveloperRole_Input(ModelRegistry.Anthropic.ClaudeSonnet46);
+            await this.Test_DeveloperRole_Input(ModelRegistry.OpenAI.Gpt54Mini);
         }
 
         [TestMethod]
+        [Ignore("OpenAI responses API does not support stop sequences.")]
         public async Task GetStreamingResponse_StopSequences()
         {
-            await this.Test_StopSequences(ModelRegistry.Anthropic.ClaudeSonnet46);
+            await this.Test_StopSequences(ModelRegistry.OpenAI.Gpt54Mini);
         }
 
         [TestMethod]
@@ -139,7 +140,7 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetStreamingResponse_ImageContent(ReasoningEffort reasoningEffort)
         {
-            await this.Test_ImageContent(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
+            await this.Test_ImageContent(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
     }
 }

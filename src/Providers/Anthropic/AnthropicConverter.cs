@@ -169,7 +169,7 @@ namespace Simulacrum.AI.Providers
                     if (aiTool is HostedWebSearchTool)
                     {
                         // TODO: add current location
-                        WebSearchTool20260209 webSearchTool = new WebSearchTool20260209
+                        WebSearchTool20250305 webSearchTool = new WebSearchTool20250305
                         {
                             MaxUses = 3
                         };

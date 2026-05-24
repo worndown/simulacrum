@@ -24,8 +24,6 @@ namespace Simulacrum.AI.Providers
             : base(modelInfo)
         {
             this.client = anthropicClient.Messages;
-            
-            // TODO:
         }
 
         /// <summary>
@@ -126,47 +124,53 @@ namespace Simulacrum.AI.Providers
                 }
                 else if (contentBlock.TryPickWebSearchToolResult(out WebSearchToolResultBlock? webSearchToolResultBlock))
                 {
-                    // TODO: ???
-                    //if (webSearchToolResultBlock.Content.TryPickWebSearchResultBlocks(out IReadOnlyList<WebSearchResultBlock>? results))
-                    //{
-                    //    List<WebSearchResultBlockParam> content = new List<WebSearchResultBlockParam>(results.Count);
-                    //    foreach (WebSearchResultBlock block in results)
-                    //    {
-                    //        content.Add(new WebSearchResultBlockParam
-                    //        {
-                    //            Url = block.Url,
-                    //            Title = block.Title,
-                    //            EncryptedContent = block.EncryptedContent,
-                    //            PageAge = block.PageAge,
-                    //            Type = block.Type
-                    //        });
-                    //    }
+                    if (webSearchToolResultBlock.Content.TryPickWebSearchResultBlocks(out IReadOnlyList<WebSearchResultBlock>? results))
+                    {
+                        WebSearchToolResultContent aiContent = new WebSearchToolResultContent(webSearchToolResultBlock.ToolUseID)
+                        {
+                            Annotations = new List<AIAnnotation>()
+                        };
 
-                    //    WebSearchToolResultBlockParam webSearchResult = new WebSearchToolResultBlockParam
-                    //    {
-                    //        ToolUseID = webSearchToolResultBlock.ToolUseID,
-                    //        Content = new WebSearchToolResultBlockParamContent(content)
-                    //    };
+                        List<WebSearchResultBlockParam> blocks = new List<WebSearchResultBlockParam>(results.Count);
 
-                    //    AnthropicConverter.AddMessage(
-                    //        ref messageCreateParams,
-                    //        new MessageParam
-                    //        {
-                    //            Role = Role.Assistant,
-                    //            Content = new MessageParamContent([new ContentBlockParam(webSearchResult)])
-                    //        });
-                    //}
-                    //else
-                    //{
-                    //    throw new SimulacrumChatException(this.ModelInfo, $"Unexpected Web Search tool result: {webSearchToolResultBlock}");
-                    //}
+                        foreach (WebSearchResultBlock block in results)
+                        {
+                            aiContent.Annotations.Add(
+                                new CitationAnnotation
+                                {
+                                    Title = block.Title,
+                                    Url = new Uri(block.Url)
+                                });
+
+                            blocks.Add(new WebSearchResultBlockParam
+                            {
+                                Url = block.Url,
+                                Title = block.Title,
+                                EncryptedContent = block.EncryptedContent,
+                                PageAge = block.PageAge,
+                                Type = block.Type
+                            });
+                        }
+
+                        aiContent.RawRepresentation = new ContentBlockParam(
+                            new WebSearchToolResultBlockParam
+                            {
+                                ToolUseID = webSearchToolResultBlock.ToolUseID,
+                                Content = new WebSearchToolResultBlockParamContent(blocks)
+                            });
+
+                        responseMessage.Contents.Add(aiContent);
+                    }
+                    else
+                    {
+                        throw new SimulacrumChatException(this.ModelInfo, $"Unexpected Web Search tool result: {webSearchToolResultBlock}");
+                    }
                 }
                 else if (contentBlock.TryPickCodeExecutionToolResult(out CodeExecutionToolResultBlock? codeExecutionResult))
                 {
                     // TODO: how do we handle encrypted response and what AI type to use for it?
                     //  Looks like we must do another turn in order to retrieve results?...
-                    Microsoft.Extensions.AI.WebSearchToolResultContent xxx = new WebSearchToolResultContent(codeExecutionResult.ToolUseID);
-
+                    throw new NotImplementedException();
                 }
                 else
                 {
@@ -197,9 +201,118 @@ namespace Simulacrum.AI.Providers
         {
             this.ValidateReasoningOptions(options?.Reasoning);
 
-            // TODO: implement
-            yield return new ChatResponseUpdate(ChatRole.Assistant, "Hello there");
+            MessageCreateParams parameters = AnthropicConverter.ToMessageCreateParams(messages, this.ModelInfo, options);
+            Dictionary<long, AnthropicEventProcessor> blockMap = new Dictionary<long, AnthropicEventProcessor>();
 
+            ChatFinishReason? finishReason = null;
+            string? messageId = null;
+            string? modelId = null;
+            DateTimeOffset? createdAt = null;
+
+            UsageDetails usageDetails = new UsageDetails();
+            List<FunctionCallContent> functionCalls = new List<FunctionCallContent>();
+
+            await foreach (RawMessageStreamEvent streamEvent in this.client.CreateStreaming(parameters).WithCancellation(cancellationToken))
+            {
+                if (streamEvent.TryPickStart(out RawMessageStartEvent? messageStart))
+                {
+                    createdAt = DateTimeOffset.UtcNow;
+
+                    if (string.IsNullOrWhiteSpace(messageId))
+                    {
+                        messageId = messageStart.Message.ID;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(modelId))
+                    {
+                        modelId = messageStart.Message.Model;
+                    }
+                }
+                else if (streamEvent.TryPickDelta(out RawMessageDeltaEvent? messageDelta))
+                {
+                    finishReason = AnthropicConverter.ToChatFinishReason(messageDelta.Delta.StopReason);
+                    if (messageDelta.Usage is { } deltaUsage)
+                    {
+                        usageDetails = AnthropicConverter.ToUsageDetails(deltaUsage);
+                    }
+                }
+                else if (streamEvent.TryPickStop(out RawMessageStopEvent? _))
+                {
+                    List<AIContent> contents = [new UsageContent(usageDetails)];
+                    contents.AddRange(functionCalls);
+
+                    yield return new ChatResponseUpdate
+                    {
+                        Role = functionCalls.Count > 0 ? ChatRole.Assistant : ChatRole.Tool,
+                        Contents = contents,
+                        FinishReason = finishReason,
+                        CreatedAt = createdAt,
+                        ResponseId = messageId,
+                        ModelId = modelId
+                    };
+                }
+                else if (streamEvent.TryPickContentBlockStart(out RawContentBlockStartEvent? contentBlockStart))
+                {
+                    blockMap[contentBlockStart.Index] = new AnthropicEventProcessor(contentBlockStart);
+                }
+                else if (streamEvent.TryPickContentBlockDelta(out RawContentBlockDeltaEvent? contentBlockDelta))
+                {
+                    AnthropicEventProcessor processor = blockMap[contentBlockDelta.Index];
+                    string delta = processor.ProcessBlockDelta(contentBlockDelta);
+
+                    if (processor.TextBlock is not null)
+                    {
+                        yield return new ChatResponseUpdate(ChatRole.Assistant, [new TextContent(delta)])
+                        {
+                            CreatedAt = createdAt,
+                            ResponseId = messageId,
+                            ModelId = modelId
+                        };
+                    }
+                    else if (processor.ThinkingBlock is not null)
+                    {
+                        yield return new ChatResponseUpdate(ChatRole.Assistant, [new TextReasoningContent(delta)])
+                        {
+                            CreatedAt = createdAt,
+                            ResponseId = messageId,
+                            ModelId = modelId,
+                            IsReasoning = true
+                        };
+                    }
+                }
+                else if (streamEvent.TryPickContentBlockStop(out RawContentBlockStopEvent? contentBlockStop))
+                {
+                    AnthropicEventProcessor processor = blockMap[contentBlockStop.Index];
+
+                    // Handle tool calls
+                    if (processor.ToolUseBlock is not null)
+                    {
+                        string toolInput = processor.GetContent();
+                        FunctionCallContent fcc = new FunctionCallContent(
+                            processor.ToolUseBlock.ID,
+                            processor.ToolUseBlock.Name,
+                            JsonUtil.ExtractArguments(toolInput));
+                        functionCalls.Add(fcc);
+                    }
+
+                    // Process regular messages
+                    processor.FinishBlock();
+
+                    if (processor.ThinkingBlock is not null || processor.RedactedThinkingBlock is not null)
+                    {
+                        string thinking = processor.GetContent();
+                        string? signature = processor.GetSignature();
+                        TextReasoningContent trc = new TextReasoningContent(thinking) { ProtectedData = signature };
+                        yield return new ChatResponseUpdate(ChatRole.Assistant, [trc])
+                        {
+                            CreatedAt = createdAt,
+                            ResponseId = messageId,
+                            ModelId = modelId,
+                            IsReasoning = true
+                        };
+                    }
+                }
+            }
         }
 
         /// <summary>Asks the chat client for an object of the specified type <paramref name="serviceType" />.</summary>

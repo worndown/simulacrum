@@ -102,9 +102,11 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        public async Task GetResponse_HostedWebSearch_Annotations()
+        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.High)]
+        public async Task GetResponse_HostedWebSearch_Annotations(ReasoningEffort reasoningEffort)
         {
-            await this.Test_HostedWebSearch_Annotations(ModelRegistry.Anthropic.ClaudeSonnet46);
+            await this.Test_HostedWebSearch_Annotations(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
         }
 
         [TestMethod]

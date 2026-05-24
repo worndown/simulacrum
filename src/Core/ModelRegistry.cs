@@ -172,28 +172,28 @@ namespace Simulacrum.AI
                 Features.Functions,
                 Modalities.Text | Modalities.Image,
                 Modalities.Text,
-                HostedTools.None,
+                HostedTools.WebSearch,
                 reasoning: OpenAIEffortNoneToMax);
 
             public static readonly IModelInfo Gpt54Pro = new ModelInfo(Provider.Azure, "gpt-5.4-pro", "GPT-5.4 pro", 128000, 1050000,
                 Features.Functions,
                 Modalities.Text | Modalities.Image,
                 Modalities.Text,
-                HostedTools.None,
+                HostedTools.WebSearch,
                 reasoning: OpenAIEffortHighOnly);
 
             public static readonly IModelInfo Gpt54Mini = new ModelInfo(Provider.Azure, "gpt-5.4-mini", "GPT-5.4 mini", 128000, 400000,
                 Features.Functions,
                 Modalities.Text | Modalities.Image,
                 Modalities.Text,
-                HostedTools.None,
+                HostedTools.WebSearch,
                 reasoning: OpenAIEffortNoneToMax);
 
             public static readonly IModelInfo Gpt54Nano = new ModelInfo(Provider.Azure, "gpt-5.4-nano", "GPT-5.4 nano", 128000, 400000,
                 Features.Functions,
                 Modalities.Text | Modalities.Image,
                 Modalities.Text,
-                HostedTools.None,
+                HostedTools.WebSearch,
                 reasoning: OpenAIEffortNoneToMax);
 
             public static IReadOnlyList<IModelInfo> AllModels =>
@@ -274,14 +274,14 @@ namespace Simulacrum.AI
                 Features.Functions,
                 Modalities.Text,
                 Modalities.Text,
-                HostedTools.WebSearch | HostedTools.CodeExecution,
+                HostedTools.None,
                 reasoning: DeepSeek4);
 
             public static readonly IModelInfo DeepSeek4Pro = new ModelInfo(Provider.DeepSeek, "deepseek-v4-pro", "DeepSeek-V4-Pro", 384000, 1000000,
                 Features.Functions,
                 Modalities.Text,
                 Modalities.Text,
-                HostedTools.WebSearch | HostedTools.CodeExecution,
+                HostedTools.None,
                 reasoning: DeepSeek4);
 
             public static IReadOnlyList<IModelInfo> AllModels =>

@@ -102,9 +102,12 @@ namespace DeepSeek.Tests
         }
 
         [TestMethod]
-        public async Task GetResponse_HostedWebSearch_Annotations()
+        [Ignore("Not supported by DeepSeek")]
+        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.High)]
+        public async Task GetResponse_HostedWebSearch_Annotations(ReasoningEffort reasoningEffort)
         {
-            await this.Test_HostedWebSearch_Annotations(ModelRegistry.DeepSeek.DeepSeek4Flash);
+            await this.Test_HostedWebSearch_Annotations(ModelRegistry.DeepSeek.DeepSeek4Flash, reasoningEffort);
         }
 
         [TestMethod]

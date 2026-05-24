@@ -498,13 +498,15 @@ namespace Simulacrum.AI.Tests
         /// Verifies that hosted web search annotations are preserved when returned by the provider.
         /// </summary>
         /// <param name="modelInfo">The model configuration to test.</param>
+        /// <param name="reasoningEffort">The reasoning effort to request.</param>
         /// <returns>A task that represents the asynchronous test operation.</returns>
-        protected async Task Test_HostedWebSearch_Annotations(IModelInfo modelInfo)
+        protected async Task Test_HostedWebSearch_Annotations(IModelInfo modelInfo, ReasoningEffort reasoningEffort)
         {
             ChatOptions options = new ChatOptions
             {
-                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
-                Tools = [new HostedWebSearchTool()]
+                Reasoning = new ReasoningOptions { Effort = reasoningEffort },
+                Tools = [new HostedWebSearchTool()],
+                ToolMode = ChatToolMode.Auto
             };
 
             using IAIProvider provider = AIProviderFactory.Default.CreateProvider(this.providerType);
@@ -512,7 +514,7 @@ namespace Simulacrum.AI.Tests
 
             ChatResponse response = await AssertGetResponseAsync(client, [TestPrompt.WebSearch], options).ConfigureAwait(false);
             Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
-            AssertMessageContentPresent(modelInfo, response.Messages[0], ReasoningEffort.None);
+            AssertMessageContentPresent(modelInfo, response.Messages[0], reasoningEffort);
             AssertAnnotationsIfPresent(response.Messages[0]);
         }
 

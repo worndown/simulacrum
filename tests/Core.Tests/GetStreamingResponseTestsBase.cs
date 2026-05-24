@@ -484,7 +484,7 @@ namespace Simulacrum.AI.Tests
 
             List<ChatMessage> firstInput =
             [
-                await MessageBuilder.CreateUserMessageAsync("The secret word is 'green'. Remember it. Answer with one short sentence explaining what the secret word signify.")
+                await MessageBuilder.CreateUserMessageAsync("The special word is 'green'. Remember it. Answer with one short sentence explaining what this special word signify.")
             ];
 
             StreamingResponseSummary firstResponse = await AssertGetStreamingResponseAsync(client, firstInput, options).ConfigureAwait(false);
@@ -495,7 +495,7 @@ namespace Simulacrum.AI.Tests
             [
                 firstInput[0],
                 firstResponse.Message,
-                await MessageBuilder.CreateUserMessageAsync("What is the secret word?")
+                await MessageBuilder.CreateUserMessageAsync("What is the special word?")
             ];
 
             StreamingResponseSummary secondResponse = await AssertGetStreamingResponseAsync(client, secondInput, options).ConfigureAwait(false);
@@ -566,7 +566,8 @@ namespace Simulacrum.AI.Tests
             Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
             AssertMessageContentPresent(modelInfo, response.Message, reasoningEffort);
             AssertUsagePopulated(response.Usage);
-            StringAssert.Contains(response.Text, "parrot", StringComparison.OrdinalIgnoreCase);
+            Assert.IsTrue(response.Text.Contains("macaw", StringComparison.OrdinalIgnoreCase) ||
+                          response.Text.Contains("parrot", StringComparison.OrdinalIgnoreCase));
         }
 
         private static void AssertFunctionCall(ChatMessage message, AIFunctionDeclaration funcDecl)
@@ -699,6 +700,7 @@ namespace Simulacrum.AI.Tests
 
             PrintResponseText(response);
             AssertBasicResponseMetadata(response);
+            Assert.AreEqual(1, response.FinishReasonCount);
             return response;
         }
 
@@ -759,6 +761,8 @@ namespace Simulacrum.AI.Tests
 
             public ChatFinishReason? FinishReason { get; private set; }
 
+            public int FinishReasonCount { get; private set; }
+
             public UsageDetails? Usage { get; private set; }
 
             public string? ModelId { get; private set; }
@@ -776,7 +780,12 @@ namespace Simulacrum.AI.Tests
                 this.ModelId ??= update.ModelId;
                 this.ResponseId ??= update.ResponseId;
                 this.CreatedAt ??= update.CreatedAt;
-                this.FinishReason = update.FinishReason ?? this.FinishReason;
+
+                if (update.FinishReason is { } finishReason)
+                {
+                    this.FinishReason = finishReason;
+                    this.FinishReasonCount++;
+                }
 
                 foreach (AIContent content in update.Contents)
                 {
@@ -789,6 +798,12 @@ namespace Simulacrum.AI.Tests
                     if (content is FunctionCallContent functionCall)
                     {
                         this.Message.Contents.Add(functionCall);
+                        continue;
+                    }
+
+                    if (content is TextReasoningContent reasoning && string.IsNullOrEmpty(reasoning.ProtectedData))
+                    {
+                        // Only include reasoning if it has signature.
                         continue;
                     }
 

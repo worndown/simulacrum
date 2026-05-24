@@ -20,6 +20,8 @@
     <InternalsVisibleTo Include="Simulacrum.AI.Providers.DeepSeek" />
     <InternalsVisibleTo Include="Simulacrum.AI.Providers.Azure" />
     <InternalsVisibleTo Include="Simulacrum.AI.Providers.OpenAI" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Providers.Anthropic" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Providers.Google" />
   </ItemGroup>
 
   <ItemGroup>

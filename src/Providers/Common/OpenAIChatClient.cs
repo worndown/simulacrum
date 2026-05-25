@@ -59,14 +59,16 @@ namespace Simulacrum.AI.Providers
             {
                 if (item is MessageResponseItem responseItem)
                 {
-                    OpenAIConverter.AddResponseContent(responseItem, returnMessage.Contents);
+                    foreach (AIContent aiContent in OpenAIConverter.ToAIContent(responseItem))
+                    {
+                        returnMessage.Contents.Add(aiContent);
+                    }
                 }
                 else if (item is ReasoningResponseItem reasoningItem)
                 {
-                    // Sometime ChatGPT decides to send reasoning item without any text or parts
-                    if (reasoningItem.SummaryParts.Count > 0)
+                    foreach (AIContent aiContent in OpenAIConverter.ToAIContent(reasoningItem))
                     {
-                        OpenAIConverter.AddReasoningContent(reasoningItem, returnMessage.Contents);
+                        returnMessage.Contents.Add(aiContent);
                     }
                 }
                 else if (item is FunctionCallResponseItem functionCallItem)
@@ -194,7 +196,7 @@ namespace Simulacrum.AI.Providers
 
                     if (outputItemDoneUpdate.Item is WebSearchCallResponseItem)
                     {
-                        // TODO: Web search completion result can be read here
+                        // Contains list of queries that were used during the search
                     }
 
                     continue;

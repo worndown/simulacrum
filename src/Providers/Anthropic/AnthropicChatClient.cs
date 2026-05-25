@@ -102,26 +102,6 @@ namespace Simulacrum.AI.Providers
 
                     responseMessage.Contents.Add(fcc);
                 }
-                else if (contentBlock.TryPickServerToolUse(out ServerToolUseBlock? serverToolUseBlock))
-                {
-                    // TODO: how to convert this one?
-                    //ContentBlockParam content = new ContentBlockParam(
-                    //    new ServerToolUseBlockParam
-                    //    {
-                    //        ID = serverToolUseBlock.ID,
-                    //        Name = serverToolUseBlock.Name.Raw(),
-                    //        Input = serverToolUseBlock.Input,
-                    //        Type = serverToolUseBlock.Type
-                    //    });
-
-                    //AnthropicConverter.AddMessage(
-                    //    ref messageCreateParams,
-                    //    new MessageParam
-                    //    {
-                    //        Role = Role.Assistant,
-                    //        Content = new MessageParamContent([content])
-                    //    });
-                }
                 else if (contentBlock.TryPickWebSearchToolResult(out WebSearchToolResultBlock? webSearchToolResultBlock))
                 {
                     if (webSearchToolResultBlock.Content.TryPickWebSearchResultBlocks(out IReadOnlyList<WebSearchResultBlock>? results))
@@ -165,12 +145,6 @@ namespace Simulacrum.AI.Providers
                     {
                         throw new SimulacrumChatException(this.ModelInfo, $"Unexpected Web Search tool result: {webSearchToolResultBlock}");
                     }
-                }
-                else if (contentBlock.TryPickCodeExecutionToolResult(out CodeExecutionToolResultBlock? codeExecutionResult))
-                {
-                    // TODO: how do we handle encrypted response and what AI type to use for it?
-                    //  Looks like we must do another turn in order to retrieve results?...
-                    throw new NotImplementedException();
                 }
                 else
                 {

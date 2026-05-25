@@ -570,6 +570,31 @@ namespace Simulacrum.AI.Tests
                           response.Text.Contains("parrot", StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>
+        /// Verifies that hosted web search annotations are preserved when returned by the provider.
+        /// </summary>
+        /// <param name="modelInfo">The model configuration to test.</param>
+        /// <param name="reasoningEffort">The reasoning effort to request.</param>
+        /// <returns>A task that represents the asynchronous test operation.</returns>
+        protected async Task Test_HostedWebSearch_Annotations(IModelInfo modelInfo, ReasoningEffort reasoningEffort)
+        {
+            ChatOptions options = new ChatOptions
+            {
+                Reasoning = new ReasoningOptions { Effort = reasoningEffort },
+                Tools = [new HostedWebSearchTool()],
+                ToolMode = ChatToolMode.Auto
+            };
+
+            using IAIProvider provider = AIProviderFactory.Default.CreateProvider(this.providerType);
+            using IChatClient client = provider.GetChatClient(modelInfo);
+
+            StreamingResponseSummary response = await AssertGetStreamingResponseAsync(client, [TestPrompt.WebSearch], options).ConfigureAwait(false);
+            Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+            AssertMessageContentPresent(modelInfo, response.Message, reasoningEffort);
+            AssertUsagePopulated(response.Usage);
+            AssertAnnotationsIfPresent(response.Message);
+        }
+
         private static void AssertFunctionCall(ChatMessage message, AIFunctionDeclaration funcDecl)
         {
             FunctionCallContent? functionCall = message.Contents.OfType<FunctionCallContent>().FirstOrDefault(x => x.Name == funcDecl.Name);
@@ -603,6 +628,21 @@ namespace Simulacrum.AI.Tests
 
             using JsonDocument document = JsonDocument.Parse(response.Text);
             return document.RootElement.Clone();
+        }
+
+        private static void AssertAnnotationsIfPresent(ChatMessage message)
+        {
+            List<object> annotations = message.Contents
+                .OfType<TextContent>()
+                .SelectMany(x => x.Annotations?.Cast<object>() ?? [])
+                .ToList();
+
+            if (annotations.Count > 0)
+            {
+                Assert.IsTrue(
+                    annotations.OfType<CitationAnnotation>().Any(),
+                    "Expected citation annotations to be preserved on text content when annotations are returned.");
+            }
         }
 
         private static void AssertUsagePopulated(UsageDetails? usage)
@@ -801,9 +841,34 @@ namespace Simulacrum.AI.Tests
                         continue;
                     }
 
-                    if (content is TextReasoningContent reasoning && string.IsNullOrEmpty(reasoning.ProtectedData))
+                    if (content is TextContent text)
                     {
-                        // Only include reasoning if it has signature.
+                        TextContent? tc = this.Message.Contents.OfType<TextContent>().FirstOrDefault();
+                        if (tc is null)
+                        {
+                            this.Message.Contents.Add(text);
+                        }
+                        else
+                        {
+                            tc.Text += text.Text;
+                        }
+
+                        continue;
+                    }
+
+                    if (content is TextReasoningContent reasoning)
+                    {
+                        TextReasoningContent? trc = this.Message.Contents.OfType<TextReasoningContent>().FirstOrDefault();
+                        if (trc is null)
+                        {
+                            this.Message.Contents.Add(reasoning);
+                        }
+                        else
+                        {
+                            trc.Text += reasoning.Text;
+                            trc.ProtectedData = reasoning.ProtectedData;
+                        }
+
                         continue;
                     }
 
@@ -814,6 +879,7 @@ namespace Simulacrum.AI.Tests
 
                     this.Message.Contents.Add(content);
                 }
+
             }
         }
     }

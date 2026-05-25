@@ -380,6 +380,11 @@ namespace Simulacrum.AI.Providers
             },
         });
 
+        /// <summary>
+        /// Converts chat options to OpenAI chat completion options for the DeepSeek client.
+        /// </summary>
+        /// <param name="options">The chat options to convert.</param>
+        /// <returns>The configured chat completion options.</returns>
         private ChatCompletionOptions ToOpenAIChatCompletionOptions(ChatOptions? options)
         {
             ChatCompletionOptions result = new ChatCompletionOptions();
@@ -433,6 +438,11 @@ namespace Simulacrum.AI.Providers
             return result;
         }
 
+        /// <summary>
+        /// Gets the strict schema flag from an additional-properties dictionary.
+        /// </summary>
+        /// <param name="properties">The additional properties to inspect.</param>
+        /// <returns>The strict schema setting, or <see langword="null"/> if it is not defined.</returns>
         private static bool? HasStrictSchema(IReadOnlyDictionary<string, object?>? properties)
         {
             return properties?.TryGetValue("strict", out object? strictObj) is true && strictObj is bool strictValue
@@ -440,6 +450,12 @@ namespace Simulacrum.AI.Providers
                 : null;
         }
 
+        /// <summary>
+        /// Converts an <see cref="AIFunctionDeclaration"/> to an OpenAI <see cref="ChatTool"/>.
+        /// </summary>
+        /// <param name="function">The function declaration to convert.</param>
+        /// <param name="options">The chat options that may provide default strict schema settings.</param>
+        /// <returns>The OpenAI chat tool.</returns>
         private static ChatTool ToOpenAIChatTool(AIFunctionDeclaration function, ChatOptions? options = null)
         {
             bool? strict = HasStrictSchema(function.AdditionalProperties) ??
@@ -452,6 +468,12 @@ namespace Simulacrum.AI.Providers
                 strict);
         }
 
+        /// <summary>
+        /// Converts a function declaration schema to the binary payload expected by the OpenAI SDK.
+        /// </summary>
+        /// <param name="function">The function declaration whose schema should be converted.</param>
+        /// <param name="strict">Whether strict schema normalization should be applied.</param>
+        /// <returns>The serialized function parameters payload.</returns>
         private static BinaryData ToOpenAIFunctionParameters(AIFunctionDeclaration function, bool? strict)
         {
             JsonElement jsonSchema = strict is true
@@ -462,6 +484,11 @@ namespace Simulacrum.AI.Providers
             return functionParameters;
         }
 
+        /// <summary>
+        /// Converts the configured chat response format to an OpenAI chat response format.
+        /// </summary>
+        /// <param name="options">The chat options containing the response format.</param>
+        /// <returns>The OpenAI chat response format, or <see langword="null"/> if none is configured.</returns>
         private static ChatResponseFormat? ToOpenAIChatResponseFormat(ChatOptions? options)
         {
             Microsoft.Extensions.AI.ChatResponseFormat? format = options?.ResponseFormat;
@@ -495,6 +522,12 @@ namespace Simulacrum.AI.Providers
             throw new SimulacrumException(Provider.DeepSeek, $"Cannot covert chat response format: {format.GetType().Name}.");
         }
 
+        /// <summary>
+        /// Converts chat messages and instructions to OpenAI chat message instances.
+        /// </summary>
+        /// <param name="inputs">The input chat messages to convert.</param>
+        /// <param name="options">The chat options that may supply additional instructions.</param>
+        /// <returns>A list of OpenAI chat messages.</returns>
         private static List<OpenAI.Chat.ChatMessage> ToOpenAIChatMessages(IEnumerable<ChatMessage> inputs, ChatOptions? options)
         {
             List<OpenAI.Chat.ChatMessage> messages = new List<OpenAI.Chat.ChatMessage>();
@@ -619,6 +652,11 @@ namespace Simulacrum.AI.Providers
             return messages;
         }
 
+        /// <summary>
+        /// Converts AI content items to OpenAI chat message content parts.
+        /// </summary>
+        /// <param name="contents">The AI content items to convert.</param>
+        /// <returns>A list of chat message content parts.</returns>
         private static List<ChatMessageContentPart> ToOpenAIChatContent(IEnumerable<AIContent> contents)
         {
             List<ChatMessageContentPart> parts = [];
@@ -646,6 +684,11 @@ namespace Simulacrum.AI.Providers
             return parts;
         }
 
+        /// <summary>
+        /// Converts a single AI content item to an OpenAI chat message content part.
+        /// </summary>
+        /// <param name="content">The content item to convert.</param>
+        /// <returns>The converted content part, or <see langword="null"/> when the content type is not supported.</returns>
         private static ChatMessageContentPart? ToChatMessageContentPart(AIContent content)
         {
             switch (content)
@@ -685,6 +728,11 @@ namespace Simulacrum.AI.Providers
             return null;
         }
 
+        /// <summary>
+        /// Gets the OpenAI image detail level stored on a content item.
+        /// </summary>
+        /// <param name="content">The content item to inspect.</param>
+        /// <returns>The configured image detail level, or <see langword="null"/> if none is set.</returns>
         private static ChatImageDetailLevel? GetImageDetail(AIContent content)
         {
             if (content.AdditionalProperties?.TryGetValue("detail", out object? value) is true)
@@ -700,6 +748,11 @@ namespace Simulacrum.AI.Providers
             return null;
         }
 
+        /// <summary>
+        /// Normalizes an author name so it can be sent to the OpenAI chat API.
+        /// </summary>
+        /// <param name="name">The author name to sanitize.</param>
+        /// <returns>The sanitized author name, or <see langword="null"/> if no valid characters remain.</returns>
         private static string? SanitizeAuthorName(string? name)
         {
             if (name is not null)
@@ -754,6 +807,12 @@ namespace Simulacrum.AI.Providers
             return null;
         }
 
+        /// <summary>
+        /// Applies DeepSeek-specific reasoning settings to OpenAI chat completion options.
+        /// </summary>
+        /// <param name="input">The source chat options.</param>
+        /// <param name="target">The target chat completion options.</param>
+        /// <param name="modelInfo">The model information used to validate reasoning support.</param>
         private static void SetOpenAIReasoningOptions(ChatOptions input, ChatCompletionOptions target, IModelInfo modelInfo)
         {
             // By default, DeepSeek-V4 has thinking enabled and effort set to 'high'.
@@ -787,6 +846,11 @@ namespace Simulacrum.AI.Providers
 
         #region From OpenAI types
 
+        /// <summary>
+        /// Converts an OpenAI <see cref="ChatMessageContentPart"/> to an <see cref="AIContent"/> instance.
+        /// </summary>
+        /// <param name="contentPart">The chat message content part to convert.</param>
+        /// <returns>The converted AI content, or <see langword="null"/> when the part kind is not supported.</returns>
         private static AIContent? ToAIContent(ChatMessageContentPart contentPart)
         {
             AIContent? aiContent = null;
@@ -832,6 +896,11 @@ namespace Simulacrum.AI.Providers
             return aiContent;
         }
 
+        /// <summary>
+        /// Resolves an image URI to a media type based on its file extension.
+        /// </summary>
+        /// <param name="uri">The image URI.</param>
+        /// <returns>The resolved media type, or a generic image media type if the extension is unknown.</returns>
         private static string ImageUriToMediaType(Uri uri)
         {
             string extension = Path.GetExtension(uri.AbsoluteUri) ?? string.Empty;
@@ -839,6 +908,11 @@ namespace Simulacrum.AI.Providers
             return mimeType is null ? "image/*" : mimeType.Name;
         }
 
+        /// <summary>
+        /// Converts an OpenAI chat message role to a <see cref="ChatRole"/>.
+        /// </summary>
+        /// <param name="role">The OpenAI chat message role to convert.</param>
+        /// <returns>The corresponding chat role.</returns>
         private static ChatRole FromOpenAIChatRole(ChatMessageRole role)
         {
             return role switch
@@ -852,6 +926,11 @@ namespace Simulacrum.AI.Providers
             };
         }
 
+        /// <summary>
+        /// Converts an OpenAI finish reason to a <see cref="ChatFinishReason"/>.
+        /// </summary>
+        /// <param name="finishReason">The OpenAI finish reason to convert.</param>
+        /// <returns>The corresponding finish reason, or <see langword="null"/> if no reason was provided.</returns>
         private static ChatFinishReason? FromOpenAIFinishReason(OpenAI.Chat.ChatFinishReason? finishReason)
         {
             return finishReason?.ToString() is not string s
@@ -866,6 +945,11 @@ namespace Simulacrum.AI.Providers
                 };
         }
 
+        /// <summary>
+        /// Converts OpenAI token usage details to <see cref="UsageDetails"/>.
+        /// </summary>
+        /// <param name="tokenUsage">The token usage details to convert.</param>
+        /// <returns>The converted usage details, or <see langword="null"/> if usage data is unavailable.</returns>
         private static UsageDetails? FromOpenAIUsage(ChatTokenUsage? tokenUsage)
         {
             if (tokenUsage is null)
@@ -902,12 +986,23 @@ namespace Simulacrum.AI.Providers
             return destination;
         }
 
+        /// <summary>
+        /// Tries to extract reasoning text from a chat completion patch payload.
+        /// </summary>
+        /// <param name="completion">The chat completion to inspect.</param>
+        /// <param name="reasoningText">When this method returns <see langword="true"/>, contains the extracted reasoning text.</param>
+        /// <returns><see langword="true"/> if reasoning text was found; otherwise, <see langword="false"/>.</returns>
         private static bool TryGetReasoningMessage(ChatCompletion completion, [NotNullWhen(true)] out string? reasoningText)
         {
             return completion.Patch.TryGetValue("$.choices[0].message.reasoning_content"u8, out reasoningText) &&
                    reasoningText is not null;
         }
 
+        /// <summary>
+        /// Gets the MIME type for generated audio based on the configured output audio format.
+        /// </summary>
+        /// <param name="options">The chat completion options containing audio settings.</param>
+        /// <returns>The output audio MIME type.</returns>
         private static string GetOutputAudioMimeType(ChatCompletionOptions? options)
         {
             return options?.AudioOptions?.OutputAudioFormat.ToString()?.ToLowerInvariant() switch

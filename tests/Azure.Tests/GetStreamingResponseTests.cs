@@ -87,6 +87,14 @@ namespace Simulacrum.AI.Tests
         }
 
         [TestMethod]
+        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.High)]
+        public async Task GetResponse_HostedWebSearch_Annotations(ReasoningEffort reasoningEffort)
+        {
+            await this.Test_HostedWebSearch_Annotations(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
+        }
+
+        [TestMethod]
         public async Task GetStreamingResponse_ResponseFormat_Json()
         {
             await this.Test_ResponseFormat_Json(ModelRegistry.AzureOpenAI.Gpt54Mini);

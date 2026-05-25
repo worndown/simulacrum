@@ -1,7 +1,6 @@
 ﻿using System.Diagnostics.Contracts;
 using System.Text;
 using Anthropic.Models.Messages;
-using DocumentFormat.OpenXml.Office.PowerPoint.Y2021.M06.Main;
 
 namespace Simulacrum.AI.Providers
 {
@@ -54,9 +53,6 @@ namespace Simulacrum.AI.Providers
         /// Gets the index of the content block in the message.
         /// </summary>
         public long BlockIndex { get; }
-
-        public string Content => this.contentBuilder.ToString();
-        public string Signature => this.signatureBuilder.ToString();
 
         /// <summary>
         /// Gets the text block if this processor is handling a text content block.
@@ -160,6 +156,9 @@ namespace Simulacrum.AI.Providers
             return string.Empty;
         }
 
+        /// <summary>
+        /// Builds final block instance using accumulated text.
+        /// </summary>
         public void FinishBlock()
         {
             if (this.textBlock is not null)

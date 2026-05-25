@@ -1,6 +1,8 @@
 ﻿using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+using Simulacrum.AI.Tests;
 
-namespace Simulacrum.AI.Tests
+namespace Azure.Tests
 {
     [TestClass]
     public class GetStreamingResponseTests : GetStreamingResponseTestsBase
@@ -84,6 +86,14 @@ namespace Simulacrum.AI.Tests
         public async Task GetStreamingResponse_ToolCall_MultipleCalls_SameAssistantTurn(ReasoningEffort reasoningEffort)
         {
             await this.Test_ToolCall_MultipleCalls_SameAssistantTurn(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
+        }
+
+        [TestMethod]
+        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.High)]
+        public async Task GetResponse_HostedWebSearch_Annotations(ReasoningEffort reasoningEffort)
+        {
+            await this.Test_HostedWebSearch_Annotations(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]

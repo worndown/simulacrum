@@ -16,13 +16,18 @@ namespace Simulacrum.AI.Providers.Common
     {
         #region OpenAI to Microsoft.Extensions.AI conversion
 
-        public static void AddResponseContent(MessageResponseItem responseItem, IList<AIContent> contents)
+        /// <summary>
+        /// Converts an OpenAI <see cref="MessageResponseItem"/> to a list of <see cref="AIContent"/>.
+        /// </summary>
+        /// <param name="source">The message response item to convert.</param>
+        /// <returns>A list of AI content extracted from the message response item.</returns>
+        public static List<AIContent> ToAIContent(MessageResponseItem source)
         {
-            foreach (ResponseContentPart part in responseItem.Content)
+            List<AIContent> content = [];
+            foreach (ResponseContentPart part in source.Content)
             {
                 if (part.Kind == ResponseContentPartKind.OutputText)
                 {
-                    // TODO: set additional property indicating input?
                     TextContent textContent = new TextContent(part.Text);
 
                     if (part.OutputTextAnnotations is not null)
@@ -34,125 +39,49 @@ namespace Simulacrum.AI.Providers.Common
                         }
                     }
 
-                    contents.Add(textContent);
+                    content.Add(textContent);
                 }
                 else if (part.Kind == ResponseContentPartKind.InputText)
                 {
-                    // TODO: set additional property indicating output?
+                    // TODO: how to distinguish between input and output above?
                     TextContent textContent = new TextContent(part.Text);
-                    contents.Add(textContent);
+                    content.Add(textContent);
+                }
+                else if (part.Kind == ResponseContentPartKind.Refusal)
+                {
+                    ErrorContent errorContent = new ErrorContent(part.Refusal);
+                    content.Add(errorContent);
                 }
                 else
                 {
                     throw new NotSupportedException($"Content part '{part.GetType().Name}' not supported.");
                 }
             }
+
+            return content;
         }
 
-        public static void AddReasoningContent(ReasoningResponseItem reasoningResponseItem, IList<AIContent> contents)
+        /// <summary>
+        /// Converts an OpenAI <see cref="ReasoningResponseItem"/> to a list of <see cref="AIContent"/>.
+        /// </summary>
+        /// <param name="source">The reasoning response item to convert.</param>
+        /// <returns>A list containing the extracted reasoning content, if any.</returns>
+        public static List<AIContent> ToAIContent(ReasoningResponseItem source)
         {
-            if (reasoningResponseItem.SummaryParts.Count == 1)
+            List<AIContent> content = [];
+
+            if (source.SummaryParts.Count > 0 || !string.IsNullOrEmpty(source.EncryptedContent))
             {
-                contents.Add(new TextReasoningContent(reasoningResponseItem.GetSummaryText()));
-            }
-            else
-            {
-                foreach (ReasoningSummaryPart part in reasoningResponseItem.SummaryParts)
+                TextReasoningContent trc = new TextReasoningContent(source.GetSummaryText());
+                if (!string.IsNullOrEmpty(source.EncryptedContent))
                 {
-                    if (part is ReasoningSummaryTextPart textPart)
-                    {
-                        contents.Add(new TextReasoningContent(textPart.Text));
-                    }
-                    else
-                    {
-                        throw new NotSupportedException($"Reasoning part '{part.GetType().Name}' not supported.");
-                    }
+                    trc.ProtectedData = source.EncryptedContent;
                 }
-            }
-        }
 
-        /// <summary>
-        /// Converts an OpenAI <see cref="MessageResponseItem"/> to a <see cref="ChatResponseUpdate"/>.
-        /// </summary>
-        /// <param name="item">The message response item to convert.</param>
-        /// <param name="modelId">The model id.</param>
-        /// <param name="responseId">The response id.</param>
-        /// <returns>A chat response update with the specified update type.</returns>
-        public static ChatResponseUpdate ToChatResponseUpdate(MessageResponseItem item, string? modelId, string? responseId)
-        {
-            List<AIContent> content = ToAIContent(item);
-           return new ChatResponseUpdate(ChatRole.Assistant, content)
-            {
-                CreatedAt = DateTimeOffset.UtcNow,
-                ModelId = modelId,
-                ResponseId = responseId
-            };
-        }
-
-        /// <summary>
-        ///  Converts an OpenAI <see cref="StreamingResponseOutputTextDeltaUpdate"/> to a <see cref="ChatResponseUpdate"/>.
-        /// </summary>
-        /// <param name="update">The streaming response output text delta update.</param>
-        /// <param name="modelId">The model id.</param>
-        /// <param name="responseId">The message id.</param>
-        /// <returns>A ChatResponseUpdate with the text delta.</returns>
-        public static ChatResponseUpdate ToChatResponseUpdate(StreamingResponseOutputTextDeltaUpdate update, string? modelId, string? responseId)
-        {
-            return new ChatResponseUpdate(ChatRole.Assistant, update.Delta)
-            {
-                CreatedAt = DateTimeOffset.UtcNow,
-                ModelId = modelId,
-                ResponseId = responseId
-            };
-        }
-
-        /// <summary>
-        /// Converts an OpenAI <see cref="StreamingResponseCompletedUpdate"/> to a final <see cref="ChatResponseUpdate"/>.
-        /// </summary>
-        /// <param name="update">The streaming response completed update.</param>
-        /// <param name="functionCallContent">Optional function call content if caller needs to handle it.</param>
-        /// <returns>A ChatResponseUpdate with final information.</returns>
-        public static ChatResponseUpdate ToChatResponseUpdate(StreamingResponseCompletedUpdate update, AIContent? functionCallContent)
-        {
-            ChatRole chatRole = ChatRole.Assistant;
-            ChatFinishReason? finishReason = null;
-            List<AIContent> contents = new List<AIContent>();
-
-            if (functionCallContent is not null)
-            {
-                contents.Add(functionCallContent);
-                finishReason = ChatFinishReason.ToolCalls;
-                chatRole = ChatRole.Tool;
+                content.Add(trc);
             }
 
-            contents.Add(
-                new UsageContent
-                {
-                    Details = ToUsageDetails(update.Response.Usage)
-                });
-
-            return new ChatResponseUpdate
-            {
-                Role = chatRole,
-                FinishReason = finishReason ?? ToChatFinishReason(update.Response.Status),
-                Contents = contents,
-                CreatedAt = DateTimeOffset.UtcNow,
-                ModelId = update.Response.Model,
-                ResponseId = update.Response.Id,
-                AdditionalProperties = new AdditionalPropertiesDictionary(),
-            };
-        }
-
-        /// <summary>
-        /// Converts an OpenAI <see cref="StreamingResponseReasoningSummaryTextDeltaUpdate"/> to a <see cref="ChatResponseUpdate"/>.
-        /// </summary>
-        /// <param name="reasoningUpdate">The streaming response reasoning delta update.</param>
-        /// <param name="modelId">The model id.</param>
-        /// <param name="responseId">The response id.</param>
-        /// <returns>A ChatResponseUpdate with the reasoning delta update.</returns>
-        public static ChatResponseUpdate ToChatResponseUpdate(StreamingResponseReasoningSummaryTextDeltaUpdate reasoningUpdate, string? modelId, string? responseId)
-        {
-            return CreateReasoningResponseUpdate(reasoningUpdate.Delta, modelId, responseId);
+            return content;
         }
 
         /// <summary>
@@ -321,6 +250,11 @@ namespace Simulacrum.AI.Providers.Common
             return responseItems;
         }
 
+        /// <summary>
+        /// Converts tool-related <see cref="AIContent"/> items to OpenAI <see cref="ResponseItem"/> objects.
+        /// </summary>
+        /// <param name="aiContents">The AI content items to convert.</param>
+        /// <returns>A list of OpenAI response items created from the supplied content.</returns>
         private static List<ResponseItem> ToResponseItems(IList<AIContent> aiContents)
         {
             List<ResponseItem> result = new List<ResponseItem>();
@@ -469,103 +403,6 @@ namespace Simulacrum.AI.Providers.Common
             }
 
             return result;
-        }
-
-        /// <summary>
-        /// Converts an OpenAI <see cref="ReasoningResponseItem"/> to a list of <see cref="AIContent"/>.
-        /// </summary>
-        /// <param name="source">The reasoning response item to convert.</param>
-        /// <returns>A list of AI content containing reasoning text.</returns>
-        /// <exception cref="NotSupportedException">Thrown when reasoning part type is not supported.</exception>
-        private static List<AIContent> ToReasoningContent(ReasoningResponseItem source)
-        {
-            List<AIContent> content = [];
-
-            if (source.SummaryParts.Count == 1)
-            {
-                content.Add(new TextReasoningContent(source.GetSummaryText()));
-            }
-            else
-            {
-                foreach (ReasoningSummaryPart part in source.SummaryParts)
-                {
-                    if (part is ReasoningSummaryTextPart textPart)
-                    {
-                        content.Add(new TextReasoningContent(textPart.Text));
-                    }
-                    else
-                    {
-                        throw new NotSupportedException($"Reasoning part '{part.GetType().Name}' not supported.");
-                    }
-                }
-            }
-
-            if (content.Count == 0)
-            {
-                content.Add(new TextReasoningContent(string.Empty));
-            }
-
-            return content;
-        }
-
-        /// <summary>
-        /// Converts an OpenAI <see cref="MessageResponseItem"/> to a list of <see cref="AIContent"/>.
-        /// </summary>
-        /// <param name="source">The message response item to convert.</param>
-        /// <returns>A list of AI content extracted from the message response item.</returns>
-        /// <exception cref="NotSupportedException">Thrown when content part type is not supported.</exception>
-        private static List<AIContent> ToAIContent(MessageResponseItem source)
-        {
-            List<AIContent> content = [];
-            foreach (ResponseContentPart part in source.Content)
-            {
-                if (part.Kind == ResponseContentPartKind.OutputText)
-                {
-                    // TODO: set additional property indicating input?
-                    TextContent textContent = new TextContent(part.Text);
-                    content.Add(textContent);
-                }
-                else if (part.Kind == ResponseContentPartKind.InputText)
-                {
-                    // TODO: set additional property indicating output?
-                    TextContent textContent = new TextContent(part.Text);
-                    content.Add(textContent);
-                }
-                else if (part.Kind == ResponseContentPartKind.Refusal)
-                {
-                    ErrorContent errorContent = new ErrorContent(part.Refusal);
-                    content.Add(errorContent);
-                }
-                else
-                {
-                    throw new NotSupportedException($"Content part '{part.GetType().Name}' not supported.");
-                }
-            }
-
-            return content;
-        }
-
-        /// <summary>
-        /// Creates a <see cref="ChatResponseUpdate"/> object.
-        /// </summary>
-        /// <param name="text">Text to be included with the update.</param>
-        /// <param name="modelId">The model id.</param>
-        /// <param name="responseId">The response id.</param>
-        /// <returns>A ChatResponseUpdate object.</returns>
-        private static ChatResponseUpdate CreateReasoningResponseUpdate(string text, string? modelId, string? responseId)
-        {
-            return new ChatResponseUpdate(
-                ChatRole.Assistant,
-                new List<AIContent>
-                {
-                    new TextReasoningContent(text)
-                })
-            {
-                CreatedAt = DateTimeOffset.UtcNow,
-                ModelId = modelId,
-                ResponseId = responseId,
-                IsReasoning = true
-            };
         }
 
         /// <summary>

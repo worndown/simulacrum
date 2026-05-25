@@ -7,7 +7,6 @@
     <Nullable>enable</Nullable>
     <UseVSTest>true</UseVSTest>
     <AssemblyName>Simulacrum.AI.DeepSeek.Tests</AssemblyName>
-    <AssemblyTitle>Simulacrum.AI.Tests</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>

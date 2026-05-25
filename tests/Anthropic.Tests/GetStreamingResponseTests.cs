@@ -89,6 +89,14 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
+        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.High)]
+        public async Task GetResponse_HostedWebSearch_Annotations(ReasoningEffort reasoningEffort)
+        {
+            await this.Test_HostedWebSearch_Annotations(ModelRegistry.Anthropic.ClaudeSonnet46, reasoningEffort);
+        }
+
+        [TestMethod]
         [Ignore("Anthropic does not support lose JSON response format")]
         public async Task GetStreamingResponse_ResponseFormat_Json()
         {

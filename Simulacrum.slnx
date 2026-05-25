@@ -17,6 +17,7 @@
     <Project Path="tests/Azure.Tests/Azure.Tests.csproj" Id="5ba5ca42-9098-4e3e-b037-5366fd2f626d" />
     <Project Path="tests/Core.Tests/Core.Tests.csproj" />
     <Project Path="tests/DeepSeek.Tests/DeepSeek.Tests.csproj" />
+    <Project Path="tests/Google.Tests/Google.Tests.csproj" Id="adc3edb1-e113-4d42-ab4c-ad669ec685db" />
     <Project Path="tests/OpenAI.Tests/OpenAI.Tests.csproj" />
   </Folder>
 </Solution>

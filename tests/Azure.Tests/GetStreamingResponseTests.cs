@@ -1,6 +1,8 @@
 ﻿using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+using Simulacrum.AI.Tests;
 
-namespace Simulacrum.AI.Tests
+namespace Azure.Tests
 {
     [TestClass]
     public class GetStreamingResponseTests : GetStreamingResponseTestsBase

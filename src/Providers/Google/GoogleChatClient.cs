@@ -1,5 +1,7 @@
 ﻿using System.Runtime.CompilerServices;
+using System.Text;
 using Google.GenAI;
+using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Type = System.Type;
 
@@ -25,7 +27,9 @@ namespace Simulacrum.AI.Providers
             // TODO: implement
         }
 
-        /// <summary>Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.</summary>
+        /// <summary>
+        /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
+        /// </summary>
         public void Dispose()
         {
             // The client instance is owned by google provider.
@@ -43,8 +47,26 @@ namespace Simulacrum.AI.Providers
         {
             this.ValidateReasoningOptions(options?.Reasoning);
 
-            // TODO: implement
-            return new ChatResponse();
+            // Prepare request
+            (List<Content> contents, GenerateContentConfig config) = GoogleConverter.CreateRequest(this.ModelInfo, messages, options);
+            
+            // Generate response
+            GenerateContentResponse generatedResponse =
+                await this.client.Models.GenerateContentAsync(this.ModelInfo.Id, contents, config, cancellationToken).ConfigureAwait(false);
+
+            // Convert response
+            List<AIContent> aiContents = [];
+            ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents);
+
+            // Return response
+            return new ChatResponse(new ChatMessage(ChatRole.Assistant, aiContents))
+            {
+                ModelId = this.ModelInfo.Id,
+                CreatedAt = generatedResponse.CreateTime ?? DateTimeOffset.UtcNow,
+                ResponseId = generatedResponse.ResponseId,
+                FinishReason = responseDetails.FinishReason,
+                Usage = responseDetails.UsageDetails
+            };
         }
 
         /// <summary>Sends chat messages and streams the response.</summary>
@@ -59,8 +81,55 @@ namespace Simulacrum.AI.Providers
         {
             this.ValidateReasoningOptions(options?.Reasoning);
 
-            // TODO: implement
-            yield return new ChatResponseUpdate();
+            // Prepare request
+            (List<Content> contents, GenerateContentConfig config) = GoogleConverter.CreateRequest(this.ModelInfo, messages, options);
+
+            // Generate response
+            var contentStream = this.client.Models.GenerateContentStreamAsync(
+                this.ModelInfo.Id,
+                contents,
+                config).WithCancellation(cancellationToken).ConfigureAwait(false);
+
+            ChatFinishReason? finishReason = null;
+            string? modelId = null;
+            string? responseId = null;
+            DateTimeOffset? createdAt = null;
+            UsageDetails? usageDetails = null;
+
+            // Process streaming updates
+            await foreach (GenerateContentResponse generatedResponse in contentStream)
+            {
+                if (modelId is null)
+                {
+                    modelId = !string.IsNullOrWhiteSpace(generatedResponse.ModelVersion) ? generatedResponse.ModelVersion : this.ModelInfo.Id;
+                    responseId = generatedResponse.ResponseId;
+                    createdAt = generatedResponse.CreateTime ?? DateTimeOffset.UtcNow;
+                }
+
+                List<AIContent> aiContents = new List<AIContent>();
+                ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents);
+                usageDetails = responseDetails.UsageDetails;
+                finishReason ??= responseDetails.FinishReason;
+
+                if (aiContents.Count > 0)
+                {
+                    yield return new ChatResponseUpdate(ChatRole.Assistant, aiContents)
+                    {
+                        ResponseId = responseId,
+                        ModelId = modelId,
+                        CreatedAt = createdAt
+                    };
+                }
+            }
+
+            // When we have a tool call(s) Gemini would return tool use finish reason, but the last update still has stop reason.
+            yield return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(usageDetails ?? new UsageDetails())])
+            {
+                ResponseId = responseId,
+                ModelId = modelId,
+                CreatedAt = createdAt,
+                FinishReason = finishReason ?? ChatFinishReason.Stop
+            };
         }
 
         /// <summary>Asks the <see cref="T:Microsoft.Extensions.AI.IChatClient" /> for an object of the specified type <paramref name="serviceType" />.</summary>
@@ -94,6 +163,150 @@ namespace Simulacrum.AI.Providers
             }
 
             return null;
+        }
+
+        private ResponseDetails PopulateResponseContents(
+            GenerateContentResponse googleResponse,
+            IList<AIContent> responseContents)
+        {
+            ResponseDetails responseDetails = new ResponseDetails();
+
+            // Populate the response messages. There should only be at most one candidate, but if there are more, ignore all but the first.
+            if (googleResponse.Candidates is { Count: > 0 } &&
+                googleResponse.Candidates[0] is { Content: { } candidateContent } candidate)
+            {
+                // Grab the finish reason if present
+                responseDetails.FinishReason = GoogleConverter.ConvertFinishReason(candidate.FinishReason);
+
+                // Convert all the response content parts to AIContent
+                if (candidateContent.Parts is { } parts)
+                {
+                    foreach (Part part in parts)
+                    {
+                        AIContent? content = null;
+
+                        if (!string.IsNullOrEmpty(part.Text))
+                        {
+                            content = part.Thought is true ?
+                              new TextReasoningContent(part.Text) :
+                              new TextContent(part.Text);
+                        }
+                        else if (part.InlineData is { } inlineData)
+                        {
+                            content = new DataContent(inlineData.Data, inlineData.MimeType ?? "application/octet-stream")
+                            {
+                                Name = inlineData.DisplayName,
+                            };
+                        }
+                        else if (part.FileData is { FileUri: not null } fileData)
+                        {
+                            content = new UriContent(new Uri(fileData.FileUri), fileData.MimeType ?? "application/octet-stream");
+                        }
+                        else if (part.FunctionCall is { Name: not null } functionCall)
+                        {
+                            content = new FunctionCallContent(
+                                functionCall.Id ?? string.Empty,
+                                functionCall.Name,
+                                functionCall.Args!);
+                            responseDetails.FinishReason = ChatFinishReason.ToolCalls;
+                        }
+                        else if (part.FunctionResponse is { } functionResponse)
+                        {
+                            content = new FunctionResultContent(
+                              functionResponse.Id ?? "",
+                              functionResponse.Response?.TryGetValue("output", out object? output) is true
+                                  ? output
+                                  : functionResponse.Response?.TryGetValue("error", out object? error) is true
+                                      ? error
+                                      : null);
+                        }
+                        else if (part.ExecutableCode is { Code: not null } executableCode)
+                        {
+                            content = new CodeInterpreterToolCallContent("wants_call_id_here") // TODO: review the call id requirement
+                            {
+                                Inputs = new List<AIContent>
+                                    {
+                                        new DataContent(Encoding.UTF8.GetBytes(executableCode.Code), executableCode.Language switch
+                                        {
+                                          var lang when lang == Language.Python => "text/x-python", _ => "text/x-source-code",
+                                        })
+                                    }
+                            };
+                        }
+                        else if (part.CodeExecutionResult is { Output: { } codeOutput } codeExecutionResult)
+                        {
+                            content = new CodeInterpreterToolResultContent("wants_call_id_here") // TODO: review the call id requirement
+                            {
+                                Outputs = new List<AIContent>
+                                    {
+                                        codeExecutionResult.Outcome == Outcome.OutcomeOk
+                                            ? new TextContent(codeOutput)
+                                            : new ErrorContent(codeOutput) { ErrorCode = codeExecutionResult.Outcome.ToString() }
+                                    }
+                            };
+                        }
+                        //else
+                        //{
+                        //    content = new AIContent();
+                        //}
+
+                        if (content is not null)
+                        {
+                            content.RawRepresentation = part;
+                            responseContents.Add(content);
+                        }
+
+                        if (part.ThoughtSignature is { } thoughtSignature)
+                        {
+                            responseContents.Add(new TextReasoningContent(null)
+                            {
+                                ProtectedData = Convert.ToBase64String(thoughtSignature),
+                            });
+                        }
+                    }
+                }
+
+                // Add any citation metadata
+                if (candidate.CitationMetadata is { Citations: { Count: > 0 } citations } &&
+                    responseContents.OfType<TextContent>().FirstOrDefault() is { } textContent)
+                {
+                    foreach (Citation citation in citations)
+                    {
+                        textContent.Annotations ??= new List<AIAnnotation>();
+
+                        var annotation = new CitationAnnotation
+                        {
+                            Title = citation.Title,
+                            Url = Uri.TryCreate(citation.Uri, UriKind.Absolute, out Uri? uri) ? uri : null,
+                            AnnotatedRegions = new List<AnnotatedRegion>
+                                {
+                                    new TextSpanAnnotatedRegion
+                                    {
+                                        StartIndex = citation.StartIndex,
+                                        EndIndex = citation.EndIndex,
+                                    }
+                                },
+                        };
+
+                        textContent.Annotations.Add(annotation);
+                    }
+                }
+
+                // Unlike ChatGPT, Gemini includes usage detail in each streaming update.
+                // We will only include the final usage update (update containing finish reason).
+                if (responseDetails.FinishReason is not null && googleResponse.UsageMetadata is not null)
+                {
+                    responseDetails.UsageDetails = GoogleConverter.ConvertUsageDetails(googleResponse.UsageMetadata);
+                }
+            }
+
+            return responseDetails;
+        }
+
+        private record ResponseDetails
+        {
+            public ChatFinishReason? FinishReason { get; set; }
+            public UsageDetails? UsageDetails { get; set; }
         }
     }
 }

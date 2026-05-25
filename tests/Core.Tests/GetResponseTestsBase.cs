@@ -891,7 +891,10 @@ namespace Simulacrum.AI.Tests
 
             if (reasoningEffort == ReasoningEffort.None && modelInfo.Reasoning.CanDisable)
             {
-                Assert.IsTrue(message.Contents.Count(x => x is TextReasoningContent) == 0);
+                // Gemini can still return encrypted reasoning signature without summary text.
+                // We can't rely on absence of reasoning content and instead making sure there's no text.
+                Assert.IsTrue(string.IsNullOrEmpty(message.ReasoningText));
+                //Assert.IsTrue(message.Contents.Count(x => x is TextReasoningContent) == 0);
             }
             else
             {

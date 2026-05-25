@@ -7,7 +7,6 @@
     <Nullable>enable</Nullable>
     <UseVSTest>true</UseVSTest>
     <AssemblyName>Simulacrum.AI.Azure.Tests</AssemblyName>
-    <RootNamespace>Simulacrum.AI.Tests</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>

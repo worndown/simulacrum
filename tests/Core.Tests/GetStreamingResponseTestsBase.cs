@@ -687,11 +687,14 @@ namespace Simulacrum.AI.Tests
 
             if (reasoningEffort == ReasoningEffort.None && modelInfo.Reasoning.CanDisable)
             {
-                Assert.IsTrue(message.Contents.Count(x => x is TextReasoningContent) == 0);
+                Assert.IsTrue(string.IsNullOrEmpty(message.ReasoningText));
             }
             else if (message.Contents.Count(x => x is TextReasoningContent) > 0)
             {
-                Assert.IsFalse(string.IsNullOrEmpty(message.ReasoningText));
+                // We should have text and/or encrypted signature
+                Assert.IsTrue(
+                    !string.IsNullOrEmpty(message.ReasoningText) ||
+                    message.Contents.OfType<TextReasoningContent>().Any(x => !string.IsNullOrEmpty(x.ProtectedData)));
             }
         }
 

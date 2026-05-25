@@ -102,6 +102,10 @@ namespace Simulacrum.AI.Providers
 
                     responseMessage.Contents.Add(fcc);
                 }
+                else if (contentBlock.TryPickServerToolUse(out ServerToolUseBlock? _))
+                {
+                    // In case of hosted web search we have list of search queries and tool name here
+                }
                 else if (contentBlock.TryPickWebSearchToolResult(out WebSearchToolResultBlock? webSearchToolResultBlock))
                 {
                     if (webSearchToolResultBlock.Content.TryPickWebSearchResultBlocks(out IReadOnlyList<WebSearchResultBlock>? results))

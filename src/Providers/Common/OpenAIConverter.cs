@@ -10,7 +10,7 @@ using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 namespace Simulacrum.AI.Providers.Common
 {
     /// <summary>
-    /// Converts between Microsoft.Extensions.AI types and OpenAI SDK types.
+    /// Converts between Microsoft.Extensions.AI types and OpenAI Responses API types.
     /// </summary>
     internal static class OpenAIConverter
     {

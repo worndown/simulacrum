@@ -23,8 +23,6 @@ namespace Simulacrum.AI.Providers
             : base(modelInfo)
         {
             this.client = client;
-            
-            // TODO: implement
         }
 
         /// <summary>
@@ -151,12 +149,6 @@ namespace Simulacrum.AI.Providers
                 return null;
             }
 
-            // TODO:
-            //if (serviceType == typeof(ISummarizer))
-            //{
-            //    return new Summarizer(this);
-            //}
-
             if (serviceType.IsInstanceOfType(this))
             {
                 return this;
@@ -245,10 +237,6 @@ namespace Simulacrum.AI.Providers
                                     }
                             };
                         }
-                        //else
-                        //{
-                        //    content = new AIContent();
-                        //}
 
                         if (content is not null)
                         {

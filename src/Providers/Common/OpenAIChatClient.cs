@@ -272,12 +272,6 @@ namespace Simulacrum.AI.Providers
                 return null;
             }
 
-            // TODO:
-            //if (serviceType == typeof(ISummarizer))
-            //{
-            //    return new Summarizer(this);
-            //}
-
             if (serviceType.IsInstanceOfType(this))
             {
                 return this;

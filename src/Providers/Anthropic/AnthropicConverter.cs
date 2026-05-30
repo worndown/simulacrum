@@ -22,33 +22,6 @@ namespace Simulacrum.AI.Providers
             };
 
         /// <summary>
-        /// Adds message to conversation history.
-        /// </summary>
-        /// <param name="parameters">Completion parameters.</param>
-        /// <param name="message">Message to add.</param>
-        public static void AddMessage(ref MessageCreateParams parameters, MessageParam message)
-        {
-            // MessageCreateParams is immutable, and in order to add message, we need to recreate it.
-            List<MessageParam> messages = parameters.Messages.ToList();
-            messages.Add(message);
-
-            MessageCreateParams clone = new MessageCreateParams
-            {
-                Model = parameters.Model,
-                MaxTokens = parameters.MaxTokens,
-                Messages = messages,
-                Thinking = parameters.Thinking,
-                TopP = parameters.TopP,
-                TopK = parameters.TopK,
-                Temperature = parameters.Temperature,
-                Tools = parameters.Tools,
-                ToolChoice = parameters.ToolChoice,
-            };
-
-            parameters = clone;
-        }
-
-        /// <summary>
         /// Converts chat messages and options to Anthropic API parameters.
         /// </summary>
         /// <param name="messages">The collection of chat messages to convert.</param>
@@ -175,10 +148,7 @@ namespace Simulacrum.AI.Providers
                         };
 
                         tools.Add(new ToolUnion(webSearchTool));
-                        continue;
                     }
-
-                    // TODO: hosted file search
                 }
             }
 
@@ -420,98 +390,6 @@ namespace Simulacrum.AI.Providers
             }
 
             return new ValueTuple<List<MessageParam>, MessageCreateParamsSystem?>(messageList, systemMessage);
-        }
-
-        /// <summary>
-        /// Creates a chat response update with the specified parameters.
-        /// </summary>
-        /// <param name="thinking">Indicates whether this update represents reasoning content.</param>
-        /// <param name="responseId">The message id.</param>
-        /// <param name="modelId">The model id.</param>
-        /// <returns>A <see cref="ChatResponseUpdate"/> configured with the specified parameters.</returns>
-        internal static ChatResponseUpdate ToChatResponseUpdate(bool thinking, string? responseId, string? modelId)
-        {
-            ChatResponseUpdate update = new ChatResponseUpdate
-            {
-                Role = ChatRole.Assistant,
-                CreatedAt = DateTimeOffset.UtcNow,
-                ResponseId = responseId,
-                ModelId = modelId,
-                IsReasoning = thinking
-            };
-            return update;
-        }
-
-        /// <summary>
-        /// Creates a chat response update with the specified parameters.
-        /// </summary>
-        /// <param name="thinking">Indicates whether this update represents reasoning content.</param>
-        /// <param name="text">The text content of the update.</param>
-        /// <param name="responseId">The response id.</param>
-        /// <param name="modelId">The model id.</param>
-        /// <returns>A <see cref="ChatResponseUpdate"/> configured with the specified parameters.</returns>
-        internal static ChatResponseUpdate ToChatResponseUpdate(bool thinking, string text, string? responseId, string? modelId)
-        {
-            AIContent content = thinking ? new TextReasoningContent(text) : new TextContent(text);
-            ChatResponseUpdate update = new ChatResponseUpdate(ChatRole.Assistant, [content])
-            {
-                CreatedAt = DateTimeOffset.UtcNow,
-                ResponseId = responseId,
-                ModelId = modelId,
-                IsReasoning = thinking
-            };
-            return update;
-        }
-
-        /// <summary>
-        /// Creates a chat response update with the specified parameters.
-        /// </summary>
-        /// <param name="textBlock">The text content of the update.</param>
-        /// <param name="responseId">The response id.</param>
-        /// <param name="modelId">The model id.</param>
-        /// <returns>A <see cref="ChatResponseUpdate"/> configured with the specified parameters.</returns>
-        internal static ChatResponseUpdate ToChatResponseUpdate(TextBlock textBlock, string? responseId, string? modelId)
-        {
-            TextContent content = new TextContent(textBlock.Text);
-
-            if (textBlock.Citations is not null && textBlock.Citations.Count > 0)
-            {
-                content.Annotations = new List<AIAnnotation>(textBlock.Citations.Count);
-
-                foreach (TextCitation citation in textBlock.Citations)
-                {
-                    content.Annotations.Add(ToAIAnnotation(citation));
-                }
-            }
-
-            ChatResponseUpdate update = new ChatResponseUpdate(ChatRole.Assistant, [content])
-            {
-                CreatedAt = DateTimeOffset.UtcNow,
-                ResponseId = responseId,
-                ModelId = modelId
-            };
-
-            return update;
-        }
-
-        /// <summary>
-        /// Creates a chat response update with the specified parameters.
-        /// </summary>
-        /// <param name="thinkingBlock">The thinking block.</param>
-        /// <param name="responseId">The response id.</param>
-        /// <param name="modelId">The model id.</param>
-        /// <returns>A <see cref="ChatResponseUpdate"/> configured with the specified parameters.</returns>
-        internal static ChatResponseUpdate ToChatResponseUpdate(ThinkingBlock thinkingBlock, string? responseId, string? modelId)
-        {
-            ChatResponseUpdate update = new ChatResponseUpdate(ChatRole.Assistant, [new TextReasoningContent(thinkingBlock.Thinking)])
-            {
-                CreatedAt = DateTimeOffset.UtcNow,
-                ResponseId = responseId,
-                ModelId = modelId,
-                IsReasoning = true
-            };
-
-            return update;
         }
 
         /// <summary>

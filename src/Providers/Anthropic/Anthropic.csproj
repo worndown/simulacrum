@@ -6,10 +6,11 @@
     <Nullable>enable</Nullable>
     <AssemblyName>Simulacrum.AI.Providers.Anthropic</AssemblyName>
     <RootNamespace>Simulacrum.AI.Providers</RootNamespace>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Anthropic" Version="12.23.0" />
+    <PackageReference Include="Anthropic" />
   </ItemGroup>
 
   <ItemGroup>

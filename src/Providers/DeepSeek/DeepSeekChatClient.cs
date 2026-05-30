@@ -314,7 +314,19 @@ namespace Simulacrum.AI.Providers
         /// <returns>The found object, otherwise null.</returns>
         public object? GetService(Type serviceType, object? serviceKey = null)
         {
-            throw new NotImplementedException();
+            ArgumentNullException.ThrowIfNull(serviceType);
+
+            if (serviceKey is not null)
+            {
+                return null;
+            }
+
+            if (serviceType.IsInstanceOfType(this))
+            {
+                return this;
+            }
+
+            return null;
         }
 
         #region To OpenAI types conversions

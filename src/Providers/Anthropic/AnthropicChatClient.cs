@@ -315,8 +315,6 @@ namespace Simulacrum.AI.Providers
                 return this;
             }
 
-            // TODO: ISummarizer
-
             return null;
         }
 

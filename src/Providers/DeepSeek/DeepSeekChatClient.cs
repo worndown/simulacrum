@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
 using OpenAI.Chat;
+using Simulacrum.AI.Services;
 using Simulacrum.AI.Utilities;
 using ChatFinishReason = Microsoft.Extensions.AI.ChatFinishReason;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
@@ -319,6 +320,11 @@ namespace Simulacrum.AI.Providers
             if (serviceKey is not null)
             {
                 return null;
+            }
+
+            if (serviceType == typeof(ISummarizer))
+            {
+                return new Summarizer(this);
             }
 
             if (serviceType.IsInstanceOfType(this))

@@ -1,5 +1,6 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 
 namespace Simulacrum.AI.Web.Search
 {
@@ -40,7 +41,18 @@ namespace Simulacrum.AI.Web.Search
         /// <param name="searchEngineId">Search engine id.</param>
         /// <param name="apiKey">Search API key.</param>
         public GoogleSearchTool(string searchEngineId, string apiKey)
-            : base(new GoogleSearchFunction(searchEngineId, apiKey, null))
+            : this(searchEngineId, apiKey, loggerFactory: null)
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the GoogleSearchTool class.
+        /// </summary>
+        /// <param name="searchEngineId">Search engine id.</param>
+        /// <param name="apiKey">Search API key.</param>
+        /// <param name="loggerFactory">Logger factory used to create the internal function logger.</param>
+        public GoogleSearchTool(string searchEngineId, string apiKey, ILoggerFactory? loggerFactory)
+            : base(new GoogleSearchFunction(searchEngineId, apiKey, loggerFactory?.CreateLogger<GoogleSearchFunction>()))
         {
         }
 

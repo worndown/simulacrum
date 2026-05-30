@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-05-31
+
 - Added summarization service abstractions (`ISummarizer`, `ITokenizer`, and `SummaryResponse<T>`) and a core `Summarizer` implementation for generating conversation titles from user prompts.
 - Updated OpenAI, Azure OpenAI, Anthropic, Google, and DeepSeek chat clients to expose `ISummarizer` through `IChatClient.GetService(...)`.
 - Added an OpenAI tokenizer implementation backed by `Tiktoken` and wired the dependency into the OpenAI and Azure provider projects.

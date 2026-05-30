@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>Simulacrum.AI.Tools</AssemblyName>
     <RootNamespace>Simulacrum.AI</RootNamespace>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
 </Project>

@@ -1,0 +1,221 @@
+name: Publish Simulacrum.AI
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "NuGet package version to publish"
+        required: true
+        type: string
+
+env:
+  DOTNET_NOLOGO: true
+  NUGET_SOURCE: https://api.nuget.org/v3/index.json
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Resolve package version
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $version = "${{ inputs.version }}"
+          }
+          else {
+            $version = "${{ github.ref_name }}"
+          }
+
+          if ($version.StartsWith("v")) {
+            $version = $version.Substring(1)
+          }
+
+          if ($version -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z]+)*$') {
+            throw "Invalid package version: $version"
+          }
+
+          "package_version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Restore
+        run: dotnet restore Simulacrum.slnx
+
+      - name: Build
+        run: dotnet build Simulacrum.slnx -c Release --no-restore /p:ContinuousIntegrationBuild=true
+
+      - name: Run core tests
+        run: dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build --logger "trx;LogFileName=Core.Tests.trx"
+
+      - name: Pack Simulacrum.AI
+        run: >
+          dotnet pack src/AI/AI.csproj
+          -c Release
+          --no-build
+          -o artifacts/pack
+          /p:PackageVersion=${{ steps.version.outputs.package_version }}
+          /p:ContinuousIntegrationBuild=true
+
+      - name: Validate package contents
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+          $version = "${{ steps.version.outputs.package_version }}"
+          $packagePath = Join-Path $PWD "artifacts\pack\Simulacrum.AI.$version.nupkg"
+
+          if (-not (Test-Path $packagePath)) {
+            throw "Package not found: $packagePath"
+          }
+
+          $requiredEntries = @(
+            "LICENSE",
+            "lib/net10.0/Simulacrum.AI.dll",
+            "lib/net10.0/Simulacrum.AI.Abstractions.dll",
+            "lib/net10.0/Simulacrum.AI.Core.dll",
+            "lib/net10.0/Simulacrum.AI.Tools.dll",
+            "lib/net10.0/Simulacrum.AI.Providers.Anthropic.dll",
+            "lib/net10.0/Simulacrum.AI.Providers.Azure.dll",
+            "lib/net10.0/Simulacrum.AI.Providers.DeepSeek.dll",
+            "lib/net10.0/Simulacrum.AI.Providers.Google.dll",
+            "lib/net10.0/Simulacrum.AI.Providers.OpenAI.dll"
+          )
+
+          $requiredDependencies = @(
+            "Anthropic",
+            "Azure.AI.OpenAI",
+            "DocumentFormat.OpenXml",
+            "Google.GenAI",
+            "JsonSchema.Net",
+            "Microsoft.Extensions.AI.Abstractions",
+            "ModelContextProtocol",
+            "OpenAI",
+            "System.Drawing.Common"
+          )
+
+          $requiredSymbolEntries = @(
+            "lib/net10.0/Simulacrum.AI.pdb",
+            "lib/net10.0/Simulacrum.AI.Abstractions.pdb",
+            "lib/net10.0/Simulacrum.AI.Core.pdb",
+            "lib/net10.0/Simulacrum.AI.Tools.pdb",
+            "lib/net10.0/Simulacrum.AI.Providers.Anthropic.pdb",
+            "lib/net10.0/Simulacrum.AI.Providers.Azure.pdb",
+            "lib/net10.0/Simulacrum.AI.Providers.DeepSeek.pdb",
+            "lib/net10.0/Simulacrum.AI.Providers.Google.pdb",
+            "lib/net10.0/Simulacrum.AI.Providers.OpenAI.pdb"
+          )
+
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($packagePath)
+          try {
+            $entryNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($entry in $zip.Entries) {
+              $null = $entryNames.Add($entry.FullName)
+            }
+
+            foreach ($requiredEntry in $requiredEntries) {
+              if (-not $entryNames.Contains($requiredEntry)) {
+                throw "Missing package entry: $requiredEntry"
+              }
+            }
+
+            $nuspecEntry = $zip.GetEntry("Simulacrum.AI.nuspec")
+            if ($null -eq $nuspecEntry) {
+              throw "Package nuspec is missing."
+            }
+
+            $reader = New-Object System.IO.StreamReader($nuspecEntry.Open())
+            try {
+              [xml]$nuspecXml = $reader.ReadToEnd()
+            }
+            finally {
+              $reader.Dispose()
+            }
+
+            $namespaceManager = New-Object System.Xml.XmlNamespaceManager($nuspecXml.NameTable)
+            $namespaceManager.AddNamespace("n", "http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd")
+
+            $dependencyIds = @(
+              $nuspecXml.SelectNodes("//n:dependency", $namespaceManager) |
+              ForEach-Object { $_.id }
+            )
+
+            $internalDependencies = @($dependencyIds | Where-Object { $_ -like "Simulacrum.AI*" })
+            if ($internalDependencies.Count -gt 0) {
+              throw "Package should not contain internal NuGet dependencies: $($internalDependencies -join ', ')"
+            }
+
+            foreach ($requiredDependency in $requiredDependencies) {
+              if ($requiredDependency -notin $dependencyIds) {
+                throw "Missing NuGet dependency: $requiredDependency"
+              }
+            }
+          }
+          finally {
+            $zip.Dispose()
+          }
+
+          $symbolsPackagePath = Join-Path $PWD "artifacts\pack\Simulacrum.AI.$version.snupkg"
+          if (-not (Test-Path $symbolsPackagePath)) {
+            throw "Symbols package not found: $symbolsPackagePath"
+          }
+
+          $symbolsZip = [System.IO.Compression.ZipFile]::OpenRead($symbolsPackagePath)
+          try {
+            $symbolEntryNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($entry in $symbolsZip.Entries) {
+              $null = $symbolEntryNames.Add($entry.FullName)
+            }
+
+            foreach ($requiredSymbolEntry in $requiredSymbolEntries) {
+              if (-not $symbolEntryNames.Contains($requiredSymbolEntry)) {
+                throw "Missing symbols package entry: $requiredSymbolEntry"
+              }
+            }
+          }
+          finally {
+            $symbolsZip.Dispose()
+          }
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulacrum-ai-packages-${{ steps.version.outputs.package_version }}
+          path: |
+            artifacts/pack/*.nupkg
+            artifacts/pack/*.snupkg
+
+      - name: Publish package
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          Get-ChildItem "artifacts/pack/*.nupkg" |
+            Where-Object { $_.Name -notlike "*.snupkg" } |
+            ForEach-Object {
+              dotnet nuget push $_.FullName --api-key "$env:NUGET_API_KEY" --source "$env:NUGET_SOURCE" --skip-duplicate
+            }
+
+      - name: Publish symbols
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          Get-ChildItem "artifacts/pack/*.snupkg" |
+            ForEach-Object {
+              dotnet nuget push $_.FullName --api-key "$env:NUGET_API_KEY" --source "$env:NUGET_SOURCE" --skip-duplicate
+            }

@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <RootNamespace>Simulacrum.AI.Providers</RootNamespace>
     <AssemblyName>Simulacrum.AI.Providers.Azure</AssemblyName>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
@@ -22,7 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Azure.AI.OpenAI" Version="2.9.0-beta.1" />
+    <PackageReference Include="Azure.AI.OpenAI" />
   </ItemGroup>
 
   <ItemGroup>

@@ -3,6 +3,7 @@ using Anthropic;
 using Anthropic.Models.Messages;
 using Anthropic.Services;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Services;
 using Simulacrum.AI.Utilities;
 using Type = System.Type;
 
@@ -308,6 +309,11 @@ namespace Simulacrum.AI.Providers
             if (serviceKey is not null)
             {
                 return null;
+            }
+
+            if (serviceType == typeof(ISummarizer))
+            {
+                return new Summarizer(this);
             }
 
             if (serviceType.IsInstanceOfType(this))

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 using OpenAI.Responses;
 using Simulacrum.AI.Providers.Common;
+using Simulacrum.AI.Services;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
@@ -270,6 +271,11 @@ namespace Simulacrum.AI.Providers
             if (serviceKey is not null)
             {
                 return null;
+            }
+
+            if (serviceType == typeof(ISummarizer))
+            {
+                return new Summarizer(this);
             }
 
             if (serviceType.IsInstanceOfType(this))

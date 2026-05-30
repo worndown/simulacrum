@@ -3,6 +3,7 @@ using System.Text;
 using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Services;
 using Type = System.Type;
 
 namespace Simulacrum.AI.Providers
@@ -147,6 +148,11 @@ namespace Simulacrum.AI.Providers
             if (serviceKey is not null)
             {
                 return null;
+            }
+
+            if (serviceType == typeof(ISummarizer))
+            {
+                return new Summarizer(this);
             }
 
             if (serviceType.IsInstanceOfType(this))

@@ -158,8 +158,7 @@ namespace Simulacrum.AI.Providers
                         {
                             CreatedAt = createdAt,
                             ModelId = modelId,
-                            ResponseId = responseId,
-                            IsReasoning = true
+                            ResponseId = responseId
                         };
                     }
                 }

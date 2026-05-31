@@ -186,7 +186,6 @@ namespace Simulacrum.AI.Providers
                 System = system,
                 Temperature = temperature,
                 TopP = topP,
-                TopK = topK,
                 Tools = tools,
                 ToolChoice = toolChoice,
                 Thinking = thinkingConfig,
@@ -565,6 +564,8 @@ namespace Simulacrum.AI.Providers
         {
             return modelId switch
             {
+                "claude-opus-4-8" => Model.ClaudeOpus4_8,
+                "claude-opus-4-7" => Model.ClaudeOpus4_7,
                 "claude-opus-4-6" => Model.ClaudeOpus4_6,
                 "claude-sonnet-4-6" => Model.ClaudeSonnet4_6,
                 "claude-haiku-4-5" => Model.ClaudeHaiku4_5,

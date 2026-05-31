@@ -9,39 +9,6 @@ namespace Simulacrum.AI.Tests
     public sealed class ExtensionsTests
     {
         [TestMethod]
-        public void ChatMessageIsReasoning_WhenUnset_ReturnsFalse_AndSetterInitializesAdditionalProperties()
-        {
-            // Arrange
-            ChatMessage message = new(ChatRole.User, "hello");
-
-            // Act
-            bool initialValue = message.IsReasoning;
-            message.IsReasoning = true;
-
-            // Assert
-            Assert.IsFalse(initialValue);
-            Assert.IsNotNull(message.AdditionalProperties);
-            Assert.AreEqual(1, message.AdditionalProperties.Count);
-            Assert.IsTrue(message.IsReasoning);
-        }
-
-        [TestMethod]
-        public void ChatMessageIsReasoning_WhenSetTwice_UpdatesExistingEntry()
-        {
-            // Arrange
-            ChatMessage message = new(ChatRole.User, "hello");
-            message.IsReasoning = true;
-
-            // Act
-            message.IsReasoning = false;
-
-            // Assert
-            Assert.IsNotNull(message.AdditionalProperties);
-            Assert.AreEqual(1, message.AdditionalProperties.Count);
-            Assert.IsFalse(message.IsReasoning);
-        }
-
-        [TestMethod]
         public void ChatClientModelInfo_ReturnsModelInfoOnlyForChatClientBaseDerivedImplementation()
         {
             // Arrange

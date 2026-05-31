@@ -231,11 +231,27 @@ namespace Simulacrum.AI
                 HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
                 reasoning: AnthropicAdaptiveMax);
 
+            public static readonly IModelInfo ClaudeOpus47 = new ModelInfo(Provider.Anthropic, "claude-opus-4-7", "Claude Opus 4.7", 128000, 200000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
+                reasoning: AnthropicAdaptiveMax);
+
+            public static readonly IModelInfo ClaudeOpus48 = new ModelInfo(Provider.Anthropic, "claude-opus-4-8", "Claude Opus 4.8", 128000, 200000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
+                reasoning: AnthropicAdaptiveMax);
+
             public static IReadOnlyList<IModelInfo> AllModels =>
             [
                 ClaudeHaiku45,
                 ClaudeSonnet46,
-                ClaudeOpus46
+                ClaudeOpus46,
+                ClaudeOpus47,
+                ClaudeOpus48
             ];
         }
 

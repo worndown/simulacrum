@@ -8,23 +8,9 @@ namespace Simulacrum.AI
     /// </summary>
     public static class Extensions
     {
-        private const string IsReasoningKey = "is_reasoning";
 
         extension(ChatMessage message)
         {
-            /// <summary>
-            /// Gets or sets a value indicating whether the message contains reasoning content.
-            /// </summary>
-            public bool IsReasoning
-            {
-                get => GetPropertyValue<bool>(message.AdditionalProperties, IsReasoningKey);
-                set
-                {
-                    message.AdditionalProperties ??= new AdditionalPropertiesDictionary();
-                    SetPropertyValue(message.AdditionalProperties, IsReasoningKey, value);
-                }
-            }
-
             /// <summary>
             /// Gets the model reasoning text of this message.
             /// </summary>
@@ -56,22 +42,6 @@ namespace Simulacrum.AI
 
                             return builder.ToStringAndClear();
                     }
-                }
-            }
-        }
-
-        extension(ChatResponseUpdate update)
-        {
-            /// <summary>
-            /// Gets or sets a value indicating whether the update contains reasoning content.
-            /// </summary>
-            public bool IsReasoning
-            {
-                get => GetPropertyValue<bool>(update.AdditionalProperties, IsReasoningKey);
-                set
-                {
-                    update.AdditionalProperties ??= new AdditionalPropertiesDictionary();
-                    SetPropertyValue(update.AdditionalProperties, IsReasoningKey, value);
                 }
             }
         }

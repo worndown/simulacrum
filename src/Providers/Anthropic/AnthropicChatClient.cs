@@ -254,8 +254,7 @@ namespace Simulacrum.AI.Providers
                         {
                             CreatedAt = createdAt,
                             ResponseId = messageId,
-                            ModelId = modelId,
-                            IsReasoning = true
+                            ModelId = modelId
                         };
                     }
                 }
@@ -279,16 +278,18 @@ namespace Simulacrum.AI.Providers
 
                     if (processor.ThinkingBlock is not null || processor.RedactedThinkingBlock is not null)
                     {
-                        string thinking = processor.GetContent();
+                        // Ignore complete thinking block and only use signature, if present
                         string? signature = processor.GetSignature();
-                        TextReasoningContent trc = new TextReasoningContent(thinking) { ProtectedData = signature };
-                        yield return new ChatResponseUpdate(ChatRole.Assistant, [trc])
+                        if (!string.IsNullOrEmpty(signature))
                         {
-                            CreatedAt = createdAt,
-                            ResponseId = messageId,
-                            ModelId = modelId,
-                            IsReasoning = true
-                        };
+                            TextReasoningContent trc = new TextReasoningContent(null) { ProtectedData = signature };
+                            yield return new ChatResponseUpdate(ChatRole.Assistant, [trc])
+                            {
+                                CreatedAt = createdAt,
+                                ResponseId = messageId,
+                                ModelId = modelId
+                            };
+                        }
                     }
                 }
             }

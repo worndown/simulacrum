@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-06-01
+
+- Updated reasoning handling for Anthropic models.
+- Added support for Anthropic Opus 4.7 and Opus 4.8.
+
 ## [1.1.0] - 2026-05-31
 
 - Added summarization service abstractions (`ISummarizer`, `ITokenizer`, and `SummaryResponse<T>`) and a core `Summarizer` implementation for generating conversation titles from user prompts.

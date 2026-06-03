@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-06-03
+
+- Added chat client metadata for provider clients.
+
 ## [1.1.1] - 2026-06-01
 
 - Updated reasoning handling for Anthropic models.

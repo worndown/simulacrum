@@ -321,6 +321,13 @@ namespace Simulacrum.AI.Providers
                 return null;
             }
 
+            if (serviceType == typeof(ChatClientMetadata))
+            {
+                return new ChatClientMetadata(
+                    this.ModelInfo.Provider.ToString(),
+                    defaultModelId: this.ModelInfo.Id);
+            }
+
             if (serviceType == typeof(ISummarizer))
             {
                 return new Summarizer(this);

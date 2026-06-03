@@ -1,5 +1,17 @@
 # Simulacrum.AI
 
+[![NuGet](https://img.shields.io/nuget/v/Simulacrum.AI?logo=nuget&label=NuGet)](https://www.nuget.org/packages/Simulacrum.AI/)
+[![License](https://img.shields.io/badge/license-GNU%20GPLv3-brightgreen)](LICENSE)
+[![.NET 10](https://img.shields.io/badge/.NET-net10.0-512BD4)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+[![Windows](https://img.shields.io/badge/Windows-supported-0078D6?logo=windows&logoColor=white)](#platform-support)
+[![Linux](https://img.shields.io/badge/Linux-supported-FCC624?logo=linux&logoColor=black)](#platform-support)
+[![macOS](https://img.shields.io/badge/macOS-supported-000000?logo=apple&logoColor=white)](#platform-support)
+[![OpenAI](https://img.shields.io/badge/OpenAI-supported-412991?logo=openai&logoColor=white)](#supported-providers)
+[![Azure OpenAI](https://img.shields.io/badge/Azure%20OpenAI-supported-0078D4?logo=microsoftazure&logoColor=white)](#supported-providers)
+[![Anthropic](https://img.shields.io/badge/Anthropic-supported-191919?logo=anthropic&logoColor=white)](#supported-providers)
+[![Gemini](https://img.shields.io/badge/Gemini-supported-4285F4?logo=google&logoColor=white)](#supported-providers)
+[![DeepSeek](https://img.shields.io/badge/DeepSeek-supported-4D6BFE)](#supported-providers)
+
 Simulacrum.AI is a `net10.0` library that presents a single chat-oriented surface across multiple AI providers while staying aligned with `Microsoft.Extensions.AI`.
 
 The repository contains:
@@ -37,6 +49,12 @@ If you are working from source:
 dotnet restore Simulacrum.slnx
 dotnet build Simulacrum.slnx -c Release
 ```
+
+## Platform Support
+
+Simulacrum.AI targets `net10.0` and is intended to run on Windows, Linux, and macOS.
+
+Most features are cross-platform. The only current platform-specific path is image conversion for non-`JPEG`/`PNG`/`WebP` inputs, which uses `System.Drawing` and is Windows-only. On Linux and macOS, keep local and URL-fetched image inputs in `JPEG`, `PNG`, or `WebP` format.
 
 ## Supported Providers
 

@@ -149,6 +149,37 @@ namespace Simulacrum.AI.Chat
         }
 
         /// <summary>
+        /// Awaits any in-flight auto-naming tasks. Intended for tests.
+        /// </summary>
+        public async Task DrainNamingTasksAsync()
+        {
+            Task[] snapshot;
+            lock (this.namingLock)
+            {
+                snapshot = this.namingTasks.ToArray();
+            }
+
+            if (snapshot.Length > 0)
+            {
+                await Task.WhenAll(snapshot).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>
+        /// Signals shutdown so in-flight auto-naming tasks observe cancellation, and disposes the
+        /// shutdown token source.
+        /// </summary>
+        public void Dispose()
+        {
+            if (!this.shutdownCts.IsCancellationRequested)
+            {
+                this.shutdownCts.Cancel();
+            }
+
+            this.shutdownCts.Dispose();
+        }
+
+        /// <summary>
         /// Rehydrates a <see cref="Conversation"/> domain object from loaded data and the caller's client.
         /// </summary>
         private Conversation ToConversation(ConversationData data, IChatClient client)
@@ -387,37 +418,6 @@ namespace Simulacrum.AI.Chat
                     message.MessageId = Guid.NewGuid().ToString();
                 }
             }
-        }
-
-        /// <summary>
-        /// Awaits any in-flight auto-naming tasks. Intended for tests.
-        /// </summary>
-        internal async Task DrainNamingTasksAsync()
-        {
-            Task[] snapshot;
-            lock (this.namingLock)
-            {
-                snapshot = this.namingTasks.ToArray();
-            }
-
-            if (snapshot.Length > 0)
-            {
-                await Task.WhenAll(snapshot).ConfigureAwait(false);
-            }
-        }
-
-        /// <summary>
-        /// Signals shutdown so in-flight auto-naming tasks observe cancellation, and disposes the
-        /// shutdown token source.
-        /// </summary>
-        public void Dispose()
-        {
-            if (!this.shutdownCts.IsCancellationRequested)
-            {
-                this.shutdownCts.Cancel();
-            }
-
-            this.shutdownCts.Dispose();
         }
     }
 }

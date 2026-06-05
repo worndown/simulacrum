@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-06-05
+
+- Added conversation APIs and services, including `Conversation`/`IConversationService`, persistence and querying abstractions, optimistic-concurrency helpers, usage tracking, automatic conversation naming, and dependency injection registration for conversation workflows.
+- Added chat context processing and telemetry support, including reasoning-stripping context builders plus activity and metric instrumentation for turns, model calls, tool calls, and store operations.
+- Added `AI.Tests` coverage for conversation flows, streaming and manual tool modes, rollback behavior, context processing, and conversation store helper methods.
+- Updated Anthropic request conversion to stop sending `temperature` and `top_p`, and bumped Google GenAI, Model Context Protocol, and supporting `Microsoft.Extensions.*` dependencies.
+
 ## [1.1.2] - 2026-06-03
 
 - Added chat client metadata for provider clients.

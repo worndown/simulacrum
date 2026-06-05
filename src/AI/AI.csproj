@@ -35,6 +35,8 @@
     <PackageReference Include="Google.GenAI" />
     <PackageReference Include="JsonSchema.Net" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="OpenAI" />
     <PackageReference Include="System.Drawing.Common" />

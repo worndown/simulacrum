@@ -184,8 +184,6 @@ namespace Simulacrum.AI.Providers
                 Model = model,
                 MaxTokens = maxTokens,
                 System = system,
-                Temperature = temperature,
-                TopP = topP,
                 Tools = tools,
                 ToolChoice = toolChoice,
                 Thinking = thinkingConfig,

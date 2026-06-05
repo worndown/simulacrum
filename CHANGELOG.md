@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-06-05
+
+- Fixed an unresolvable type/namespace collision that prevented the `Simulacrum.AI` package from being referenced by other projects, where a static `Extensions` type in the `Simulacrum.AI` namespace clashed with the `Simulacrum.AI.Extensions` namespace once both bundled assemblies were referenced. Moved the conversation registration extension to the conventional `Microsoft.Extensions.DependencyInjection` namespace as `ConversationServiceCollectionExtensions`, and split the former `Extensions` helper into `ChatMessageExtensions`, `ChatClientExtensions`, and `DataContentExtensions`. Existing call sites (`message.ReasoningText`, `client.ModelInfo`, `services.AddConversations()`) are unaffected; consumers that imported `Simulacrum.AI.Extensions` should drop that using, as the registration extension now resolves through `using Microsoft.Extensions.DependencyInjection;`.
+- Added `AI.Tests` coverage for `ConversationService` automatic naming, backed by a new in-memory conversation store test double, and promoted `ConversationService.DrainNamingTasksAsync` to public so in-flight auto-naming can be awaited deterministically.
+- Documented the conversation APIs in the README - service registration, running and streaming turns, listing and full-text search, the optimistic-concurrency mutation helpers, usage tracking, and automatic titling.
+
 ## [1.2.0] - 2026-06-05
 
 - Added conversation APIs and services, including `Conversation`/`IConversationService`, persistence and querying abstractions, optimistic-concurrency helpers, usage tracking, automatic conversation naming, and dependency injection registration for conversation workflows.

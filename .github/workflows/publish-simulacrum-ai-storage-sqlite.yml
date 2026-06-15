@@ -1,0 +1,201 @@
+name: Publish Simulacrum.AI.Storage.Sqlite
+
+on:
+  push:
+    tags:
+      - "storage-sqlite-v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "NuGet package version to publish (e.g. 1.0.0)"
+        required: true
+        type: string
+      simulacrum_ai_version:
+        description: "Simulacrum.AI dependency version to target (blank = use the csproj default)"
+        required: false
+        type: string
+
+env:
+  DOTNET_NOLOGO: true
+  NUGET_SOURCE: https://api.nuget.org/v3/index.json
+  PROJECT: src/Storage/Sqlite/Sqlite.csproj
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore Simulacrum.slnx
+
+      - name: Resolve versions
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $version = "${{ inputs.version }}"
+          }
+          else {
+            $version = "${{ github.ref_name }}"
+            $prefix = "storage-sqlite-v"
+            if ($version.StartsWith($prefix)) {
+              $version = $version.Substring($prefix.Length)
+            }
+          }
+
+          if ($version -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z]+)*$') {
+            throw "Invalid package version: $version"
+          }
+
+          # Simulacrum.AI dependency version: explicit input, else the csproj default (single source of truth).
+          $aiVersion = "${{ inputs.simulacrum_ai_version }}"
+          if ([string]::IsNullOrWhiteSpace($aiVersion)) {
+            $aiVersion = (dotnet msbuild $env:PROJECT --getProperty:SimulacrumAiVersion).Trim()
+          }
+
+          if ($aiVersion -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z]+)*$') {
+            throw "Invalid Simulacrum.AI dependency version: $aiVersion"
+          }
+
+          "package_version=$version" >> $env:GITHUB_OUTPUT
+          "ai_version=$aiVersion" >> $env:GITHUB_OUTPUT
+          Write-Host "Package version: $version; Simulacrum.AI dependency: $aiVersion"
+
+      - name: Build
+        run: dotnet build Simulacrum.slnx -c Release --no-restore /p:ContinuousIntegrationBuild=true
+
+      - name: Run storage tests
+        run: dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj -c Release --no-build --logger "trx;LogFileName=Storage.Sqlite.Tests.trx"
+
+      - name: Pack
+        run: >
+          dotnet pack $env:PROJECT
+          -c Release
+          --no-build
+          -o artifacts/pack
+          /p:StoragePackageVersion=${{ steps.version.outputs.package_version }}
+          /p:SimulacrumAiVersion=${{ steps.version.outputs.ai_version }}
+          /p:ContinuousIntegrationBuild=true
+
+      - name: Validate package contents
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+          $version = "${{ steps.version.outputs.package_version }}"
+          $aiVersion = "${{ steps.version.outputs.ai_version }}"
+          $packagePath = Join-Path $PWD "artifacts\pack\Simulacrum.AI.Storage.Sqlite.$version.nupkg"
+
+          if (-not (Test-Path $packagePath)) {
+            throw "Package not found: $packagePath"
+          }
+
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($packagePath)
+          try {
+            $entries = @($zip.Entries | ForEach-Object { $_.FullName })
+
+            if ($entries -notcontains "lib/net10.0/Simulacrum.AI.Storage.Sqlite.dll") {
+              throw "Missing package entry: lib/net10.0/Simulacrum.AI.Storage.Sqlite.dll"
+            }
+            if ($entries -notcontains "LICENSE") {
+              throw "Missing LICENSE in package."
+            }
+
+            # Only this package's own assembly belongs in lib (no bundled Simulacrum.AI.* assemblies).
+            $strayDlls = @($entries | Where-Object {
+              $_ -like "lib/*.dll" -and $_ -ne "lib/net10.0/Simulacrum.AI.Storage.Sqlite.dll"
+            })
+            if ($strayDlls.Count -gt 0) {
+              throw "Unexpected bundled assemblies in lib: $($strayDlls -join ', ')"
+            }
+
+            $nuspecEntry = $zip.GetEntry("Simulacrum.AI.Storage.Sqlite.nuspec")
+            if ($null -eq $nuspecEntry) { throw "Package nuspec is missing." }
+            $reader = New-Object System.IO.StreamReader($nuspecEntry.Open())
+            try { [xml]$nuspecXml = $reader.ReadToEnd() } finally { $reader.Dispose() }
+
+            $nsm = New-Object System.Xml.XmlNamespaceManager($nuspecXml.NameTable)
+            $nsm.AddNamespace("n", "http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd")
+            $deps = @($nuspecXml.SelectNodes("//n:dependency", $nsm))
+            $depMap = @{}
+            foreach ($d in $deps) { $depMap[$d.id] = $d.version }
+
+            # Simulacrum.AI must be a single, version-pinned dependency; its sub-assemblies must not leak.
+            if (-not $depMap.ContainsKey("Simulacrum.AI")) {
+              throw "Missing required dependency: Simulacrum.AI"
+            }
+            if ($depMap["Simulacrum.AI"] -notlike "$aiVersion*") {
+              throw "Simulacrum.AI dependency is '$($depMap["Simulacrum.AI"])', expected '$aiVersion'."
+            }
+            if (-not $depMap.ContainsKey("Microsoft.EntityFrameworkCore.Sqlite")) {
+              throw "Missing required dependency: Microsoft.EntityFrameworkCore.Sqlite"
+            }
+
+            $leaked = @($depMap.Keys | Where-Object { $_ -like "Simulacrum.AI.*" })
+            if ($leaked.Count -gt 0) {
+              throw "Internal Simulacrum.AI.* assemblies must not be dependencies: $($leaked -join ', ')"
+            }
+            if ($depMap.ContainsKey("Microsoft.EntityFrameworkCore.Design")) {
+              throw "Design-time package leaked into dependencies: Microsoft.EntityFrameworkCore.Design"
+            }
+          }
+          finally {
+            $zip.Dispose()
+          }
+
+          $symbolsPath = Join-Path $PWD "artifacts\pack\Simulacrum.AI.Storage.Sqlite.$version.snupkg"
+          if (-not (Test-Path $symbolsPath)) {
+            throw "Symbols package not found: $symbolsPath"
+          }
+
+          $symbolsZip = [System.IO.Compression.ZipFile]::OpenRead($symbolsPath)
+          try {
+            $symEntries = @($symbolsZip.Entries | ForEach-Object { $_.FullName })
+            if ($symEntries -notcontains "lib/net10.0/Simulacrum.AI.Storage.Sqlite.pdb") {
+              throw "Missing symbols entry: lib/net10.0/Simulacrum.AI.Storage.Sqlite.pdb"
+            }
+          }
+          finally {
+            $symbolsZip.Dispose()
+          }
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulacrum-ai-storage-sqlite-packages-${{ steps.version.outputs.package_version }}
+          path: |
+            artifacts/pack/*.nupkg
+            artifacts/pack/*.snupkg
+
+      - name: Publish package
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          Get-ChildItem "artifacts/pack/*.nupkg" |
+            Where-Object { $_.Name -notlike "*.snupkg" } |
+            ForEach-Object {
+              dotnet nuget push $_.FullName --api-key "$env:NUGET_API_KEY" --source "$env:NUGET_SOURCE" --skip-duplicate
+            }
+
+      - name: Publish symbols
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          Get-ChildItem "artifacts/pack/*.snupkg" |
+            ForEach-Object {
+              dotnet nuget push $_.FullName --api-key "$env:NUGET_API_KEY" --source "$env:NUGET_SOURCE" --skip-duplicate
+            }

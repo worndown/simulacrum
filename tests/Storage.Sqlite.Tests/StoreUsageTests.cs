@@ -1,0 +1,118 @@
+using Simulacrum.AI.Chat;
+using Simulacrum.AI.Chat.Querying;
+
+namespace Simulacrum.AI.Storage.Sqlite.Tests;
+
+[TestClass]
+public sealed class StoreUsageTests : SqliteStoreTestBase
+{
+    private UsageRecord NewUsage(
+        Guid conversationId,
+        Guid? turnId = null,
+        string provider = "OpenAI",
+        string modelId = "gpt-x",
+        int input = 10,
+        int output = 20)
+        => new()
+        {
+            ConversationId = conversationId,
+            TurnId = turnId ?? Guid.NewGuid(),
+            Provider = provider,
+            ModelId = modelId,
+            ModelName = modelId,
+            Timestamp = this.Time.GetUtcNow(),
+            InputTokens = input,
+            OutputTokens = output,
+        };
+
+    [TestMethod]
+    public async Task RecordUsageAsync_AssignsIdAndTimestampWhenUnset()
+    {
+        SqliteConversationStore store = await this.CreateStoreAsync();
+        UsageRecord usage = new()
+        {
+            ConversationId = Guid.NewGuid(),
+            TurnId = Guid.NewGuid(),
+            Provider = "Anthropic",
+            ModelId = "claude",
+            ModelName = "claude",
+            InputTokens = 5,
+        };
+
+        await store.RecordUsageAsync(usage);
+
+        IReadOnlyList<UsageRecord> stored = await store.GetUsageAsync(new UsageQuery { ConversationId = usage.ConversationId });
+        Assert.AreEqual(1, stored.Count);
+        Assert.AreNotEqual(Guid.Empty, stored[0].Id);
+        Assert.AreNotEqual(default, stored[0].Timestamp);
+        Assert.AreEqual(5, stored[0].InputTokens);
+    }
+
+    [TestMethod]
+    public async Task GetUsageAsync_FiltersByCriteria()
+    {
+        SqliteConversationStore store = await this.CreateStoreAsync();
+        Guid conversationA = Guid.NewGuid();
+        Guid conversationB = Guid.NewGuid();
+        Guid turn = Guid.NewGuid();
+
+        await store.RecordUsageAsync(this.NewUsage(conversationA, turn, provider: "OpenAI", modelId: "gpt-x"));
+        await store.RecordUsageAsync(this.NewUsage(conversationA, Guid.NewGuid(), provider: "Anthropic", modelId: "claude"));
+        await store.RecordUsageAsync(this.NewUsage(conversationB, Guid.NewGuid(), provider: "OpenAI", modelId: "gpt-x"));
+
+        Assert.AreEqual(2, (await store.GetUsageAsync(new UsageQuery { ConversationId = conversationA })).Count);
+        Assert.AreEqual(2, (await store.GetUsageAsync(new UsageQuery { Provider = "OpenAI" })).Count);
+        Assert.AreEqual(1, (await store.GetUsageAsync(new UsageQuery { ModelId = "claude" })).Count);
+        Assert.AreEqual(1, (await store.GetUsageAsync(new UsageQuery { TurnId = turn })).Count);
+        Assert.AreEqual(3, (await store.GetUsageAsync(new UsageQuery())).Count);
+    }
+
+    [TestMethod]
+    public async Task GetUsageAsync_FiltersByTimeRange()
+    {
+        SqliteConversationStore store = await this.CreateStoreAsync();
+        Guid conversation = Guid.NewGuid();
+
+        DateTimeOffset early = this.Time.GetUtcNow();
+        await store.RecordUsageAsync(this.NewUsage(conversation) with { Timestamp = early });
+
+        this.Time.Advance(TimeSpan.FromHours(2));
+        DateTimeOffset late = this.Time.GetUtcNow();
+        await store.RecordUsageAsync(this.NewUsage(conversation) with { Timestamp = late });
+
+        IReadOnlyList<UsageRecord> recent = await store.GetUsageAsync(new UsageQuery { From = early.AddHours(1) });
+        Assert.AreEqual(1, recent.Count);
+        Assert.AreEqual(late, recent[0].Timestamp);
+    }
+
+    [TestMethod]
+    public async Task DeleteAsync_LeavesUsageRecords()
+    {
+        SqliteConversationStore store = await this.CreateStoreAsync();
+        Conversation conversation = this.NewConversation(messages: [Build.User("hi")]);
+        await store.CreateAsync(conversation);
+        await store.RecordUsageAsync(this.NewUsage(conversation.Id));
+
+        ConversationMetadata meta = (await store.GetConversationMetadataAsync(conversation.Id))!;
+        await store.DeleteAsync(conversation.Id, meta.UpdatedAt);
+
+        Assert.IsNull(await store.GetConversationAsync(conversation.Id));
+        IReadOnlyList<UsageRecord> usage = await store.GetUsageAsync(new UsageQuery { ConversationId = conversation.Id });
+        Assert.AreEqual(1, usage.Count);
+    }
+
+    [TestMethod]
+    public async Task DeleteMultipleAsync_RemovesAllRequested()
+    {
+        SqliteConversationStore store = await this.CreateStoreAsync();
+        Conversation a = this.NewConversation(name: "a");
+        Conversation b = this.NewConversation(name: "b");
+        await store.CreateAsync(a);
+        await store.CreateAsync(b);
+
+        await store.DeleteMultipleAsync([a.Id, b.Id]);
+
+        Assert.IsNull(await store.GetConversationAsync(a.Id));
+        Assert.IsNull(await store.GetConversationAsync(b.Id));
+    }
+}

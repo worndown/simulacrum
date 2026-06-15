@@ -15,6 +15,12 @@
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <!--
+      Lets a dependent package (e.g. Simulacrum.AI.Storage.Sqlite) pin the dependency version it emits
+      for Simulacrum.AI, independently of its own version. Inert during this package's own publish, which
+      sets PackageVersion (PackageVersion overrides Version) and leaves SimulacrumAiVersion unset.
+    -->
+    <Version Condition="'$(SimulacrumAiVersion)' != ''">$(SimulacrumAiVersion)</Version>
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeBundledProjectOutputs</TargetsForTfmSpecificBuildOutput>
     <TargetsForTfmSpecificDebugSymbolsInPackage>$(TargetsForTfmSpecificDebugSymbolsInPackage);IncludeBundledProjectSymbols</TargetsForTfmSpecificDebugSymbolsInPackage>
   </PropertyGroup>

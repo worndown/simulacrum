@@ -12,6 +12,9 @@
     <Project Path="src/Providers/Google/Google.csproj" />
     <Project Path="src/Providers/OpenAI/OpenAI.csproj" />
   </Folder>
+  <Folder Name="/src/Storage/">
+    <Project Path="src/Storage/Sqlite/Sqlite.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AI.Tests/AI.Tests.csproj" Id="552ae027-5f25-43cc-ab0e-46d001f64886" />
     <Project Path="tests/Anthropic.Tests/Anthropic.Tests.csproj" />
@@ -20,5 +23,6 @@
     <Project Path="tests/DeepSeek.Tests/DeepSeek.Tests.csproj" />
     <Project Path="tests/Google.Tests/Google.Tests.csproj" Id="adc3edb1-e113-4d42-ab4c-ad669ec685db" />
     <Project Path="tests/OpenAI.Tests/OpenAI.Tests.csproj" />
+    <Project Path="tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj" />
   </Folder>
 </Solution>

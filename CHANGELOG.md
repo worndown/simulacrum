@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-06-16
+
+- Added a new optional `Simulacrum.AI.Storage.Sqlite` package and `src/Storage/Sqlite` assembly, providing a SQLite + EF Core 10 implementation of `IConversationStore`, `AddSqliteConversations(...)` DI registration, EF migrations, a separate publish workflow, and offline `Storage.Sqlite.Tests` coverage for CRUD, concurrency, search, usage tracking, and end-to-end conversation flows.
+- Exposed Anthropic `Claude Fable 5` and `Claude Mythos 5` in `ModelRegistry`, and updated Anthropic model conversion so those model ids round-trip through the provider layer.
+- Reworked the documentation: shortened `README.md`, added focused docs under `docs/` for packages/setup, conversations, and SQLite storage, and converted the former storage plan into user-facing reference documentation.
+
 ## [1.3.0] - 2026-06-05
 
 - Fixed an unresolvable type/namespace collision that prevented the `Simulacrum.AI` package from being referenced by other projects, where a static `Extensions` type in the `Simulacrum.AI` namespace clashed with the `Simulacrum.AI.Extensions` namespace once both bundled assemblies were referenced. Moved the conversation registration extension to the conventional `Microsoft.Extensions.DependencyInjection` namespace as `ConversationServiceCollectionExtensions`, and split the former `Extensions` helper into `ChatMessageExtensions`, `ChatClientExtensions`, and `DataContentExtensions`. Existing call sites (`message.ReasoningText`, `client.ModelInfo`, `services.AddConversations()`) are unaffected; consumers that imported `Simulacrum.AI.Extensions` should drop that using, as the registration extension now resolves through `using Microsoft.Extensions.DependencyInjection;`.

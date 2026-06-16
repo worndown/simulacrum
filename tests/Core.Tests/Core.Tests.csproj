@@ -54,4 +54,22 @@
     <ProjectReference Include="..\..\src\Core\Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Update="Microsoft.NET.Test.Sdk">
+      <VersionOverride>18.6.0</VersionOverride>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Update="MSTest.TestAdapter">
+      <VersionOverride>4.2.3</VersionOverride>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Update="MSTest.TestFramework">
+      <VersionOverride>4.2.3</VersionOverride>
+    </PackageReference>
+  </ItemGroup>
+
 </Project>

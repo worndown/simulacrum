@@ -153,13 +153,21 @@ namespace Simulacrum.AI
                 HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration,
                 reasoning: OpenAIEffortNoneToMax);
 
+            public static readonly IModelInfo Gpt55 = new ModelInfo(Provider.OpenAI, "gpt-5.5", "GPT-5.5", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration,
+                reasoning: OpenAIEffortNoneToMax);
+
             public static IReadOnlyList<IModelInfo> AllModels =>
             [
                 Gpt53Chat,
                 Gpt54,
                 Gpt54Pro,
                 Gpt54Mini,
-                Gpt54Nano
+                Gpt54Nano,
+                Gpt55
             ];
         }
 

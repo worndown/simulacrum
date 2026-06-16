@@ -39,7 +39,7 @@
       library as a startup project, which leaks a runtimeconfig.json into the published library package.
       Keep it off here for a clean package. To (re)generate a migration, first build with the flag enabled
       (dotnet build with /p:GenerateRuntimeConfigurationFiles=true) and then run 'dotnet ef migrations add'
-      with the no-build option so the tooling reuses that runtimeconfig. See docs/storage-sqlite-plan.md.
+      with the no-build option so the tooling reuses that runtimeconfig. See docs/storage-sqlite.md.
     -->
     <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
   </PropertyGroup>

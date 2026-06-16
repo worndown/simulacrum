@@ -562,6 +562,8 @@ namespace Simulacrum.AI.Providers
         {
             return modelId switch
             {
+                "claude-fable-5" => Model.ClaudeFable5,
+                "claude-mythos-5" => Model.ClaudeMythos5,
                 "claude-opus-4-8" => Model.ClaudeOpus4_8,
                 "claude-opus-4-7" => Model.ClaudeOpus4_7,
                 "claude-opus-4-6" => Model.ClaudeOpus4_6,

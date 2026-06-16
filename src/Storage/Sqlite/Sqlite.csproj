@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PackageId>Simulacrum.AI.Storage.Sqlite</PackageId>
+    <AssemblyName>Simulacrum.AI.Storage.Sqlite</AssemblyName>
+    <RootNamespace>Simulacrum.AI.Storage.Sqlite</RootNamespace>
+    <Authors>worndown</Authors>
+    <Description>SQLite + Entity Framework Core persistence for Simulacrum.AI conversations. Implements IConversationStore and wires up the conversation service via AddSqliteConversations.</Description>
+    <RepositoryUrl>https://github.com/worndown/simulacrum</RepositoryUrl>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+
+    <!--
+      This package versions independently of Simulacrum.AI. Its own version is supplied at pack time via
+      the custom 'StoragePackageVersion' property (the reserved Version/PackageVersion are deliberately
+      NOT used globally, so they cannot leak into the referenced AI project and force lockstep versions).
+    -->
+    <Version Condition="'$(StoragePackageVersion)' != ''">$(StoragePackageVersion)</Version>
+
+    <!--
+      The published Simulacrum.AI version this package depends on (the floating minimum emitted in the
+      nuspec). Single source of truth; bump deliberately when adopting a newer core. As a GLOBAL MSBuild
+      property it propagates into the referenced AI project's evaluation at pack time, where AI.csproj's
+      conditional Version picks it up — that is what sets the emitted dependency version. The publish
+      workflow reads this default (msbuild getProperty:SimulacrumAiVersion) and passes it back as
+      /p:SimulacrumAiVersion. A local 'dotnet pack' without that global flag falls back to AI's own default
+      version, so always pack via the workflow (or pass /p:SimulacrumAiVersion=x.y.z).
+    -->
+    <SimulacrumAiVersion Condition="'$(SimulacrumAiVersion)' == ''">1.3.0</SimulacrumAiVersion>
+
+    <!--
+      The EF Core Design package turns GenerateRuntimeConfigurationFiles on so 'dotnet ef' can run this
+      library as a startup project, which leaks a runtimeconfig.json into the published library package.
+      Keep it off here for a clean package. To (re)generate a migration, first build with the flag enabled
+      (dotnet build with /p:GenerateRuntimeConfigurationFiles=true) and then run 'dotnet ef migrations add'
+      with the no-build option so the tooling reuses that runtimeconfig. See docs/storage-sqlite.md.
+    -->
+    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Builds against AI source in-repo; on pack this emits a 'Simulacrum.AI' NuGet dependency (not a
+         bundled DLL). Its version comes from the global SimulacrumAiVersion property (see above). -->
+    <ProjectReference Include="..\..\AI\AI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <!-- Design provides the design-time factory + migration tooling. PrivateAssets=all keeps it out of
+         the published package's dependencies; compile access is needed for IDesignTimeDbContextFactory. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+</Project>

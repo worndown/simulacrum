@@ -245,13 +245,29 @@ namespace Simulacrum.AI
                 HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
                 reasoning: AnthropicAdaptiveMax);
 
+            public static readonly IModelInfo ClaudeFable5 = new ModelInfo(Provider.Anthropic, "claude-fable-5", "Claude Fable 5", 128000, 1000000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
+                reasoning: AnthropicAdaptiveMax);
+
+            public static readonly IModelInfo ClaudeMythos5 = new ModelInfo(Provider.Anthropic, "claude-mythos-5", "Claude Mythos 5", 128000, 1000000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
+                reasoning: AnthropicAdaptiveMax);
+
             public static IReadOnlyList<IModelInfo> AllModels =>
             [
                 ClaudeHaiku45,
                 ClaudeSonnet46,
                 ClaudeOpus46,
                 ClaudeOpus47,
-                ClaudeOpus48
+                ClaudeOpus48,
+                ClaudeFable5,
+                ClaudeMythos5
             ];
         }
 

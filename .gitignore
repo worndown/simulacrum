@@ -9,7 +9,12 @@
 *.user
 *.userosscache
 *.sln.docstates
+
+# Local integration-test secrets (API keys / endpoint URLs) loaded by
+# tests/Core.Tests/TestEnvironment.cs. The committed .env.example template
+# documents the required variables and is intentionally kept tracked.
 *.env
+!.env.example
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs

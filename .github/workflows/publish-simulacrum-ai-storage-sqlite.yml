@@ -132,12 +132,12 @@ jobs:
             $depMap = @{}
             foreach ($d in $deps) { $depMap[$d.id] = $d.version }
 
-            # Simulacrum.AI must be a single, version-pinned dependency; its sub-assemblies must not leak.
+            # Simulacrum.AI must be a single lower-bound dependency; its sub-assemblies must not leak.
             if (-not $depMap.ContainsKey("Simulacrum.AI")) {
               throw "Missing required dependency: Simulacrum.AI"
             }
             if ($depMap["Simulacrum.AI"] -notlike "$aiVersion*") {
-              throw "Simulacrum.AI dependency is '$($depMap["Simulacrum.AI"])', expected '$aiVersion'."
+              throw "Simulacrum.AI dependency is '$($depMap["Simulacrum.AI"])', expected a lower bound starting at '$aiVersion'."
             }
             if (-not $depMap.ContainsKey("Microsoft.EntityFrameworkCore.Sqlite")) {
               throw "Missing required dependency: Microsoft.EntityFrameworkCore.Sqlite"

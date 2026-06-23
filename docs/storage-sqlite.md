@@ -78,6 +78,11 @@ This is what makes background auto-titling and user-driven mutations safe to run
 - `SimulacrumAiVersion` controls the minimum emitted dependency on `Simulacrum.AI`
 
 That lets the storage package rev independently while still expressing which core package version it requires.
+In the generated nuspec, a dependency version like `1.3.1` is already a NuGet lower bound, effectively
+`[1.3.1,)`, not an exact pin. Consumers therefore do not need a new `Simulacrum.AI.Storage.Sqlite` release
+just to permit newer `Simulacrum.AI` versions. The practical caveat is restore behavior: with
+`PackageReference`, NuGet typically resolves the lowest applicable version unless the consumer or another
+dependency asks for a higher one, so this does not make consumers auto-upgrade to the latest core package.
 
 ## Migrations
 

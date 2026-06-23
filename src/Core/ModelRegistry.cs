@@ -284,7 +284,7 @@ namespace Simulacrum.AI
         /// </summary>
         public static class Google
         {
-            public static readonly IModelInfo Gemini3Flash = new ModelInfo(Provider.Google, "gemini-3-flash-preview", "Gemini 3 Flash", 65536, 1048576,
+            public static readonly IModelInfo Gemini35Flash = new ModelInfo(Provider.Google, "gemini-3.5-flash", "Gemini 3.5 Flash", 65536, 1048576,
                 Features.Functions,
                 Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
                 Modalities.Text,
@@ -300,7 +300,7 @@ namespace Simulacrum.AI
 
             public static IReadOnlyList<IModelInfo> AllModels =>
             [
-                Gemini3Flash,
+                Gemini35Flash,
                 Gemini31Pro
             ];
         }

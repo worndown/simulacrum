@@ -24,13 +24,14 @@
     <Version Condition="'$(StoragePackageVersion)' != ''">$(StoragePackageVersion)</Version>
 
     <!--
-      The published Simulacrum.AI version this package depends on (the floating minimum emitted in the
-      nuspec). Single source of truth; bump deliberately when adopting a newer core. As a GLOBAL MSBuild
-      property it propagates into the referenced AI project's evaluation at pack time, where AI.csproj's
-      conditional Version picks it up — that is what sets the emitted dependency version. The publish
-      workflow reads this default (msbuild getProperty:SimulacrumAiVersion) and passes it back as
-      /p:SimulacrumAiVersion. A local 'dotnet pack' without that global flag falls back to AI's own default
-      version, so always pack via the workflow (or pass /p:SimulacrumAiVersion=x.y.z).
+      The minimum published Simulacrum.AI version this package depends on. In the emitted nuspec, a bare
+      version like "1.3.1" is NuGet's lower-bound syntax (equivalent to "[1.3.1,)"), not an exact pin.
+      Single source of truth; bump deliberately when adopting a newer core. As a GLOBAL MSBuild property it
+      propagates into the referenced AI project's evaluation at pack time, where AI.csproj's conditional
+      Version picks it up — that is what sets the emitted dependency version. The publish workflow reads this
+      default (msbuild getProperty:SimulacrumAiVersion) and passes it back as /p:SimulacrumAiVersion. A
+      local 'dotnet pack' without that global flag falls back to AI's own default version, so always pack
+      via the workflow (or pass /p:SimulacrumAiVersion=x.y.z).
     -->
     <SimulacrumAiVersion Condition="'$(SimulacrumAiVersion)' == ''">1.3.1</SimulacrumAiVersion>
 
@@ -46,7 +47,8 @@
 
   <ItemGroup>
     <!-- Builds against AI source in-repo; on pack this emits a 'Simulacrum.AI' NuGet dependency (not a
-         bundled DLL). Its version comes from the global SimulacrumAiVersion property (see above). -->
+         bundled DLL). Its version is the minimum accepted NuGet version and comes from the global
+         SimulacrumAiVersion property (see above). -->
     <ProjectReference Include="..\..\AI\AI.csproj" />
   </ItemGroup>
 

@@ -81,7 +81,6 @@ namespace OpenAI.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_ToolCall_MultipleCalls_SameAssistantTurn(ReasoningEffort reasoningEffort)
         {

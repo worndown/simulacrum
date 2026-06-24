@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-06-24
+
 - Clarified that `Simulacrum.AI.Storage.Sqlite`'s emitted `Simulacrum.AI` nuspec dependency is a minimum NuGet version, not an exact pin, and updated the storage docs/workflow comments to match that behavior.
 - Added integration-test environment bootstrapping from a gitignored repository-root `.env` file, plus a committed `.env.example` template documenting the supported Anthropic, OpenAI, Azure OpenAI, Google, and DeepSeek variables. Existing process, user, or machine environment variables still take precedence, so CI and local overrides continue to work unchanged.
 - Updated Anthropic and Google dependencies, and replaced `ModelRegistry.Google.Gemini3Flash` with `Gemini35Flash`, moving the Google Flash registry entry to the `gemini-3.5-flash` model id.

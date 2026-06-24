@@ -57,6 +57,7 @@
     <!-- Design provides the design-time factory + migration tooling. PrivateAssets=all keeps it out of
          the published package's dependencies; compile access is needed for IDesignTimeDbContextFactory. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
   </ItemGroup>
 
   <ItemGroup>

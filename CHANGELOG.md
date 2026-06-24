@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [Storage 1.0.1] - 2026-06-24
+
+- Updated `SQLitePCLRaw.bundle_e_sqlite3` dependency containing vulnerability to the latest version.
+
 ## [1.3.2] - 2026-06-24
 
 - Clarified that `Simulacrum.AI.Storage.Sqlite`'s emitted `Simulacrum.AI` nuspec dependency is a minimum NuGet version, not an exact pin, and updated the storage docs/workflow comments to match that behavior.

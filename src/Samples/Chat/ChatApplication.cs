@@ -101,8 +101,7 @@ internal static class ChatApplication
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            Console.Write("> ");
-            string? input = Console.ReadLine();
+            string? input = ReadChatInput();
             if (input is null)
             {
                 Console.WriteLine();
@@ -399,6 +398,7 @@ internal static class ChatApplication
     {
         int messageCountBefore = conversation.Messages.Count;
         StreamingTurnDiagnostics diagnostics = new();
+        bool assistantHeaderWritten = false;
 
         await foreach (ChatResponseUpdate update in conversation
             .CompleteStreamingAsync(userMessage, cancellationToken: cancellationToken)
@@ -409,7 +409,13 @@ internal static class ChatApplication
             {
                 if (content is TextContent text && !string.IsNullOrEmpty(text.Text))
                 {
-                    Console.Write(text.Text);
+                    if (!assistantHeaderWritten)
+                    {
+                        WriteMessageHeader(ChatRole.Assistant);
+                        assistantHeaderWritten = true;
+                    }
+
+                    WriteAssistantStream(text.Text);
                 }
             }
         }
@@ -422,6 +428,7 @@ internal static class ChatApplication
 
         if (diagnostics.HasVisibleText)
         {
+            ResetConsoleColor();
             Console.WriteLine();
         }
         else
@@ -465,15 +472,18 @@ internal static class ChatApplication
             return;
         }
 
-        if (includeRoleHeader)
+        WriteWithRoleColor(message.Role, () =>
         {
-            Console.WriteLine($"[{message.Role}]");
-        }
+            if (includeRoleHeader)
+            {
+                WriteMessageHeader(message.Role);
+            }
 
-        foreach (string line in lines)
-        {
-            Console.WriteLine(line);
-        }
+            foreach (string line in lines)
+            {
+                Console.WriteLine(line);
+            }
+        });
     }
 
     private static List<string> DescribeMessage(ChatMessage message, bool verbose)
@@ -580,6 +590,64 @@ internal static class ChatApplication
             : $"{ex.GetType().Name}: {ex.Message}");
     }
 
+    private static void WritePrompt()
+    {
+        WriteWithColor(ConsoleColor.Cyan, () => Console.Write("> "));
+    }
+
+    private static void WriteAssistantStream(string text)
+    {
+        Console.Write(text);
+    }
+
+    private static void WriteMessageHeader(ChatRole role)
+    {
+        WriteWithRoleColor(role, () => Console.WriteLine($"[{role}]"));
+    }
+
+    private static void WriteWithRoleColor(ChatRole role, Action action)
+    {
+        if (TryGetRoleColor(role, out ConsoleColor color))
+        {
+            WriteWithColor(color, action);
+            return;
+        }
+
+        action();
+    }
+
+    private static void WriteWithColor(ConsoleColor color, Action action)
+    {
+        ConsoleColor originalColor = Console.ForegroundColor;
+        Console.ForegroundColor = color;
+
+        try
+        {
+            action();
+        }
+        finally
+        {
+            Console.ForegroundColor = originalColor;
+        }
+    }
+
+    private static void ResetConsoleColor()
+    {
+        Console.ResetColor();
+    }
+
+    internal static bool TryGetRoleColor(ChatRole role, out ConsoleColor color)
+    {
+        if (string.Equals(role.Value, "user", StringComparison.Ordinal))
+        {
+            color = ConsoleColor.Cyan;
+            return true;
+        }
+
+        color = default;
+        return false;
+    }
+
     private static IAIProvider CreateProvider(ChatSettings settings)
     {
         Uri? endpoint = settings.Endpoint is null ? null : new Uri(settings.Endpoint);
@@ -622,6 +690,44 @@ internal static class ChatApplication
     {
         Console.Write(prompt);
         return Console.ReadLine() ?? string.Empty;
+    }
+
+    private static string? ReadChatInput()
+    {
+        WritePrompt();
+        if (Console.IsInputRedirected)
+        {
+            return Console.ReadLine();
+        }
+
+        List<char> chars = new();
+        while (true)
+        {
+            ConsoleKeyInfo key = Console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Enter)
+            {
+                Console.WriteLine();
+                return new string(chars.ToArray());
+            }
+
+            if (key.Key == ConsoleKey.Backspace)
+            {
+                if (chars.Count > 0)
+                {
+                    chars.RemoveAt(chars.Count - 1);
+                    WriteWithColor(ConsoleColor.Cyan, static () => Console.Write("\b \b"));
+                }
+
+                continue;
+            }
+
+            if (!char.IsControl(key.KeyChar))
+            {
+                chars.Add(key.KeyChar);
+                char keyChar = key.KeyChar;
+                WriteWithColor(ConsoleColor.Cyan, () => Console.Write(keyChar));
+            }
+        }
     }
 
     private static string ReadSecret(string prompt)

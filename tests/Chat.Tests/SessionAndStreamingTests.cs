@@ -25,6 +25,15 @@ public sealed class SessionAndStreamingTests
     }
 
     [TestMethod]
+    public void TryGetRoleColor_ColorsOnlyUserMessages()
+    {
+        Assert.IsTrue(ChatApplication.TryGetRoleColor(ChatRole.User, out ConsoleColor userColor));
+        Assert.AreEqual(ConsoleColor.Cyan, userColor);
+        Assert.IsFalse(ChatApplication.TryGetRoleColor(ChatRole.Assistant, out _));
+        Assert.IsFalse(ChatApplication.TryGetRoleColor(ChatRole.Tool, out _));
+    }
+
+    [TestMethod]
     public void StreamingDiagnostics_AggregatesUpdates()
     {
         StreamingTurnDiagnostics diagnostics = new();

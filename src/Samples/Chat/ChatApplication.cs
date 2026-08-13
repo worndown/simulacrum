@@ -399,23 +399,60 @@ internal static class ChatApplication
         int messageCountBefore = conversation.Messages.Count;
         StreamingTurnDiagnostics diagnostics = new();
         bool assistantHeaderWritten = false;
+        bool assistantTextStreamed = false;
+        bool reasoningStreamed = false;
+        StreamedOutputSection activeSection = StreamedOutputSection.None;
+
+        ChatOptions options = new ChatOptions
+        {
+            Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High, Output = ReasoningOutput.Full },
+            ResponseFormat = ChatResponseFormat.Text
+        };
 
         await foreach (ChatResponseUpdate update in conversation
-            .CompleteStreamingAsync(userMessage, cancellationToken: cancellationToken)
-            .ConfigureAwait(false))
+                           .CompleteStreamingAsync(userMessage, options, cancellationToken)
+                           .ConfigureAwait(false))
         {
             diagnostics.Add(update);
             foreach (AIContent content in update.Contents)
             {
+                if (content is TextReasoningContent reasoning &&
+                    !string.IsNullOrEmpty(reasoning.Text))
+                {
+                    if (activeSection == StreamedOutputSection.AssistantText)
+                    {
+                        ResetConsoleColor();
+                        Console.WriteLine();
+                    }
+
+                    if (activeSection != StreamedOutputSection.Reasoning)
+                    {
+                        Console.WriteLine("[reasoning]");
+                        activeSection = StreamedOutputSection.Reasoning;
+                    }
+
+                    Console.Write(reasoning.Text);
+                    reasoningStreamed = true;
+                    continue;
+                }
+
                 if (content is TextContent text && !string.IsNullOrEmpty(text.Text))
                 {
+                    if (activeSection == StreamedOutputSection.Reasoning)
+                    {
+                        ResetConsoleColor();
+                        Console.WriteLine();
+                    }
+
                     if (!assistantHeaderWritten)
                     {
                         WriteMessageHeader(ChatRole.Assistant);
                         assistantHeaderWritten = true;
                     }
 
+                    activeSection = StreamedOutputSection.AssistantText;
                     WriteAssistantStream(text.Text);
+                    assistantTextStreamed = true;
                 }
             }
         }
@@ -426,10 +463,16 @@ internal static class ChatApplication
             diagnostics.Add(message);
         }
 
-        if (diagnostics.HasVisibleText)
+        if (assistantTextStreamed || reasoningStreamed)
         {
             ResetConsoleColor();
             Console.WriteLine();
+            WriteStreamingCompletionMessages(
+                newMessages,
+                verbose,
+                suppressFirstAssistantHeader: assistantHeaderWritten || reasoningStreamed,
+                suppressFirstAssistantText: assistantTextStreamed,
+                suppressFirstAssistantReasoning: reasoningStreamed);
         }
         else
         {
@@ -467,16 +510,21 @@ internal static class ChatApplication
     private static void WriteMessage(ChatMessage message, bool verbose, bool includeRoleHeader)
     {
         List<string> lines = DescribeMessage(message, verbose);
+        WriteMessageLines(message.Role, lines, includeRoleHeader);
+    }
+
+    private static void WriteMessageLines(ChatRole role, List<string> lines, bool includeRoleHeader)
+    {
         if (lines.Count == 0)
         {
             return;
         }
 
-        WriteWithRoleColor(message.Role, () =>
+        WriteWithRoleColor(role, () =>
         {
             if (includeRoleHeader)
             {
-                WriteMessageHeader(message.Role);
+                WriteMessageHeader(role);
             }
 
             foreach (string line in lines)
@@ -486,16 +534,49 @@ internal static class ChatApplication
         });
     }
 
-    private static List<string> DescribeMessage(ChatMessage message, bool verbose)
+    internal static void WriteStreamingCompletionMessages(
+        IEnumerable<ChatMessage> messages,
+        bool verbose,
+        bool suppressFirstAssistantHeader,
+        bool suppressFirstAssistantText,
+        bool suppressFirstAssistantReasoning)
+    {
+        bool firstAssistantHandled = false;
+
+        foreach (ChatMessage message in messages)
+        {
+            bool isFirstStreamedAssistant = suppressFirstAssistantHeader &&
+                !firstAssistantHandled &&
+                message.Role == ChatRole.Assistant;
+
+            List<string> lines = DescribeMessage(
+                message,
+                verbose,
+                includeText: !(isFirstStreamedAssistant && suppressFirstAssistantText),
+                includeReasoning: !(isFirstStreamedAssistant && suppressFirstAssistantReasoning));
+            WriteMessageLines(message.Role, lines, includeRoleHeader: !isFirstStreamedAssistant);
+
+            if (isFirstStreamedAssistant)
+            {
+                firstAssistantHandled = true;
+            }
+        }
+    }
+
+    internal static List<string> DescribeMessage(
+        ChatMessage message,
+        bool verbose,
+        bool includeText = true,
+        bool includeReasoning = true)
     {
         List<string> lines = new();
 
-        if (!string.IsNullOrWhiteSpace(message.Text))
+        if (includeText && !string.IsNullOrWhiteSpace(message.Text))
         {
             lines.Add(message.Text);
         }
 
-        if (verbose && !string.IsNullOrWhiteSpace(message.ReasoningText))
+        if (includeReasoning && verbose && !string.IsNullOrWhiteSpace(message.ReasoningText))
         {
             lines.Add($"[reasoning] {message.ReasoningText}");
         }
@@ -557,6 +638,13 @@ internal static class ChatApplication
         return usage is null
             ? "<none>"
             : $"input={usage.InputTokenCount}, output={usage.OutputTokenCount}";
+    }
+
+    private enum StreamedOutputSection
+    {
+        None,
+        Reasoning,
+        AssistantText
     }
 
     private static void WriteSettingsSummary(string settingsPath, ChatSettings settings)

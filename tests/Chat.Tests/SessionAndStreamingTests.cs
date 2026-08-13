@@ -67,4 +67,93 @@ public sealed class SessionAndStreamingTests
         Assert.AreEqual(3, diagnostics.Usage.InputTokenCount);
         Assert.AreEqual(5, diagnostics.Usage.OutputTokenCount);
     }
+
+    [TestMethod]
+    public void WriteStreamingCompletionMessages_SuppressesStreamedTextAndShowsReasoning()
+    {
+        ChatMessage message = new(
+            ChatRole.Assistant,
+            new List<AIContent>
+            {
+                new TextContent("Hello"),
+                new TextReasoningContent("thinking")
+            });
+
+        string output = CaptureConsoleOutput(() =>
+            ChatApplication.WriteStreamingCompletionMessages(
+                [message],
+                verbose: true,
+                suppressFirstAssistantHeader: true,
+                suppressFirstAssistantText: true,
+                suppressFirstAssistantReasoning: false));
+
+        StringAssert.Contains(output, "[reasoning] thinking");
+        Assert.IsFalse(output.Contains("Hello", StringComparison.Ordinal));
+        Assert.IsFalse(output.Contains("[assistant]", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void WriteStreamingCompletionMessages_SuppressesStreamedTextAndShowsToolCalls()
+    {
+        ChatMessage message = new(
+            ChatRole.Assistant,
+            new List<AIContent>
+            {
+                new TextContent("Hello"),
+                new FunctionCallContent("call-1", "lookup", new Dictionary<string, object?> { ["city"] = "Seattle" })
+            });
+
+        string output = CaptureConsoleOutput(() =>
+            ChatApplication.WriteStreamingCompletionMessages(
+                [message],
+                verbose: false,
+                suppressFirstAssistantHeader: true,
+                suppressFirstAssistantText: true,
+                suppressFirstAssistantReasoning: false));
+
+        StringAssert.Contains(output, "[tool call] lookup(city=Seattle)");
+        Assert.IsFalse(output.Contains("Hello", StringComparison.Ordinal));
+        Assert.IsFalse(output.Contains("[assistant]", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void WriteStreamingCompletionMessages_SuppressesAlreadyStreamedReasoning()
+    {
+        ChatMessage message = new(
+            ChatRole.Assistant,
+            new List<AIContent>
+            {
+                new TextReasoningContent("thinking"),
+                new FunctionCallContent("call-1", "lookup", new Dictionary<string, object?>())
+            });
+
+        string output = CaptureConsoleOutput(() =>
+            ChatApplication.WriteStreamingCompletionMessages(
+                [message],
+                verbose: true,
+                suppressFirstAssistantHeader: true,
+                suppressFirstAssistantText: false,
+                suppressFirstAssistantReasoning: true));
+
+        Assert.IsFalse(output.Contains("[reasoning] thinking", StringComparison.Ordinal));
+        StringAssert.Contains(output, "[tool call] lookup");
+        Assert.IsFalse(output.Contains("[assistant]", StringComparison.Ordinal));
+    }
+
+    private static string CaptureConsoleOutput(Action action)
+    {
+        StringWriter writer = new();
+        TextWriter original = Console.Out;
+
+        try
+        {
+            Console.SetOut(writer);
+            action();
+            return writer.ToString();
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
 }

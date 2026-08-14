@@ -450,10 +450,17 @@ namespace Simulacrum.AI.Providers.Common
                 _ => ResponseReasoningEffortLevel.Medium,
             };
 
+            ResponseReasoningSummaryVerbosity summaryVerbosity = chatOptions.Reasoning?.Output switch
+            {
+                ReasoningOutput.Full => ResponseReasoningSummaryVerbosity.Detailed,
+                ReasoningOutput.Summary => ResponseReasoningSummaryVerbosity.Concise,
+                _ => ResponseReasoningSummaryVerbosity.Auto
+            };
+
             return new ResponseReasoningOptions
             {
                 ReasoningEffortLevel = effortLevel,
-                ReasoningSummaryVerbosity = ResponseReasoningSummaryVerbosity.Auto
+                ReasoningSummaryVerbosity = summaryVerbosity
             };
         }
 

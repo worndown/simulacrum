@@ -48,13 +48,6 @@ namespace Simulacrum.AI.Tests
                     continue;
                 }
 
-                // A real environment variable (set by the developer or CI) takes
-                // precedence over the file, so never overwrite an existing value.
-                if (!string.IsNullOrEmpty(SystemUtil.GetEnvironmentVariableValue(key)))
-                {
-                    continue;
-                }
-
                 Environment.SetEnvironmentVariable(key, value);
             }
         }

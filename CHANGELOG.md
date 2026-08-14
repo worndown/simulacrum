@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-08-14
+
+- Added a new `src/Samples/Chat` console sample app with `config` and `run` modes, persisted provider/model/API-key settings, provider-aware model validation, interactive slash commands (`/help`, `/new`, `/history`, `/config`, `/exit`), and new `Chat.Tests` coverage for command parsing, settings, and session flows.
+- Refined the console chat UX with colored prompt/input rendering, cleaner streamed assistant output, better conversation-history replay, and explicit streamed reasoning sections during `--stream` runs.
+- Updated OpenAI reasoning handling so `ReasoningOptions.Output` now maps to concise versus detailed reasoning summaries, and streaming reasoning summary parts are separated with newlines for cleaner incremental rendering.
+- Updated Anthropic, Google GenAI, `Microsoft.Extensions.AI.Abstractions`, EF Core, SQLitePCLRaw, MSTest, and related supporting dependencies; updated `Storage.Sqlite.Tests` package references to match; and changed test environment bootstrapping so repository-root `.env` values overwrite existing environment variables during test runs.
+- Updated `Simulacrum.AI.Storage.Sqlite`'s fallback `SimulacrumAiVersion` to `1.3.2` so local packing defaults to the latest released core package when the workflow property is not supplied.
+
 ## [Storage 1.0.1] - 2026-06-24
 
 - Updated `SQLitePCLRaw.bundle_e_sqlite3` dependency containing vulnerability to the latest version.

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [Storage 1.0.2] - 2026-08-14
+
+- Updated `SQLitePCLRaw.bundle_e_sqlite3` dependency to version 3.0.5.
+- Updated fallback `SimulacrumAiVersion` to `1.3.3`.
+
 ## [1.3.3] - 2026-08-14
 
 - Added a new `src/Samples/Chat` console sample app with `config` and `run` modes, persisted provider/model/API-key settings, provider-aware model validation, interactive slash commands (`/help`, `/new`, `/history`, `/config`, `/exit`), and new `Chat.Tests` coverage for command parsing, settings, and session flows.

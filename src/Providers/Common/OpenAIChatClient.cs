@@ -163,6 +163,19 @@ namespace Simulacrum.AI.Providers
                     }
                 }
 
+                if (update is StreamingResponseReasoningSummaryPartDoneUpdate or StreamingResponseReasoningSummaryPartAddedUpdate)
+                {
+                    // Add a new line to separate reasoning summary parts
+                    yield return new ChatResponseUpdate(
+                        ChatRole.Assistant,
+                        new List<AIContent> { new TextReasoningContent(Environment.NewLine) })
+                    {
+                        CreatedAt = createdAt,
+                        ModelId = modelId,
+                        ResponseId = responseId
+                    };
+                }
+
                 if (update is StreamingResponseOutputTextDeltaUpdate textUpdate)
                 {
                     if (!string.IsNullOrEmpty(textUpdate.Delta))

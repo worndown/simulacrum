@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Added support for OpenAI GPT 5.6 models.
+- Updated dependencies to the latest versions.
+
 ## [Storage 1.0.2] - 2026-08-14
 
 - Updated `SQLitePCLRaw.bundle_e_sqlite3` dependency to version 3.0.5.

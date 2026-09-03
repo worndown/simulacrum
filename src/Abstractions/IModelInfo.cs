@@ -85,7 +85,10 @@
         WebFetch = 2,
         FileSearch = 4,
         ImageGeneration = 8,
-        CodeExecution = 16
+        CodeExecution = 16,
+        Skills = 32,
+        MCP = 64,
+        HostedShell = 128,
     }
 
     /// <summary>

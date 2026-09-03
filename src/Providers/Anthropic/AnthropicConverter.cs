@@ -562,15 +562,19 @@ namespace Simulacrum.AI.Providers
         {
             return modelId switch
             {
+                "claude-fable-5-1" => Model.ClaudeFable5_1,
                 "claude-fable-5" => Model.ClaudeFable5,
+                "claude-mythos-5-1" => Model.ClaudeMythos5_1,
                 "claude-mythos-5" => Model.ClaudeMythos5,
+                "claude-opus-5" => Model.ClaudeOpus5,
                 "claude-opus-4-8" => Model.ClaudeOpus4_8,
                 "claude-opus-4-7" => Model.ClaudeOpus4_7,
                 "claude-opus-4-6" => Model.ClaudeOpus4_6,
-                "claude-sonnet-4-6" => Model.ClaudeSonnet4_6,
-                "claude-haiku-4-5" => Model.ClaudeHaiku4_5,
                 "claude-opus-4-5" => Model.ClaudeOpus4_5,
+                "claude-sonnet-5" => Model.ClaudeSonnet5,
+                "claude-sonnet-4-6" => Model.ClaudeSonnet4_6,
                 "claude-sonnet-4-5" => Model.ClaudeSonnet4_5,
+                "claude-haiku-4-5" => Model.ClaudeHaiku4_5,
                 _ => (Model)(-1),
             };
         }

@@ -1,6 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.4] - 2026-09-03
+
+- Added support for OpenAI GPT 5.6 models.
+- Added support for Anthropic version 5.1 models.
+- Updated dependencies to the latest versions.
 
 ## [Storage 1.0.2] - 2026-08-14
 

@@ -264,6 +264,13 @@ namespace Simulacrum.AI
                 HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
                 reasoning: AnthropicAdaptive);
 
+            public static readonly IModelInfo ClaudeSonnet5 = new ModelInfo(Provider.Anthropic, "claude-sonnet-5", "Claude Sonnet 5", 128000, 1000000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
+                reasoning: AnthropicAdaptiveMax);
+
             public static readonly IModelInfo ClaudeOpus46 = new ModelInfo(Provider.Anthropic, "claude-opus-4-6", "Claude Opus 4.6", 128000, 200000,
                 Features.Functions,
                 Modalities.Text | Modalities.Image,
@@ -285,7 +292,21 @@ namespace Simulacrum.AI
                 HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
                 reasoning: AnthropicAdaptiveMax);
 
+            public static readonly IModelInfo ClaudeOpus5 = new ModelInfo(Provider.Anthropic, "claude-opus-5", "Claude Opus 5", 128000, 1000000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
+                reasoning: AnthropicAdaptiveMax);
+
             public static readonly IModelInfo ClaudeFable5 = new ModelInfo(Provider.Anthropic, "claude-fable-5", "Claude Fable 5", 128000, 1000000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
+                reasoning: AnthropicAdaptiveMax);
+
+            public static readonly IModelInfo ClaudeFable51 = new ModelInfo(Provider.Anthropic, "claude-fable-5-1", "Claude Fable 5.1", 128000, 1000000,
                 Features.Functions,
                 Modalities.Text | Modalities.Image,
                 Modalities.Text,
@@ -299,15 +320,26 @@ namespace Simulacrum.AI
                 HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
                 reasoning: AnthropicAdaptiveMax);
 
+            public static readonly IModelInfo ClaudeMythos51 = new ModelInfo(Provider.Anthropic, "claude-mythos-5-1", "Claude Mythos 5.1", 128000, 1000000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
+                reasoning: AnthropicAdaptiveMax);
+
             public static IReadOnlyList<IModelInfo> AllModels =>
             [
                 ClaudeHaiku45,
                 ClaudeSonnet46,
+                ClaudeSonnet5,
                 ClaudeOpus46,
                 ClaudeOpus47,
                 ClaudeOpus48,
+                ClaudeOpus5,
                 ClaudeFable5,
-                ClaudeMythos5
+                ClaudeFable51,
+                ClaudeMythos5,
+                ClaudeMythos51
             ];
         }
 

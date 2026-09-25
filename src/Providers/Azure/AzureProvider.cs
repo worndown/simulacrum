@@ -1,7 +1,7 @@
 ﻿using System.ClientModel;
 using System.ClientModel.Primitives;
-using Azure.AI.OpenAI;
 using Microsoft.Extensions.AI;
+using OpenAI;
 using OpenAI.Responses;
 using Simulacrum.AI.Utilities;
 
@@ -15,7 +15,7 @@ namespace Simulacrum.AI.Providers
         private static readonly TimeSpan OperationTimeout = TimeSpan.FromMinutes(10);
         private static readonly ClientRetryPolicy RetryPolicy = new ClientRetryPolicy();
 
-        private readonly AzureOpenAIClient client;
+        private readonly OpenAIClient client;
 
         /// <summary>
         /// Initializes a new instance of the AzureProvider class.
@@ -83,7 +83,7 @@ namespace Simulacrum.AI.Providers
         /// <param name="apiKey">API key.</param>
         /// <param name="endpoint">Azure endpoint.</param>
         /// <returns>Azure OpenAI client.</returns>
-        private AzureOpenAIClient CreateClient(string? apiKey, Uri? endpoint)
+        private OpenAIClient CreateClient(string? apiKey, Uri? endpoint)
         {
             if (string.IsNullOrEmpty(apiKey))
             {
@@ -95,16 +95,18 @@ namespace Simulacrum.AI.Providers
                 throw new ArgumentException("Missing Azure OpenAI endpoint");
             }
 
+            endpoint = new Uri(Path.Combine(endpoint.AbsoluteUri, "openai/v1/"));
+
             this.SupportedModels = ModelRegistry.AzureOpenAI.AllModels;
-            
-            return new AzureOpenAIClient(
-                endpoint,
-                new ApiKeyCredential(apiKey),
-                new AzureOpenAIClientOptions
-                {
-                    NetworkTimeout = OperationTimeout,
-                    RetryPolicy = RetryPolicy
-                });
+
+            OpenAIClientOptions options = new OpenAIClientOptions
+            {
+                NetworkTimeout = OperationTimeout,
+                RetryPolicy = RetryPolicy,
+                Endpoint = endpoint
+            };
+
+            return new OpenAIClient(new ApiKeyCredential(apiKey), options);
         }
     }
 }

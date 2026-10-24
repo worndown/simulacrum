@@ -235,13 +235,29 @@ namespace Simulacrum.AI
                 HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration,
                 reasoning: OpenAIEffortNoneToMax);
 
+            public static readonly IModelInfo Gpt56Sol = new ModelInfo(Provider.Azure, "gpt-5.6-sol", "GPT-5.6 Sol", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration | HostedTools.Skills | HostedTools.MCP | HostedTools.HostedShell,
+                reasoning: OpenAIEffortNoneToMax);
+
+            public static readonly IModelInfo Gpt61Sol = new ModelInfo(Provider.Azure, "gpt-6.1-sol", "GPT-6.1 Sol", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration | HostedTools.Skills | HostedTools.MCP | HostedTools.HostedShell,
+                reasoning: OpenAIEffortNoneToMax);
+
             public static IReadOnlyList<IModelInfo> AllModels =>
             [
                 Gpt54,
                 Gpt54Pro,
                 Gpt54Mini,
                 Gpt54Nano,
-                Gpt55
+                Gpt55,
+                Gpt56Sol,
+                Gpt61Sol
             ];
         }
 

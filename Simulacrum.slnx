@@ -10,6 +10,7 @@
     <Project Path="src/Providers/Azure/Azure.csproj" />
     <Project Path="src/Providers/DeepSeek/DeepSeek.csproj" />
     <Project Path="src/Providers/Google/Google.csproj" />
+    <Project Path="src/Providers/LLama/LLama.csproj" Id="9addac4c-2434-4b93-b328-2b64b8b77c54" />
     <Project Path="src/Providers/OpenAI/OpenAI.csproj" />
   </Folder>
   <Folder Name="/src/Samples/">
@@ -26,6 +27,7 @@
     <Project Path="tests/Core.Tests/Core.Tests.csproj" />
     <Project Path="tests/DeepSeek.Tests/DeepSeek.Tests.csproj" />
     <Project Path="tests/Google.Tests/Google.Tests.csproj" Id="adc3edb1-e113-4d42-ab4c-ad669ec685db" />
+    <Project Path="tests/Llama.Tests/Llama.Tests.csproj" />
     <Project Path="tests/OpenAI.Tests/OpenAI.Tests.csproj" />
     <Project Path="tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj" />
   </Folder>

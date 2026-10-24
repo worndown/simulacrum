@@ -52,6 +52,11 @@ namespace Simulacrum.AI
                 return new DeepSeekProvider();
             }
 
+            if (provider is Provider.LLama)
+            {
+                return new LLamaProvider();
+            }
+
             throw new ArgumentException($"Unknown provider: {provider}.");
         }
 
@@ -87,6 +92,12 @@ namespace Simulacrum.AI
             if (provider is Provider.DeepSeek)
             {
                 return new DeepSeekProvider(apiKey, authToken: null, baseUrl: endpoint);
+            }
+
+            if (provider is Provider.LLama)
+            {
+                // Using apiKey parameter to pass models path for LLamaProvider
+                return new LLamaProvider(apiKey);
             }
 
             throw new ArgumentException($"Unknown provider: {provider}.");

@@ -80,6 +80,20 @@ namespace Simulacrum.AI.Providers
         }
 
         /// <summary>
+        /// Creates a chat client for the specified model with the specified context size, and GPU offload layer count.
+        /// </summary>
+        /// <param name="modelInfo">Model information used to configure the chat client.</param>
+        /// <param name="contextSize">Maximum number of tokens for the chat context.</param>
+        /// <returns>Ready to use instance of IChatClient.</returns>
+        /// <remarks>
+        /// This method is intended for local LLaMA models only, and will throw an exception if used with other providers.
+        /// </remarks>
+        public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize)
+        {
+            throw new NotSupportedException("This method is intended for local LLaMA models only.");
+        }
+
+        /// <summary>
         /// Creates OpenAI client.
         /// </summary>
         /// <param name="apiKey">API key.</param>

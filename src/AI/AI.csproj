@@ -30,6 +30,7 @@
     <ProjectReference Include="..\Providers\Azure\Azure.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Providers\DeepSeek\DeepSeek.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Providers\Google\Google.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Providers\LLama\LLama.csproj" />
     <ProjectReference Include="..\Providers\OpenAI\OpenAI.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Tools\Tools.csproj" PrivateAssets="all" />
   </ItemGroup>

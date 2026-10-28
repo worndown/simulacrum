@@ -12,6 +12,9 @@ namespace Simulacrum.AI.Providers;
 /// </summary>
 internal static class LlamaConverter
 {
+    // ToChatResponse preserves message properties but does not copy update.RawRepresentation.
+    internal const string RawResponseProperty = "llama.raw_response";
+
     /// <summary>
     /// Matches GPT-OSS Harmony assistant messages and captures their optional channel and content.
     /// </summary>
@@ -65,7 +68,9 @@ internal static class LlamaConverter
 
             // Preserve model framing on round trips; imported reasoning without
             // framing is omitted, as in the previous converter.
-            string text = message.RawRepresentation as string ?? message.Text;
+            string text = message.RawRepresentation as string ??
+                (message.AdditionalProperties?.TryGetValue(RawResponseProperty, out object? raw) == true ? raw as string : null) ??
+                message.Text;
             if (role == AuthorRole.System)
             {
                 if (history.Messages.Count > 0)
@@ -306,8 +311,8 @@ internal static class LlamaConverter
     /// <param name="contents">The list to which parsed content is appended.</param>
     /// <remarks>
     /// Nonblank analysis content becomes reasoning; final or unchanneled messages become answer text.
-    /// Unrecognized channels or unmatched text are preserved as plain text. A truncated assistant header
-    /// with no message content produces empty text, and analysis-only responses receive an empty answer.
+    /// An unrecognized channel and its following text, or wholly unmatched text, are preserved as plain text.
+    /// A truncated assistant header with no message content produces empty text, and analysis-only responses receive an empty answer.
     /// </remarks>
     /// <exception cref="RegexMatchTimeoutException">Matching assistant messages exceeds the regex timeout.</exception>
     private static void ParseGpt(string raw, List<AIContent> contents)
@@ -320,13 +325,20 @@ internal static class LlamaConverter
             contents.Add(new TextContent(string.Empty));
             return;
         }
-        if (matches.Count == 0 || matches.Any(m => m.Groups["channel"].Value is not ("" or "analysis" or "final")))
+        if (matches.Count == 0)
         {
             contents.Add(new TextContent(raw));
             return;
         }
         foreach (Match match in matches)
         {
+            if (match.Groups["channel"].Value is not ("" or "analysis" or "final"))
+            {
+                // Preserve the unsupported suffix without changing content that
+                // has already been classified (and may already be streamed).
+                contents.Add(new TextContent(raw[match.Index..]));
+                break;
+            }
             string content = match.Groups["content"].Value;
             if (match.Groups["channel"].Value == "analysis")
             {

@@ -1,6 +1,6 @@
 # Local LLaMA chat
 
-`GetResponseAsync` accepts a complete text conversation ending in a user message.
+`GetResponseAsync` and `GetStreamingResponseAsync` accept a complete text conversation ending in a user message.
 Per-request instructions and leading system messages are combined, in that order.
 Each request has a fresh context and sampling pipeline; model weights are shared
 by the client. Requests on one client are serialized.
@@ -26,6 +26,25 @@ reasoning, matched stop sequences, and terminal EOG. It can exceed the token cou
 of the visible response. `TotalTokenCount` is their sum. Cached input is always
 zero because contexts are not retained. Reasoning usage is left unset.
 
+Streaming yields answer and reasoning deltas as tokens are generated, followed by
+the finish reason, usage, and native timings. Stop sequences and recognized model
+framing are excluded from content deltas, including when split across tokens.
+Cancelling or disposing a stream stops its worker and waits for pending native
+work to finish. Disposing the client also cancels outstanding streams.
+
+The terminal update carries completed model framing in `RawRepresentation` and
+`AdditionalProperties["llama.raw_response"]`, along with usage, finish reason,
+and native timings. There is no separate contentless update for raw data.
+
+Use `ToChatResponseWithRawRepresentation()` from `Simulacrum.AI` to reconstruct
+responses for history replay. It delegates aggregation to the SDK and restores
+the completed raw string on the single assistant message's `RawRepresentation`
+and `AdditionalProperties["llama.raw_response"]`. Native timings remain on the
+response. `Conversation` uses this helper automatically, so streamed Qwen and
+GPT-OSS messages can be continued like non-streaming responses. The SDK's plain
+`ToChatResponse()` keeps the raw property on the response but does not restore
+it on the message.
+
 Native work counters are available in `Usage.AdditionalCounts`:
 
 | Key | Meaning |
@@ -46,4 +65,4 @@ cursor and matching-prefix fields also are not general cache-hit counters.
 The client supports temperature, top-p, top-k, frequency/presence penalties, seed,
 stop sequences, and an output budget. Tools, structured output, reasoning controls,
 background responses, model switching, and additional/raw request options are
-rejected explicitly. Streaming is a separate implementation.
+rejected explicitly.

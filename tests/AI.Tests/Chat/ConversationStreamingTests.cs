@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using Simulacrum.AI;
 using Simulacrum.AI.Chat;
 
 namespace AI.Tests.Chat
@@ -6,6 +7,43 @@ namespace AI.Tests.Chat
     [TestClass]
     public sealed class ConversationStreamingTests
     {
+        [TestMethod]
+        [DataRow("<think>reason</think>answer")]
+        [DataRow("<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>final<|message|>answer")]
+        public async Task CompleteStreamingAsync_PreservesCompletedRawDataForNextTurn(string raw)
+        {
+            ChatResponseUpdate terminal = new(ChatRole.Assistant, [new UsageContent(new() { InputTokenCount = 100, OutputTokenCount = 3 })])
+            {
+                ResponseId = "r1", FinishReason = ChatFinishReason.Stop, RawRepresentation = raw,
+                AdditionalProperties = new()
+                {
+                    ["llama.raw_response"] = raw,
+                    ["llama.eval_duration"] = TimeSpan.FromMilliseconds(4)
+                }
+            };
+            FakeChatClient client = new FakeChatClient().StreamWith(
+                new ChatResponseUpdate(ChatRole.Assistant, [new TextReasoningContent("reason")]) { MessageId = "m1" },
+                new ChatResponseUpdate(ChatRole.Assistant, "answer") { MessageId = "m1" }, terminal)
+                .StreamWith(new ChatResponseUpdate(ChatRole.Assistant, "next answer") { MessageId = "m2" });
+            Conversation conversation = new(client);
+            List<ChatResponseUpdate> collected = [];
+            await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(Chat.User("question"))) collected.Add(update);
+
+            Assert.HasCount(3, collected);
+            Assert.AreSame(terminal, collected[^1]);
+            Assert.IsTrue(collected.All(u => u.Contents.Count > 0));
+            ChatMessage assistant = conversation.Messages[1];
+            Assert.AreEqual("answer", assistant.Text);
+            Assert.AreEqual("reason", assistant.ReasoningText);
+            Assert.AreEqual(raw, assistant.RawRepresentation);
+            Assert.AreEqual(raw, assistant.AdditionalProperties!["llama.raw_response"]);
+            Assert.IsFalse(assistant.AdditionalProperties.ContainsKey("llama.eval_duration"));
+
+            await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(Chat.User("follow up"))) { }
+            Assert.AreEqual(raw, client.Calls[1][1].RawRepresentation);
+            Assert.AreEqual(raw, client.Calls[1][1].AdditionalProperties!["llama.raw_response"]);
+        }
+
         [TestMethod]
         public async Task CompleteStreamingAsync_YieldsUpdatesAndAppendsReassembledMessage()
         {

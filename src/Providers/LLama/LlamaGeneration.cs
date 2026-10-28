@@ -168,6 +168,7 @@ internal static class LlamaGeneration
     /// <param name="maxOutputTokens">The maximum number of sampled tokens, or <see langword="null"/> to use the remaining context capacity.</param>
     /// <param name="stopSequences">The text sequences that stop generation and are removed from the output when matched.</param>
     /// <param name="cancellationToken">The token monitored before and between backend operations.</param>
+    /// <param name="onText">An optional callback receiving generated text deltas and the assistant prefix. Matched stop sequences are never emitted.</param>
     /// <returns>The generated text, assistant prefix, token counts, finish reason, and performance measurements.</returns>
     /// <remarks>
     /// The prompt is evaluated even when the output budget is zero. Every sampled token counts toward output usage,
@@ -180,7 +181,8 @@ internal static class LlamaGeneration
         int requestedContextSize,
         int? maxOutputTokens,
         IReadOnlyList<string> stopSequences,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<string, string>? onText = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         LlamaPrompt prompt = backend.FormatPrompt(history);
@@ -208,6 +210,7 @@ internal static class LlamaGeneration
         StringBuilder output = new(1024);
         ChatFinishReason finishReason = ChatFinishReason.Length;
         int outputTokens = 0;
+        int emittedCharacters = 0;
         int longestStop = stopSequences.Count == 0 ? 0 : stopSequences.Max(s => s.Length);
         while (outputTokens < budget)
         {
@@ -230,6 +233,10 @@ internal static class LlamaGeneration
                 break;
             }
 
+            // Retain enough text to recognize a stop that spans future tokens.
+            // Emitted text cannot be retracted from a streaming response.
+            EmitThrough(Math.Max(0, output.Length - Math.Max(0, longestStop - 1)));
+
             // The last sample needs no evaluation: there will be no next sample.
             // Accounting therefore cannot be based on the context position.
             if (outputTokens < budget)
@@ -242,7 +249,23 @@ internal static class LlamaGeneration
         cancellationToken.ThrowIfCancellationRequested();
         LlamaPerformance performance = backend.GetPerformance();
         cancellationToken.ThrowIfCancellationRequested();
+        EmitThrough(output.Length);
         return new(output.ToString(), prompt.AssistantPrefix, tokens.Length, outputTokens, finishReason, performance);
+
+        void EmitThrough(int length)
+        {
+            if (onText is not null && length > emittedCharacters)
+            {
+                // Stop lookbehind counts UTF-16 code units. Keep surrogate pairs
+                // together so each individual delta contains valid text.
+                if (length < output.Length && char.IsHighSurrogate(output[length - 1]) && char.IsLowSurrogate(output[length]))
+                    length--;
+                if (length == emittedCharacters) return;
+                cancellationToken.ThrowIfCancellationRequested();
+                onText(output.ToString(emittedCharacters, length - emittedCharacters), prompt.AssistantPrefix);
+                emittedCharacters = length;
+            }
+        }
     }
 
     /// <summary>

@@ -206,7 +206,7 @@ namespace Simulacrum.AI.Chat
             // Stream completed successfully: reassemble the final response (possibly multiple
             // messages) and append each in order. Streaming is always manual tool mode, so any
             // tool calls are surfaced to the caller, not invoked here.
-            ChatResponse finalResponse = updates.ToChatResponse();
+            ChatResponse finalResponse = updates.ToChatResponseWithRawRepresentation();
             this.AppendResponseMessages(finalResponse);
             this.UpdatedAt = this.timeProvider.GetUtcNow();
             this.lastTurnResponses = [finalResponse];

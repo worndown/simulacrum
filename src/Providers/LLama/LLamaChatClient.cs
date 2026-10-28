@@ -9,30 +9,30 @@ namespace Simulacrum.AI.Providers
 {
     internal class LLamaChatClient : ChatClientBase, IChatClient
     {
+        private readonly ModelParams modelParams;
         private readonly LLamaWeights weights;
-        private readonly LLamaContext context;
-        private readonly InteractiveExecutor executor;
         private readonly IHistoryTransform historyTransform;
 
         public LLamaChatClient(IModelInfo modelInfo, int contextSize)
             : base(modelInfo)
         {
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextSize, nameof(contextSize));
+            // We always expect context size to be passed here
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextSize);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(contextSize, modelInfo.ContextLength);
 
             string modelPath = modelInfo.Properties?["path"] as string ?? throw new InvalidOperationException("Model path metadata is missing.");
-            ModelParams parameters = new ModelParams(modelPath)
+            this.modelParams = new ModelParams(modelPath)
             {
-                // Model parameters
+                // Model params
                 GpuLayerCount = 99999,
                 LoadMTP = true,
-                // Context parameters
+                // Context params
                 ContextSize = (uint)contextSize,
                 SwaFull = false
             };
 
-            this.weights = LLamaWeights.LoadFromFile(parameters);
-            this.context = this.weights.CreateContext(parameters);
-            this.executor = new InteractiveExecutor(this.context);
+
+            this.weights = LLamaWeights.LoadFromFile(this.modelParams);
             this.historyTransform = new PromptTemplateTransformer(this.weights, withAssistant: true);
         }
 
@@ -41,8 +41,6 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         public void Dispose()
         {
-            // TODO: Dispose of any unmanaged resources here if necessary.
-            this.context.Dispose();
             this.weights.Dispose();
         }
 
@@ -56,29 +54,36 @@ namespace Simulacrum.AI.Providers
         public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = new CancellationToken())
         {
             ChatHistory chatHistory = LlamaConverter.ToChatHistory(this.ModelInfo, messages, options);
-            InferenceParams inferenceParams = LlamaConverter.ToInferenceParams(this.weights, options);
 
-            ChatSession session = new ChatSession(this.executor);
-            session.WithHistoryTransform(this.historyTransform);
-            session.WithOutputTransform(new LLamaTransforms.KeywordTextOutputStreamTransform(
-                ["User:", "Assistant:"],
-                redundancyLength: 8));
-
-            StringBuilder sb = new StringBuilder(1024);
-            await foreach (string text in session.ChatAsync(chatHistory, applyInputTransformPipeline: true, inferenceParams, cancellationToken))
+            using (LLamaContext context = this.weights.CreateContext(this.modelParams))
             {
-                sb.Append(text);
+                InteractiveExecutor executor = new InteractiveExecutor(context);
+                ChatSession session = new ChatSession(executor);
+                session.WithHistoryTransform(this.historyTransform);
+                session.WithOutputTransform(new LLamaTransforms.KeywordTextOutputStreamTransform(
+                    ["User:", "Assistant:"],
+                    redundancyLength: 8));
+
+                InferenceParams inferenceParams = LlamaConverter.ToInferenceParams(this.weights, options);
+
+                StringBuilder sb = new StringBuilder(1024);
+                await foreach (string text in session.ChatAsync(chatHistory, applyInputTransformPipeline: true, inferenceParams, cancellationToken))
+                {
+                    sb.Append(text);
+                }
+
+                // TODO: determine and set finish reason
+
+                ChatMessage message = LlamaConverter.ResponseToChatMessage(sb.ToString(), this.ModelInfo);
+
+                return new ChatResponse(message)
+                {
+                    ResponseId = Guid.NewGuid().ToString("D"),
+                    ModelId = this.ModelInfo.Name,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    Usage = GetUsageDetails(session)
+                };
             }
-
-            ChatMessage message = LlamaConverter.ResponseToChatMessage(sb.ToString(), this.ModelInfo);
-
-            return new ChatResponse(message)
-            {
-                ResponseId = Guid.NewGuid().ToString("D"),
-                ModelId = this.ModelInfo.Name,
-                CreatedAt = DateTimeOffset.UtcNow,
-                Usage = GetUsageDetails(session)
-            };
         }
 
         /// <summary>
@@ -92,34 +97,39 @@ namespace Simulacrum.AI.Providers
         {
             string responseId = Guid.NewGuid().ToString("D");
             ChatHistory chatHistory = LlamaConverter.ToChatHistory(this.ModelInfo, messages, options);
-            InferenceParams inferenceParams = LlamaConverter.ToInferenceParams(this.weights, options);
 
-            ChatSession session = new ChatSession(this.executor);
-            session.WithHistoryTransform(this.historyTransform);
-            session.WithOutputTransform(new LLamaTransforms.KeywordTextOutputStreamTransform(
-                ["User:", "Assistant:"],
-                redundancyLength: 8));
-
-            await foreach (string text in session.ChatAsync(chatHistory, applyInputTransformPipeline: true, inferenceParams, cancellationToken))
+            using (LLamaContext context = this.weights.CreateContext(this.modelParams))
             {
-                yield return new ChatResponseUpdate(ChatRole.Assistant, text)
+                InteractiveExecutor executor = new InteractiveExecutor(context);
+                ChatSession session = new ChatSession(executor);
+                session.WithHistoryTransform(this.historyTransform);
+                session.WithOutputTransform(new LLamaTransforms.KeywordTextOutputStreamTransform(
+                    ["User:", "Assistant:"],
+                    redundancyLength: 8));
+
+                InferenceParams inferenceParams = LlamaConverter.ToInferenceParams(this.weights, options);
+
+                await foreach (string text in session.ChatAsync(chatHistory, applyInputTransformPipeline: true, inferenceParams, cancellationToken))
                 {
+                    yield return new ChatResponseUpdate(ChatRole.Assistant, text)
+                    {
+                        CreatedAt = DateTimeOffset.UtcNow,
+                        ModelId = this.ModelInfo.Name,
+                        ResponseId = responseId
+                    };
+                }
+
+                // TODO: determine and set finish reason
+                yield return new ChatResponseUpdate
+                {
+                    Role = ChatRole.Assistant,
+                    FinishReason = ChatFinishReason.Stop,
+                    Contents = [new UsageContent(GetUsageDetails(session))],
                     CreatedAt = DateTimeOffset.UtcNow,
                     ModelId = this.ModelInfo.Name,
                     ResponseId = responseId
                 };
             }
-
-            // TODO: other finish reasons?
-            yield return new ChatResponseUpdate
-            {
-                Role = ChatRole.Assistant,
-                FinishReason = ChatFinishReason.Stop,
-                Contents = [new UsageContent(GetUsageDetails(session))],
-                CreatedAt = DateTimeOffset.UtcNow,
-                ModelId = this.ModelInfo.Name,
-                ResponseId = responseId
-            };
         }
 
         /// <summary>

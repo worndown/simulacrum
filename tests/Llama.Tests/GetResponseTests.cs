@@ -1,29 +1,16 @@
-﻿using Microsoft.Extensions.AI;
-using Simulacrum.AI;
+using Microsoft.Extensions.AI;
 
 namespace Llama.Tests
 {
     [TestClass]
-    public class GetResponseTests
+    public abstract class GetResponseTests
     {
-        private static IChatClient? chatClient = null;
-
-        [ClassInitialize]
-        public static void Startup(TestContext context)
-        {
-            chatClient = LoadModel("Llama-3.2-3B-Instruct-bf16");
-        }
-
-        [ClassCleanup]
-        public static void Cleanup(TestContext context)
-        {
-            chatClient?.Dispose();
-        }
+        protected abstract IChatClient Client { get; }
 
         [TestMethod]
         public async Task ContinueChat()
         {
-            Assert.IsNotNull(chatClient);
+            IChatClient chatClient = this.Client;
 
             List<ChatMessage> history =
             [
@@ -39,21 +26,21 @@ namespace Llama.Tests
             ];
 
             ChatResponse response = await chatClient.GetResponseAsync(history, options: null);
-            Assert.AreEqual(1, response.Messages.Count);
-            Assert.IsTrue(response.Messages[0].Contents.Count > 0);
-            
+            Assert.IsNotNull(response.ResponseId);
+            Assert.IsNotNull(response.CreatedAt);
+            Assert.IsNotNull(response.ModelId);
+
+            Assert.HasCount(1, response.Messages);
+            Assert.IsNotEmpty(response.Messages[0].Contents);
             TextContent? tc = response.Messages[0].Contents.FirstOrDefault(x => x is TextContent) as TextContent;
             Assert.IsNotNull(tc);
             Assert.IsFalse(string.IsNullOrEmpty(tc.Text));
-        }
 
-        private static IChatClient LoadModel(string modelId)
-        {
-            using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
-            IModelInfo? modelInfo = provider.SupportedModels.FirstOrDefault(x => x.Id.Contains(modelId));
-            Assert.IsNotNull(modelInfo, $"Could not find model '{modelId}'.");
-            IChatClient client = provider.GetChatClient(modelInfo);
-            return client;
+            Assert.IsNotNull(response.Usage);
+            Assert.IsNotNull(response.Usage.InputTokenCount);
+            Assert.IsGreaterThan(0, response.Usage.InputTokenCount ?? 0);
+            Assert.IsNotNull(response.Usage.OutputTokenCount);
+            Assert.IsGreaterThan(0, response.Usage.OutputTokenCount ?? 0);
         }
     }
 }

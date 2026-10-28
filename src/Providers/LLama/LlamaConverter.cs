@@ -1,5 +1,4 @@
 ﻿using System.Text.RegularExpressions;
-using DocumentFormat.OpenXml.Office2016.Drawing.ChartDrawing;
 using LLama;
 using LLama.Common;
 using LLama.Sampling;
@@ -96,8 +95,6 @@ namespace Simulacrum.AI.Providers
 
         public static InferenceParams ToInferenceParams(LLamaWeights weights, ChatOptions? options = null)
         {
-            string arch = weights.Metadata["general.architecture"];
-
             // LlamaSharp is using the same default sampling parameters for all models.
             // If not specified in the options, we will try to read model specific values from the model metadata.
             ISamplingPipeline pipeline = new DefaultSamplingPipeline

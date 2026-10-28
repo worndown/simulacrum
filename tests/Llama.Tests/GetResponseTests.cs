@@ -8,7 +8,7 @@ namespace Llama.Tests
         protected abstract IChatClient Client { get; }
 
         [TestMethod]
-        public async Task ContinueChat()
+        public async Task ReturnsAssistantResponseForConversationHistory()
         {
             IChatClient chatClient = this.Client;
 
@@ -41,6 +41,62 @@ namespace Llama.Tests
             Assert.IsGreaterThan(0, response.Usage.InputTokenCount ?? 0);
             Assert.IsNotNull(response.Usage.OutputTokenCount);
             Assert.IsGreaterThan(0, response.Usage.OutputTokenCount ?? 0);
+            Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+            Assert.AreEqual(response.Usage.InputTokenCount + response.Usage.OutputTokenCount, response.Usage.TotalTokenCount);
+            Assert.AreEqual(0L, response.Usage.CachedInputTokenCount);
+            Assert.IsNotNull(response.Usage.AdditionalCounts);
+            Assert.IsGreaterThanOrEqualTo(0L, response.Usage.AdditionalCounts["llama.prompt_eval_tokens"]);
+            Assert.IsNotNull(response.AdditionalProperties);
+            Assert.IsInstanceOfType<TimeSpan>(response.AdditionalProperties["llama.prompt_eval_duration"]);
+            Assert.IsInstanceOfType<TimeSpan>(response.AdditionalProperties["llama.eval_duration"]);
+        }
+
+        [TestMethod]
+        public async Task OutputLimitCountsOneSample()
+        {
+            ChatResponse response = await this.Client.GetResponseAsync(
+                [new ChatMessage(ChatRole.User, "Write the numbers 1 through 100, one per line.")],
+                new ChatOptions { MaxOutputTokens = 1, Temperature = 0, Seed = 42 });
+            Assert.AreEqual(ChatFinishReason.Length, response.FinishReason);
+            Assert.AreEqual(1L, response.Usage!.OutputTokenCount);
+            Assert.AreEqual(response.Usage.InputTokenCount + 1, response.Usage.TotalTokenCount);
+        }
+
+        [TestMethod]
+        public async Task ZeroOutputBudgetProducesEmptyResponse()
+        {
+            ChatResponse response = await this.Client.GetResponseAsync(
+                [new ChatMessage(ChatRole.System, "Answer briefly."), new ChatMessage(ChatRole.User, "Hello")],
+                new ChatOptions { Instructions = "You are helpful.", MaxOutputTokens = 0 });
+            Assert.AreEqual(string.Empty, response.Text);
+            Assert.AreEqual(ChatFinishReason.Length, response.FinishReason);
+            Assert.AreEqual(0L, response.Usage!.OutputTokenCount);
+            Assert.IsGreaterThan(0L, response.Usage.InputTokenCount ?? 0);
+        }
+
+        [TestMethod]
+        public async Task SeededRequestsAreRepeatableAndIndependent()
+        {
+            ChatMessage[] messages = [new(ChatRole.User, "Write a short sentence about clouds.")];
+            ChatOptions options = new() { Seed = 42 };
+            ChatResponse first = await this.Client.GetResponseAsync(messages, options);
+            ChatResponse second = await this.Client.GetResponseAsync(messages, options);
+            Assert.AreEqual(first.Messages[0].RawRepresentation, second.Messages[0].RawRepresentation);
+            Assert.AreEqual(first.Usage!.InputTokenCount, second.Usage!.InputTokenCount);
+            Assert.AreEqual(first.Usage.OutputTokenCount, second.Usage.OutputTokenCount);
+            Assert.AreEqual(0L, second.Usage.CachedInputTokenCount);
+        }
+
+        [TestMethod]
+        public async Task GeneratedAssistantMessageCanBeUsedInHistory()
+        {
+            ChatMessage question = new(ChatRole.User, "What is two plus two?");
+            ChatResponse first = await this.Client.GetResponseAsync([question], new ChatOptions { MaxOutputTokens = 256, Temperature = 0 });
+            ChatResponse second = await this.Client.GetResponseAsync(
+                [question, first.Messages[0], new ChatMessage(ChatRole.User, "Add one to that result. Answer briefly.")],
+                new ChatOptions { MaxOutputTokens = 256, Temperature = 0 });
+            Assert.IsFalse(string.IsNullOrEmpty(second.Messages[0].RawRepresentation as string));
+            Assert.IsGreaterThan(first.Usage!.InputTokenCount ?? 0, second.Usage!.InputTokenCount ?? 0);
         }
     }
 }

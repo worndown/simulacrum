@@ -1,0 +1,203 @@
+using System.Globalization;
+using LLama.Common;
+using LLama.Sampling;
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+using Simulacrum.AI.Providers;
+
+namespace Llama.Tests;
+
+[TestClass]
+public sealed class ConverterTests
+{
+    [TestMethod]
+    public void InstructionsAndLeadingSystemMessagesAreCombinedWithoutMutation()
+    {
+        ChatMessage[] messages = [new(ChatRole.System, "system one"), new(ChatRole.System, "system two"), new(ChatRole.User, "question")];
+        ChatHistory history = LlamaConverter.ToChatHistory(LlamaTestSupport.Model(), messages, new() { Instructions = "instructions" });
+        Assert.HasCount(2, history.Messages);
+        Assert.AreEqual(AuthorRole.System, history.Messages[0].AuthorRole);
+        Assert.AreEqual("instructions\n\nsystem one\n\nsystem two", history.Messages[0].Content);
+        Assert.AreEqual("system one", messages[0].Text);
+        Assert.AreEqual("question", history.Messages[1].Content);
+    }
+
+    [TestMethod]
+    public void HistoryIsEnumeratedOnceAndRawAssistantContentSurvives()
+    {
+        int enumerations = 0;
+        IEnumerable<ChatMessage> Messages()
+        {
+            if (++enumerations > 1) throw new InvalidOperationException("Enumerated twice.");
+            yield return new(ChatRole.Assistant, "presented") { RawRepresentation = "<think>reason</think>answer" };
+            yield return new(ChatRole.User, "question");
+        }
+        ChatHistory history = LlamaConverter.ToChatHistory(LlamaTestSupport.Model(), Messages());
+        Assert.AreEqual(1, enumerations);
+        Assert.AreEqual("<think>reason</think>answer", history.Messages[0].Content);
+    }
+
+    [TestMethod]
+    public void InvalidHistoriesAndNonTextContentAreRejected()
+    {
+        IModelInfo model = LlamaTestSupport.Model();
+        Assert.ThrowsExactly<ArgumentNullException>(() => LlamaConverter.ToChatHistory(model, null!));
+        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ToChatHistory(model, []));
+        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ToChatHistory(model, [new(ChatRole.Assistant, "answer")]));
+        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ToChatHistory(model, [new(ChatRole.User, "question"), new(ChatRole.System, "late"), new(ChatRole.User, "again")]));
+        Assert.ThrowsExactly<NotSupportedException>(() => LlamaConverter.ToChatHistory(model, [new(ChatRole.Tool, "result"), new(ChatRole.User, "question")]));
+        Assert.ThrowsExactly<NotSupportedException>(() => LlamaConverter.ToChatHistory(model, [new(ChatRole.User, [new DataContent(new byte[] { 1 }, "image/png")]) ]));
+    }
+
+    [TestMethod]
+    public void SamplingMetadataUsesInvariantCultureAndIndependentPenalties()
+    {
+        CultureInfo original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+            InferenceParams parameters = LlamaConverter.ToInferenceParams(new Dictionary<string, string>
+            {
+                ["general.sampling.temp"] = "0.65",
+                ["general.sampling.top_p"] = "0.95",
+                ["general.sampling.penalty_repeat"] = "1.1"
+            }, new() { PresencePenalty = 0.4f, FrequencyPenalty = -0.2f, Seed = 1234, StopSequences = ["END"] });
+            using DefaultSamplingPipeline pipeline = (DefaultSamplingPipeline)parameters.SamplingPipeline;
+            Assert.AreEqual(0.65f, pipeline.Temperature);
+            Assert.AreEqual(0.95f, pipeline.TopP);
+            Assert.AreEqual(1.1f, pipeline.RepeatPenalty);
+            Assert.AreEqual(0.4f, pipeline.PresencePenalty);
+            Assert.AreEqual(-0.2f, pipeline.FrequencyPenalty);
+            Assert.AreEqual(1234u, pipeline.Seed);
+            CollectionAssert.AreEqual(new[] { "END" }, parameters.AntiPrompts.ToArray());
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
+
+    [TestMethod]
+    public void InvalidMetadataFallsBackAndExplicitOptionsTakePrecedence()
+    {
+        Dictionary<string, string> metadata = new()
+        {
+            ["general.sampling.temp"] = "NaN",
+            ["general.sampling.top_p"] = "1.5",
+            ["general.sampling.top_k"] = "-1",
+            ["general.sampling.min_p"] = "Infinity",
+            ["general.sampling.penalty_repeat"] = "0"
+        };
+        using DefaultSamplingPipeline fallback = (DefaultSamplingPipeline)LlamaConverter.ToInferenceParams(metadata).SamplingPipeline;
+        Assert.AreEqual(0.75f, fallback.Temperature);
+        Assert.AreEqual(0.9f, fallback.TopP);
+        Assert.AreEqual(40, fallback.TopK);
+        Assert.AreEqual(0.1f, fallback.MinP);
+        Assert.AreEqual(1f, fallback.RepeatPenalty);
+        using DefaultSamplingPipeline overridden = (DefaultSamplingPipeline)LlamaConverter.ToInferenceParams(metadata, new() { Temperature = 0, TopP = 1, TopK = 0 }).SamplingPipeline;
+        Assert.AreEqual(0f, overridden.Temperature);
+        Assert.AreEqual(1f, overridden.TopP);
+        Assert.AreEqual(0, overridden.TopK);
+    }
+
+    [TestMethod]
+    public void InvalidSamplingOptionsAndEmptyStopsAreRejected()
+    {
+        ChatOptions[] invalid =
+        [
+            new() { Temperature = float.NaN }, new() { Temperature = -1 }, new() { TopP = float.PositiveInfinity },
+            new() { TopP = 1.1f }, new() { TopK = -1 }, new() { MaxOutputTokens = -1 },
+            new() { PresencePenalty = 2.1f }, new() { FrequencyPenalty = -2.1f }
+        ];
+        foreach (ChatOptions options in invalid)
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), options));
+        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), new() { StopSequences = [""] }));
+        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), new() { StopSequences = [null!] }));
+    }
+
+    [TestMethod]
+    public void UnsupportedOptionsAreRejectedAndExplicitTextIsAccepted()
+    {
+        ChatOptions[] unsupported =
+        [
+            new() { ResponseFormat = ChatResponseFormat.Json }, new() { Reasoning = new() },
+            new() { ConversationId = "conversation" }, new() { ContinuationToken = ResponseContinuationToken.FromBytes(new byte[] { 1 }) },
+            new() { AllowBackgroundResponses = true }, new() { ModelId = "other-model" },
+            new() { ToolMode = ChatToolMode.RequireAny }, new() { AllowMultipleToolCalls = false },
+            new() { AdditionalProperties = new() { ["unknown"] = 1 } }
+        ];
+        foreach (ChatOptions options in unsupported)
+            Assert.ThrowsExactly<NotSupportedException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), options));
+        LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), new() { ResponseFormat = ChatResponseFormat.Text, ModelId = "test-model", MaxOutputTokens = 0 });
+    }
+
+    [TestMethod]
+    public void QwenPromptPrefixAndTruncatedReasoningAreParsed()
+    {
+        IModelInfo model = LlamaTestSupport.Model("qwen35");
+        ChatMessage complete = LlamaConverter.ResponseToChatMessage("reason\n</think>\nanswer", model, "<|im_start|>assistant\n<think>\n");
+        Assert.AreEqual("reason", complete.ReasoningText);
+        Assert.AreEqual("answer", complete.Text);
+        Assert.AreEqual("<think>\nreason\n</think>\nanswer", complete.RawRepresentation);
+        ChatMessage truncated = LlamaConverter.ResponseToChatMessage("<think>still thinking", model);
+        Assert.AreEqual("still thinking", truncated.ReasoningText);
+        Assert.AreEqual(string.Empty, truncated.Text);
+    }
+
+    [TestMethod]
+    public void GptPromptPrefixAndChannelsAreParsedWithoutLeakingMarkers()
+    {
+        ChatMessage response = LlamaConverter.ResponseToChatMessage(
+            "reason<|end|><|start|>assistant<|channel|>final<|message|>answer",
+            LlamaTestSupport.Model("gpt-oss"), "<|start|>assistant<|channel|>analysis<|message|>");
+        Assert.AreEqual("reason", response.ReasoningText);
+        Assert.AreEqual("answer", response.Text);
+        Assert.IsTrue(((string)response.RawRepresentation!).StartsWith("<|start|>assistant", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void GptTruncatedAnalysisAndDirectFinalChannelsAreParsed()
+    {
+        IModelInfo model = LlamaTestSupport.Model("gpt-oss");
+        ChatMessage analysis = LlamaConverter.ResponseToChatMessage("<|channel|>analysis<|message|>thinking", model);
+        Assert.AreEqual("thinking", analysis.ReasoningText);
+        Assert.AreEqual(string.Empty, analysis.Text);
+        ChatMessage final = LlamaConverter.ResponseToChatMessage("<|channel|>final<|message|>answer", model);
+        Assert.AreEqual("answer", final.Text);
+    }
+
+    [TestMethod]
+    public void UnknownArchitectureAndUnrecognizedChannelsPreserveRawText()
+    {
+        const string raw = "User: Alice\nAssistant: Bob";
+        Assert.AreEqual(raw, LlamaConverter.ResponseToChatMessage(raw, LlamaTestSupport.Model()).Text);
+        const string unknown = "<|start|>assistant<|channel|>commentary<|message|>text";
+        Assert.AreEqual(unknown, LlamaConverter.ResponseToChatMessage(unknown, LlamaTestSupport.Model("gpt-oss")).Text);
+    }
+
+    [TestMethod]
+    public void EmptyGenerationDoesNotReturnPromptFraming()
+    {
+        Assert.AreEqual(string.Empty, LlamaConverter.ResponseToChatMessage("", LlamaTestSupport.Model("gpt-oss"), "<|start|>assistant").Text);
+        Assert.AreEqual(string.Empty, LlamaConverter.ResponseToChatMessage("", LlamaTestSupport.Model("qwen35"), "<think>\n").Text);
+    }
+
+    [TestMethod]
+    public void TruncatedGptChannelHeaderDoesNotBecomeFinalText()
+    {
+        ChatMessage response = LlamaConverter.ResponseToChatMessage("<|channel|>analysis", LlamaTestSupport.Model("gpt-oss"), "<|start|>assistant");
+        Assert.AreEqual(string.Empty, response.Text);
+        Assert.AreEqual("<|start|>assistant<|channel|>analysis", response.RawRepresentation);
+    }
+
+    [TestMethod]
+    public void GptReplayClosesTruncatedFramesAndPreservesTemplateTerminator()
+    {
+        const string template = "prefix<|start|>assistant<|message|>placeholder<|return|>suffix";
+        string analysis = "<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>fin";
+        Assert.AreEqual("prefix<|start|>assistant<|channel|>analysis<|message|>reason<|return|>suffix",
+            LlamaNativeGenerationBackend.RestoreGptFrames(template, [("placeholder", analysis)]));
+        Assert.AreEqual("prefix<|start|>assistant<|message|><|return|>suffix",
+            LlamaNativeGenerationBackend.RestoreGptFrames(template, [("placeholder", "<|start|>assistant<|channel|>analysis")]));
+    }
+}

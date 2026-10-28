@@ -1,5 +1,4 @@
-﻿using System.Diagnostics;
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.RegularExpressions;
 using LLama;
 using LLama.Common;
@@ -69,7 +68,7 @@ namespace Simulacrum.AI.Providers
         }
 
         /// <summary>
-        /// Creates a chat client for the specified model with the specified context size, and GPU offload layer count.
+        /// Creates a chat client for the specified model with the specified context size.
         /// </summary>
         /// <param name="modelInfo">Model information used to configure the chat client.</param>
         /// <param name="contextSize">Maximum number of tokens for the chat context.</param>
@@ -80,6 +79,12 @@ namespace Simulacrum.AI.Providers
         public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize)
         {
             return new LLamaChatClient(modelInfo, contextSize);
+        }
+
+        /// <inheritdoc />
+        public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
+        {
+            return new LLamaChatClient(modelInfo, contextSize, gpuLayerCount);
         }
 
         /// <summary>

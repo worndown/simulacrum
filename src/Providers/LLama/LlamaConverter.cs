@@ -1,177 +1,226 @@
 ﻿using System.Text.RegularExpressions;
+using System.Globalization;
 using LLama;
 using LLama.Common;
 using LLama.Sampling;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Providers
+namespace Simulacrum.AI.Providers;
+
+internal static class LlamaConverter
 {
-    internal static class LlamaConverter
+    private static readonly Regex GptMessageRegex = new(
+        @"<\|start\|>assistant(?:<\|channel\|>(?<channel>[^<]+))?<\|message\|>(?<content>.*?)(?=<\|end\|>|<\|start\|>|<\|return\|>|\z)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Singleline,
+        TimeSpan.FromSeconds(1));
+
+    internal static string GetArchitecture(IModelInfo modelInfo) =>
+        modelInfo.Properties is not null && modelInfo.Properties.TryGetValue("arch", out object? value) && value is string architecture
+            ? architecture : string.Empty;
+
+    public static ChatHistory ToChatHistory(IModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options = null)
     {
-        private static readonly Regex Qwen35ResponseRegex =
-            new Regex(
-                @"\A(?:\r\n|\r|\n)*(?:<think>(?:\r\n|\r|\n)*(?<thinking>.*?)(?:\r\n|\r|\n)*</think>(?:\r\n|\r|\n)*)?(?<final>.*?)(?:\r\n|\r|\n)*\z",
-                RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        ArgumentNullException.ThrowIfNull(messages);
+        List<string> systemMessages = [];
+        if (!string.IsNullOrEmpty(options?.Instructions))
+            systemMessages.Add(options.Instructions);
 
-        private static readonly Regex GptResponseRegex =
-            new Regex(
-                @"\A(?:<\|channel\|>analysis<\|message\|>(?<thinking>.*?)<\|end\|>)?<\|start\|>assistant<\|channel\|>final<\|message\|>(?<final>.*)\z",
-                RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
-
-        public static ChatHistory ToChatHistory(IModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options = null)
+        ChatHistory history = new();
+        foreach (ChatMessage message in messages)
         {
-            modelInfo.Properties!.TryGetValue("arch", out object? val);
-            string arch = val as string ?? string.Empty;
-
-            ChatHistory chatHistory = new ChatHistory();
-
-            if (options?.Instructions != null)
+            ArgumentNullException.ThrowIfNull(message);
+            AuthorRole role = ToAuthorRole(message.Role);
+            foreach (AIContent content in message.Contents)
             {
-                chatHistory.AddMessage(AuthorRole.System, options.Instructions);
+                if (content is not TextContent && !(role == AuthorRole.Assistant && content is TextReasoningContent))
+                    throw new NotSupportedException($"LLaMA text chat does not support {content.GetType().Name} in a {message.Role} message.");
             }
 
-            foreach (ChatMessage message in messages)
+            // Preserve model framing on round trips; imported reasoning without
+            // framing is omitted, as in the previous converter.
+            string text = message.RawRepresentation as string ?? message.Text;
+            if (role == AuthorRole.System)
             {
-                AuthorRole role = ToAuthorRole(message.Role);
-
-                // Use original template formatting, if present
-                if (message.RawRepresentation is string originalContent)
-                {
-                    chatHistory.AddMessage(role, originalContent);
-                    continue;
-                }
-
-                // We will be dropping reasoning, if present
-                chatHistory.AddMessage(role, message.Text);
-            }
-
-            return chatHistory;
-        }
-
-        public static ChatMessage ResponseToChatMessage(string response, IModelInfo modelInfo)
-        {
-            List<AIContent> contents = new List<AIContent>();
-            Regex? regex = null;
-
-            if (modelInfo.Properties!.TryGetValue("arch", out object? val) && val is string arch)
-            {
-                if (arch.StartsWith("qwen35", StringComparison.OrdinalIgnoreCase))
-                {
-                    regex = Qwen35ResponseRegex;
-                }
-                else if (arch.Equals("gpt-oss", StringComparison.OrdinalIgnoreCase))
-                {
-                    regex = GptResponseRegex;
-                }
-            }
-
-            if (regex is not null)
-            {
-                Match match = regex.Match(response);
-                if (match.Success)
-                {
-                    if (match.Groups["thinking"].Success && !string.IsNullOrWhiteSpace(match.Groups["thinking"].Value))
-                    {
-                        contents.Add(new TextReasoningContent(match.Groups["thinking"].Value));
-                    }
-
-                    contents.Add(new TextContent(match.Groups["final"].Value));
-                }
-                else
-                {
-                    contents.Add(new TextContent(response));
-                }
+                if (history.Messages.Count > 0)
+                    throw new ArgumentException("System messages must precede conversational messages.", nameof(messages));
+                systemMessages.Add(text);
             }
             else
             {
-                contents.Add(new TextContent(response));
+                history.AddMessage(role, text);
             }
-
-            return new ChatMessage(ChatRole.Assistant, contents)
-            {
-                RawRepresentation = response
-            };
         }
 
-        public static InferenceParams ToInferenceParams(LLamaWeights weights, ChatOptions? options = null)
+        if (history.Messages.Count == 0 || history.Messages[^1].AuthorRole != AuthorRole.User)
+            throw new ArgumentException("Chat history must end with a user message.", nameof(messages));
+        if (systemMessages.Count > 0)
+            history.Messages.Insert(0, new ChatHistory.Message(AuthorRole.System, string.Join("\n\n", systemMessages)));
+        return history;
+    }
+
+    public static void ValidateOptions(IModelInfo modelInfo, ChatOptions? options)
+    {
+        ValidateSamplingOptions(options);
+        if (options is null)
+            return;
+        if (options.ModelId is not null && !string.Equals(options.ModelId, modelInfo.Id, StringComparison.Ordinal))
+            throw new NotSupportedException("A loaded LLaMA chat client cannot switch models per request.");
+        if (options.Tools is { Count: > 0 } || options.AllowMultipleToolCalls is not null ||
+            (options.ToolMode is not null && options.ToolMode != ChatToolMode.Auto && options.ToolMode != ChatToolMode.None))
+            throw new NotSupportedException("Tool calling is not supported by LLaMA text chat.");
+        if (options.ResponseFormat is not null && options.ResponseFormat is not ChatResponseFormatText)
+            throw new NotSupportedException("Structured output is not supported by LLaMA text chat.");
+        if (options.Reasoning is not null)
+            throw new NotSupportedException("Per-request reasoning controls are not supported by LLaMA text chat.");
+        if (options.ConversationId is not null || options.ContinuationToken is not null || options.AllowBackgroundResponses == true)
+            throw new NotSupportedException("LLaMA chat requires the complete history and does not support background responses.");
+        if (options.RawRepresentationFactory is not null || options.AdditionalProperties is { Count: > 0 })
+            throw new NotSupportedException("Raw or additional request options are not supported by LLaMA text chat.");
+    }
+
+    private static void ValidateSamplingOptions(ChatOptions? options)
+    {
+        if (options is null)
+            return;
+        if (options.MaxOutputTokens is int maximum)
+            ArgumentOutOfRangeException.ThrowIfNegative(maximum, nameof(options.MaxOutputTokens));
+        if (options.TopK is int topK)
+            ArgumentOutOfRangeException.ThrowIfNegative(topK, nameof(options.TopK));
+        ValidateFloat(options.Temperature, 0, float.MaxValue, nameof(options.Temperature));
+        ValidateFloat(options.TopP, 0, 1, nameof(options.TopP));
+        ValidateFloat(options.FrequencyPenalty, -2, 2, nameof(options.FrequencyPenalty));
+        ValidateFloat(options.PresencePenalty, -2, 2, nameof(options.PresencePenalty));
+        if (options.StopSequences is not null && options.StopSequences.Any(string.IsNullOrEmpty))
+            throw new ArgumentException("Stop sequences must not be null or empty.", nameof(options.StopSequences));
+    }
+
+    private static void ValidateFloat(float? value, float minimum, float maximum, string name)
+    {
+        if (value is float number && (!float.IsFinite(number) || number < minimum || number > maximum))
+            throw new ArgumentOutOfRangeException(name, value, $"Value must be finite and between {minimum} and {maximum}.");
+    }
+
+    public static InferenceParams ToInferenceParams(LLamaWeights weights, ChatOptions? options = null)
+        => ToInferenceParams(weights.Metadata, options);
+
+    internal static InferenceParams ToInferenceParams(IReadOnlyDictionary<string, string> metadata, ChatOptions? options = null)
+    {
+        ValidateSamplingOptions(options);
+        DefaultSamplingPipeline pipeline = new()
         {
-            // LlamaSharp is using the same default sampling parameters for all models.
-            // If not specified in the options, we will try to read model specific values from the model metadata.
-            ISamplingPipeline pipeline = new DefaultSamplingPipeline
-            {
-                Temperature = options?.Temperature ?? ReadMetadataValue(weights, "general.sampling.temp", 0.75f),
-                TopP = options?.TopP ?? ReadMetadataValue(weights, "general.sampling.top_p", 0.9f),
-                TopK = options?.TopK ?? ReadMetadataValue(weights, "general.sampling.top_k", 40),
-                MinP = ReadMetadataValue(weights, "general.sampling.min_p", 0.1f),
-                FrequencyPenalty = options?.FrequencyPenalty ?? 0,
-                RepeatPenalty = options?.PresencePenalty ?? ReadMetadataValue(weights, "general.sampling.penalty_repeat", 1)
-            };
-
-            return new InferenceParams
-            {
-                MaxTokens = options?.MaxOutputTokens ?? -1,
-                AntiPrompts = ["User:"],
-                SamplingPipeline = pipeline
-            };
-        }
-
-        private static AuthorRole ToAuthorRole(ChatRole role)
+            Temperature = options?.Temperature ?? ReadFloat(metadata, "general.sampling.temp", 0.75f, 0, float.MaxValue),
+            TopP = options?.TopP ?? ReadFloat(metadata, "general.sampling.top_p", 0.9f, 0, 1),
+            TopK = options?.TopK ?? ReadTopK(metadata),
+            MinP = ReadFloat(metadata, "general.sampling.min_p", 0.1f, 0, 1),
+            FrequencyPenalty = options?.FrequencyPenalty ?? 0,
+            PresencePenalty = options?.PresencePenalty ?? 0,
+            RepeatPenalty = ReadFloat(metadata, "general.sampling.penalty_repeat", 1, float.Epsilon, float.MaxValue)
+        };
+        if (options?.Seed is long seed)
+            pipeline.Seed = unchecked((uint)seed); // Same conversion as LLamaSharp's chat adapter.
+        return new InferenceParams
         {
-            if (role == ChatRole.System)
-            {
-                return AuthorRole.System;
-            }
+            MaxTokens = options?.MaxOutputTokens ?? -1,
+            AntiPrompts = options?.StopSequences?.ToArray() ?? [],
+            SamplingPipeline = pipeline
+        };
+    }
 
-            if (role == ChatRole.Assistant)
-            {
-                return AuthorRole.Assistant;
-            }
+    private static float ReadFloat(IReadOnlyDictionary<string, string> metadata, string key, float fallback, float minimum, float maximum)
+        => metadata.TryGetValue(key, out string? value) &&
+           float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) &&
+           float.IsFinite(number) && number >= minimum && number <= maximum ? number : fallback;
 
-            if (role == ChatRole.User)
-            {
-                return AuthorRole.User;
-            }
+    private static int ReadTopK(IReadOnlyDictionary<string, string> metadata)
+        => metadata.TryGetValue("general.sampling.top_k", out string? value) &&
+           int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number >= 0 ? number : 40;
 
-            return AuthorRole.Unknown;
-        }
+    private static AuthorRole ToAuthorRole(ChatRole role)
+    {
+        if (role == ChatRole.System) return AuthorRole.System;
+        if (role == ChatRole.Assistant) return AuthorRole.Assistant;
+        if (role == ChatRole.User) return AuthorRole.User;
+        throw new NotSupportedException($"LLaMA text chat does not support the {role} role.");
+    }
 
-        /// <summary>
-        /// Retrieves a metadata value from the specified model and converts it to the specified type,
-        /// or returns the default value if not found or conversion fails.
-        /// </summary>
-        /// <typeparam name="T">The type to convert the metadata value to.</typeparam>
-        /// <param name="weight">The model weights object containing metadata.</param>
-        /// <param name="valueKey">The key of the metadata value to retrieve.</param>
-        /// <param name="defaultValue">The value to return if the key is not found or conversion fails.</param>
-        /// <returns>The metadata value converted to the specified type, or the default value.</returns>
-        private static T ReadMetadataValue<T>(LLamaWeights weight, string valueKey, T defaultValue)
+    public static ChatMessage ResponseToChatMessage(string response, IModelInfo modelInfo, string assistantPrefix = "")
+    {
+        if (response.Length == 0)
+            return new ChatMessage(ChatRole.Assistant, string.Empty) { RawRepresentation = string.Empty };
+        string architecture = GetArchitecture(modelInfo);
+        List<AIContent> contents = [];
+        string raw = response;
+        if (architecture.StartsWith("qwen", StringComparison.OrdinalIgnoreCase))
         {
-            if (!weight.Metadata.TryGetValue(valueKey, out string? stringValue))
-            {
-                return defaultValue;
-            }
-
-            if (typeof(T) == typeof(string))
-            {
-                return (T)(object)stringValue;
-            }
-
-            if (typeof(T) == typeof(float) && float.TryParse(stringValue, out float floatValue))
-            {
-                return (T)(object)floatValue;
-            }
-
-            if (typeof(T) == typeof(int) && int.TryParse(stringValue, out int intValue))
-            {
-                return (T)(object)intValue;
-            }
-
-            if (typeof(T) == typeof(bool) && bool.TryParse(stringValue, out bool boolValue))
-            {
-                return (T)(object)boolValue;
-            }
-
-            return defaultValue;
+            if (!response.TrimStart('\r', '\n').StartsWith("<think>", StringComparison.OrdinalIgnoreCase) &&
+                assistantPrefix.TrimEnd().EndsWith("<think>", StringComparison.OrdinalIgnoreCase))
+                raw = "<think>\n" + response;
+            ParseQwen(raw, contents);
         }
+        else if (architecture.Equals("gpt-oss", StringComparison.OrdinalIgnoreCase))
+        {
+            int assistantStart = assistantPrefix.LastIndexOf("<|start|>assistant", StringComparison.Ordinal);
+            if (!response.StartsWith("<|start|>assistant", StringComparison.Ordinal))
+            {
+                if (assistantStart >= 0)
+                    raw = assistantPrefix[assistantStart..] + response;
+                else if (response.StartsWith("<|channel|>", StringComparison.Ordinal) || response.StartsWith("<|message|>", StringComparison.Ordinal))
+                    raw = "<|start|>assistant" + response;
+            }
+            ParseGpt(raw, contents);
+        }
+        else
+        {
+            contents.Add(new TextContent(raw));
+        }
+        return new ChatMessage(ChatRole.Assistant, contents) { RawRepresentation = raw };
+    }
+
+    private static void ParseQwen(string raw, List<AIContent> contents)
+    {
+        string text = raw.Trim('\r', '\n');
+        if (!text.StartsWith("<think>", StringComparison.OrdinalIgnoreCase))
+        {
+            contents.Add(new TextContent(text));
+            return;
+        }
+        int end = text.IndexOf("</think>", 7, StringComparison.OrdinalIgnoreCase);
+        string reasoning = (end < 0 ? text[7..] : text[7..end]).Trim('\r', '\n');
+        if (!string.IsNullOrWhiteSpace(reasoning))
+            contents.Add(new TextReasoningContent(reasoning));
+        // An unfinished reasoning block is reasoning, not a final answer.
+        contents.Add(new TextContent(end < 0 ? string.Empty : text[(end + 8)..].Trim('\r', '\n')));
+    }
+
+    private static void ParseGpt(string raw, List<AIContent> contents)
+    {
+        MatchCollection matches = GptMessageRegex.Matches(raw);
+        if (matches.Count == 0 && raw.StartsWith("<|start|>assistant", StringComparison.Ordinal) &&
+            !raw.Contains("<|message|>", StringComparison.Ordinal))
+        {
+            // A token limit can interrupt the channel header before content.
+            contents.Add(new TextContent(string.Empty));
+            return;
+        }
+        if (matches.Count == 0 || matches.Any(m => m.Groups["channel"].Value is not ("" or "analysis" or "final")))
+        {
+            contents.Add(new TextContent(raw));
+            return;
+        }
+        foreach (Match match in matches)
+        {
+            string content = match.Groups["content"].Value;
+            if (match.Groups["channel"].Value == "analysis")
+            {
+                if (!string.IsNullOrWhiteSpace(content))
+                    contents.Add(new TextReasoningContent(content));
+            }
+            else
+            {
+                contents.Add(new TextContent(content));
+            }
+        }
+        if (!contents.Any(c => c is TextContent))
+            contents.Add(new TextContent(string.Empty));
     }
 }

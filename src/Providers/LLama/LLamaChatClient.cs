@@ -1,39 +1,66 @@
-﻿using System.Text;
+﻿using System.Runtime.CompilerServices;
 using LLama;
-using LLama.Abstractions;
 using LLama.Common;
-using LLama.Transformers;
 using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.Providers
 {
     internal class LLamaChatClient : ChatClientBase, IChatClient
     {
-        private readonly ModelParams modelParams;
-        private readonly LLamaWeights weights;
-        private readonly IHistoryTransform historyTransform;
+        private readonly Func<ChatOptions?, ILlamaGenerationBackend> createBackend;
+        private readonly IDisposable? modelResource;
+        private readonly int contextSize;
+        private readonly SemaphoreSlim generationGate = new(1, 1);
+        private int disposed;
 
-        public LLamaChatClient(IModelInfo modelInfo, int contextSize)
-            : base(modelInfo)
+        public LLamaChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount = -1)
+            : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)))
         {
-            // We always expect context size to be passed here
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextSize);
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(contextSize, modelInfo.ContextLength);
+            ValidateContextSize(modelInfo, contextSize);
+            ArgumentOutOfRangeException.ThrowIfLessThan(gpuLayerCount, -1);
+            if (modelInfo.Properties is null || !modelInfo.Properties.TryGetValue("path", out object? path) || path is not string modelPath || string.IsNullOrWhiteSpace(modelPath))
+                throw new InvalidOperationException("Model path metadata is missing or blank.");
 
-            string modelPath = modelInfo.Properties?["path"] as string ?? throw new InvalidOperationException("Model path metadata is missing.");
-            this.modelParams = new ModelParams(modelPath)
+            ModelParams modelParams = new(modelPath)
             {
-                // Model params
-                GpuLayerCount = 99999,
-                LoadMTP = true,
-                // Context params
+                GpuLayerCount = gpuLayerCount,
+                LoadMTP = false,
                 ContextSize = (uint)contextSize,
+                SeqMax = 1,
                 SwaFull = false
             };
+            LLamaWeights weights = LLamaWeights.LoadFromFile(modelParams);
+            try
+            {
+                if (weights.NativeHandle.HasEncoder || !weights.NativeHandle.HasDecoder || weights.NativeHandle.IsDiffusion)
+                    throw new NotSupportedException("LLaMA chat requires an autoregressive decoder model without an encoder.");
+                _ = weights.NativeHandle.GetTemplate(strict: true);
+                this.contextSize = contextSize;
+                this.modelResource = weights;
+                this.createBackend = options => new LlamaNativeGenerationBackend(
+                    weights, modelParams, LlamaConverter.ToInferenceParams(weights, options).SamplingPipeline,
+                    LlamaConverter.GetArchitecture(modelInfo).Equals("gpt-oss", StringComparison.OrdinalIgnoreCase));
+            }
+            catch
+            {
+                weights.Dispose();
+                throw;
+            }
+        }
 
+        internal LLamaChatClient(IModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILlamaGenerationBackend> createBackend, IDisposable? modelResource = null)
+            : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)))
+        {
+            ValidateContextSize(modelInfo, contextSize);
+            this.contextSize = contextSize;
+            this.createBackend = createBackend ?? throw new ArgumentNullException(nameof(createBackend));
+            this.modelResource = modelResource;
+        }
 
-            this.weights = LLamaWeights.LoadFromFile(this.modelParams);
-            this.historyTransform = new PromptTemplateTransformer(this.weights, withAssistant: true);
+        private static void ValidateContextSize(IModelInfo modelInfo, int contextSize)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextSize);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(contextSize, modelInfo.ContextLength);
         }
 
         /// <summary>
@@ -41,7 +68,21 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         public void Dispose()
         {
-            this.weights.Dispose();
+            if (Interlocked.Exchange(ref this.disposed, 1) != 0)
+                return;
+            // Generation resumes without a caller synchronization context, so
+            // disposal can safely wait for its worker to release native resources.
+            this.generationGate.Wait();
+            try
+            {
+                this.modelResource?.Dispose();
+            }
+            finally
+            {
+                // Keep the semaphore usable by queued calls: they must acquire
+                // it, observe disposal, and fail without touching model weights.
+                this.generationGate.Release();
+            }
         }
 
         /// <summary>
@@ -51,38 +92,42 @@ namespace Simulacrum.AI.Providers
         /// <param name="options">The chat options with which to configure the request.</param>
         /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
         /// <returns>The response messages generated by the client.</returns>
-        public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = new CancellationToken())
+        public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
         {
-            ChatHistory chatHistory = LlamaConverter.ToChatHistory(this.ModelInfo, messages, options);
+            this.ThrowIfDisposed();
+            cancellationToken.ThrowIfCancellationRequested();
+            ChatOptions? requestOptions = options?.Clone();
+            LlamaConverter.ValidateOptions(this.ModelInfo, requestOptions);
+            ChatHistory chatHistory = LlamaConverter.ToChatHistory(this.ModelInfo, messages, requestOptions);
+            string[] stops = requestOptions?.StopSequences?.ToArray() ?? [];
 
-            using (LLamaContext context = this.weights.CreateContext(this.modelParams))
+            await this.generationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
-                InteractiveExecutor executor = new InteractiveExecutor(context);
-                ChatSession session = new ChatSession(executor);
-                session.WithHistoryTransform(this.historyTransform);
-                session.WithOutputTransform(new LLamaTransforms.KeywordTextOutputStreamTransform(
-                    ["User:", "Assistant:"],
-                    redundancyLength: 8));
-
-                InferenceParams inferenceParams = LlamaConverter.ToInferenceParams(this.weights, options);
-
-                StringBuilder sb = new StringBuilder(1024);
-                await foreach (string text in session.ChatAsync(chatHistory, applyInputTransformPipeline: true, inferenceParams, cancellationToken))
+                this.ThrowIfDisposed();
+                LlamaGenerationResult result = await Task.Run(() =>
                 {
-                    sb.Append(text);
-                }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    using ILlamaGenerationBackend backend = this.createBackend(requestOptions);
+                    return LlamaGeneration.Run(backend, chatHistory, this.contextSize, requestOptions?.MaxOutputTokens, stops, cancellationToken);
+                }, cancellationToken).ConfigureAwait(false);
 
-                // TODO: determine and set finish reason
-
-                ChatMessage message = LlamaConverter.ResponseToChatMessage(sb.ToString(), this.ModelInfo);
-
-                return new ChatResponse(message)
+                ChatMessage message = LlamaConverter.ResponseToChatMessage(result.RawText, this.ModelInfo, result.AssistantPrefix);
+                ChatResponse response = new(message)
                 {
                     ResponseId = Guid.NewGuid().ToString("D"),
-                    ModelId = this.ModelInfo.Name,
+                    ModelId = this.ModelInfo.Id,
                     CreatedAt = DateTimeOffset.UtcNow,
-                    Usage = GetUsageDetails(session)
+                    Usage = result.ToUsageDetails(),
+                    AdditionalProperties = result.ToAdditionalProperties(),
+                    FinishReason = result.FinishReason
                 };
+                cancellationToken.ThrowIfCancellationRequested();
+                return response;
+            }
+            finally
+            {
+                this.generationGate.Release();
             }
         }
 
@@ -93,43 +138,16 @@ namespace Simulacrum.AI.Providers
         /// <param name="options">The chat options with which to configure the request.</param>
         /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
         /// <returns>The response messages generated by the client.</returns>
-        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = new CancellationToken())
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            string responseId = Guid.NewGuid().ToString("D");
-            ChatHistory chatHistory = LlamaConverter.ToChatHistory(this.ModelInfo, messages, options);
-
-            using (LLamaContext context = this.weights.CreateContext(this.modelParams))
+            // TODO: implement later
+            yield return new ChatResponseUpdate
             {
-                InteractiveExecutor executor = new InteractiveExecutor(context);
-                ChatSession session = new ChatSession(executor);
-                session.WithHistoryTransform(this.historyTransform);
-                session.WithOutputTransform(new LLamaTransforms.KeywordTextOutputStreamTransform(
-                    ["User:", "Assistant:"],
-                    redundancyLength: 8));
-
-                InferenceParams inferenceParams = LlamaConverter.ToInferenceParams(this.weights, options);
-
-                await foreach (string text in session.ChatAsync(chatHistory, applyInputTransformPipeline: true, inferenceParams, cancellationToken))
-                {
-                    yield return new ChatResponseUpdate(ChatRole.Assistant, text)
-                    {
-                        CreatedAt = DateTimeOffset.UtcNow,
-                        ModelId = this.ModelInfo.Name,
-                        ResponseId = responseId
-                    };
-                }
-
-                // TODO: determine and set finish reason
-                yield return new ChatResponseUpdate
-                {
-                    Role = ChatRole.Assistant,
-                    FinishReason = ChatFinishReason.Stop,
-                    Contents = [new UsageContent(GetUsageDetails(session))],
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    ModelId = this.ModelInfo.Name,
-                    ResponseId = responseId
-                };
-            }
+                Role = ChatRole.Assistant,
+                FinishReason = ChatFinishReason.Stop,
+                CreatedAt = DateTimeOffset.UtcNow,
+                ModelId = this.ModelInfo.Name,
+            };
         }
 
         /// <summary>
@@ -139,22 +157,10 @@ namespace Simulacrum.AI.Providers
         /// <returns>The found object, otherwise null.</returns>
         public object? GetService(Type serviceType, object? serviceKey = null)
         {
-            throw new NotImplementedException();
+            ArgumentNullException.ThrowIfNull(serviceType);
+            return serviceKey is null && serviceType.IsInstanceOfType(this) ? this : null;
         }
 
-        private static UsageDetails GetUsageDetails(ChatSession session)
-        {
-            StatefulExecutorBase.ExecutorBaseState? es = session.GetSessionState().ExecutorState;
-            if (es is not null)
-            {
-                return new UsageDetails
-                {
-                    InputTokenCount = es.PastTokensCount,
-                    OutputTokenCount = es.PastTokensCount - es.ConsumedTokensCount
-                };
-            }
-
-            return new UsageDetails();
-        }
+        private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref this.disposed) != 0, this);
     }
 }

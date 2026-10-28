@@ -6,24 +6,97 @@ using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.Providers;
 
-// Keep native calls at this boundary so generation and resource ownership can be
-// exercised with scripted tokens, without requiring a model or GPU.
+/// <summary>
+/// Provides prompt preparation, token evaluation, sampling, and performance measurements for chat generation.
+/// </summary>
+/// <remarks>
+/// Keeps native operations behind a boundary so generation and resource ownership can be tested
+/// with scripted tokens without requiring a model or GPU. The caller is responsible for disposing the backend.
+/// </remarks>
 internal interface ILlamaGenerationBackend : IDisposable
 {
+    /// <summary>
+    /// Gets the actual token capacity of the backend's context.
+    /// </summary>
     int ContextSize { get; }
+
+    /// <summary>
+    /// Gets the maximum number of tokens accepted in one decode batch.
+    /// </summary>
     int BatchSize { get; }
+
+    /// <summary>
+    /// Renders chat messages as a model prompt with an assistant generation prefix.
+    /// </summary>
+    /// <param name="history">The messages to render.</param>
+    /// <returns>The rendered prompt and its assistant prefix.</returns>
     LlamaPrompt FormatPrompt(ChatHistory history);
+
+    /// <summary>
+    /// Converts a rendered prompt into the tokens required by the model.
+    /// </summary>
+    /// <param name="prompt">The rendered text to tokenize.</param>
+    /// <returns>The prompt tokens, including any required beginning-of-sequence token.</returns>
     LLamaToken[] Tokenize(string prompt);
+
+    /// <summary>
+    /// Evaluates tokens at consecutive positions in the backend's context.
+    /// </summary>
+    /// <param name="tokens">The tokens to evaluate in a single batch.</param>
+    /// <param name="position">The context position of the first token.</param>
+    /// <param name="logitsLast">Whether to request logits for the final token in the batch.</param>
     void Decode(ReadOnlySpan<LLamaToken> tokens, int position, bool logitsLast);
+
+    /// <summary>
+    /// Selects the next token from the last available logits and updates sampler state.
+    /// </summary>
+    /// <returns>The sampled token.</returns>
     LLamaToken Sample();
+
+    /// <summary>
+    /// Determines whether a token marks the end of generation.
+    /// </summary>
+    /// <param name="token">The token to inspect.</param>
+    /// <returns><see langword="true"/> if the token ends generation; otherwise, <see langword="false"/>.</returns>
     bool IsEndOfGeneration(LLamaToken token);
+
+    /// <summary>
+    /// Incrementally decodes a generated token into newly available text.
+    /// </summary>
+    /// <param name="token">The token to decode.</param>
+    /// <returns>The decoded text, which may be empty while an incomplete character is buffered.</returns>
     string ReadToken(LLamaToken token);
+
+    /// <summary>
+    /// Resets performance timings and evaluation counters before generation begins.
+    /// </summary>
     void ResetTimings();
+
+    /// <summary>
+    /// Retrieves performance measurements after pending evaluation work has completed.
+    /// </summary>
+    /// <returns>The backend's loading and evaluation timings and counters.</returns>
     LlamaPerformance GetPerformance();
 }
 
+/// <summary>
+/// Contains a rendered chat prompt and the assistant prefix needed to interpret generated text.
+/// </summary>
+/// <param name="Text">The full prompt to tokenize, including the assistant generation prefix.</param>
+/// <param name="AssistantPrefix">The assistant prefix appended by the template, or an empty string if it cannot be isolated.</param>
 internal sealed record LlamaPrompt(string Text, string AssistantPrefix);
 
+/// <summary>
+/// Contains native context timings and evaluation counters for a generation request.
+/// </summary>
+/// <param name="Loading">The model loading duration reported by the context.</param>
+/// <param name="PromptEvaluation">The duration of prompt evaluation in batches containing multiple tokens.</param>
+/// <param name="Evaluation">The duration of single-token evaluation.</param>
+/// <param name="PromptTokensEvaluated">The number of tokens evaluated in batches containing multiple tokens.</param>
+/// <param name="EvaluationCalls">The number of single-token evaluation calls.</param>
+/// <remarks>
+/// Native counters measure evaluation work and can differ from input and output token usage.
+/// </remarks>
 internal sealed record LlamaPerformance(
     TimeSpan Loading,
     TimeSpan PromptEvaluation,
@@ -31,6 +104,15 @@ internal sealed record LlamaPerformance(
     long PromptTokensEvaluated,
     long EvaluationCalls);
 
+/// <summary>
+/// Contains generated text, token usage, the stopping reason, and backend performance measurements.
+/// </summary>
+/// <param name="RawText">The decoded output after removing a matched stop sequence and any following text.</param>
+/// <param name="AssistantPrefix">The prompt's assistant prefix, stored separately from the generated text.</param>
+/// <param name="InputTokens">The number of tokens in the rendered prompt.</param>
+/// <param name="OutputTokens">The number of sampled tokens, including end-of-generation tokens and tokens that produce no visible text.</param>
+/// <param name="FinishReason">Whether generation stopped on a marker or stop sequence, or exhausted its token budget.</param>
+/// <param name="Performance">The backend's performance measurements after generation completes.</param>
 internal sealed record LlamaGenerationResult(
     string RawText,
     string AssistantPrefix,
@@ -39,6 +121,13 @@ internal sealed record LlamaGenerationResult(
     ChatFinishReason FinishReason,
     LlamaPerformance Performance)
 {
+    /// <summary>
+    /// Converts generation token counts and native evaluation counters into response usage details.
+    /// </summary>
+    /// <returns>Input, output, and total token usage, with native evaluation counters in additional counts.</returns>
+    /// <remarks>
+    /// Cached input usage is zero. Native evaluation counters remain separate from input and output usage.
+    /// </remarks>
     public UsageDetails ToUsageDetails() => new()
     {
         InputTokenCount = this.InputTokens,
@@ -53,6 +142,10 @@ internal sealed record LlamaGenerationResult(
         }
     };
 
+    /// <summary>
+    /// Converts native loading and evaluation durations into additional response properties.
+    /// </summary>
+    /// <returns>The durations under the llama.load_duration, llama.prompt_eval_duration, and llama.eval_duration keys.</returns>
     public AdditionalPropertiesDictionary ToAdditionalProperties() => new()
     {
         ["llama.load_duration"] = this.Performance.Loading,
@@ -61,8 +154,26 @@ internal sealed record LlamaGenerationResult(
     };
 }
 
+/// <summary>
+/// Coordinates prompt evaluation and token sampling within context and output limits.
+/// </summary>
 internal static class LlamaGeneration
 {
+    /// <summary>
+    /// Evaluates a chat prompt in batches and generates text until a stopping condition or token limit is reached.
+    /// </summary>
+    /// <param name="backend">The caller-owned backend used to prepare the prompt and generate tokens.</param>
+    /// <param name="history">The chat messages to render and evaluate.</param>
+    /// <param name="requestedContextSize">The requested total token capacity, capped at the backend's context size.</param>
+    /// <param name="maxOutputTokens">The maximum number of sampled tokens, or <see langword="null"/> to use the remaining context capacity.</param>
+    /// <param name="stopSequences">The text sequences that stop generation and are removed from the output when matched.</param>
+    /// <param name="cancellationToken">The token monitored before and between backend operations.</param>
+    /// <returns>The generated text, assistant prefix, token counts, finish reason, and performance measurements.</returns>
+    /// <remarks>
+    /// The prompt is evaluated even when the output budget is zero. Every sampled token counts toward output usage,
+    /// including end-of-generation tokens and tokens that produce no text. Stop sequences can span decoded chunks.
+    /// The backend remains owned by the caller and is not disposed by this method.
+    /// </remarks>
     public static LlamaGenerationResult Run(
         ILlamaGenerationBackend backend,
         ChatHistory history,
@@ -134,6 +245,13 @@ internal static class LlamaGeneration
         return new(output.ToString(), prompt.AssistantPrefix, tokens.Length, outputTokens, finishReason, performance);
     }
 
+    /// <summary>
+    /// Prepends a required beginning-of-sequence token when it is absent from the prompt.
+    /// </summary>
+    /// <param name="tokens">The tokenized prompt.</param>
+    /// <param name="shouldAddBos">Whether the model's vocabulary requires a beginning-of-sequence token.</param>
+    /// <param name="bos">The vocabulary's beginning-of-sequence token, or <see langword="null"/> if none is defined.</param>
+    /// <returns>The original array if no insertion is needed; otherwise, a new array with the required token prepended.</returns>
     internal static LLamaToken[] NormalizePromptTokens(LLamaToken[] tokens, bool shouldAddBos, LLamaToken? bos)
     {
         if (!shouldAddBos)
@@ -143,6 +261,13 @@ internal static class LlamaGeneration
         return tokens.Length > 0 && tokens[0] == bos.Value ? tokens : [bos.Value, .. tokens];
     }
 
+    /// <summary>
+    /// Finds the earliest ordinal match for any stop sequence in the specified suffix of the output.
+    /// </summary>
+    /// <param name="output">The accumulated generated text.</param>
+    /// <param name="start">The zero-based character index at which to begin searching.</param>
+    /// <param name="stops">The stop sequences to search for.</param>
+    /// <returns>The absolute character index of the earliest match, or -1 if no stop sequence matches.</returns>
     private static int FindStop(StringBuilder output, int start, IReadOnlyList<string> stops)
     {
         if (stops.Count == 0)

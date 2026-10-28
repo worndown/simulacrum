@@ -13,8 +13,14 @@ namespace Simulacrum.AI.Providers
     /// </summary>
     internal class LLamaProvider : AIProvider, IAIProvider
     {
+        /// <summary>
+        /// Extracts the weight format or quantization label from a MOSTLY_ file type name.
+        /// </summary>
         private static readonly Regex FileTypeRegex = new Regex(@"MOSTLY_(?<type>.+)", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
+        /// <summary>
+        /// Environment variable containing the directory searched for local GGUF models.
+        /// </summary>
         public const string ModelsPathEnvVar = "LLAMA_MODELS_PATH";
 
         /// <summary>
@@ -81,16 +87,26 @@ namespace Simulacrum.AI.Providers
             return new LLamaChatClient(modelInfo, contextSize);
         }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Creates a local LLaMA chat client with the specified context size and GPU offload layer count.
+        /// </summary>
+        /// <param name="modelInfo">Model information used to configure the chat client.</param>
+        /// <param name="contextSize">Maximum number of tokens for the chat context.</param>
+        /// <param name="gpuLayerCount">Layers to offload: -1 for all layers, 0 for CPU, or a positive layer count.</param>
+        /// <returns>A ready to use chat client.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
         {
             return new LLamaChatClient(modelInfo, contextSize, gpuLayerCount);
         }
 
         /// <summary>
-        /// Enumerates local LLaMA models in the specified directory path.
+        /// Recursively discovers GGUF files and populates <see cref="AIProvider.SupportedModels"/> with their model metadata.
         /// </summary>
         /// <param name="modelsDirectoryPath">The path to the LLaMA models directory.</param>
+        /// <remarks>Files whose model metadata cannot be loaded are skipped.</remarks>
+        /// <exception cref="ArgumentException">The directory path is null, empty, or whitespace.</exception>
+        /// <exception cref="DirectoryNotFoundException">The specified directory does not exist.</exception>
+        /// <exception cref="InvalidOperationException">The directory and its subdirectories contain no GGUF files.</exception>
         private void EnumerateLocalModels(string? modelsDirectoryPath)
         {
             if (string.IsNullOrWhiteSpace(modelsDirectoryPath))
@@ -133,10 +149,11 @@ namespace Simulacrum.AI.Providers
         }
 
         /// <summary>
-        /// Retrieves model metadata and constructs a LlamaModelInfo instance from the specified model file.
+        /// Reads GGUF metadata using a vocabulary-only CPU load and constructs a <see cref="ModelInfo"/> instance.
         /// </summary>
         /// <param name="modelPath">The file path to the model.</param>
-        /// <returns>A LlamaModelInfo instance containing model metadata, or null if loading fails.</returns>
+        /// <returns>Model information, or null if loading the file or reading its metadata fails.</returns>
+        /// <remarks>Failures are written to the console before returning null.</remarks>
         private static IModelInfo? GetModelInfo(string modelPath)
         {
             try
@@ -182,6 +199,11 @@ namespace Simulacrum.AI.Providers
             return null;
         }
 
+        /// <summary>
+        /// Reads the model's weight file type from GGUF metadata.
+        /// </summary>
+        /// <param name="meta">The GGUF model metadata.</param>
+        /// <returns>The parsed file type, or <see cref="LLamaFtype.GUESSED"/> if the value is missing or cannot be parsed.</returns>
         private static LLamaFtype GetModelFileType(IReadOnlyDictionary<string, string> meta)
         {
             if (meta.TryGetValue("general.file_type", out string? fileType) &&
@@ -193,6 +215,11 @@ namespace Simulacrum.AI.Providers
             return LLamaFtype.GUESSED;
         }
 
+        /// <summary>
+        /// Gets a display label for the model's weight format or quantization.
+        /// </summary>
+        /// <param name="meta">The GGUF model metadata.</param>
+        /// <returns>The file type name with its MOSTLY_ prefix removed when present; otherwise, the full file type name.</returns>
         private static string GetModelQuantizationLabel(IReadOnlyDictionary<string, string> meta)
         {
             LLamaFtype fileType = GetModelFileType(meta);
@@ -206,6 +233,12 @@ namespace Simulacrum.AI.Providers
             return stringValue;
         }
 
+        /// <summary>
+        /// Reads a required integer metadata value using invariant culture.
+        /// </summary>
+        /// <param name="meta">The GGUF model metadata.</param>
+        /// <param name="key">The required metadata key.</param>
+        /// <returns>The parsed 32-bit integer value.</returns>
         private static int ReadInt(IReadOnlyDictionary<string, string> meta, string key) =>
             int.Parse(meta[key], CultureInfo.InvariantCulture);
     }

@@ -8,15 +8,51 @@ using LLama.Transformers;
 
 namespace Simulacrum.AI.Providers;
 
+/// <summary>
+/// Implements chat prompt preparation, token evaluation, and sampling using LLamaSharp's native API.
+/// </summary>
+/// <remarks>
+/// Owns the sampling pipeline and lazily created native context. The caller retains ownership of the model weights.
+/// </remarks>
 internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend
 {
+    /// <summary>
+    /// The caller-owned model weights used for templates, tokenization, and context creation.
+    /// </summary>
     private readonly LLamaWeights weights;
+
+    /// <summary>
+    /// The context settings and text encoding used by the backend.
+    /// </summary>
     private readonly ModelParams modelParams;
+
+    /// <summary>
+    /// The owned pipeline that selects tokens and maintains sampler state.
+    /// </summary>
     private readonly ISamplingPipeline samplingPipeline;
+
+    /// <summary>
+    /// The incremental decoder that buffers incomplete characters across generated tokens.
+    /// </summary>
     private readonly StreamingTokenDecoder decoder;
+
+    /// <summary>
+    /// The reusable batch populated for each native decode call.
+    /// </summary>
     private readonly LLamaBatch batch = new();
+
+    /// <summary>
+    /// The owned native context, or <see langword="null"/> before its first use.
+    /// </summary>
     private SafeLLamaContextHandle? context;
 
+    /// <summary>
+    /// Initializes a backend with model weights, context settings, and a sampling pipeline.
+    /// </summary>
+    /// <param name="weights">The model weights, whose lifetime must cover use of the backend.</param>
+    /// <param name="modelParams">The settings used to create the native context and encode or decode text.</param>
+    /// <param name="samplingPipeline">The sampling pipeline whose ownership is transferred to the backend.</param>
+    /// <param name="decodeSpecialTokens">Whether generated special tokens are included in decoded text.</param>
     public LlamaNativeGenerationBackend(LLamaWeights weights, ModelParams modelParams, ISamplingPipeline samplingPipeline, bool decodeSpecialTokens)
     {
         this.weights = weights;
@@ -28,6 +64,9 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend
         };
     }
 
+    /// <summary>
+    /// Gets the native context, creating it on first access with performance collection enabled.
+    /// </summary>
     private SafeLLamaContextHandle Context
     {
         get
@@ -44,9 +83,29 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend
         }
     }
 
+    /// <summary>
+    /// Gets the actual token capacity of the native context.
+    /// </summary>
     public int ContextSize => checked((int)this.Context.ContextSize);
+
+    /// <summary>
+    /// Gets the maximum number of tokens accepted in a native decode batch.
+    /// </summary>
     public int BatchSize => checked((int)this.Context.BatchSize);
 
+    /// <summary>
+    /// Renders the chat history using the model's template and appends an assistant generation prefix.
+    /// </summary>
+    /// <param name="history">The messages to render.</param>
+    /// <returns>
+    /// The rendered prompt and the assistant prefix, or an empty prefix when it cannot be isolated.
+    /// </returns>
+    /// <remarks>
+    /// For GPT-OSS, existing Harmony assistant frames replace template-generated frames to avoid nesting them.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// The GPT-OSS template does not preserve a placeholder or render the expected assistant frame.
+    /// </exception>
     public LlamaPrompt FormatPrompt(ChatHistory history)
     {
         ChatHistory templateHistory = history;
@@ -77,6 +136,114 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend
         return new(prompt, prefix);
     }
 
+    /// <summary>
+    /// Tokenizes a rendered prompt, recognizing special tokens and adding a required beginning-of-sequence token if absent.
+    /// </summary>
+    /// <param name="prompt">The template-rendered text to tokenize.</param>
+    /// <returns>The prompt tokens with the vocabulary's beginning-of-sequence requirement satisfied.</returns>
+    /// <remarks>
+    /// Automatic special-token insertion is disabled so the chat template controls end-of-message markers.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// The vocabulary requires a beginning-of-sequence token but does not define one.
+    /// </exception>
+    public LLamaToken[] Tokenize(string prompt)
+    {
+        // The native add_special flag (called addBos by LLamaSharp) can insert
+        // both BOS and EOS. The chat template owns its end-of-message markers.
+        LLamaToken[] tokens = this.weights.NativeHandle.Tokenize(prompt, addBos: false, special: true, this.modelParams.Encoding);
+        return LlamaGeneration.NormalizePromptTokens(tokens, this.weights.Vocab.ShouldAddBOS, this.weights.Vocab.BOS);
+    }
+
+    /// <summary>
+    /// Evaluates a batch of tokens in sequence zero of the native context.
+    /// </summary>
+    /// <param name="tokens">The tokens to evaluate in a single batch.</param>
+    /// <param name="position">The context position of the first token.</param>
+    /// <param name="logitsLast">Whether to request logits for the final token in the batch.</param>
+    /// <exception cref="LLamaDecodeError">Native evaluation returns a result other than success.</exception>
+    public void Decode(ReadOnlySpan<LLamaToken> tokens, int position, bool logitsLast)
+    {
+        this.batch.Clear();
+        this.batch.AddRange(tokens, position, LLamaSeqId.Zero, logitsLast);
+        DecodeResult result = this.Context.Decode(this.batch);
+        if (result != DecodeResult.Ok)
+            throw new LLamaDecodeError(result);
+    }
+
+    /// <summary>
+    /// Samples the next token from the last available logits and accepts it into the sampling pipeline.
+    /// </summary>
+    /// <returns>The selected token.</returns>
+    /// <remarks>
+    /// Uses logits index -1 independently of batch size. The caller must not accept the token into the sampler again.
+    /// </remarks>
+    public LLamaToken Sample() => this.samplingPipeline.Sample(this.Context, -1);
+
+    /// <summary>
+    /// Determines whether a token marks the end of generation in the model's vocabulary.
+    /// </summary>
+    /// <param name="token">The token to inspect.</param>
+    /// <returns><see langword="true"/> if the token ends generation; otherwise, <see langword="false"/>.</returns>
+    public bool IsEndOfGeneration(LLamaToken token) => token.IsEndOfGeneration(this.weights.Vocab);
+
+    /// <summary>
+    /// Adds a generated token to the incremental decoder and reads newly available text.
+    /// </summary>
+    /// <param name="token">The token to decode.</param>
+    /// <returns>The decoded text, which may be empty while an incomplete character is buffered.</returns>
+    public string ReadToken(LLamaToken token)
+    {
+        this.decoder.Add(token);
+        return this.decoder.Read();
+    }
+
+    /// <summary>
+    /// Resets the native context's performance timings and evaluation counters.
+    /// </summary>
+    public void ResetTimings() => this.Context.ResetTimings();
+
+    /// <summary>
+    /// Waits for pending native work to complete and retrieves the context's performance measurements.
+    /// </summary>
+    /// <returns>Loading and evaluation durations, the prompt token count, and the generation evaluation count.</returns>
+    public LlamaPerformance GetPerformance()
+    {
+        this.Context.Synchronize();
+        LLamaPerfContextTimings timings = this.Context.GetTimings();
+        return new(timings.Loading, timings.PromptEval, timings.Eval, timings.PrompTokensEvaluated, timings.TokensEvaluated);
+    }
+
+    /// <summary>
+    /// Disposes the sampling pipeline and releases the native context if it has been created.
+    /// </summary>
+    /// <remarks>
+    /// Releases the context even if pipeline disposal throws. The caller-owned model weights remain available.
+    /// </remarks>
+    public void Dispose()
+    {
+        try
+        {
+            this.samplingPipeline.Dispose();
+        }
+        finally
+        {
+            this.context?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Replaces template-generated assistant frames containing placeholders with raw GPT-OSS Harmony responses.
+    /// </summary>
+    /// <param name="prompt">The rendered template text containing the placeholder frames.</param>
+    /// <param name="responses">The placeholders and corresponding raw assistant responses to restore.</param>
+    /// <returns>The prompt with each placeholder frame replaced by its response.</returns>
+    /// <remarks>
+    /// Removes an incomplete trailing frame header and closes the final message with the template's closing marker.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// A placeholder is missing or is not enclosed by the expected assistant frame and closing marker.
+    /// </exception>
     internal static string RestoreGptFrames(string prompt, IReadOnlyList<(string Placeholder, string Response)> responses)
     {
         foreach ((string placeholder, string response) in responses)
@@ -101,54 +268,5 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend
             prompt = prompt[..start] + raw + closingMarker + prompt[(end + closingMarker.Length)..];
         }
         return prompt;
-    }
-
-    public LLamaToken[] Tokenize(string prompt)
-    {
-        // The native add_special flag (called addBos by LLamaSharp) can insert
-        // both BOS and EOS. The chat template owns its end-of-message markers.
-        LLamaToken[] tokens = this.weights.NativeHandle.Tokenize(prompt, addBos: false, special: true, this.modelParams.Encoding);
-        return LlamaGeneration.NormalizePromptTokens(tokens, this.weights.Vocab.ShouldAddBOS, this.weights.Vocab.BOS);
-    }
-
-    public void Decode(ReadOnlySpan<LLamaToken> tokens, int position, bool logitsLast)
-    {
-        this.batch.Clear();
-        this.batch.AddRange(tokens, position, LLamaSeqId.Zero, logitsLast);
-        DecodeResult result = this.Context.Decode(this.batch);
-        if (result != DecodeResult.Ok)
-            throw new LLamaDecodeError(result);
-    }
-
-    // -1 selects the last available logits, independently of batch size.
-    // Sample already accepts the token into the sampler; do not accept it twice.
-    public LLamaToken Sample() => this.samplingPipeline.Sample(this.Context, -1);
-    public bool IsEndOfGeneration(LLamaToken token) => token.IsEndOfGeneration(this.weights.Vocab);
-
-    public string ReadToken(LLamaToken token)
-    {
-        this.decoder.Add(token);
-        return this.decoder.Read();
-    }
-
-    public void ResetTimings() => this.Context.ResetTimings();
-
-    public LlamaPerformance GetPerformance()
-    {
-        this.Context.Synchronize();
-        LLamaPerfContextTimings timings = this.Context.GetTimings();
-        return new(timings.Loading, timings.PromptEval, timings.Eval, timings.PrompTokensEvaluated, timings.TokensEvaluated);
-    }
-
-    public void Dispose()
-    {
-        try
-        {
-            this.samplingPipeline.Dispose();
-        }
-        finally
-        {
-            this.context?.Dispose();
-        }
     }
 }

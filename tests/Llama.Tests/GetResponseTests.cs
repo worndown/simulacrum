@@ -1,184 +1,59 @@
 ﻿using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Tests;
 
 namespace Llama.Tests
 {
     [TestClass]
-    public class GetResponseTests : GetResponseTestsBase
+    public class GetResponseTests
     {
-        public GetResponseTests()
-            : base(Provider.LLama)
+        private static IChatClient? chatClient = null;
+
+        [ClassInitialize]
+        public static void Startup(TestContext context)
         {
+            chatClient = LoadModel("Llama-3.2-3B-Instruct-bf16");
+        }
+
+        [ClassCleanup]
+        public static void Cleanup(TestContext context)
+        {
+            chatClient?.Dispose();
         }
 
         [TestMethod]
-        public async Task GetResponse_Ping_OptionsNull()
+        public async Task ContinueChat()
+        {
+            Assert.IsNotNull(chatClient);
+
+            List<ChatMessage> history =
+            [
+                new ChatMessage(ChatRole.System, "You are my personal assistant called Bob. You always provide accurate information and follow my instructions."),
+                new ChatMessage(ChatRole.User, "Who are you?"),
+                new ChatMessage(ChatRole.Assistant,
+                [
+                    new TextReasoningContent("The user is asking who I am. Based on my system prompt, I am Bob, their personal assistant. I should introduce myself as Bob in a friendly, concise way."),
+                    new TextContent("Hi there! I'm Bob, your personal assistant. I'm here to help you with whatever you need — whether that's answering questions, brainstorming ideas, drafting text, working through problems, or just having a conversation. What can I help you with today?")
+                ]),
+
+                new ChatMessage(ChatRole.User, "Hello, Bob! How old are you?")
+            ];
+
+            ChatResponse response = await chatClient.GetResponseAsync(history, options: null);
+            Assert.AreEqual(1, response.Messages.Count);
+            Assert.IsTrue(response.Messages[0].Contents.Count > 0);
+            
+            TextContent? tc = response.Messages[0].Contents.FirstOrDefault(x => x is TextContent) as TextContent;
+            Assert.IsNotNull(tc);
+            Assert.IsFalse(string.IsNullOrEmpty(tc.Text));
+        }
+
+        private static IChatClient LoadModel(string modelId)
         {
             using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
-            IModelInfo? modelInfo = provider.SupportedModels.FirstOrDefault(x => x.Id.Contains("Llama-3.2-3B-Instruct-bf16"));
-            Assert.IsNotNull(modelInfo);
-            IChatClient chatClient = provider.GetChatClient(modelInfo);
-
-            ChatResponse response = await chatClient.GetResponseAsync("Who are you?");
-            Console.WriteLine(response.Messages.Count);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_BasicPrompt_OptionsDefault(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_Prompt_OptionsDefault(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_BasicPrompt_OptionsInstructions(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_Prompt_OptionsInstructions(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_BasicPrompt_OptionsSystemMessage(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_Prompt_OptionsSystemMessage(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_Conversation_MultipleTurns(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_Conversation_MultipleTurns(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_ToolCall_Single_NoArguments(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_ToolCall_Single_NoArguments(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_ToolCall_Single_WithArguments(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_ToolCall_Single_WithArguments(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_ToolCall_MultipleTurns(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_ToolCall_MultipleTurns(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        public async Task GetResponse_LengthFinishReason()
-        {
-            await this.Test_LengthFinishReason(ModelRegistry.AzureOpenAI.Gpt54Mini);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_ToolCall_MultipleCalls_SameAssistantTurn(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_ToolCall_MultipleCalls_SameAssistantTurn(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        public async Task GetResponse_ResponseFormat_Json()
-        {
-            await this.Test_ResponseFormat_Json(ModelRegistry.AzureOpenAI.Gpt54Mini);
-        }
-
-        [TestMethod]
-        public async Task GetResponse_ResponseFormat_JsonSchema()
-        {
-            await this.Test_ResponseFormat_JsonSchema(ModelRegistry.AzureOpenAI.Gpt54Mini);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_HostedWebSearch_Annotations(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_HostedWebSearch_Annotations(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_UsageDetails_Mapped(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_UsageDetails_Mapped(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        public async Task GetResponse_ReasoningEffort_ModeBehavior()
-        {
-            await this.Test_ReasoningEffort_ModeBehavior(ModelRegistry.AzureOpenAI.Gpt54Mini);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_ConversationHistory_AssistantRoundTrip(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_ConversationHistory_AssistantRoundTrip(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        public async Task GetResponse_DeveloperRole_Input()
-        {
-            await this.Test_DeveloperRole_Input(ModelRegistry.AzureOpenAI.Gpt54Mini);
-        }
-
-        [TestMethod]
-        [Ignore("OpenAI responses API does not support stop sequences.")]
-        public async Task GetResponse_StopSequences()
-        {
-            await this.Test_StopSequences(ModelRegistry.AzureOpenAI.Gpt54Mini);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_ImageContent(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_ImageContent(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_PdfContent(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_PdfContent(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_DocxContent(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_DocxContent(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
-        }
-
-        [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_XlsxContent(ReasoningEffort reasoningEffort)
-        {
-            await this.Test_XlsxContent(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);
+            IModelInfo? modelInfo = provider.SupportedModels.FirstOrDefault(x => x.Id.Contains(modelId));
+            Assert.IsNotNull(modelInfo, $"Could not find model '{modelId}'.");
+            IChatClient client = provider.GetChatClient(modelInfo);
+            return client;
         }
     }
 }

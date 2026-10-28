@@ -1,6 +1,9 @@
-﻿using System.Globalization;
+﻿using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using LLama;
 using LLama.Common;
+using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Utilities;
 
@@ -11,6 +14,8 @@ namespace Simulacrum.AI.Providers
     /// </summary>
     internal class LLamaProvider : AIProvider, IAIProvider
     {
+        private static readonly Regex FileTypeRegex = new Regex(@"MOSTLY_(?<type>.+)", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
         public const string ModelsPathEnvVar = "LLAMA_MODELS_PATH";
 
         /// <summary>
@@ -145,12 +150,13 @@ namespace Simulacrum.AI.Providers
                     string arch = meta["general.architecture"];
                     string modelName = meta["general.name"];
                     int contextLength = ReadInt(meta, $"{arch}.context_length");
+                    string modelQuant = GetModelQuantizationLabel(meta);
 
                     return new ModelInfo(
                         Provider.LLama,
                         modelId,
-                        modelName,
-                        maxTokens: 4096,
+                        $"{modelName} : {modelQuant}",
+                        maxTokens: contextLength,
                         contextLength,
                         Features.None,
                         Modalities.Text,
@@ -158,6 +164,7 @@ namespace Simulacrum.AI.Providers
                         HostedTools.None,
                         new Dictionary<string, object>
                         {
+                            ["arch"] = arch,
                             ["path"] = modelPath,
                         });
                 }
@@ -168,6 +175,30 @@ namespace Simulacrum.AI.Providers
             }
 
             return null;
+        }
+
+        private static LLamaFtype GetModelFileType(IReadOnlyDictionary<string, string> meta)
+        {
+            if (meta.TryGetValue("general.file_type", out string? fileType) &&
+                Enum.TryParse(fileType, true, out LLamaFtype result))
+            {
+                return result;
+            }
+
+            return LLamaFtype.GUESSED;
+        }
+
+        private static string GetModelQuantizationLabel(IReadOnlyDictionary<string, string> meta)
+        {
+            LLamaFtype fileType = GetModelFileType(meta);
+            string stringValue = fileType.ToString();
+            Match match = FileTypeRegex.Match(stringValue);
+            if (match.Success)
+            {
+                return match.Groups["type"].Value;
+            }
+
+            return stringValue;
         }
 
         private static int ReadInt(IReadOnlyDictionary<string, string> meta, string key) =>

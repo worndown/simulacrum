@@ -42,12 +42,13 @@ internal sealed class LlamaRequest
     // This private copy is never handed to a backend; each backend receives its own clone.
     private readonly ChatOptions? options;
 
-    private LlamaRequest(IModelInfo modelInfo, LLamaInputOptions inputOptions, IReadOnlyList<LlamaRequestMessage> messages, ChatOptions? options)
+    private LlamaRequest(IModelInfo modelInfo, LLamaInputOptions inputOptions, IReadOnlyList<LlamaRequestMessage> messages, ChatOptions? options, LlamaToolProtocol? tools)
     {
         this.ModelInfo = modelInfo;
         this.InputOptions = inputOptions;
         this.Messages = messages;
         this.options = options;
+        this.Tools = tools;
         this.StopSequences = Array.AsReadOnly(options?.StopSequences?.ToArray() ?? []);
     }
 
@@ -59,10 +60,24 @@ internal sealed class LlamaRequest
     public string? Instructions => this.options?.Instructions;
     public int? MaxOutputTokens => this.options?.MaxOutputTokens;
     public IReadOnlyList<string> StopSequences { get; }
+    internal LlamaToolProtocol? Tools { get; }
 
-    internal ChatOptions? CreateBackendOptions() => this.options?.Clone();
+    internal ChatOptions? CreateBackendOptions()
+    {
+        ChatOptions? copy = this.options?.Clone();
+        if (this.Tools is not null)
+        {
+            copy ??= new();
+            // Backend options carry independent, non-invocable declarations only.
+            copy.Tools = this.Tools.Functions.Select(f => (AITool)AIFunctionFactory.CreateDeclaration(f.Name, f.Description, f.Schema)).ToList();
+            copy.AdditionalProperties ??= new();
+            copy.AdditionalProperties[LlamaToolProtocol.GrammarKey] = this.Tools.Grammar;
+        }
+        else copy?.AdditionalProperties?.Remove(LlamaToolProtocol.GrammarKey);
+        return copy;
+    }
     internal LlamaRequest WithMessages(IReadOnlyList<LlamaRequestMessage> messages)
-        => new(this.ModelInfo, this.InputOptions, messages, this.options);
+        => new(this.ModelInfo, this.InputOptions, messages, this.options, this.Tools);
 
     internal PdfMode EffectivePdfMode => this.InputOptions.PdfMode == PdfMode.Auto
         ? (LlamaModelCapabilities.GetReport(this.ModelInfo).Image is { IsSupported: true, Verification: LLamaVerificationStatus.Verified }
@@ -77,6 +92,9 @@ internal sealed class LlamaRequest
         cancellationToken.ThrowIfCancellationRequested();
         ChatOptions? snapshotOptions = options?.Clone();
         LlamaConverter.ValidateOptions(modelInfo, snapshotOptions);
+        LlamaToolProtocol? tools = LlamaToolProtocol.Create(modelInfo, snapshotOptions);
+        // Drop every caller-owned function once declarations have been snapshotted.
+        if (snapshotOptions is not null) snapshotOptions.Tools = null;
         LLamaInputOptions input = modelInfo.Properties?.GetValueOrDefault("llama.input_options") as LLamaInputOptions ?? new();
         long byteLimit = input.MaxAttachmentBytes;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(byteLimit);
@@ -89,25 +107,72 @@ internal sealed class LlamaRequest
         long attachmentBytes = 0;
         int imageCount = 0;
         List<LlamaRequestMessage> snapshot = [];
+        Dictionary<string, string> pendingCalls = new(StringComparer.Ordinal);
+        HashSet<string> callIds = new(StringComparer.Ordinal);
+        bool hasToolHistory = false;
         bool conversationStarted = false;
         foreach (ChatMessage message in messages)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ArgumentNullException.ThrowIfNull(message);
             ChatRole role = message.Role;
-            if (role != ChatRole.System && role != ChatRole.Assistant && role != ChatRole.User)
+            if (role != ChatRole.System && role != ChatRole.Assistant && role != ChatRole.User &&
+                !(role == ChatRole.Tool && tools is not null))
                 throw new NotSupportedException($"LLaMA chat does not support the {role} role.");
+            if (role != ChatRole.Tool && pendingCalls.Count > 0)
+                throw new ArgumentException($"Missing function results for call IDs: {string.Join(", ", pendingCalls.Keys)}.", nameof(messages));
             if (role == ChatRole.System && conversationStarted)
                 throw new ArgumentException("System messages must precede conversational messages.", nameof(messages));
             conversationStarted |= role != ChatRole.System;
 
             List<LlamaRequestPart> parts = [];
             foreach (AIContent content in message.Contents)
+                SnapshotContent(content);
+
+            if (role == ChatRole.Tool && !parts.Any(p => p is LlamaFunctionResultPart))
+                throw new ArgumentException("Tool messages must contain correlated FunctionResultContent.", nameof(messages));
+
+            string? raw = message.RawRepresentation as string ??
+                (message.AdditionalProperties?.GetValueOrDefault(LlamaConverter.RawResponseProperty) as string);
+            snapshot.Add(new(role, parts.AsReadOnly(), raw));
+
+            void SnapshotContent(AIContent content)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 ArgumentNullException.ThrowIfNull(content);
                 switch (content)
                 {
+                    case FunctionCallContent call when role == ChatRole.Assistant && tools is not null:
+                        hasToolHistory = true;
+                        if (string.IsNullOrWhiteSpace(call.CallId) || string.IsNullOrWhiteSpace(call.Name) || !callIds.Add(call.CallId))
+                            throw new ArgumentException($"Historical function calls require unique, nonblank IDs and names: '{call.CallId}'.", nameof(messages));
+                        JsonElement arguments = JsonSerializer.SerializeToElement(call.Arguments ?? new Dictionary<string, object?>());
+                        LlamaToolProtocol.RejectDuplicateKeys(arguments);
+                        parts.Add(new LlamaFunctionCallPart(call.CallId, call.Name, arguments));
+                        pendingCalls.Add(call.CallId, call.Name);
+                        break;
+                    case FunctionResultContent result when role == ChatRole.Tool && tools is not null:
+                        hasToolHistory = true;
+                        if (!pendingCalls.Remove(result.CallId, out string? functionName))
+                            throw new ArgumentException($"Function result '{result.CallId}' has no pending prior call (or was already supplied).", nameof(messages));
+                        if (result.Result is AIContent item)
+                        {
+                            parts.Add(new LlamaFunctionResultPart(result.CallId, functionName, null, result.Exception is not null));
+                            SnapshotResultContent(item);
+                        }
+                        else if (result.Result is IEnumerable<AIContent> items)
+                        {
+                            parts.Add(new LlamaFunctionResultPart(result.CallId, functionName, null, result.Exception is not null));
+                            foreach (AIContent itemContent in items) SnapshotResultContent(itemContent);
+                        }
+                        else
+                        {
+                            JsonElement value = result.Result is JsonDocument document ? document.RootElement.Clone() :
+                                result.Result is JsonElement { ValueKind: not JsonValueKind.Undefined } json ? json.Clone() :
+                                JsonSerializer.SerializeToElement(result.Result is JsonElement ? null : result.Result);
+                            parts.Add(new LlamaFunctionResultPart(result.CallId, functionName, value, result.Exception is not null));
+                        }
+                        break;
                     case TextContent text:
                         parts.Add(new LlamaTextPart(text.Text));
                         break;
@@ -143,14 +208,21 @@ internal sealed class LlamaRequest
                 }
             }
 
-            string? raw = message.RawRepresentation as string ??
-                (message.AdditionalProperties?.GetValueOrDefault(LlamaConverter.RawResponseProperty) as string);
-            snapshot.Add(new(role, parts.AsReadOnly(), raw));
+            void SnapshotResultContent(AIContent content)
+            {
+                if (content is not (TextContent or DataContent))
+                    throw new NotSupportedException($"Function results do not support nested {content?.GetType().Name ?? "null"} content. Use TextContent or DataContent.");
+                SnapshotContent(content);
+            }
         }
         cancellationToken.ThrowIfCancellationRequested();
-        if (snapshot.Count == 0 || snapshot[^1].Role != ChatRole.User)
-            throw new ArgumentException("Chat history must end with a user message.", nameof(messages));
-        return new(modelInfo, input, snapshot.AsReadOnly(), snapshotOptions);
+        if (pendingCalls.Count > 0)
+            throw new ArgumentException($"Missing function results for call IDs: {string.Join(", ", pendingCalls.Keys)}.", nameof(messages));
+        if (snapshot.Count == 0 || (snapshot[^1].Role != ChatRole.User && snapshot[^1].Role != ChatRole.Tool))
+            throw new ArgumentException("Chat history must end with a user message or correlated function results.", nameof(messages));
+        if (tools is not null && (tools.Functions.Count > 0 || tools.Required || hasToolHistory)) tools.Compile();
+        else tools = null;
+        return new(modelInfo, input, snapshot.AsReadOnly(), snapshotOptions, tools);
     }
 
     private static IReadOnlyList<int>? SnapshotPdfPages(DataContent data, int limit, CancellationToken cancellationToken)

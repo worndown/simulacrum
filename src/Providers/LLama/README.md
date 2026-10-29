@@ -1,6 +1,6 @@
 # Local LLaMA chat
 
-`GetResponseAsync` and `GetStreamingResponseAsync` accept a complete conversation with text, image, and PDF attachments, ending in a user message.
+`GetResponseAsync` and `GetStreamingResponseAsync` accept a complete conversation with text, image, and PDF attachments, ending in a user message or correlated function results when function calling is enabled.
 Per-request instructions and leading system messages are combined, in that order.
 Each request has a fresh context and sampling pipeline; model weights are shared
 by the client, along with any configured vision projector. Requests on one client are serialized.
@@ -169,7 +169,8 @@ prevents projector loading.
 
 Tool profiles accept `auto`, `none`, and `generic-json` as configuration values.
 Native profiles fail clearly until their compatibility checks are implemented.
-Function and audio paths remain unavailable; their configuration records intent and evidence.
+`generic-json` explicitly enables the provider's grammar-constrained function protocol.
+`auto` and `none` leave function calling unavailable. Audio input remains unavailable.
 
 `Properties["llama.capabilities"]` contains an immutable `LLamaCapabilityReport`.
 Each entry separates provider availability (`IsSupported`), model evidence
@@ -182,7 +183,9 @@ lists and descriptors remain unchanged. Discovery advertises inferred image supp
 only when an enabled vision projector is selected; effective clients advertise it
 after native verification. PDF flags describe provider preprocessing; the report
 identifies text extraction or text plus rendered pages and distinguishes discovery
-inference from the loaded client's effective path. Audio and function flags remain unset.
+inference from the loaded client's effective path. `generic-json` sets `Features.Functions`
+and reports provider availability, while model tool-training quality remains unknown
+and unverified. Audio flags remain unset.
 
 Metadata reading is bounded to 65,536 entries, 4 KiB keys, 4 MiB retained scalar
 strings, 16 MiB total retained metadata, a 256 MiB metadata extent, and 1,048,576
@@ -191,6 +194,59 @@ checked length validation. Unsupported or malformed GGUF files are skipped;
 invalid sidecars and overrides produce configuration errors. Sidecars are limited
 to 64 KiB.
 
+## Generic function calling
+
+Opt in for each model with `LLamaModelOptions.ToolProfile = "generic-json"`, or set
+`"toolProfile": "generic-json"` in its sidecar. Requests without declarations or tool
+history retain ordinary text generation. Supply `AIFunctionDeclaration` or invocable
+`AIFunction` instances through `ChatOptions.Tools`:
+
+```csharp
+AIFunction weather = AIFunctionFactory.Create(
+    (string city) => new { city, temperature = 18 }, "get_weather");
+Conversation conversation = new(client);
+IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(
+    new ChatMessage(ChatRole.User, "What is the weather in Seattle?"),
+    new ChatOptions { Tools = [weather] });
+```
+
+The provider snapshots declarations and returns validated `FunctionCallContent`;
+it never invokes functions. `Conversation` owns automatic invocation. Set
+`AutoInvokeTools = false` to inspect calls and provide `FunctionResultContent`
+manually. Streaming conversations always expose calls for manual invocation.
+Results must match outstanding prior call IDs; missing, duplicate, and orphaned
+results are rejected. Replayed typed calls and attachments take precedence over
+raw assistant framing. Completed tool history can be continued without resupplying
+its former declarations.
+
+Null tool mode means `Auto`. `None` forbids calls, `RequireAny` requires at least one,
+and `ChatToolMode.RequireSpecific(name)` restricts calls to a declared name.
+Required-tool existence is checked before generation. Multiple calls are supported
+by default; `AllowMultipleToolCalls = false` limits each response to one call.
+
+The internal answer/call JSON envelope is removed from public content. Both response
+modes validate every call before publishing any of them; generic streaming buffers
+the entire envelope. Calls receive response-scoped stable IDs and a `ToolCalls` finish
+reason. Malformed JSON, unknown names, schema failures, and incomplete envelopes throw
+`SimulacrumChatException`. A zero output budget also fails envelope validation when
+the protocol is active. Grammar enforces structure; model quality determines usefulness.
+
+GBNF constrains declared names, object fields in canonical order, required fields,
+primitive types, homogeneous arrays, enums, constants, nullable unions, and local
+references. Productive recursive references through objects or arrays are supported.
+External references, nested `$id` resources, unproductive reference cycles, and schemas
+exceeding 4,096 grammar rules or nesting depth 64 are rejected. Every completed argument
+object is checked against the original schema using the existing JSON-schema validator;
+constraints such as ranges, patterns, tuples, and combinators are recorded in response
+`AdditionalProperties["llama.tool_validation_only_constraints"]` when handled after
+generation. Numeric arguments retain their exact JSON values through invocation/replay.
+
+Function results may contain any JSON-serializable value, a `JsonElement`/`JsonDocument`,
+or `TextContent`/`DataContent` (including sequences of those content types). Structured
+values keep their JSON types. Content-bearing results retain their order and attachment
+names and use the same text/image/PDF preparation, limits, and resource ownership as
+message attachments. An attached image still requires verified vision.
+
 ## Termination and usage
 
 EOG tokens and configured stop sequences produce `Stop`. Reaching either
@@ -198,7 +254,7 @@ EOG tokens and configured stop sequences produce `Stop`. Reaching either
 A prompt exceeding the context capacity throws `ContextOverflowException`.
 Cancellation throws `OperationCanceledException`; an in-progress native call is
 allowed to finish before its context is disposed. A zero output budget evaluates
-the prompt and returns an empty response with `Length`.
+the prompt and returns an empty response with `Length` during ordinary text generation.
 
 `InputTokenCount` counts the rendered prompt, including image embeddings, template
 and required BOS tokens. Context budgeting uses actual token consumption; M-RoPE
@@ -246,6 +302,7 @@ binding does not expose its graph reuse field through a public getter. Session
 cursor and matching-prefix fields also are not general cache-hit counters.
 
 The client supports temperature, top-p, top-k, frequency/presence penalties, seed,
-stop sequences, and an output budget. Tools, structured output, reasoning controls,
+stop sequences, an output budget, and function calling with an enabled profile.
+Structured output, reasoning controls,
 background responses, model switching, and additional/raw request options are
 rejected explicitly.

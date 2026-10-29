@@ -196,7 +196,8 @@ For the persisted plan, maintain a phase ledger containing status, implementatio
 | 2 — Typed requests and text attachments | **Gate passed** (2026-10-29) | `e897db8` (`Implement LLama Phase 2 typed requests and text attachments`), based on `513271f`. | None. |
 | 3 — Native image input | **Gate passed** (2026-10-29) | `230cd6b` (`Implement LLama Phase 3 native image input`), based on `e897db82bebcf6b95afc917186d72420da9b0264`. | None. |
 | 4 — PDF preparation | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 4 PDF preparation`), based on `230cd6baf69d33ebe7646405c317442d3890c348`. | None. |
-| 5–8 | Not started | — | Implementation and the respective exit gates remain pending. |
+| 5 — Generic function-calling protocol | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 5 generic function calling`), based on `51eb5935eadc0adf0761efe386c5eda3470fd9a9`. | None. |
+| 6–8 | Not started | — | Implementation and the respective exit gates remain pending. |
 
 Phase 0 implementation:
 
@@ -609,6 +610,78 @@ Remaining Phase 4 failures: **none**. The Phase 4 gate is passed.
 **Unit coverage:** all tool modes, required names, zero-argument and nested schemas, nullable/enum values, local references, multiple-call limits, malformed JSON, schema failures, unknown names, truncation, and proof that the provider never invokes functions.
 
 **Gate:** a scripted `Conversation` completes request → call → invocation → result → final answer. Manual mode exposes the call without invoking it.
+
+Phase 5 implementation (2026-10-29):
+
+- Explicit `generic-json` configuration now advertises `Features.Functions` and
+  implemented provider support. Model tool-training support remains unknown and
+  unverified. `auto` and `none` preserve conservative capability reporting; no
+  native tool profile is enabled by this phase.
+- Requests snapshot function names, descriptions, schemas, modes, multiple-call
+  settings, historical calls, and structured/content-bearing results before queuing.
+  Backend options contain fresh non-invocable declarations only. The provider never
+  invokes a function; the existing `Conversation` layer retains that responsibility.
+- Managed GBNF construction follows the primitive and ordered-object approach in
+  pinned llama.cpp revision `c0c7e147e7efa6c5858754b47259ba4880f8a906`'s
+  `common/json-schema-to-grammar.cpp`. LLamaSharp's grammar sampler enforces the
+  generic envelope, declared/required names, object fields, required fields,
+  primitive types, enums/constants, homogeneous arrays, nullable unions, and local
+  references. Productive recursive references are supported; external references,
+  nested resource IDs, unproductive cycles, excessive nesting, and excessive rule
+  counts fail before generation.
+- Every complete argument object is validated against its original schema with the
+  existing JSON-schema utilities. Constraints handled after generation are recorded
+  in `llama.tool_validation_only_constraints`. Duplicate JSON keys, unknown names,
+  malformed/truncated envelopes, mode violations, and invalid arguments fail with
+  `SimulacrumChatException`. Numeric arguments retain exact JSON values. Only fully
+  validated calls escape, with response-scoped stable IDs and `ToolCalls` finish reasons.
+- Tool-result-ended histories require complete prior call/result correlation.
+  Missing, duplicate, and orphaned results fail before backend creation. Typed calls
+  and attachments take precedence over raw framing; multiple historical calls render
+  as one envelope. Completed history can continue without its former declarations.
+  Structured JSON results retain their types. `TextContent`, `DataContent`, and
+  sequences of those result types use the existing ordered attachment preparation,
+  request-wide limits, and image/PDF ownership paths.
+- Both response modes use the same complete-envelope parser. Generic streaming
+  buffers protocol output, preserving calls, IDs, usage, and replay framing through
+  existing aggregation. Manual streamed continuation also works. Native streaming
+  profiles and the exhaustive split/lifecycle gate remain in Phases 6–7.
+
+Phase 5 fixtures and gate evidence:
+
+- Scripted fixtures are checked in as `GenericFunctionTests.cs`,
+  `FunctionSchemaTests.cs`, `FunctionReplayTests.cs`, and
+  `GenericFunctionStreamingTests.cs`, reusing the Phase 0–4 generation/media harness.
+  `ConversationGateCompletesAutomaticAndManualRoundTrips` exercises the actual
+  LLama client and `Conversation`: automatic mode invokes exactly once and consumes
+  a structured weather result before returning the final answer; manual mode exposes
+  the call with zero invocations, then permits caller invocation and continuation.
+  Phase 5 requires no external model fixture or native tool round-trip acceptance.
+- Additional `NativeToolGrammarTests` applies compiled GBNF directly to accepted and
+  rejected real vocabulary token sequences. It reuses the existing local
+  `Llama-3.2-3B-Instruct-bf16` vocabulary with `VocabOnly=true` and zero GPU layers;
+  no full weights are loaded. This verifies sampler compatibility and structural
+  enforcement without establishing model quality. LLamaSharp/backend packages remain
+  **0.30.0**, with the pinned research revisions above. No new dependency or download
+  was required.
+
+Phase 5 validation (Release, 2026-10-29):
+
+| Check | Command | Result |
+|---|---|---|
+| Pre-change offline baseline | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore --filter "TestCategory=Unit"` | **414 passed**, 0 failed, 0 skipped. |
+| Required offline suite, including automatic/manual Conversation gate | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit"` | **506 passed**, 0 failed, 0 skipped; 92 new model-free cases. |
+| Guarded offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=Unit" --settings tests/LLama.Tests/offline.runsettings` | **506 passed**, 0 failed, 0 skipped; no llama.cpp/MTMD initialization or default HTTP requests, model paths/cloud credentials unavailable. |
+| Additional native grammar sampler verification | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=NativeIntegration&FullyQualifiedName~NativeToolGrammarTests"` | **1 passed**, 0 failed, 0 skipped; accepted/rejected envelope, name, multiple-call, optional/nested/nullable, array, and recursive-reference cases verified. |
+| AI conversation/context regressions | `dotnet test tests/AI.Tests/AI.Tests.csproj -c Release --no-build --no-restore` | **48 passed**, 0 failed, 0 skipped. |
+| Core regressions | `dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build --no-restore` | **235 passed**, 0 failed, 0 skipped. |
+| Solution build | `dotnet build Simulacrum.slnx -c Release --no-restore` | Passed, 0 warnings, 0 errors. |
+
+Local TRX evidence is stored under
+`tests/LLama.Tests/TestResults/llama-phase5-{baseline,unit,offline,native-grammar}.trx`,
+`tests/AI.Tests/TestResults/llama-phase5-ai.trx`, and
+`tests/Core.Tests/TestResults/llama-phase5-core.trx`.
+Remaining Phase 5 failures: **none**. The Phase 5 gate is passed.
 
 ### Phase 6 — Native tool profiles
 

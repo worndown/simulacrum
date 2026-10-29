@@ -28,8 +28,8 @@ input-token usage, context consumption, and returned decoder positions.
 `ScriptedPreparedPrompt` tracks images, rendered PDF pages, extracted text, and
 resource lifetimes. Image decoding, PDF opening, text extraction, and page rendering
 can independently return fixtures, fail, or cancel. Scripted tokens can contain
-tool-protocol output; parsing and exposing executable calls belong to later phases.
-The harness itself does not enable media or tool protocols.
+tool-protocol output. The harness itself does not enable media or tool protocols;
+requests opt in through model configuration.
 
 Phase 2 adds `TextAttachmentTests` and `RequestSnapshotTests` for UTF-8 text,
 JSON, XML, and CSV attachments in both response modes. They cover mixed part and
@@ -53,6 +53,28 @@ a bar chart whose answer is absent from extracted text, a rotated shape page, an
 blank page. Pixel checks verify chart colors, rotation, white background, and bounded
 dimensions. Encrypted variants exercise password and empty-password rejection.
 `Fixtures/Create-PdfFixtures.py` recreates these files using reportlab, pypdf, and Pillow.
+
+Phase 5 adds `GenericFunctionTests`, `FunctionSchemaTests`, `FunctionReplayTests`, and
+`GenericFunctionStreamingTests`. These model-free cases cover all tool modes, declaration
+snapshots, local/recursive references, nullable/nested schemas, complete validation,
+numeric precision, malformed/truncated responses, multiple calls, result correlation,
+content-bearing results, and buffered generic responses. The Phase 5 gate is
+`ConversationGateCompletesAutomaticAndManualRoundTrips`: the actual LLama client and
+`Conversation` complete request → call → invocation → structured result → final answer;
+manual mode exposes the call without provider or conversation invocation. Streaming
+manual continuation is also checked. No model fixture is required for this gate.
+
+An additional `NativeToolGrammarTests` check applies the compiled GBNF to real vocabulary
+tokens through llama.cpp's grammar sampler, including both accepted and rejected
+envelopes, names, primitive/nested argument shapes, optional fields, and local references:
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=NativeIntegration&FullyQualifiedName~NativeToolGrammarTests"
+```
+
+It reuses the existing local `Llama-3.2-3B-Instruct-bf16` vocabulary with no weight load
+or generation. This checks the grammar binding, independently of the scripted gate;
+it does not establish model tool-training quality or a native tool round trip.
 
 Run the PDF native gate with the same pinned Qwen fixture and the existing text-only
 `Llama-3.2-3B-Instruct-bf16` model:

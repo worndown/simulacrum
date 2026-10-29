@@ -71,9 +71,11 @@ internal static class LlamaModelCapabilities
             Capability(imageAvailable, imageSupport, imageEvidence),
             Capability(false, audioSupport, audioEvidence),
             PdfCapability(input, imageAvailable, LLamaVerificationStatus.Unverified),
-            Capability(false, configuration.Options.ToolProfile == "none" ? LLamaSupportState.Unsupported : LLamaSupportState.Unknown,
+            Capability(configuration.Options.ToolProfile == "generic-json", configuration.Options.ToolProfile == "none" ? LLamaSupportState.Unsupported : LLamaSupportState.Unknown,
                 [new(LLamaEvidenceSource.Configuration, $"Tool profile '{configuration.Options.ToolProfile}' selected by {configuration.ToolSource}."),
-                 new(LLamaEvidenceSource.Provider, "Function calling is not implemented; template keywords and profile selection do not verify tool-training quality.")])
+                 new(LLamaEvidenceSource.Provider, configuration.Options.ToolProfile == "generic-json"
+                    ? "Opt-in generic-json protocol with grammar constraints and complete schema validation is available; model tool-training quality is unverified."
+                    : "No implemented tool profile selected; template keywords do not verify tool-training quality.")])
         );
         Dictionary<string, object> properties = new()
         {
@@ -81,7 +83,7 @@ internal static class LlamaModelCapabilities
             [OptionsKey] = configuration.Options, ["llama.input_options"] = input
         };
         return new ModelInfo(Provider.LLama, id, $"{name} : {label}", contextLength, contextLength,
-            Features.None, Modalities.Text | (imageAvailable ? Modalities.Image : (Modalities)0) |
+            report.Functions.IsSupported ? Features.Functions : Features.None, Modalities.Text | (imageAvailable ? Modalities.Image : (Modalities)0) |
                 (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0), Modalities.Text, HostedTools.None,
             new ReadOnlyDictionary<string, object>(properties));
     }
@@ -103,7 +105,7 @@ internal static class LlamaModelCapabilities
         properties[ReportKey] = report;
         if (checks.Metadata.TryGetValue("general.architecture", out string? arch)) properties["arch"] = arch;
         return new ModelInfo(Provider.LLama, discovery.Id, discovery.Name, checks.ContextLength, checks.ContextLength,
-            Features.None, Modalities.Text | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0), Modalities.Text, HostedTools.None,
+            discovery.Features, Modalities.Text | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0), Modalities.Text, HostedTools.None,
             new ReadOnlyDictionary<string, object>(properties), discovery.Reasoning);
     }
 

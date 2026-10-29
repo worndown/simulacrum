@@ -145,16 +145,21 @@ namespace Simulacrum.AI.Providers
                     return LlamaGeneration.Run(backend, request, this.contextSize, request.MaxOutputTokens, request.StopSequences, cancellationToken);
                 }, cancellationToken).ConfigureAwait(false);
 
-                ChatMessage message = LlamaConverter.ResponseToChatMessage(result.RawText, this.ModelInfo, result.AssistantPrefix);
+                string responseId = Guid.NewGuid().ToString("D");
+                ChatMessage message = request.Tools is { } tools
+                    ? tools.Parse(result.RawText, this.ModelInfo, responseId)
+                    : LlamaConverter.ResponseToChatMessage(result.RawText, this.ModelInfo, result.AssistantPrefix);
                 ChatResponse response = new(message)
                 {
-                    ResponseId = Guid.NewGuid().ToString("D"),
+                    ResponseId = responseId,
                     ModelId = this.ModelInfo.Id,
                     CreatedAt = DateTimeOffset.UtcNow,
                     Usage = result.ToUsageDetails(),
                     AdditionalProperties = result.ToAdditionalProperties(),
-                    FinishReason = result.FinishReason
+                    FinishReason = message.Contents.Any(c => c is FunctionCallContent) ? ChatFinishReason.ToolCalls : result.FinishReason
                 };
+                if (request.Tools is { } protocol)
+                    response.AdditionalProperties["llama.tool_validation_only_constraints"] = protocol.ValidationOnlyConstraints;
                 cancellationToken.ThrowIfCancellationRequested();
                 return response;
             }
@@ -210,20 +215,34 @@ namespace Simulacrum.AI.Providers
                             result = LlamaGeneration.Run(backend, request, this.contextSize, request.MaxOutputTokens, request.StopSequences, token,
                                 (text, prefix) =>
                                 {
+                                    if (request.Tools is not null) return; // Buffer the envelope until full validation.
                                     parser ??= new(this.ModelInfo, prefix, content => Write(CreateUpdate([content])));
                                     parser.Append(text);
                                 });
                         }
-                        parser ??= new(this.ModelInfo, result.AssistantPrefix, content => Write(CreateUpdate([content])));
-                        parser.Complete();
-                        string rawResponse = LlamaConverter.NormalizeRawResponse(result.RawText, this.ModelInfo, result.AssistantPrefix);
+                        ChatFinishReason finishReason = result.FinishReason;
+                        if (request.Tools is { } protocol)
+                        {
+                            ChatMessage message = protocol.Parse(result.RawText, this.ModelInfo, responseId);
+                            if (message.Contents.Any(c => c is FunctionCallContent)) finishReason = ChatFinishReason.ToolCalls;
+                            Write(CreateUpdate(message.Contents.ToList()));
+                        }
+                        else
+                        {
+                            parser ??= new(this.ModelInfo, result.AssistantPrefix, content => Write(CreateUpdate([content])));
+                            parser.Complete();
+                        }
+                        string rawResponse = request.Tools is not null ? result.RawText :
+                            LlamaConverter.NormalizeRawResponse(result.RawText, this.ModelInfo, result.AssistantPrefix);
                         ChatResponseUpdate terminal = CreateUpdate([new UsageContent(result.ToUsageDetails())]);
                         // Response properties are scoped by the absence of MessageId.
                         terminal.MessageId = null;
-                        terminal.FinishReason = result.FinishReason;
+                        terminal.FinishReason = finishReason;
                         terminal.RawRepresentation = rawResponse;
                         terminal.AdditionalProperties = result.ToAdditionalProperties();
                         terminal.AdditionalProperties[LlamaConverter.RawResponseProperty] = rawResponse;
+                        if (request.Tools is { } toolProtocol)
+                            terminal.AdditionalProperties["llama.tool_validation_only_constraints"] = toolProtocol.ValidationOnlyConstraints;
                         Write(terminal);
                         updates.Writer.TryComplete();
                     }

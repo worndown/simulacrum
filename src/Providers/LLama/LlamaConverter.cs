@@ -49,19 +49,22 @@ internal static class LlamaConverter
         List<string> systemMessages = [];
         if (!string.IsNullOrEmpty(request.Instructions))
             systemMessages.Add(request.Instructions);
+        if (request.Tools is not null) systemMessages.Add(request.Tools.Instructions);
 
         ChatHistory history = new();
         foreach (LlamaRequestMessage message in request.Messages)
         {
-            AuthorRole role = ToAuthorRole(message.Role);
+            // Generic results use an explicit label in a template-supported user role.
+            AuthorRole role = message.Role == ChatRole.Tool && request.Tools is not null ? AuthorRole.User : ToAuthorRole(message.Role);
             string text;
             if (message.RawResponse is { } raw && message.Parts.All(part => part is LlamaTextPart or LlamaReasoningPart))
                 text = raw;
             else
             {
                 StringBuilder rendered = new();
-                foreach (LlamaRequestPart part in message.Parts)
+                for (int partIndex = 0; partIndex < message.Parts.Count; partIndex++)
                 {
+                    LlamaRequestPart part = message.Parts[partIndex];
                     switch (part)
                     {
                         case LlamaTextPart plain:
@@ -75,6 +78,18 @@ internal static class LlamaConverter
                             break;
                         case LlamaReasoningPart:
                             break; // Retain the existing imported-reasoning behavior.
+                        case LlamaFunctionCallPart call:
+                            List<LlamaFunctionCallPart> calls = [call];
+                            while (partIndex + 1 < message.Parts.Count && message.Parts[partIndex + 1] is LlamaFunctionCallPart next)
+                            { calls.Add(next); partIndex++; }
+                            rendered.Append(JsonSerializer.Serialize(new { kind = "tool_calls", calls = calls.Select(c =>
+                                new { call_id = c.CallId, name = c.Name, arguments = c.Arguments }) }));
+                            break;
+                        case LlamaFunctionResultPart result:
+                            rendered.Append("\n[Function result: ").Append(JsonSerializer.Serialize(new {
+                                call_id = result.CallId, name = result.Name, is_error = result.IsError })).Append("]\n");
+                            if (result.Result is { } value) rendered.Append(value.GetRawText()).Append('\n');
+                            break;
                         case LlamaImageRequestPart image when renderImage is not null:
                             string imageName = FormatAttachmentName(image.Name ?? "unnamed image");
                             rendered.Append("\n\n[Image: ").Append(imageName).Append("]\n")
@@ -110,9 +125,9 @@ internal static class LlamaConverter
             return;
         if (options.ModelId is not null && !string.Equals(options.ModelId, modelInfo.Id, StringComparison.Ordinal))
             throw new NotSupportedException("A loaded LLaMA chat client cannot switch models per request.");
-        if (options.Tools is { Count: > 0 } || options.AllowMultipleToolCalls is not null ||
-            (options.ToolMode is not null && options.ToolMode != ChatToolMode.Auto && options.ToolMode != ChatToolMode.None))
-            throw new NotSupportedException("Tool calling is not supported by LLaMA text chat.");
+        if (!LlamaToolProtocol.IsEnabled(modelInfo) && (options.Tools is { Count: > 0 } || options.AllowMultipleToolCalls is not null ||
+            (options.ToolMode is not null && options.ToolMode != ChatToolMode.Auto && options.ToolMode != ChatToolMode.None)))
+            throw new NotSupportedException("Tool calling requires an implemented profile. Opt in with LLamaModelOptions.ToolProfile = generic-json.");
         if (options.ResponseFormat is not null && options.ResponseFormat is not ChatResponseFormatText)
             throw new NotSupportedException("Structured output is not supported by LLaMA text chat.");
         if (options.Reasoning is not null)
@@ -182,7 +197,9 @@ internal static class LlamaConverter
             MinP = ReadFloat(metadata, "general.sampling.min_p", 0.1f, 0, 1),
             FrequencyPenalty = options?.FrequencyPenalty ?? 0,
             PresencePenalty = options?.PresencePenalty ?? 0,
-            RepeatPenalty = ReadFloat(metadata, "general.sampling.penalty_repeat", 1, float.Epsilon, float.MaxValue)
+            RepeatPenalty = ReadFloat(metadata, "general.sampling.penalty_repeat", 1, float.Epsilon, float.MaxValue),
+            Grammar = options?.AdditionalProperties?.GetValueOrDefault(LlamaToolProtocol.GrammarKey) is string grammar
+                ? new Grammar(grammar, "root") : null
         };
         if (options?.Seed is { } seed)
             pipeline.Seed = unchecked((uint)seed); // Same conversion as LLamaSharp's chat adapter.

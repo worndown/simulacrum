@@ -1,6 +1,5 @@
 ﻿using System.Text.RegularExpressions;
 using System.Globalization;
-using LLama;
 using LLama.Common;
 using LLama.Sampling;
 using Microsoft.Extensions.AI;
@@ -153,29 +152,17 @@ internal static class LlamaConverter
     }
 
     /// <summary>
-    /// Creates inference parameters using request options and sampling defaults from the model weights.
-    /// </summary>
-    /// <param name="weights">The model weights whose metadata supplies sampling defaults.</param>
-    /// <param name="options">Optional request values that override the corresponding metadata defaults.</param>
-    /// <returns>Inference parameters containing a newly created sampling pipeline, output limit, and stop sequences.</returns>
-    /// <remarks>
-    /// The caller is responsible for disposing the returned sampling pipeline or transferring its ownership to a backend.
-    /// </remarks>
-    public static InferenceParams ToInferenceParams(LLamaWeights weights, ChatOptions? options = null)
-        => ToInferenceParams(weights.Metadata, options);
-
-    /// <summary>
-    /// Creates inference parameters using validated request options and model sampling metadata.
+    /// Creates a sampling pipeline using validated request options and model sampling metadata.
     /// </summary>
     /// <param name="metadata">The model metadata containing optional general.sampling values.</param>
     /// <param name="options">Optional request values that take precedence over the corresponding metadata values.</param>
-    /// <returns>Inference parameters with a new sampling pipeline, a token limit of -1 when unspecified, and copied stop sequences.</returns>
+    /// <returns>A new sampling pipeline owned by the caller until transferred to a backend.</returns>
     /// <remarks>
     /// Missing or invalid metadata falls back to temperature 0.75, top-p 0.9, top-k 40, min-p 0.1,
     /// and repeat penalty 1. Frequency and presence penalties default to zero. A supplied seed is converted
     /// to an unsigned 32-bit value without overflow checking. The caller owns the returned sampling pipeline.
     /// </remarks>
-    internal static InferenceParams ToInferenceParams(IReadOnlyDictionary<string, string> metadata, ChatOptions? options = null)
+    internal static DefaultSamplingPipeline CreateSamplingPipeline(IReadOnlyDictionary<string, string> metadata, ChatOptions? options = null)
     {
         ValidateSamplingOptions(options);
         DefaultSamplingPipeline pipeline = new()
@@ -190,12 +177,7 @@ internal static class LlamaConverter
         };
         if (options?.Seed is { } seed)
             pipeline.Seed = unchecked((uint)seed); // Same conversion as LLamaSharp's chat adapter.
-        return new InferenceParams
-        {
-            MaxTokens = options?.MaxOutputTokens ?? -1,
-            AntiPrompts = options?.StopSequences?.ToArray() ?? [],
-            SamplingPipeline = pipeline
-        };
+        return pipeline;
     }
 
     /// <summary>

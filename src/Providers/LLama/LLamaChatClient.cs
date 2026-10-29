@@ -40,7 +40,7 @@ namespace Simulacrum.AI.Providers
                 this.contextSize = contextSize;
                 this.modelResource = weights;
                 this.createBackend = options => new LlamaNativeGenerationBackend(
-                    weights, modelParams, LlamaConverter.ToInferenceParams(weights, options).SamplingPipeline,
+                    weights, modelParams, LlamaConverter.CreateSamplingPipeline(weights.Metadata, options),
                     LlamaConverter.GetArchitecture(modelInfo).Equals("gpt-oss", StringComparison.OrdinalIgnoreCase));
             }
             catch

@@ -9,6 +9,7 @@ using Simulacrum.AI.Providers;
 namespace Llama.Tests;
 
 [TestClass]
+[TestCategory("NativeIntegration")]
 public sealed class NativeTokenizationTests
 {
     [TestMethod]

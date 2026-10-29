@@ -3,6 +3,7 @@
     using Microsoft.Extensions.AI;
 
     [TestClass]
+    [TestCategory("NativeIntegration")]
     public sealed class Llama31GetStreamingResponseTests : GetStreamingResponseTests
     {
         private static IChatClient? client;

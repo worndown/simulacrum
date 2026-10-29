@@ -187,6 +187,61 @@ Complete each phase before advancing. Within a phase, repeat implementation, uni
 
 For the persisted plan, maintain a phase ledger containing status, implementation commit, test commands/results, fixture revisions, and remaining failures. A missing native fixture leaves its gate pending.
 
+### Phase ledger
+
+| Phase | Status | Implementation commit | Remaining failures |
+|---|---|---|---|
+| 0 — Regression harness | **Gate passed** (2026-10-29) | This commit (`Implement LLama Phase 0 regression harness`), based on `842c2712153b7fc8397e2e856e17d67667a59496`. | None. |
+| 1–8 | Not started | — | Implementation and the respective exit gates remain pending. |
+
+Phase 0 implementation:
+
+- All existing model-free tests are categorized as `Unit`; vocabulary/model tests,
+  including inherited response tests, are `NativeIntegration`. A harness test
+  prevents uncategorized concrete test classes.
+- Generation now consumes a disposable prepared prompt through the injectable
+  backend. The text adapter retains existing tokenization, BOS normalization,
+  batching, usage, stopping, streaming, and backend/model lifetime assertions.
+  Scripted prompts independently control input usage, context consumption,
+  returned decoder positions, media counts, tool-protocol output, and failures.
+- Image/PDF processing interfaces and scripted implementations provide deterministic
+  decoding, opening, extraction, rendering, cancellation, and partial-resource
+  cleanup tests. These are harness foundations; public attachment/tool handling
+  and capability flags are unchanged.
+- The native test project explicitly references `LLamaSharp.Backend.Cpu` **0.30.0**.
+  It remains a fallback; native fixture setup preserves default GPU backend
+  selection and requests full layer offloading. Vocabulary-only loads use zero
+  GPU layers. Forced CPU backend selection introduced during Phase 0 was removed
+  after it caused a native-test performance regression; offline isolation uses
+  categories and the native-loading guard instead.
+- [Offline settings](../../tests/LLama.Tests/offline.runsettings) reject native
+  library initialization and default `HttpClient` network requests, and replace
+  test-process model paths and cloud credentials with unavailable placeholders.
+  The HTTP guard has a negative-control test; assembly cleanup verifies that
+  llama.cpp and MTMD were never initialized.
+
+Phase 0 validation (Release, 2026-10-29):
+
+| Check | Command | Result |
+|---|---|---|
+| Pre-change baseline | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~ConverterTests\|FullyQualifiedName~GenerationTests\|FullyQualifiedName~StreamingParserTests\|FullyQualifiedName~ClientLifetimeTests"` | **102 passed**, 0 failed, 0 skipped. |
+| Required offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit"` | **153 passed**, 0 failed, 0 skipped. |
+| Guarded offline suite, with restored dependencies | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore --filter "TestCategory=Unit" --settings tests/LLama.Tests/offline.runsettings` | **153 passed**, 0 failed, 0 skipped; no native initialization. |
+| Native category discovery | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --list-tests --filter "TestCategory=NativeIntegration"` | **82 tests discovered**; model-loading class initializers were not executed. |
+| GPU offloading regression check | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=NativeIntegration&FullyQualifiedName~Llama32GetResponseTests.OutputLimitCountsOneSample"` | **1 passed**, 0 failed; GPU memory observed rising from 1,720 to 9,197 MiB. Guarded offline suite rechecked: **153 passed**. |
+
+Fixture revisions: the Phase 0 scripted prompt/media fixtures are defined in
+`LlamaTestSupport.cs` and `ScriptedInputProcessing.cs` in this implementation.
+They require no external files or downloads. LLamaSharp/backend versions and
+upstream revisions remain the pinned research baseline above. Phase 0 requires
+no native model fixture or native acceptance run; later phases retain their own
+fixture and verification requirements. Local TRX evidence is stored under
+`tests/LLama.Tests/TestResults/llama-phase0-{baseline,unit,offline}.trx`.
+The optional GPU regression smoke check used the existing local
+`Llama-3.2-3B-Instruct-bf16` model and recorded
+`tests/LLama.Tests/TestResults/llama-gpu-offload-smoke.trx`; it is separate from
+the later phases' pinned native acceptance fixtures.
+
 ### Phase 0 — Establish the regression harness
 
 - Categorize model-free LLama tests as `Unit` and model-dependent tests as `NativeIntegration`.

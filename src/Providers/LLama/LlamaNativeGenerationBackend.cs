@@ -93,6 +93,9 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend
     /// </summary>
     public int BatchSize => checked((int)this.Context.BatchSize);
 
+    public ILlamaPreparedPrompt PreparePrompt(ChatHistory history, CancellationToken cancellationToken)
+        => LlamaTextPreparedPrompt.Create(this, history, cancellationToken);
+
     /// <summary>
     /// Renders the chat history using the model's template and appends an assistant generation prefix.
     /// </summary>

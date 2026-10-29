@@ -26,6 +26,11 @@ internal interface ILlamaGenerationBackend : IDisposable
     int BatchSize { get; }
 
     /// <summary>
+    /// Prepares a caller-owned prompt. Preparation must release partial resources if it fails.
+    /// </summary>
+    ILlamaPreparedPrompt PreparePrompt(ChatHistory history, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Renders chat messages as a model prompt with an assistant generation prefix.
     /// </summary>
     /// <param name="history">The messages to render.</param>
@@ -185,27 +190,22 @@ internal static class LlamaGeneration
         Action<string, string>? onText = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        LlamaPrompt prompt = backend.FormatPrompt(history);
-        LLamaToken[] tokens = backend.Tokenize(prompt.Text);
+        using ILlamaPreparedPrompt prompt = backend.PreparePrompt(history, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         int capacity = Math.Min(requestedContextSize, backend.ContextSize);
-        if (tokens.Length == 0)
+        if (prompt.InputTokenCount == 0)
             throw new ArgumentException("The rendered prompt contains no tokens.", nameof(history));
-        if (tokens.Length > capacity)
-            throw new ContextOverflowException($"The prompt contains {tokens.Length} tokens, exceeding the configured context of {capacity} tokens.");
+        ArgumentOutOfRangeException.ThrowIfNegative(prompt.InputTokenCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(prompt.ContextTokenCount);
+        if (prompt.ContextTokenCount > capacity)
+            throw new ContextOverflowException($"The prompt consumes {prompt.ContextTokenCount} context tokens, exceeding the configured context of {capacity} tokens.");
 
-        int batchSize = backend.BatchSize;
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-        int budget = Math.Min(maxOutputTokens ?? int.MaxValue, capacity - tokens.Length);
+        int budget = Math.Min(maxOutputTokens ?? int.MaxValue, capacity - prompt.ContextTokenCount);
         ArgumentOutOfRangeException.ThrowIfNegative(budget);
 
         backend.ResetTimings();
-        for (int offset = 0; offset < tokens.Length;)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            int count = Math.Min(batchSize, tokens.Length - offset);
-            backend.Decode(tokens.AsSpan(offset, count), offset, logitsLast: offset + count == tokens.Length);
-            offset += count;
-        }
+        int position = prompt.Evaluate(cancellationToken);
+        ArgumentOutOfRangeException.ThrowIfNegative(position);
 
         StringBuilder output = new(1024);
         ChatFinishReason finishReason = ChatFinishReason.Length;
@@ -242,7 +242,8 @@ internal static class LlamaGeneration
             if (outputTokens < budget)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                backend.Decode([token], tokens.Length + outputTokens - 1, logitsLast: true);
+                backend.Decode([token], position, logitsLast: true);
+                position = checked(position + 1);
             }
         }
 
@@ -250,7 +251,7 @@ internal static class LlamaGeneration
         LlamaPerformance performance = backend.GetPerformance();
         cancellationToken.ThrowIfCancellationRequested();
         EmitThrough(output.Length);
-        return new(output.ToString(), prompt.AssistantPrefix, tokens.Length, outputTokens, finishReason, performance);
+        return new(output.ToString(), prompt.AssistantPrefix, prompt.InputTokenCount, outputTokens, finishReason, performance);
 
         void EmitThrough(int length)
         {

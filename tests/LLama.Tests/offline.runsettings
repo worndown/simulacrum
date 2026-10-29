@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <RunConfiguration>
+    <TestCaseFilter>TestCategory=Unit</TestCaseFilter>
+    <EnvironmentVariables>
+      <LLAMA_TEST_OFFLINE>1</LLAMA_TEST_OFFLINE>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>

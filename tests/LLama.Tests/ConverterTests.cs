@@ -8,6 +8,7 @@ using Simulacrum.AI.Providers;
 namespace Llama.Tests;
 
 [TestClass]
+[TestCategory("Unit")]
 public sealed class ConverterTests
 {
     [TestMethod]

@@ -5,6 +5,7 @@
     using Simulacrum.AI.Providers;
 
     [TestClass]
+    [TestCategory("NativeIntegration")]
     public abstract class GetStreamingResponseTests
     {
         protected abstract IChatClient Client { get; }

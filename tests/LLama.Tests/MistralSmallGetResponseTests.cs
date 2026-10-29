@@ -3,6 +3,7 @@
 using Microsoft.Extensions.AI;
 
 [TestClass]
+[TestCategory("NativeIntegration")]
 public sealed class MistralSmallGetResponseTests : GetResponseTests
 {
     private static IChatClient? client;

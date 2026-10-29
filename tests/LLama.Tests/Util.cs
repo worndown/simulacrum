@@ -18,7 +18,7 @@
                 throw new InvalidOperationException($"Could not find GGUF for model '{modelId}'.");
             }
 
-            return provider.GetChatClient(modelInfo, contextSize);
+            return provider.GetChatClient(modelInfo, contextSize, gpuLayerCount: -1);
         }
 
         public static LLamaWeights LoadVocabulary(string modelId)

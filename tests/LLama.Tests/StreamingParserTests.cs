@@ -5,6 +5,7 @@ using Simulacrum.AI.Providers;
 namespace Llama.Tests;
 
 [TestClass]
+[TestCategory("Unit")]
 public sealed class StreamingParserTests
 {
     public static IEnumerable<object[]> CompletedResponseCases()

@@ -3,6 +3,7 @@
 namespace Llama.Tests
 {
     [TestClass]
+    [TestCategory("NativeIntegration")]
     public sealed class Llama32GetStreamingResponseTests : GetStreamingResponseTests
     {
         private static IChatClient? client;

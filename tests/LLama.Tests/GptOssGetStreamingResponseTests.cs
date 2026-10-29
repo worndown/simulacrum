@@ -3,6 +3,7 @@
 namespace Llama.Tests
 {
     [TestClass]
+    [TestCategory("NativeIntegration")]
     public sealed class GptOssGetStreamingResponseTests : GetStreamingResponseTests
     {
         private static IChatClient? client;

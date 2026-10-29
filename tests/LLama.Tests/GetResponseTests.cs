@@ -3,6 +3,7 @@ using Microsoft.Extensions.AI;
 namespace Llama.Tests
 {
     [TestClass]
+    [TestCategory("NativeIntegration")]
     public abstract class GetResponseTests
     {
         protected abstract IChatClient Client { get; }

@@ -1,0 +1,268 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.AI;
+
+namespace Simulacrum.AI.Providers;
+
+/// <summary>Streams stable native text prefixes; complete protocol validation alone publishes calls.</summary>
+internal sealed class LlamaToolResponseParser
+{
+    private readonly LlamaToolProtocol tools;
+    private readonly IModelInfo model;
+    private readonly string responseId;
+    private readonly string prefix;
+    private readonly Action<AIContent> emit;
+    private readonly LlamaNativeTextParser? textParser;
+    private readonly StringBuilder text = new();
+    private readonly StringBuilder reasoning = new();
+
+    internal LlamaToolResponseParser(LlamaToolProtocol tools, IModelInfo model, string responseId, string prefix, Action<AIContent> emit)
+    {
+        (this.tools, this.model, this.responseId, this.prefix, this.emit) = (tools, model, responseId, prefix, emit);
+        if (tools.Profile.IsNative)
+            this.textParser = new(tools.Profile, prefix, content =>
+            {
+                this.emit(content);
+                if (content is TextContent answer) this.text.Append(answer.Text);
+                else if (content is TextReasoningContent thought) this.reasoning.Append(thought.Text);
+            });
+    }
+
+    internal void Append(string delta) => this.textParser?.Append(delta);
+
+    internal ChatMessage Complete(string raw)
+    {
+        // This is the same parser and schema validation used by GetResponseAsync.
+        // Even a valid first call remains private if a subsequent call is invalid.
+        ChatMessage message = this.tools.Parse(raw, this.model, this.responseId, this.prefix);
+        string answer = string.Concat(message.Contents.OfType<TextContent>().Select(c => c.Text));
+        string thought = string.Concat(message.Contents.OfType<TextReasoningContent>().Select(c => c.Text));
+        if (!answer.StartsWith(this.text.ToString(), StringComparison.Ordinal) ||
+            !thought.StartsWith(this.reasoning.ToString(), StringComparison.Ordinal))
+            throw new InvalidOperationException("Incremental native text differs from the validated response.");
+
+        int answerSkip = this.text.Length;
+        int thoughtSkip = this.reasoning.Length;
+        foreach (AIContent content in message.Contents)
+        {
+            if (content is TextContent value) PublishRemainder(value.Text, ref answerSkip, false);
+            else if (content is TextReasoningContent valueReasoning) PublishRemainder(valueReasoning.Text, ref thoughtSkip, true);
+            else this.emit(content);
+        }
+        return message;
+    }
+
+    private void PublishRemainder(string value, ref int skip, bool isReasoning)
+    {
+        int consumed = Math.Min(skip, value.Length);
+        skip -= consumed;
+        if (consumed < value.Length || value.Length == 0)
+            this.emit(isReasoning ? new TextReasoningContent(value[consumed..]) : new TextContent(value[consumed..]));
+    }
+}
+
+/// <summary>
+/// Recognizes framing without interpreting executable payloads. Pending marker prefixes,
+/// headers, trailing whitespace and JSON-looking Llama output wait for complete validation.
+/// </summary>
+internal sealed class LlamaNativeTextParser
+{
+    private static readonly string[] NativeEnds = ["<|im_end|>", "<|eot_id|>", "<|eom_id|>", "<|end_of_text|>"];
+    private static readonly string[] QwenTextMarkers = ["<tool_call>", "<function=", .. NativeEnds];
+    private static readonly string[] ReasoningMarkers = ["</think>", "<tool_call>", "<function=", .. NativeEnds];
+    private static readonly string[] HarmonyEnds = ["<|end|>", "<|return|>", "<|call|>", "<|im_end|>", "<|fim_suffix|>", "<|ghissue|>", "<|start|>", "<|im_start|>"];
+    private readonly LlamaToolProfile profile;
+    private readonly string prefix;
+    private readonly Action<AIContent> emit;
+    private State state;
+    private string pending = string.Empty;
+    private string whitespace = string.Empty;
+    private string blankReasoning = string.Empty;
+    private bool leading = true;
+    private bool reasoning;
+    private bool reasoningStarted;
+    private bool invalidTerminal;
+
+    internal LlamaNativeTextParser(LlamaToolProfile profile, string prefix, Action<AIContent> emit)
+    {
+        (this.profile, this.prefix, this.emit) = (profile, prefix, emit);
+        this.state = profile.Id == "gpt-oss-harmony" ? State.HarmonyStart : State.Start;
+        if (prefix.StartsWith("<|im_start|>assistant\n", StringComparison.Ordinal))
+            this.pending = prefix["<|im_start|>assistant\n".Length..];
+    }
+
+    internal void Append(string delta)
+    {
+        if (this.state == State.Buffered) return;
+        if (this.state == State.Done)
+        {
+            if (!string.IsNullOrWhiteSpace(delta)) this.invalidTerminal = true;
+            return;
+        }
+        this.pending += delta;
+        while (this.pending.Length > 0)
+        {
+            switch (this.state)
+            {
+                case State.Start:
+                    this.pending = this.pending.TrimStart('\r', '\n');
+                    if (this.pending.Length == 0) return;
+                    if (Consume("<|python_tag|>")) continue;
+                    if (Consume("<think>")) { this.state = State.Reasoning; this.reasoning = true; continue; }
+                    if (IsPrefix(this.pending, ["<think>", "<|python_tag|>"])) return;
+                    // Llama's unframed JSON can be either a call or an ordinary JSON answer.
+                    if (this.profile.Id == "llama3-json")
+                    {
+                        if (string.IsNullOrWhiteSpace(this.pending)) return;
+                        if (this.pending.TrimStart().StartsWith('{')) { Buffer(); return; }
+                    }
+                    this.state = State.Text;
+                    continue;
+                case State.Reasoning:
+                case State.Text:
+                    string[] markers = this.state == State.Reasoning ? ReasoningMarkers :
+                        this.profile.Id == "llama3-json" ? NativeEnds : QwenTextMarkers;
+                    (int index, string? marker) = FindMarker(this.pending, markers);
+                    if (index < 0)
+                    {
+                        int length = SafeLength(this.pending, markers);
+                        EmitTrimmed(this.pending[..length]);
+                        this.pending = this.pending[length..];
+                        return;
+                    }
+                    EmitTrimmed(this.pending[..index]);
+                    this.pending = this.pending[(index + marker!.Length)..];
+                    if (marker == "</think>")
+                    {
+                        FlushWhitespace();
+                        this.whitespace = this.blankReasoning = string.Empty;
+                        this.leading = true;
+                        this.reasoning = false;
+                        this.state = this.profile.Id == "llama3-json" ? State.LlamaTextStart : State.Text;
+                        continue;
+                    }
+                    if (marker is "<tool_call>" or "<function=")
+                    {
+                        if (!this.reasoning) FlushWhitespace();
+                        Buffer();
+                        return;
+                    }
+                    Finish();
+                    return;
+                case State.LlamaTextStart:
+                    if (string.IsNullOrWhiteSpace(this.pending)) return;
+                    if (this.pending.TrimStart().StartsWith('{')) { Buffer(); return; }
+                    this.state = State.Text;
+                    continue;
+                case State.HarmonyStart:
+                    if (IsPrefix(this.pending, ["<|start|>", "<|im_start|>"])) return;
+                    if (!this.pending.StartsWith("<|start|>", StringComparison.Ordinal) && !this.pending.StartsWith("<|im_start|>", StringComparison.Ordinal))
+                        this.pending = this.prefix + this.pending;
+                    this.state = State.HarmonyHeader;
+                    continue;
+                case State.HarmonyHeader:
+                    (int separator, string? token) = FindMarker(this.pending, ["<|message|>", "<|im_sep|>"]);
+                    if (separator < 0) return;
+                    string header = LlamaNativeToolParser.NormalizeHarmony(this.pending[..separator]);
+                    if (!LlamaNativeToolParser.TryTextChannel(header, out this.reasoning)) { Buffer(); return; }
+                    this.pending = this.pending[(separator + token!.Length)..];
+                    this.state = State.HarmonyBody;
+                    continue;
+                case State.HarmonyBody:
+                    (int end, string? terminator) = FindMarker(this.pending, HarmonyEnds);
+                    if (end < 0)
+                    {
+                        int length = SafeLength(this.pending, HarmonyEnds);
+                        Emit(this.pending[..length]);
+                        this.pending = this.pending[length..];
+                        return;
+                    }
+                    Emit(this.pending[..end]);
+                    this.pending = this.pending[(end + terminator!.Length)..];
+                    if (terminator is "<|end|>" or "<|im_end|>") { this.state = State.HarmonyHeader; continue; }
+                    // A handoff without a function header and a new frame without an end
+                    // are rejected by the complete parser, without exposing their markers.
+                    if (terminator is not ("<|return|>" or "<|fim_suffix|>")) { Buffer(); return; }
+                    Finish();
+                    return;
+            }
+        }
+    }
+
+    internal void ValidateTerminal()
+    {
+        if (this.invalidTerminal) throw new JsonException("Unexpected content after a terminal native frame.");
+        if (this.state == State.Buffered) return; // Complete payload parsing supplies the error, if any.
+        if (this.pending.Length > 1 && (IsPrefix(this.pending, QwenTextMarkers) || IsPrefix(this.pending, HarmonyEnds) ||
+            IsPrefix(this.pending, ["<think>", "</think>", "<|python_tag|>"])))
+            throw new JsonException("Incomplete native protocol marker.");
+    }
+
+    private void EmitTrimmed(string value)
+    {
+        value = this.whitespace + value;
+        if (this.leading) value = value.TrimStart('\r', '\n');
+        string trimmed = this.reasoning ? value.TrimEnd('\r', '\n') : value.TrimEnd();
+        this.whitespace = value[trimmed.Length..];
+        if (trimmed.Length > 0) this.leading = false;
+        if (this.reasoning && !this.reasoningStarted)
+        {
+            this.blankReasoning += trimmed;
+            if (string.IsNullOrWhiteSpace(this.blankReasoning)) return;
+            trimmed = this.blankReasoning;
+            this.blankReasoning = string.Empty;
+            this.reasoningStarted = true;
+        }
+        Emit(trimmed);
+    }
+
+    private void FlushWhitespace()
+    {
+        // At a Qwen section boundary only CR/LF separators are removed. At EOF
+        // the complete parser decides whether the remaining whitespace is public.
+        if (!this.reasoning || this.reasoningStarted) Emit(this.whitespace.TrimEnd('\r', '\n'));
+        this.whitespace = string.Empty;
+    }
+
+    private void Emit(string value)
+    {
+        if (value.Length > 0) this.emit(this.reasoning ? new TextReasoningContent(value) : new TextContent(value));
+    }
+
+    private void Buffer() { this.state = State.Buffered; this.pending = string.Empty; }
+    private void Finish()
+    {
+        this.invalidTerminal |= !string.IsNullOrWhiteSpace(this.pending);
+        this.pending = string.Empty;
+        this.state = State.Done;
+    }
+    private bool Consume(string marker)
+    {
+        if (!this.pending.StartsWith(marker, StringComparison.Ordinal)) return false;
+        this.pending = this.pending[marker.Length..];
+        return true;
+    }
+    private static bool IsPrefix(string value, string[] markers) => markers.Any(m => m.StartsWith(value, StringComparison.Ordinal));
+    private static (int Index, string? Marker) FindMarker(string value, string[] markers)
+    {
+        int first = -1;
+        string? found = null;
+        foreach (string marker in markers)
+        {
+            int index = value.IndexOf(marker, StringComparison.Ordinal);
+            if (index >= 0 && (first < 0 || index < first)) (first, found) = (index, marker);
+        }
+        return (first, found);
+    }
+    private static int SafeLength(string value, string[] markers)
+    {
+        int held = 0;
+        foreach (string marker in markers)
+            for (int length = Math.Min(value.Length, marker.Length - 1); length > held; length--)
+                if (value.AsSpan(value.Length - length).SequenceEqual(marker.AsSpan(0, length))) { held = length; break; }
+        int safe = value.Length - held;
+        if (safe > 0 && char.IsHighSurrogate(value[safe - 1])) safe--;
+        return safe;
+    }
+    private enum State { Start, Reasoning, LlamaTextStart, Text, HarmonyStart, HarmonyHeader, HarmonyBody, Buffered, Done }
+}

@@ -101,6 +101,22 @@ The other three models reuse existing catalog fixtures. All must be discoverable
 under `LLAMA_MODELS_PATH`; template provenance and model hashes are recorded beside
 the fixtures. Model quality remains separate from protocol compatibility.
 
+Phase 7 adds `ToolStreamingTests` and `ToolStreamingLifetimeTests`. Every character
+split and one-character chunks are compared with complete parsing for all five
+protocols, including Unicode, escaped/marker-looking arguments, multiple calls,
+forced prefixes, reasoning, and Harmony token aliases. Scripted generations check
+content, response-scoped call IDs, usage, stopping reasons, and raw replay through
+the existing aggregator. Streamed `Conversation` turns expose calls for manual
+execution and continue with correlated single or multiple results. Native answer
+and reasoning deltas arrive during generation; generic envelopes and all calls
+remain private until complete validation. Malformed terminal output, unread bounded
+channels, cancellation, queued snapshots, disposal, preparation/cleanup failures,
+and conversation rollback are exercised without model files.
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit&FullyQualifiedName~ToolStreaming"
+```
+
 Run the PDF native gate with the same pinned Qwen fixture and the existing text-only
 `Llama-3.2-3B-Instruct-bf16` model:
 

@@ -198,7 +198,8 @@ For the persisted plan, maintain a phase ledger containing status, implementatio
 | 4 — PDF preparation | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 4 PDF preparation`), based on `230cd6baf69d33ebe7646405c317442d3890c348`. | None. |
 | 5 — Generic function-calling protocol | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 5 generic function calling`), based on `51eb5935eadc0adf0761efe386c5eda3470fd9a9`. | None. |
 | 6 — Native tool profiles | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 6 native tool profiles`), based on `b5511fa` (`Implement LLama Phase 5 generic function calling`). | None. |
-| 7–8 | Not started | — | Implementation and the respective exit gates remain pending. |
+| 7 — Streaming, replay, and lifecycle integration | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 7 streaming, replay, and lifecycle integration`), based on `12afd81` (`Implement LLama Phase 6 native tool profiles`). | None. |
+| 8 — Combined acceptance, packaging, and documentation | Not started | — | Implementation and the exit gate remain pending. |
 
 Phase 0 implementation:
 
@@ -808,6 +809,68 @@ Remaining Phase 6 failures: **none**. All four native profile gates and the Phas
 **Unit coverage:** every split point across markers and payloads, Unicode/escaped strings, multiple calls, stream/non-stream equivalence, replay, malformed terminal output, early disposal, bounded-channel cancellation, queued requests, and cleanup after failure.
 
 **Gate:** equivalent scripted generations produce equivalent public content, IDs, arguments, usage, and finish reasons. Streamed calls can be executed manually and followed by tool-result continuation.
+
+Phase 7 implementation (2026-10-29):
+
+- Added an incremental native text parser that recognizes Qwen reasoning/call
+  framing, Llama JSON call candidates, and Harmony channels, recipients, terminal
+  markers, and token aliases. Ordinary native answer/reasoning text streams during
+  generation. Incomplete markers, headers, trailing whitespace, split Unicode
+  surrogate pairs, and executable payloads remain private until they are resolved.
+  Llama JSON-looking output, including JSON after reasoning, waits for complete
+  parsing because the unframed dialect can represent either a call or an answer.
+- Both response modes use the existing complete protocol parser and original-schema
+  validation. Streaming publishes only the remaining public text and validated
+  calls after successful generation and resource cleanup. Each call is emitted
+  once; an invalid later call prevents publication of every call in the response.
+  Generic JSON envelopes continue to buffer completely before public publication.
+- Shared framing checks reject incomplete reserved terminal markers, extra content
+  after terminal frames, and Harmony frames missing their end marker. Harmony alias
+  frames preserve their original replay string without duplicating the prompt prefix.
+  Rejected output retains the existing `llama.raw_response` exception diagnostic.
+- Existing aggregation preserves completed raw framing, usage, finish reasons and
+  response-scoped call IDs. Streamed `Conversation` turns remain manual: callers
+  explicitly invoke single or multiple calls and continue with correlated results.
+  Cancellation, early disposal, client disposal, and preparation/cleanup failures
+  release the prepared prompt/backend and gate before subsequent requests proceed.
+
+Phase 7 fixtures and gate evidence:
+
+- `ToolStreamingTests.cs` compares every character split and one-character chunks
+  with complete parsing across all five protocols. Cases cover Unicode and escaped
+  strings, marker-looking JSON arguments, multiple calls, forced prefixes, blank and
+  incomplete reasoning, Harmony aliases/channels, call IDs, arguments, usage, output
+  limits, finish reasons, raw replay and manual single/multiple-result continuation.
+- `ToolStreamingLifetimeTests.cs` exercises unread bounded channels, cancellation
+  inside buffered payloads, queued request cancellation and tool snapshots, early
+  stream/client disposal, resource failures, conversation rollback and recovery.
+  These fixtures reuse the checked-in Phase 0–6 harness and template revisions;
+  no external fixture is required by the scripted Phase 7 gate.
+- Additional native regressions reuse the Phase 3/4 image/PDF fixtures and Phase 6
+  model manifest without changes or downloads. LLamaSharp/backends remain **0.30.0**,
+  with the pinned llama.cpp and template revisions recorded above. Native tool
+  checks retain 8,192-token contexts, full GPU offloading, temperature 0 and seed 42.
+
+Phase 7 validation (Release, 2026-10-29):
+
+| Check | Command | Result |
+|---|---|---|
+| Pre-change offline baseline | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore --filter "TestCategory=Unit"` | **548 passed**, 0 failed, 0 skipped. |
+| Required offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit"` | **730 passed**, 0 failed, 0 skipped; 182 new model-free cases, including the final Llama reasoning/JSON buffering guard. |
+| Focused scripted streaming/replay/lifecycle gate | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=Unit&FullyQualifiedName~ToolStreaming"` | **182 passed**, 0 failed, 0 skipped. |
+| Guarded offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=Unit" --settings tests/LLama.Tests/offline.runsettings` | **730 passed**, 0 failed, 0 skipped; no llama.cpp/MTMD initialization or default HTTP requests. |
+| Full native regression | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=NativeIntegration"` | **106 passed**, 0 failed, 0 skipped, in **6 min 23 sec**; run before the final Llama reasoning/JSON buffering guard, which is covered by the final scripted and focused native rechecks. |
+| Final native profile gates and grammar checks | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "FullyQualifiedName~NativeToolRoundTripTests\|FullyQualifiedName~NativeToolGrammarTests"` | **9 passed**, 0 failed, 0 skipped, in **1 min 25 sec**, against the final code; all four native profiles complete call/result continuations in both response modes. |
+| AI conversation/context regressions | `dotnet test tests/AI.Tests/AI.Tests.csproj -c Release --no-build --no-restore` | **48 passed**, 0 failed, 0 skipped. |
+| Core regressions | `dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build --no-restore` | **235 passed**, 0 failed, 0 skipped. |
+| Final solution build | `dotnet build Simulacrum.slnx -c Release --no-restore` | Passed, **0 warnings**, **0 errors**. |
+
+Local TRX evidence is stored under
+`tests/LLama.Tests/TestResults/llama-phase7-{baseline,unit,streaming,offline,native,native-tools}.trx`,
+`tests/AI.Tests/TestResults/llama-phase7-ai.trx`, and
+`tests/Core.Tests/TestResults/llama-phase7-core.trx`.
+Remaining Phase 7 failures: **none**. The Phase 7 gate is passed; the implementation
+and gate evidence are recorded in this commit.
 
 ### Phase 8 — Combined acceptance, packaging, and documentation
 

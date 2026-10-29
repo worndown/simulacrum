@@ -210,25 +210,33 @@ namespace Simulacrum.AI.Providers
                     {
                         token.ThrowIfCancellationRequested();
                         LlamaResponseParser? parser = null;
+                        LlamaToolResponseParser? toolParser = null;
                         LlamaGenerationResult result;
                         using (ILlamaGenerationBackend backend = this.createBackend(request.CreateBackendOptions()))
                         {
                             result = LlamaGeneration.Run(backend, request, this.contextSize, request.MaxOutputTokens, request.StopSequences, token,
                                 (text, prefix) =>
                                 {
-                                    if (request.Tools is not null) return; // Buffer the envelope until full validation.
-                                    parser ??= new(this.ModelInfo, prefix, content => Write(CreateUpdate([content])));
-                                    parser.Append(text);
+                                    if (request.Tools is { } tools)
+                                    {
+                                        toolParser ??= new(tools, this.ModelInfo, responseId, prefix, content => Write(CreateUpdate([content])));
+                                        toolParser.Append(text);
+                                    }
+                                    else
+                                    {
+                                        parser ??= new(this.ModelInfo, prefix, content => Write(CreateUpdate([content])));
+                                        parser.Append(text);
+                                    }
                                 });
                         }
                         ChatFinishReason finishReason = result.FinishReason;
                         string? toolRawResponse = null;
                         if (request.Tools is { } protocol)
                         {
-                            ChatMessage message = protocol.Parse(result.RawText, this.ModelInfo, responseId, result.AssistantPrefix);
+                            toolParser ??= new(protocol, this.ModelInfo, responseId, result.AssistantPrefix, content => Write(CreateUpdate([content])));
+                            ChatMessage message = toolParser.Complete(result.RawText);
                             toolRawResponse = message.RawRepresentation as string;
                             if (message.Contents.Any(c => c is FunctionCallContent)) finishReason = ChatFinishReason.ToolCalls;
-                            Write(CreateUpdate(message.Contents.ToList()));
                         }
                         else
                         {

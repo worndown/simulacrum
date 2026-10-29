@@ -10,16 +10,16 @@ internal static partial class LlamaNativeToolParser
 {
     internal static ChatMessage Parse(LlamaToolProtocol tools, string raw, IModelInfo model, string responseId, string prefix)
     {
+        LlamaNativeTextParser framing = new(tools.Profile, prefix, _ => { });
+        framing.Append(raw);
+        framing.ValidateTerminal();
         List<AIContent> contents = [];
         int calls = 0;
         string replay;
         if (tools.Profile.Id == "gpt-oss-harmony")
         {
-            replay = raw.StartsWith("<|start|>", StringComparison.Ordinal) ? raw : prefix + raw;
-            string text = replay.Replace("<|meta_sep|>", "<|channel|>", StringComparison.Ordinal)
-                .Replace("<|im_start|>", "<|start|>", StringComparison.Ordinal).Replace("<|im_sep|>", "<|message|>", StringComparison.Ordinal)
-                .Replace("<|im_end|>", "<|end|>", StringComparison.Ordinal).Replace("<|ghissue|>", "<|call|>", StringComparison.Ordinal)
-                .Replace("<|fim_suffix|>", "<|return|>", StringComparison.Ordinal);
+            replay = raw.StartsWith("<|start|>", StringComparison.Ordinal) || raw.StartsWith("<|im_start|>", StringComparison.Ordinal) ? raw : prefix + raw;
+            string text = NormalizeHarmony(replay);
             while (text.Length > 0)
             {
                 if (!text.StartsWith("<|start|>assistant", StringComparison.Ordinal)) throw new JsonException("Expected an assistant Harmony frame.");
@@ -46,6 +46,7 @@ internal static partial class LlamaNativeToolParser
                 {
                     if (header.Contains("to=", StringComparison.Ordinal) || end == "<|call|>") throw new JsonException("Unknown or missing Harmony function recipient.");
                     if (channel is not ("analysis" or "final" or "commentary" or "")) throw new JsonException($"Unsupported Harmony channel '{channel}'.");
+                    if (payload.Contains("<|start|>", StringComparison.Ordinal)) throw new JsonException("A Harmony frame is missing its end marker.");
                     if (payload.Length > 0) contents.Add(channel == "analysis" ? new TextReasoningContent(payload) : new TextContent(payload));
                 }
                 if (!terminal.Success) break; // Ordinary text may end at the output limit.
@@ -140,6 +141,24 @@ internal static partial class LlamaNativeToolParser
         if (tools.Required && calls == 0) throw new JsonException("A function call is required by ToolMode.");
         if (contents.Count == 0) contents.Add(new TextContent(string.Empty));
         return new(ChatRole.Assistant, contents) { RawRepresentation = replay };
+    }
+
+    internal static string NormalizeHarmony(string text) => text.Replace("<|meta_sep|>", "<|channel|>", StringComparison.Ordinal)
+        .Replace("<|im_start|>", "<|start|>", StringComparison.Ordinal).Replace("<|im_sep|>", "<|message|>", StringComparison.Ordinal)
+        .Replace("<|im_end|>", "<|end|>", StringComparison.Ordinal).Replace("<|ghissue|>", "<|call|>", StringComparison.Ordinal)
+        .Replace("<|fim_suffix|>", "<|return|>", StringComparison.Ordinal);
+
+    internal static bool TryTextChannel(string header, out bool reasoning)
+    {
+        reasoning = false;
+        const string assistant = "<|start|>assistant";
+        if (!header.StartsWith(assistant, StringComparison.Ordinal) ||
+            header.Length > assistant.Length && header[assistant.Length] is not (' ' or '<') ||
+            header.Contains("to=", StringComparison.Ordinal)) return false;
+        int channelIndex = header.IndexOf("<|channel|>", StringComparison.Ordinal);
+        string channel = channelIndex < 0 ? "" : header[(channelIndex + 11)..].Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        reasoning = channel == "analysis";
+        return channel is "analysis" or "final" or "commentary" or "";
     }
 
     private static void RequireCallFields(JsonElement value, string arguments)

@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 
@@ -34,6 +35,44 @@ public sealed class LocalClientCapabilitiesTests
             Assert.AreEqual(ChatFinishReason.Length, response.FinishReason);
             Assert.AreEqual(1L, response.Usage!.OutputTokenCount);
             Assert.IsGreaterThan(0L, response.Usage.InputTokenCount!.Value);
+        }
+    }
+
+    [TestMethod]
+    public async Task TextAttachmentsMatchRenderedTextInBothResponseModes()
+    {
+        Util.ConfigureLogging();
+        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        IModelInfo model = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-bf16");
+        using IChatClient client = provider.GetChatClient(model, 4096, gpuLayerCount: -1);
+        ChatMessage attachment = new(ChatRole.User,
+        [
+            new TextContent("Which city is listed? Answer with the city name. "),
+            new DataContent(Encoding.UTF8.GetBytes("city,country\nSeattle,USA"), "text/csv") { Name = "cities.csv" }
+        ]);
+        const string rendered = "Which city is listed? Answer with the city name. \n\n[Attachment: \"cities.csv\" (text/csv)]\ncity,country\nSeattle,USA\n[End attachment: \"cities.csv\"]\n\n";
+        ChatOptions options = new() { MaxOutputTokens = 16, Temperature = 0, Seed = 42 };
+        ChatResponse? baseline = null;
+        foreach (bool streaming in new[] { false, true })
+        {
+            ChatResponse attached = streaming
+                ? (await Collect(client.GetStreamingResponseAsync([attachment], options))).ToChatResponseWithRawRepresentation()
+                : await client.GetResponseAsync([attachment], options);
+            ChatResponse text = streaming
+                ? (await Collect(client.GetStreamingResponseAsync([new(ChatRole.User, rendered)], options))).ToChatResponseWithRawRepresentation()
+                : await client.GetResponseAsync([new(ChatRole.User, rendered)], options);
+            StringAssert.Contains(attached.Text, "Seattle");
+            Assert.AreEqual(text.Messages[0].RawRepresentation, attached.Messages[0].RawRepresentation);
+            Assert.AreEqual(text.Usage!.InputTokenCount, attached.Usage!.InputTokenCount);
+            Assert.AreEqual(text.Usage.OutputTokenCount, attached.Usage.OutputTokenCount);
+            Assert.AreEqual(text.FinishReason, attached.FinishReason);
+            if (baseline is not null)
+            {
+                Assert.AreEqual(baseline.Messages[0].RawRepresentation, attached.Messages[0].RawRepresentation);
+                Assert.AreEqual(baseline.Usage!.InputTokenCount, attached.Usage.InputTokenCount);
+                Assert.AreEqual(baseline.Usage.OutputTokenCount, attached.Usage.OutputTokenCount);
+            }
+            baseline = attached;
         }
     }
 

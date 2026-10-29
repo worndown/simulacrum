@@ -192,8 +192,9 @@ For the persisted plan, maintain a phase ledger containing status, implementatio
 | Phase | Status | Implementation commit | Remaining failures |
 |---|---|---|---|
 | 0 — Regression harness | **Gate passed** (2026-10-29) | `8ae7965` (`Implement LLama Phase 0 regression harness`), based on `842c2712153b7fc8397e2e856e17d67667a59496`. | None. |
-| 1 — Discovery, configuration, and capabilities | **Gate passed** (2026-10-29) | This commit (`Implement LLama Phase 1 discovery and capabilities`), based on `8ae7965`. | None. |
-| 2–8 | Not started | — | Implementation and the respective exit gates remain pending. |
+| 1 — Discovery, configuration, and capabilities | **Gate passed** (2026-10-29) | `513271f` (`Implement LLama Phase 1 discovery and capabilities`), based on `8ae7965`. | None. |
+| 2 — Typed requests and text attachments | **Gate passed** (2026-10-29) | This commit (`Implement LLama Phase 2 typed requests and text attachments`), based on `513271f`. | None. |
+| 3–8 | Not started | — | Implementation and the respective exit gates remain pending. |
 
 Phase 0 implementation:
 
@@ -335,6 +336,54 @@ Remaining Phase 1 failures: **none**.
 **Unit coverage:** mixed text parts, multiple attachments, Unicode/BOM handling, invalid UTF-8, unsupported media types, single enumeration, request snapshots, and input immutability.
 
 **Gate:** all prior text tests and new text-attachment tests pass in both response modes with unchanged usage and stopping semantics.
+
+Phase 2 implementation (2026-10-29):
+
+- Added an immutable request snapshot with ordered text, reasoning, and named
+  text-attachment parts, replay framing, private option snapshots, and read-only
+  message/part/stop collections. Messages are enumerated once before a request
+  queues or a returned stream starts enumeration. Attachment data is decoded into
+  owned immutable strings; caller buffers, content, framing, and settings cannot
+  change queued requests. Backends receive independent option copies.
+- Changed the prepared-prompt backend boundary to accept the typed request. The
+  existing text adapter renders it through the same LLamaSharp chat templates,
+  BOS normalization, batching, samplers, and generation runner. Input usage,
+  context consumption, and returned decoder positions remain separate.
+- Accepted UTF-8 `text/*` (including `text/csv`), `application/json`, and
+  `application/xml` attachments with case-insensitive MIME matching and UTF-8
+  charset parameters. Readable opening/closing labels preserve names and part
+  order; quoted names escape control characters. One leading UTF-8 BOM is
+  removed, embedded BOMs and other Unicode are preserved, and invalid UTF-8 or
+  unsupported charsets/media fail before backend creation. Empty attachments
+  retain their labels. The configured total original attachment-byte limit is
+  enforced across the entire history without truncation.
+- Preserved instructions/system-message ordering, imported reasoning behavior,
+  and raw text/reasoning replay precedence. Typed attachments always render at
+  their original positions, including on assistant messages with raw framing.
+  Raw framing cannot hide unsupported typed calls or content. Public capability
+  flags stay text-only; image/PDF input and tool calling remain in later phases.
+
+Phase 2 validation (Release, 2026-10-29):
+
+| Check | Command | Result |
+|---|---|---|
+| Required offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit"` | **281 passed**, 0 failed, 0 skipped (209 existing + 72 new cases). |
+| Guarded offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=Unit" --settings tests/LLama.Tests/offline.runsettings` | **281 passed**, 0 failed, 0 skipped; native initialization and default HTTP requests guarded. |
+| Native text-client and attachment smoke checks | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=NativeIntegration&FullyQualifiedName~LocalClientCapabilitiesTests"` | **2 passed**, 0 failed, 0 skipped; existing effective-client check retained; CSV city extraction and equivalent rendered-text prompts agree in both response modes. |
+| Solution build | `dotnet build Simulacrum.slnx -c Release --no-restore` | Passed, 0 warnings, 0 errors. |
+
+Fixture revisions: `TextAttachmentTests.cs` and `RequestSnapshotTests.cs` define
+the generated text/byte fixtures in this Phase 2 implementation, based on
+`513271f`; `LlamaTestSupport.cs` adds deterministic rendering/tokenization hooks.
+These fixtures require no files or downloads. Tests compare complete prompts,
+usage, decode batches/positions, output limits, EOG, and split stop sequences
+against equivalent expanded text in both response modes. LLamaSharp/backend
+versions and upstream revisions remain the pinned research baseline. Phase 2
+requires no pinned native fixture. The supplementary native check reused the
+existing, unpinned `Llama-3.2-3B-Instruct-bf16` model with a 4,096-token context
+and full GPU offloading. Local TRX evidence is stored under
+`tests/LLama.Tests/TestResults/llama-phase2-{unit,offline,native-client}.trx`.
+Remaining Phase 2 failures: **none**.
 
 ### Phase 3 — Native image input
 

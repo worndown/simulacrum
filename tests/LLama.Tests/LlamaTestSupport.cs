@@ -13,7 +13,7 @@ internal static class LlamaTestSupport
         Features.None, Modalities.Text, Modalities.Text, HostedTools.None,
         architecture is null ? null : new Dictionary<string, object> { ["arch"] = architecture });
 
-    public static ChatHistory History() => new([new ChatHistory.Message(AuthorRole.User, "Hello")]);
+    public static LlamaRequest Request() => LlamaRequest.Create(Model(), [new(ChatRole.User, "Hello")]);
 
     public static async Task<ChatResponse> GetResponseAsync(
         IChatClient client, bool streaming, CancellationToken cancellationToken = default)
@@ -49,33 +49,38 @@ internal sealed class ScriptedBackend : ILlamaGenerationBackend
     public Action? OnPerformance { get; init; }
     public Action? OnDispose { get; init; }
     public ChatHistory? FormattedHistory { get; private set; }
+    public Func<ChatHistory, LlamaPrompt>? PromptFormatter { get; init; }
+    public Func<string, LLamaToken[]>? PromptTokenizer { get; init; }
+    public string? TokenizedPrompt { get; private set; }
     public bool TimingsReset { get; private set; }
     public bool PerformanceRead { get; private set; }
     public bool Disposed { get; private set; }
     public int Samples => this.sampled;
-    public Func<ChatHistory, CancellationToken, ILlamaPreparedPrompt>? PromptFactory { get; init; }
+    public Func<LlamaRequest, CancellationToken, ILlamaPreparedPrompt>? PromptFactory { get; init; }
+    public LlamaRequest? PreparedRequest { get; private set; }
     public ILlamaPreparedPrompt? PreparedPrompt { get; private set; }
 
-    public ILlamaPreparedPrompt PreparePrompt(ChatHistory history, CancellationToken cancellationToken)
+    public ILlamaPreparedPrompt PreparePrompt(LlamaRequest request, CancellationToken cancellationToken)
     {
-        this.FormattedHistory = history;
+        this.PreparedRequest = request;
         this.OnPrepare?.Invoke();
         return this.PreparedPrompt = this.PromptFactory is null
-            ? LlamaTextPreparedPrompt.Create(this, history, cancellationToken)
-            : this.PromptFactory(history, cancellationToken);
+            ? LlamaTextPreparedPrompt.Create(this, request, cancellationToken)
+            : this.PromptFactory(request, cancellationToken);
     }
 
     public LlamaPrompt FormatPrompt(ChatHistory history)
     {
         this.FormattedHistory = history;
         this.OnFormat?.Invoke();
-        return new("prompt", this.AssistantPrefix);
+        return this.PromptFormatter?.Invoke(history) ?? new("prompt", this.AssistantPrefix);
     }
 
     public LLamaToken[] Tokenize(string prompt)
     {
         this.OnTokenize?.Invoke();
-        return Enumerable.Range(1, this.PromptLength).Select(i => (LLamaToken)i).ToArray();
+        this.TokenizedPrompt = prompt;
+        return this.PromptTokenizer?.Invoke(prompt) ?? Enumerable.Range(1, this.PromptLength).Select(i => (LLamaToken)i).ToArray();
     }
 
     public void Decode(ReadOnlySpan<LLamaToken> tokens, int position, bool logitsLast)

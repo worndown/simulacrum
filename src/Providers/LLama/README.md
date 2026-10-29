@@ -1,6 +1,6 @@
 # Local LLaMA chat
 
-`GetResponseAsync` and `GetStreamingResponseAsync` accept a complete text conversation ending in a user message.
+`GetResponseAsync` and `GetStreamingResponseAsync` accept a complete text conversation with text attachments, ending in a user message.
 Per-request instructions and leading system messages are combined, in that order.
 Each request has a fresh context and sampling pipeline; model weights are shared
 by the client. Requests on one client are serialized.
@@ -10,6 +10,42 @@ offloading. `-1` offloads all layers, `0` keeps layers on the CPU, and a positiv
 value selects the number of layers. The existing overload defaults to `-1`.
 Backend availability and available memory still determine whether loading works.
 MTP layers are not loaded because this client does not use speculative decoding.
+
+## Text attachments
+
+Both response modes accept UTF-8 `DataContent` for `text/*` (including CSV as
+`text/csv`), `application/json`, and `application/xml`. MIME matching ignores
+case; UTF-8 charset parameters are accepted. For example:
+
+```csharp
+ChatMessage message = new(ChatRole.User,
+[
+    new TextContent("Which city is listed?"),
+    new DataContent(Encoding.UTF8.GetBytes("city,country\nSeattle,USA"), "text/csv")
+    {
+        Name = "cities.csv"
+    }
+]);
+ChatResponse response = await client.GetResponseAsync([message]);
+```
+
+Use `MessageBuilder` to acquire file and URL attachments. The provider accepts
+the resulting bytes; it does not fetch URLs. Attachments render with readable
+opening/closing name labels at their original position among the message parts.
+Multiple attachments and historical attachments are supported. Names containing
+control characters are quoted and escaped in the labels.
+
+One leading UTF-8 BOM is removed. Invalid UTF-8 and non-UTF-8 charset declarations
+fail clearly; empty attachments keep their labels. `LLamaInputOptions.MaxAttachmentBytes`
+limits the total original attachment bytes across the complete request history,
+defaulting to 64 MiB. Attachments exceeding that limit or the model context are
+rejected without truncation.
+
+Messages, attachment content/names, replay framing, and options are snapshotted
+before queuing generation or returning a stream. Text-only raw replay retains
+its existing precedence; attachments render from their typed content even when
+raw framing is present. Imported assistant reasoning without raw framing retains
+the existing behavior and is omitted from the text template.
 
 ## Discovery and configuration
 
@@ -60,8 +96,9 @@ Phase 1 accepts `auto`, `none`, and `generic-json` as configuration values. Nati
 profiles fail clearly until their compatibility checks are implemented. Image,
 audio, PDF, and function input remain unavailable in Phase 1; configuring them
 records intent and metadata evidence without advertising those provider paths.
-`LLamaInputOptions` records the planned bounded preprocessing defaults for later
-phases.
+Phase 2 implements text attachments and their total-byte limit.
+The remaining `LLamaInputOptions` settings record bounded preprocessing defaults
+for later phases.
 
 `Properties["llama.capabilities"]` contains an immutable `LLamaCapabilityReport`.
 Each entry separates provider availability (`IsSupported`), model evidence

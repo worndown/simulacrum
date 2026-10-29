@@ -177,5 +177,5 @@ public sealed class GenerationTests
     }
 
     private static LlamaGenerationResult Run(ScriptedBackend backend, int? maximum = null, string[]? stops = null, int contextSize = 4096, CancellationToken token = default)
-        => LlamaGeneration.Run(backend, LlamaTestSupport.History(), contextSize, maximum, stops ?? [], token);
+        => LlamaGeneration.Run(backend, LlamaTestSupport.Request(), contextSize, maximum, stops ?? [], token);
 }

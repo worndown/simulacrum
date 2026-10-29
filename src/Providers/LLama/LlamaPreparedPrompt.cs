@@ -42,10 +42,10 @@ internal sealed class LlamaTextPreparedPrompt : ILlamaPreparedPrompt
     public int ContextTokenCount => this.tokens.Length;
 
     internal static LlamaTextPreparedPrompt Create(
-        ILlamaGenerationBackend backend, ChatHistory history, CancellationToken cancellationToken)
+        ILlamaGenerationBackend backend, LlamaRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        LlamaPrompt prompt = backend.FormatPrompt(history);
+        LlamaPrompt prompt = backend.FormatPrompt(LlamaConverter.ToChatHistory(request));
         cancellationToken.ThrowIfCancellationRequested();
         LLamaToken[] tokens = backend.Tokenize(prompt.Text);
         cancellationToken.ThrowIfCancellationRequested();

@@ -1,5 +1,7 @@
 ﻿using System.Text;
 using System.Globalization;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using LLama.Common;
 using LLama.Sampling;
 using Microsoft.Extensions.AI;
@@ -13,6 +15,10 @@ internal static class LlamaConverter
 {
     // ToChatResponse preserves message properties but does not copy update.RawRepresentation.
     internal const string RawResponseProperty = "llama.raw_response";
+    private static readonly JsonSerializerOptions AttachmentNameOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     /// <summary>
     /// Reads the model architecture from its properties.
@@ -24,54 +30,63 @@ internal static class LlamaConverter
             ? architecture : string.Empty;
 
     /// <summary>
-    /// Converts text chat messages into a LLamaSharp history ending with a user message.
+    /// Snapshots and renders supported chat content into a LLamaSharp text history.
     /// </summary>
-    /// <param name="modelInfo">The model information supplied with the request; currently unused by this conversion.</param>
+    /// <param name="modelInfo">The model used to validate request options and attachment limits.</param>
     /// <param name="messages">The system, assistant, and user messages to convert.</param>
     /// <param name="options">Optional request settings whose instructions are prepended to the system messages.</param>
     /// <returns>A new history with instructions and leading system messages combined into one system message.</returns>
     /// <remarks>
-    /// Enumerates the messages once without modifying them. A string raw representation takes precedence over
-    /// message text to preserve model framing. Assistant reasoning content is accepted, but reasoning without
-    /// a raw representation is omitted from the rendered history.
+    /// Assistant framing is retained for text/reasoning replay. Attachments always render
+    /// from typed parts in their original order. Imported reasoning without framing is omitted.
     /// </remarks>
     public static ChatHistory ToChatHistory(IModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options = null)
+        => ToChatHistory(LlamaRequest.Create(modelInfo, messages, options));
+
+    internal static ChatHistory ToChatHistory(LlamaRequest request)
     {
-        ArgumentNullException.ThrowIfNull(messages);
         List<string> systemMessages = [];
-        if (!string.IsNullOrEmpty(options?.Instructions))
-            systemMessages.Add(options.Instructions);
+        if (!string.IsNullOrEmpty(request.Instructions))
+            systemMessages.Add(request.Instructions);
 
         ChatHistory history = new();
-        foreach (ChatMessage message in messages)
+        foreach (LlamaRequestMessage message in request.Messages)
         {
-            ArgumentNullException.ThrowIfNull(message);
             AuthorRole role = ToAuthorRole(message.Role);
-            foreach (AIContent content in message.Contents)
-            {
-                if (content is not TextContent && !(role == AuthorRole.Assistant && content is TextReasoningContent))
-                    throw new NotSupportedException($"LLaMA text chat does not support {content.GetType().Name} in a {message.Role} message.");
-            }
-
-            // Preserve model framing on round trips; imported reasoning without
-            // framing is omitted, as in the previous converter.
-            string text = message.RawRepresentation as string ??
-                (message.AdditionalProperties?.TryGetValue(RawResponseProperty, out object? raw) == true ? raw as string : null) ??
-                message.Text;
-            if (role == AuthorRole.System)
-            {
-                if (history.Messages.Count > 0)
-                    throw new ArgumentException("System messages must precede conversational messages.", nameof(messages));
-                systemMessages.Add(text);
-            }
+            string text;
+            if (message.RawResponse is { } raw && message.Parts.All(part => part is LlamaTextPart or LlamaReasoningPart))
+                text = raw;
             else
             {
-                history.AddMessage(role, text);
+                StringBuilder rendered = new();
+                foreach (LlamaRequestPart part in message.Parts)
+                {
+                    switch (part)
+                    {
+                        case LlamaTextPart plain:
+                            rendered.Append(plain.Text);
+                            break;
+                        case LlamaTextAttachmentPart attachment:
+                            // Quoted names keep newlines/control characters inside the label.
+                            string name = JsonSerializer.Serialize(attachment.Name ?? "unnamed attachment", AttachmentNameOptions);
+                            rendered.Append("\n\n[Attachment: ").Append(name).Append(" (").Append(attachment.MediaType)
+                                .Append(")]\n").Append(attachment.Text).Append("\n[End attachment: ").Append(name).Append("]\n\n");
+                            break;
+                        case LlamaReasoningPart:
+                            break; // Retain the existing imported-reasoning behavior.
+                        default:
+                            throw new NotSupportedException($"Cannot render {part.GetType().Name} as a text prompt.");
+                    }
+                }
+                text = rendered.ToString();
             }
+
+            if (role == AuthorRole.System)
+                systemMessages.Add(text);
+            else
+                history.AddMessage(role, text);
         }
 
-        if (history.Messages.Count == 0 || history.Messages[^1].AuthorRole != AuthorRole.User)
-            throw new ArgumentException("Chat history must end with a user message.", nameof(messages));
         if (systemMessages.Count > 0)
             history.Messages.Insert(0, new ChatHistory.Message(AuthorRole.System, string.Join("\n\n", systemMessages)));
         return history;

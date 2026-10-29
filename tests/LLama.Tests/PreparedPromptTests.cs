@@ -210,7 +210,7 @@ public sealed class PreparedPromptTests
             Tokens = [new(envelope[..30]), new(envelope[30..]), new("", true)]
         };
         List<string> deltas = [];
-        LlamaGenerationResult result = LlamaGeneration.Run(backend, LlamaTestSupport.History(), 4096, null, [], default,
+        LlamaGenerationResult result = LlamaGeneration.Run(backend, LlamaTestSupport.Request(), 4096, null, [], default,
             (text, _) => deltas.Add(text));
         Assert.AreEqual(envelope, result.RawText);
         Assert.AreEqual(envelope, string.Concat(deltas));

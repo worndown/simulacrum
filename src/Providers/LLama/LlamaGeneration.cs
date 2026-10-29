@@ -28,7 +28,7 @@ internal interface ILlamaGenerationBackend : IDisposable
     /// <summary>
     /// Prepares a caller-owned prompt. Preparation must release partial resources if it fails.
     /// </summary>
-    ILlamaPreparedPrompt PreparePrompt(ChatHistory history, CancellationToken cancellationToken);
+    ILlamaPreparedPrompt PreparePrompt(LlamaRequest request, CancellationToken cancellationToken);
 
     /// <summary>
     /// Renders chat messages as a model prompt with an assistant generation prefix.
@@ -168,7 +168,7 @@ internal static class LlamaGeneration
     /// Evaluates a chat prompt in batches and generates text until a stopping condition or token limit is reached.
     /// </summary>
     /// <param name="backend">The caller-owned backend used to prepare the prompt and generate tokens.</param>
-    /// <param name="history">The chat messages to render and evaluate.</param>
+    /// <param name="request">The immutable chat request to prepare and evaluate.</param>
     /// <param name="requestedContextSize">The requested total token capacity, capped at the backend's context size.</param>
     /// <param name="maxOutputTokens">The maximum number of sampled tokens, or <see langword="null"/> to use the remaining context capacity.</param>
     /// <param name="stopSequences">The text sequences that stop generation and are removed from the output when matched.</param>
@@ -182,7 +182,7 @@ internal static class LlamaGeneration
     /// </remarks>
     public static LlamaGenerationResult Run(
         ILlamaGenerationBackend backend,
-        ChatHistory history,
+        LlamaRequest request,
         int requestedContextSize,
         int? maxOutputTokens,
         IReadOnlyList<string> stopSequences,
@@ -190,11 +190,11 @@ internal static class LlamaGeneration
         Action<string, string>? onText = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using ILlamaPreparedPrompt prompt = backend.PreparePrompt(history, cancellationToken);
+        using ILlamaPreparedPrompt prompt = backend.PreparePrompt(request, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         int capacity = Math.Min(requestedContextSize, backend.ContextSize);
         if (prompt.InputTokenCount == 0)
-            throw new ArgumentException("The rendered prompt contains no tokens.", nameof(history));
+            throw new ArgumentException("The rendered prompt contains no tokens.", nameof(request));
         ArgumentOutOfRangeException.ThrowIfNegative(prompt.InputTokenCount);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(prompt.ContextTokenCount);
         if (prompt.ContextTokenCount > capacity)

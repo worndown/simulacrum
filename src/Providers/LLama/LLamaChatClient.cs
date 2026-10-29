@@ -122,10 +122,7 @@ namespace Simulacrum.AI.Providers
         {
             this.ThrowIfDisposed();
             cancellationToken.ThrowIfCancellationRequested();
-            ChatOptions? requestOptions = options?.Clone();
-            LlamaConverter.ValidateOptions(this.ModelInfo, requestOptions);
-            ChatHistory chatHistory = LlamaConverter.ToChatHistory(this.ModelInfo, messages, requestOptions);
-            string[] stops = requestOptions?.StopSequences?.ToArray() ?? [];
+            LlamaRequest request = LlamaRequest.Create(this.ModelInfo, messages, options, cancellationToken);
 
             await this.generationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
@@ -134,8 +131,8 @@ namespace Simulacrum.AI.Providers
                 LlamaGenerationResult result = await Task.Run(() =>
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    using ILlamaGenerationBackend backend = this.createBackend(requestOptions);
-                    return LlamaGeneration.Run(backend, chatHistory, this.contextSize, requestOptions?.MaxOutputTokens, stops, cancellationToken);
+                    using ILlamaGenerationBackend backend = this.createBackend(request.CreateBackendOptions());
+                    return LlamaGeneration.Run(backend, request, this.contextSize, request.MaxOutputTokens, request.StopSequences, cancellationToken);
                 }, cancellationToken).ConfigureAwait(false);
 
                 ChatMessage message = LlamaConverter.ResponseToChatMessage(result.RawText, this.ModelInfo, result.AssistantPrefix);
@@ -168,15 +165,12 @@ namespace Simulacrum.AI.Providers
         {
             this.ThrowIfDisposed();
             cancellationToken.ThrowIfCancellationRequested();
-            ChatOptions? requestOptions = options?.Clone();
-            LlamaConverter.ValidateOptions(this.ModelInfo, requestOptions);
-            ChatHistory history = LlamaConverter.ToChatHistory(this.ModelInfo, messages, requestOptions);
-            string[] stops = requestOptions?.StopSequences?.ToArray() ?? [];
-            return this.StreamResponseAsync(history, requestOptions, stops, cancellationToken);
+            LlamaRequest request = LlamaRequest.Create(this.ModelInfo, messages, options, cancellationToken);
+            return this.StreamResponseAsync(request, cancellationToken);
         }
 
         private async IAsyncEnumerable<ChatResponseUpdate> StreamResponseAsync(
-            ChatHistory history, ChatOptions? options, string[] stops,
+            LlamaRequest request,
             [EnumeratorCancellation] CancellationToken cancellationToken)
         {
             this.ThrowIfDisposed();
@@ -201,9 +195,9 @@ namespace Simulacrum.AI.Providers
                         token.ThrowIfCancellationRequested();
                         LlamaResponseParser? parser = null;
                         LlamaGenerationResult result;
-                        using (ILlamaGenerationBackend backend = this.createBackend(options))
+                        using (ILlamaGenerationBackend backend = this.createBackend(request.CreateBackendOptions()))
                         {
-                            result = LlamaGeneration.Run(backend, history, this.contextSize, options?.MaxOutputTokens, stops, token,
+                            result = LlamaGeneration.Run(backend, request, this.contextSize, request.MaxOutputTokens, request.StopSequences, token,
                                 (text, prefix) =>
                                 {
                                     parser ??= new(this.ModelInfo, prefix, content => Write(CreateUpdate([content])));

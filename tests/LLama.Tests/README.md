@@ -4,7 +4,7 @@
 require no GGUF files, native libraries, GPU, network access, or cloud credentials.
 The original text-generation, usage, streaming, and lifetime assertions are retained.
 
-Run the offline regression gate (also required for Phase 1):
+Run the offline regression gate (required after every phase):
 
 ```powershell
 dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit"
@@ -28,7 +28,14 @@ input-token usage, context consumption, and returned decoder positions.
 resource lifetimes. Image decoding, PDF opening, text extraction, and page rendering
 can independently return fixtures, fail, or cancel. Scripted tokens can contain
 tool-protocol output; parsing and exposing executable calls belong to later phases.
-Public attachment/tool support is unchanged by this harness.
+The harness itself does not enable media or tool protocols.
+
+Phase 2 adds `TextAttachmentTests` and `RequestSnapshotTests` for UTF-8 text,
+JSON, XML, and CSV attachments in both response modes. They cover mixed part and
+history order, names, BOMs, malformed bytes, unsupported media/charsets, original
+byte limits, single enumeration, immutable queued requests, and raw replay.
+Deterministic rendering/tokenization hooks compare usage, decode positions,
+output limits, EOG, and split stop sequences against equivalent expanded text.
 
 Phase 1 adds generated metadata-only GGUF fixtures in `GgufTestFiles.cs`. They
 contain no vocabulary or tensor data, so discovery cannot depend on native loads.
@@ -45,8 +52,10 @@ dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCatego
 ```
 
 The discovery check uses the five existing local model IDs documented in the
-plan. The client smoke test uses `Llama-3.2-3B-Instruct-bf16`, checks effective
-services and catalog refresh, and generates one token in each response mode.
+plan. The client smoke tests use `Llama-3.2-3B-Instruct-bf16`, check effective
+services and catalog refresh, and generate one token in each response mode.
+The Phase 2 attachment smoke test reads a CSV city and compares native output
+and usage against the equivalent rendered text in both response modes.
 
 `NativeIntegration` tests load local models or vocabularies. The test project pins
 `LLamaSharp.Backend.Cpu` to the same 0.30.0 version as LLamaSharp as a fallback.

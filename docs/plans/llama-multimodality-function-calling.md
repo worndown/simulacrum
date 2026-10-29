@@ -191,8 +191,9 @@ For the persisted plan, maintain a phase ledger containing status, implementatio
 
 | Phase | Status | Implementation commit | Remaining failures |
 |---|---|---|---|
-| 0 — Regression harness | **Gate passed** (2026-10-29) | This commit (`Implement LLama Phase 0 regression harness`), based on `842c2712153b7fc8397e2e856e17d67667a59496`. | None. |
-| 1–8 | Not started | — | Implementation and the respective exit gates remain pending. |
+| 0 — Regression harness | **Gate passed** (2026-10-29) | `8ae7965` (`Implement LLama Phase 0 regression harness`), based on `842c2712153b7fc8397e2e856e17d67667a59496`. | None. |
+| 1 — Discovery, configuration, and capabilities | **Gate passed** (2026-10-29) | This commit (`Implement LLama Phase 1 discovery and capabilities`), based on `8ae7965`. | None. |
+| 2–8 | Not started | — | Implementation and the respective exit gates remain pending. |
 
 Phase 0 implementation:
 
@@ -263,6 +264,66 @@ the later phases' pinned native acceptance fixtures.
 **Unit coverage:** malformed/truncated GGUF metadata, large skipped arrays, missing optional metadata, projector exclusion, ambiguous pairing, override precedence, renamed models, identical basenames in separate directories, unsupported sidecar versions, and inferred-versus-verified reporting.
 
 **Gate:** discovery performs no full-weight/projector loads; known local text models remain discoverable; projector files never appear as chat models.
+
+Phase 1 implementation (2026-10-29):
+
+- Replaced vocabulary-only native discovery with a managed GGUF v2/v3 reader.
+  It retains relevant scalar metadata, skips numeric arrays by checked seeks,
+  walks bounded string-array lengths, and stops before tensor descriptors/data.
+  Malformed and unsupported GGUFs are skipped without hiding valid models.
+- Projector architecture/type/encoder metadata is classified before catalog
+  creation. Projectors, including renamed vision and audio projectors, never
+  become chat models. IDs remain filename-based and weight-format display uses
+  the existing LLamaSharp enum labels. Optional names/file types have fallbacks.
+- Added public typed provider, model, and bounded input options; the factory
+  overload retains compatibility through a default interface implementation.
+  Sidecars use schema version 1, bounded JSON, fieldwise override precedence,
+  canonical model keys, and the documented relative-path bases. Explicit
+  projectors may be outside the discovery directory; automatic pairing is
+  restricted to unique sibling model/vision-projector pairs.
+- Added immutable capability reports with separate provider availability, model
+  evidence, verification, and evidence sources. Phase 1 records inferred vision
+  and audio evidence and configured tool intent, while preserving text-only
+  public flags. Native tool profiles are rejected until implemented compatibility
+  checks exist. PDF, media, and function pipelines remain later-phase work.
+- Client creation verifies decoder flags and actually renders the loaded chat
+  template. It exposes an immutable effective model and report through services
+  and refreshes the catalog by canonical path, preserving previous list and model
+  snapshots. Existing generation, streaming, and resource lifetimes are retained.
+
+Phase 1 validation (Release, 2026-10-29):
+
+| Check | Command | Result |
+|---|---|---|
+| Required offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit"` | **209 passed**, 0 failed, 0 skipped (153 existing + 56 new cases). |
+| Guarded offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=Unit" --settings tests/LLama.Tests/offline.runsettings` | **209 passed**, 0 failed, 0 skipped; llama.cpp/MTMD loading and default HTTP requests guarded. |
+| Known local discovery | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=NativeIntegration&FullyQualifiedName~LocalDiscoveryTests"` | **1 passed**; all five known IDs discovered; llama.cpp and MTMD uninitialized before and after discovery. |
+| Native effective-client smoke check | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=NativeIntegration&FullyQualifiedName~LocalClientCapabilitiesTests"` | **1 passed**; verified text services, immutable catalog refresh, and one-token generation in both response modes. |
+| Solution build | `dotnet build Simulacrum.slnx -c Release --no-restore` | Passed, 0 warnings, 0 errors. |
+
+Fixture revisions: generated metadata fixtures are defined in
+`tests/LLama.Tests/GgufTestFiles.cs`, `GgufMetadataReaderTests.cs`, and
+`DiscoveryTests.cs` in this Phase 1 implementation, based on `8ae7965`. They have
+no vocabulary or tensor data and require no external files or downloads.
+LLamaSharp/backends remain at **0.30.0**, with the upstream revisions recorded
+in the research baseline. Phase 1 requires no new pinned native acceptance
+fixture; those requirements begin in Phase 3. The local discovery check used the
+existing `E:\Models\LMStudio` catalog:
+
+| Existing local model ID | Metadata weight label | Context length |
+|---|---|---|
+| `Llama-3.1-8B-Instruct-bf16` | `BF16` | 131,072 |
+| `Llama-3.2-3B-Instruct-bf16` | `BF16` | 131,072 |
+| `Mistral-Small-24B-Instruct-2501-bf16` | `BF16` | 32,768 |
+| `gpt-oss-20b-bf16` | `MXFP4_MOE` | 131,072 |
+| `Qwen3.8-27B-Q8_0` | `Q8_0` | 262,144 |
+
+The native smoke check reused the existing, unpinned
+`Llama-3.2-3B-Instruct-bf16` file with a 4,096-token client context and full GPU
+offloading. It is supplementary evidence, separate from later pinned native
+acceptance. Local TRX evidence is stored under
+`tests/LLama.Tests/TestResults/llama-phase1-{unit,offline,local-discovery,native-client}.trx`.
+Remaining Phase 1 failures: **none**.
 
 ### Phase 2 — Typed requests and text attachments
 

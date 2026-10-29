@@ -4,7 +4,7 @@
 require no GGUF files, native libraries, GPU, network access, or cloud credentials.
 The original text-generation, usage, streaming, and lifetime assertions are retained.
 
-Run the Phase 0 gate:
+Run the offline regression gate (also required for Phase 1):
 
 ```powershell
 dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit"
@@ -29,6 +29,24 @@ resource lifetimes. Image decoding, PDF opening, text extraction, and page rende
 can independently return fixtures, fail, or cancel. Scripted tokens can contain
 tool-protocol output; parsing and exposing executable calls belong to later phases.
 Public attachment/tool support is unchanged by this harness.
+
+Phase 1 adds generated metadata-only GGUF fixtures in `GgufTestFiles.cs`. They
+contain no vocabulary or tensor data, so discovery cannot depend on native loads.
+`GgufMetadataReaderTests` checks malformed/truncated inputs, bounds, and array
+skipping. `DiscoveryTests` covers projector exclusion, pairing, sidecar and
+override precedence, immutable reports, and effective client/catalog snapshots.
+
+Run the local Phase 1 discovery check separately to verify that native libraries
+remain uninitialized, followed by the optional native text-client smoke test:
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=NativeIntegration&FullyQualifiedName~LocalDiscoveryTests"
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=NativeIntegration&FullyQualifiedName~LocalClientCapabilitiesTests"
+```
+
+The discovery check uses the five existing local model IDs documented in the
+plan. The client smoke test uses `Llama-3.2-3B-Instruct-bf16`, checks effective
+services and catalog refresh, and generates one token in each response mode.
 
 `NativeIntegration` tests load local models or vocabularies. The test project pins
 `LLamaSharp.Backend.Cpu` to the same 0.30.0 version as LLamaSharp as a fallback.

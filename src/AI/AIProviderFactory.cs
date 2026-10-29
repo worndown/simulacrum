@@ -19,6 +19,9 @@ namespace Simulacrum.AI
         /// </summary>
         public static IAIProviderFactory Default = new AIProviderFactory();
 
+        /// <summary>Creates a local LLaMA provider with typed configuration.</summary>
+        public IAIProvider CreateLLamaProvider(LLamaProviderOptions options) => new LLamaProvider(options);
+
         /// <summary>
         /// Creates AI provider instance.
         /// Reads API key from environment variable.

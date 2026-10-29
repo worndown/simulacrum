@@ -1,245 +1,89 @@
-﻿using System.Globalization;
-using System.Text.RegularExpressions;
-using LLama;
-using LLama.Common;
-using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Utilities;
 
-namespace Simulacrum.AI.Providers
+namespace Simulacrum.AI.Providers;
+
+/// <summary>Local GGUF provider with managed, metadata-only discovery.</summary>
+internal class LLamaProvider : AIProvider, IAIProvider
 {
-    /// <summary>
-    /// Local LLaMA provider.
-    /// </summary>
-    internal class LLamaProvider : AIProvider, IAIProvider
+    public const string ModelsPathEnvVar = "LLAMA_MODELS_PATH";
+    private readonly object catalogGate = new();
+    private readonly Func<IModelInfo, int, int, LLamaChatClient> createClient;
+
+    public LLamaProvider() : this(new LLamaProviderOptions()) { }
+    public LLamaProvider(string modelsDirectoryPath) : this(new LLamaProviderOptions
     {
-        /// <summary>
-        /// Extracts the weight format or quantization label from a MOSTLY_ file type name.
-        /// </summary>
-        private static readonly Regex FileTypeRegex = new Regex(@"MOSTLY_(?<type>.+)", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+        ModelsDirectoryPath = modelsDirectoryPath ?? throw new ArgumentException("A models directory path is required.", nameof(modelsDirectoryPath))
+    }) { }
+    public LLamaProvider(LLamaProviderOptions options) : this(options, (model, context, layers) => new(model, context, layers)) { }
 
-        /// <summary>
-        /// Environment variable containing the directory searched for local GGUF models.
-        /// </summary>
-        public const string ModelsPathEnvVar = "LLAMA_MODELS_PATH";
-
-        /// <summary>
-        /// Initializes a new instance of the LLamaProvider class.
-        /// </summary>
-        public LLamaProvider()
-            : base(Provider.LLama)
+    internal LLamaProvider(LLamaProviderOptions options, Func<IModelInfo, int, int, LLamaChatClient> createClient)
+        : base(Provider.LLama)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        this.createClient = createClient ?? throw new ArgumentNullException(nameof(createClient));
+        string? directory = options.ModelsDirectoryPath ?? SystemUtil.GetEnvironmentVariableValue(ModelsPathEnvVar);
+        if (string.IsNullOrWhiteSpace(directory))
+            throw new ArgumentException($"The {ModelsPathEnvVar} environment variable or ModelsDirectoryPath must identify a valid directory.", nameof(options));
+        directory = Path.GetFullPath(directory);
+        if (!Directory.Exists(directory))
+            throw new DirectoryNotFoundException($"The LLaMA models directory '{directory}' does not exist.");
+        IReadOnlyDictionary<string, LLamaModelOptions> overrides = LlamaConfiguration.SnapshotOverrides(options, directory);
+        string[] paths = Directory.EnumerateFiles(directory, "*.gguf", new EnumerationOptions
         {
-            string? modelsPath = SystemUtil.GetEnvironmentVariableValue(ModelsPathEnvVar);
-            this.EnumerateLocalModels(modelsPath);
-        }
+            RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive,
+            MatchType = MatchType.Simple, ReturnSpecialDirectories = false
+        }).Select(Path.GetFullPath).Order(LlamaConfiguration.PathComparer).ToArray();
+        if (paths.Length == 0)
+            throw new InvalidOperationException("No local LLaMA models found in the specified directory.");
 
-        /// <summary>
-        /// Initializes a new instance of the LLamaProvider class with the specified model path.
-        /// </summary>
-        /// <param name="modelsDirectoryPath">The path to the LLaMA models directory.</param>
-        public LLamaProvider(string modelsDirectoryPath)
-            : base(Provider.LLama)
+        List<GgufModelFile> files = [];
+        foreach (string path in paths)
         {
-            this.EnumerateLocalModels(modelsDirectoryPath);
-        }
-
-        /// <summary>
-        /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
-        /// </summary>
-        public void Dispose()
-        {
-            // We have nothing to dispose here at the moment
-        }
-
-        /// <summary>
-        /// Gets chat client for the specified model.
-        /// </summary>
-        /// <param name="modelInfo">Model information.</param>
-        /// <returns>Chat client instance.</returns>
-        public IChatClient GetChatClient(IModelInfo modelInfo)
-        {
-            // Use max context length from model metadata for the chat client
-            return this.GetChatClient(modelInfo, modelInfo.ContextLength);
-        }
-
-        /// <summary>
-        /// Gets chat client for the specified model.
-        /// </summary>
-        /// <param name="modelInfo">Model information.</param>
-        /// <param name="deploymentName">Model deployment name.</param>
-        /// <returns>Chat client instance.</returns>
-        public IChatClient GetChatClient(IModelInfo modelInfo, string deploymentName)
-        {
-            throw new NotSupportedException("Deployment names are not supported for LLaMA models.");
-        }
-
-        /// <summary>
-        /// Creates a chat client for the specified model with the specified context size.
-        /// </summary>
-        /// <param name="modelInfo">Model information used to configure the chat client.</param>
-        /// <param name="contextSize">Maximum number of tokens for the chat context.</param>
-        /// <returns>Ready to use instance of IChatClient.</returns>
-        /// <remarks>
-        /// This method is intended for local LLaMA models only, and will throw an exception if used with other providers.
-        /// </remarks>
-        public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize)
-        {
-            return new LLamaChatClient(modelInfo, contextSize);
-        }
-
-        /// <summary>
-        /// Creates a local LLaMA chat client with the specified context size and GPU offload layer count.
-        /// </summary>
-        /// <param name="modelInfo">Model information used to configure the chat client.</param>
-        /// <param name="contextSize">Maximum number of tokens for the chat context.</param>
-        /// <param name="gpuLayerCount">Layers to offload: -1 for all layers, 0 for CPU, or a positive layer count.</param>
-        /// <returns>A ready to use chat client.</returns>
-        public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
-        {
-            return new LLamaChatClient(modelInfo, contextSize, gpuLayerCount);
-        }
-
-        /// <summary>
-        /// Recursively discovers GGUF files and populates <see cref="AIProvider.SupportedModels"/> with their model metadata.
-        /// </summary>
-        /// <param name="modelsDirectoryPath">The path to the LLaMA models directory.</param>
-        /// <remarks>Files whose model metadata cannot be loaded are skipped.</remarks>
-        /// <exception cref="ArgumentException">The directory path is null, empty, or whitespace.</exception>
-        /// <exception cref="DirectoryNotFoundException">The specified directory does not exist.</exception>
-        /// <exception cref="InvalidOperationException">The directory and its subdirectories contain no GGUF files.</exception>
-        private void EnumerateLocalModels(string? modelsDirectoryPath)
-        {
-            if (string.IsNullOrWhiteSpace(modelsDirectoryPath))
+            try { files.Add(new(path, GgufMetadataReader.Read(path))); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                throw new ArgumentException($"The {ModelsPathEnvVar} environment variable or the modelsDirectoryPath parameter must be set to a valid directory path.", nameof(modelsDirectoryPath));
+                // Invalid/unsupported GGUF files retain the previous discovery behavior: skip them.
+                Console.WriteLine($"Skipping GGUF '{path}': {ex.Message}");
             }
-
-            if (!Directory.Exists(modelsDirectoryPath))
-            {
-                throw new DirectoryNotFoundException($"The LLaMA models directory '{modelsDirectoryPath}' does not exist.");
-            }
-
-            List<string> localModels = Directory.EnumerateFiles(
-                modelsDirectoryPath,
-                "*.gguf",
-                new EnumerationOptions
-                {
-                    RecurseSubdirectories = true,
-                    MatchCasing = MatchCasing.CaseInsensitive,
-                    MatchType = MatchType.Simple,
-                    ReturnSpecialDirectories = false
-                }).ToList();
-
-            if (localModels.Count == 0)
-            {
-                throw new InvalidOperationException("No local LLaMA models found in the specified directory.");
-            }
-
-            List<IModelInfo> supportedModels = [];
-            foreach (string modelPath in localModels)
-            {
-                IModelInfo? modelInfo = GetModelInfo(modelPath);
-                if (modelInfo is not null)
-                {
-                    supportedModels.Add(modelInfo);
-                }
-            }
-
-            this.SupportedModels = supportedModels;
         }
+        GgufModelFile[] models = files.Where(f => !f.IsProjector && LlamaModelCapabilities.IsTextModel(f.Metadata)).ToArray();
+        foreach (string path in overrides.Keys)
+            if (!models.Any(m => LlamaConfiguration.PathComparer.Equals(m.Path, path)))
+                throw new InvalidOperationException($"LLaMA override '{path}' does not identify a discoverable text-model GGUF. Check its path and metadata.");
 
-        /// <summary>
-        /// Reads GGUF metadata using a vocabulary-only CPU load and constructs a <see cref="ModelInfo"/> instance.
-        /// </summary>
-        /// <param name="modelPath">The file path to the model.</param>
-        /// <returns>Model information, or null if loading the file or reading its metadata fails.</returns>
-        /// <remarks>Failures are written to the console before returning null.</remarks>
-        private static IModelInfo? GetModelInfo(string modelPath)
+        List<IModelInfo> catalog = [];
+        foreach (GgufModelFile model in models)
         {
-            try
-            {
-                ModelParams probeParams = new ModelParams(modelPath)
-                {
-                    VocabOnly = true,
-                    GpuLayerCount = 0,
-                };
-
-                using (LLamaWeights probe = LLamaWeights.LoadFromFile(probeParams))
-                {
-                    string modelId = Path.GetFileNameWithoutExtension(modelPath);
-
-                    IReadOnlyDictionary<string, string> meta = probe.Metadata;
-                    string arch = meta["general.architecture"];
-                    string modelName = meta["general.name"];
-                    int contextLength = ReadInt(meta, $"{arch}.context_length");
-                    string modelQuant = GetModelQuantizationLabel(meta);
-
-                    return new ModelInfo(
-                        Provider.LLama,
-                        modelId,
-                        $"{modelName} : {modelQuant}",
-                        maxTokens: contextLength,
-                        contextLength,
-                        Features.None,
-                        Modalities.Text,
-                        Modalities.Text,
-                        HostedTools.None,
-                        new Dictionary<string, object>
-                        {
-                            ["arch"] = arch,
-                            ["path"] = modelPath,
-                        });
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.ToString());
-            }
-
-            return null;
+            LlamaModelConfiguration configuration = LlamaConfiguration.Resolve(model, directory, overrides.GetValueOrDefault(model.Path), files);
+            catalog.Add(LlamaModelCapabilities.Discover(model, configuration, options.Input with { }));
         }
+        this.SupportedModels = catalog.AsReadOnly();
+    }
 
-        /// <summary>
-        /// Reads the model's weight file type from GGUF metadata.
-        /// </summary>
-        /// <param name="meta">The GGUF model metadata.</param>
-        /// <returns>The parsed file type, or <see cref="LLamaFtype.GUESSED"/> if the value is missing or cannot be parsed.</returns>
-        private static LLamaFtype GetModelFileType(IReadOnlyDictionary<string, string> meta)
+    public void Dispose() { }
+    public IChatClient GetChatClient(IModelInfo modelInfo) => this.GetChatClient(modelInfo, modelInfo.ContextLength);
+    public IChatClient GetChatClient(IModelInfo modelInfo, string deploymentName) =>
+        throw new NotSupportedException("Deployment names are not supported for LLaMA models.");
+    public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize) => this.GetChatClient(modelInfo, contextSize, -1);
+
+    public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
+    {
+        ArgumentNullException.ThrowIfNull(modelInfo);
+        if (modelInfo.Provider != Provider.LLama)
+            throw new ArgumentException("The model must belong to the LLaMA provider.", nameof(modelInfo));
+        LLamaChatClient client = this.createClient(modelInfo, contextSize, gpuLayerCount);
+        IModelInfo effective = client.ModelInfo;
+        if (effective.Properties?.GetValueOrDefault("path") is string path)
         {
-            if (meta.TryGetValue("general.file_type", out string? fileType) &&
-                Enum.TryParse(fileType, true, out LLamaFtype result))
+            lock (this.catalogGate)
             {
-                return result;
+                // Replace the list and its entry, preserving previously returned snapshots.
+                this.SupportedModels = Array.AsReadOnly(this.SupportedModels.Select(model =>
+                    model.Properties?.GetValueOrDefault("path") is string modelPath &&
+                    LlamaConfiguration.PathComparer.Equals(modelPath, path) ? effective : model).ToArray());
             }
-
-            return LLamaFtype.GUESSED;
         }
-
-        /// <summary>
-        /// Gets a display label for the model's weight format or quantization.
-        /// </summary>
-        /// <param name="meta">The GGUF model metadata.</param>
-        /// <returns>The file type name with its MOSTLY_ prefix removed when present; otherwise, the full file type name.</returns>
-        private static string GetModelQuantizationLabel(IReadOnlyDictionary<string, string> meta)
-        {
-            LLamaFtype fileType = GetModelFileType(meta);
-            string stringValue = fileType.ToString();
-            Match match = FileTypeRegex.Match(stringValue);
-            if (match.Success)
-            {
-                return match.Groups["type"].Value;
-            }
-
-            return stringValue;
-        }
-
-        /// <summary>
-        /// Reads a required integer metadata value using invariant culture.
-        /// </summary>
-        /// <param name="meta">The GGUF model metadata.</param>
-        /// <param name="key">The required metadata key.</param>
-        /// <returns>The parsed 32-bit integer value.</returns>
-        private static int ReadInt(IReadOnlyDictionary<string, string> meta, string key) =>
-            int.Parse(meta[key], CultureInfo.InvariantCulture);
+        return client;
     }
 }

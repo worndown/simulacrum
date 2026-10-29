@@ -16,8 +16,24 @@ namespace Simulacrum.AI.Providers
         private int disposed;
 
         public LLamaChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount = -1)
-            : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)))
+            : this(LoadModel(modelInfo, contextSize, gpuLayerCount), contextSize)
         {
+        }
+
+        private LLamaChatClient(LoadedModel loaded, int contextSize) : base(loaded.ModelInfo)
+        {
+            this.contextSize = contextSize;
+            this.modelResource = loaded.Weights;
+            this.createBackend = options => new LlamaNativeGenerationBackend(
+                loaded.Weights, loaded.Parameters, LlamaConverter.CreateSamplingPipeline(loaded.Weights.Metadata, options),
+                LlamaConverter.GetArchitecture(this.ModelInfo).Equals("gpt-oss", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static LoadedModel LoadModel(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
+        {
+            ArgumentNullException.ThrowIfNull(modelInfo);
+            if (modelInfo.Provider != Provider.LLama)
+                throw new ArgumentException("The model must belong to the LLaMA provider.", nameof(modelInfo));
             ValidateContextSize(modelInfo, contextSize);
             ArgumentOutOfRangeException.ThrowIfLessThan(gpuLayerCount, -1);
             if (modelInfo.Properties is null || !modelInfo.Properties.TryGetValue("path", out object? path) || path is not string modelPath || string.IsNullOrWhiteSpace(modelPath))
@@ -36,12 +52,14 @@ namespace Simulacrum.AI.Providers
             {
                 if (weights.NativeHandle.HasEncoder || !weights.NativeHandle.HasDecoder || weights.NativeHandle.IsDiffusion)
                     throw new NotSupportedException("LLaMA chat requires an autoregressive decoder model without an encoder.");
-                _ = weights.NativeHandle.GetTemplate(strict: true);
-                this.contextSize = contextSize;
-                this.modelResource = weights;
-                this.createBackend = options => new LlamaNativeGenerationBackend(
-                    weights, modelParams, LlamaConverter.CreateSamplingPipeline(weights.Metadata, options),
-                    LlamaConverter.GetArchitecture(modelInfo).Equals("gpt-oss", StringComparison.OrdinalIgnoreCase));
+                LLamaTemplate template = new(weights) { AddAssistant = true };
+                template.Add("user", "Hello");
+                _ = template.Apply();
+                IModelInfo effective = LlamaModelCapabilities.VerifyText(modelInfo, new(
+                    weights.Metadata, weights.NativeHandle.ContextSize, weights.NativeHandle.HasEncoder,
+                    weights.NativeHandle.HasDecoder, weights.NativeHandle.IsDiffusion, TemplateVerified: true));
+                ValidateContextSize(effective, contextSize);
+                return new(effective, weights, modelParams);
             }
             catch
             {
@@ -49,6 +67,8 @@ namespace Simulacrum.AI.Providers
                 throw;
             }
         }
+
+        private sealed record LoadedModel(IModelInfo ModelInfo, LLamaWeights Weights, ModelParams Parameters);
 
         internal LLamaChatClient(IModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILlamaGenerationBackend> createBackend, IDisposable? modelResource = null)
             : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)))
@@ -247,7 +267,10 @@ namespace Simulacrum.AI.Providers
         public object? GetService(Type serviceType, object? serviceKey = null)
         {
             ArgumentNullException.ThrowIfNull(serviceType);
-            return serviceKey is null && serviceType.IsInstanceOfType(this) ? this : null;
+            if (serviceKey is not null) return null;
+            if (serviceType == typeof(IModelInfo)) return this.ModelInfo;
+            if (serviceType == typeof(LLamaCapabilityReport)) return LlamaModelCapabilities.GetReport(this.ModelInfo);
+            return serviceType.IsInstanceOfType(this) ? this : null;
         }
 
         private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref this.disposed) != 0, this);

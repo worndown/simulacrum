@@ -33,9 +33,9 @@
             });
         }
 
-        private static void ConfigureLogging()
+        internal static void ConfigureLogging()
         {
-            // Model discovery emits thousands of tensor/metadata log lines.
+            // Native model loading emits thousands of tensor/metadata log lines.
             // Retain native warnings and errors in test output.
             NativeLogConfig.llama_log_set((level, message) =>
             {

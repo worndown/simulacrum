@@ -28,12 +28,7 @@ The packages target `net10.0` and are intended to run on Windows, Linux, and mac
 
 Most features are cross-platform. The notable exception is image conversion for non-`JPEG`/`PNG`/`WebP` inputs, which uses `System.Drawing` and is Windows-only. On Linux and macOS, keep local and URL-fetched image inputs in `JPEG`, `PNG`, or `WebP` format.
 
-The local LLama provider decodes `DataContent` images with SkiaSharp and processes PDFs
-with PdfPig and PDFtoImage/PDFium. These media dependencies include native assets for
-Windows, Linux, and macOS. The bundled CUDA13 LLama backend targets Windows/Linux x64
-and needs compatible drivers; other hardware needs a matching LLamaSharp **0.30.0**
-backend (such as `LLamaSharp.Backend.Cpu`) and suitable offloading settings. GGUF model
-and vision-projector files are supplied separately.
+For local LLama backend and media requirements, see the [LLama reference](llama.md#setup).
 
 ## Supported Providers
 
@@ -48,12 +43,8 @@ and vision-projector files are supplied separately.
 
 Model definitions live in `ModelRegistry`. For the exact provider and model catalog shipped by the current codebase, inspect `src/Core/ModelRegistry.cs`.
 
-Local LLama models are discovered from your directory. See [the provider reference](../src/Providers/LLama/README.md)
-for per-model sidecars and overrides, inferred versus verified capability evidence,
-`Auto`/`TextOnly`/`TextAndImages` PDF modes, attachment/page/rendering limits, supported
-Qwen/Llama/Harmony profiles, explicit `generic-json` opt-in, and complete tool examples.
-Both response modes accept text/image/PDF bytes and return validated calls; `Conversation`
-owns invocation, with manual execution for streamed turns.
+Local LLama models are discovered from your directory. The [LLama reference](llama.md)
+covers configuration, capabilities, attachments, function calling, and examples.
 
 ## Message Building
 
@@ -105,28 +96,9 @@ Offline test suites:
 dotnet test tests/Core.Tests/Core.Tests.csproj
 dotnet test tests/AI.Tests/AI.Tests.csproj
 dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj
-dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit" --settings tests/LLama.Tests/offline.runsettings
 ```
 
 Provider-specific suites under `tests/OpenAI.Tests`, `tests/Azure.Tests`, `tests/Anthropic.Tests`, `tests/Google.Tests`, and `tests/DeepSeek.Tests` are integration tests. They call live APIs and require matching credentials in environment variables.
 
-LLama's `NativeIntegration` category uses local pinned models and projectors; it never
-downloads fixtures. See [LLama test setup](../tests/LLama.Tests/README.md). Cloud checks
-remain separate. To validate packaging without models on Windows x64:
-
-```powershell
-./scripts/Test-LLamaPackage.ps1 -SkipNative
-```
-
-For the full packaged image/scanned-PDF/function/follow-up gate, supply the directory
-containing `Qwen3.5-4B-Q4_K_M.gguf` and its matching `mmproj-F16.gguf`:
-
-```powershell
-./scripts/Test-LLamaPackage.ps1 -ModelsDirectory 'E:\Models\qwen3.5-4b'
-```
-
-The script packs a unique local version, restores a fresh consumer with no project
-references, verifies dependency/native assets, publishes it, and executes both response
-modes. It prints the temporary artifact directory for inspection. The release workflow
-runs the package and fresh-consumer asset checks with `-SkipNative`; native model
-acceptance is run separately on a machine with the pinned fixtures and sufficient memory.
+The [LLama test guide](../tests/LLama.Tests/README.md) contains offline/native test
+commands, fixture setup and provenance, and fresh-package acceptance instructions.

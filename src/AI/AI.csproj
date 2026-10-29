@@ -59,7 +59,7 @@
     <None Include="..\..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\..\docs\packages.md" Pack="true" PackagePath="docs/" Visible="false" />
-    <None Include="..\Providers\LLama\README.md" Pack="true" PackagePath="docs/llama.md" Visible="false" />
+    <None Include="..\..\docs\llama.md" Pack="true" PackagePath="docs/" Visible="false" />
   </ItemGroup>
 
   <Target Name="IncludeBundledProjectOutputs">

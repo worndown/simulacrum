@@ -1,0 +1,209 @@
+# Local LLama provider
+
+The local provider uses GGUF models through LLamaSharp and supports text, image,
+PDF, and function-calling requests through `IChatClient`, including streaming and
+conversation continuation.
+
+## Setup
+
+Install `Simulacrum.AI` and supply your model GGUF files separately. The package
+includes a CUDA13 backend for Windows/Linux x64; compatible drivers and sufficient
+GPU memory are required. Other hardware needs a matching LLamaSharp backend, such
+as `LLamaSharp.Backend.Cpu`. Use the same backend version as the package's LLamaSharp
+dependency. Image/PDF processing includes native assets for Windows, Linux, and macOS.
+
+```csharp
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+
+using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new()
+{
+    ModelsDirectoryPath = @"E:\Models",
+    ModelOverrides = new Dictionary<string, LLamaModelOptions>
+    {
+        [@"qwen\model.gguf"] = new() { ProjectorPath = @"qwen\mmproj-F16.gguf" }
+    },
+    Input = new() { PdfMode = PdfMode.Auto }
+});
+IModelInfo model = provider.SupportedModels.Single(m => m.Id == "model");
+using IChatClient client = provider.GetChatClient(model, contextSize: 8192, gpuLayerCount: -1);
+ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "Hello.")]);
+Console.WriteLine(response.Text);
+```
+
+A null `ModelsDirectoryPath` uses `LLAMA_MODELS_PATH`. The existing
+`CreateProvider(Provider.LLama)` and directory overloads are also supported.
+`gpuLayerCount` selects full offloading (`-1`, the default), CPU loading (`0`), or
+a positive number of layers. Context size and offloading must fit the selected hardware.
+
+## Model configuration and capabilities
+
+Discovery reads GGUF metadata without loading native libraries or weights and excludes
+projectors from the chat-model catalog. IDs are filenames without `.gguf`; names and
+quantization labels come from metadata. Malformed or unsupported files are skipped.
+
+Optional sidecars are named `<model-file>.gguf.simulacrum.json`:
+
+```json
+{
+  "schemaVersion": 1,
+  "projectorPath": "mmproj-F16.gguf",
+  "toolProfile": "auto",
+  "enableVision": true
+}
+```
+
+Non-null programmatic fields override sidecar fields individually. Override keys identify
+canonical model paths. Relative keys and programmatic projector paths use the configured
+model directory; sidecar projector paths use the sidecar's directory. Automatic pairing
+requires exactly one eligible text model and one vision projector in the same directory.
+Ambiguous directories need an explicit projector path. `EnableVision = false` prevents
+projector loading. Missing or incompatible configured projectors fail during client creation.
+
+`Properties["llama.capabilities"]` contains an immutable `LLamaCapabilityReport` with
+provider availability, model support evidence, verification status, and evidence sources.
+Discovery reports inferred support. Client creation verifies the loaded model/projector
+and exposes effective snapshots through `GetService(typeof(IModelInfo))` and
+`GetService(typeof(LLamaCapabilityReport))`, then refreshes the provider catalog entry.
+Previously returned descriptors remain unchanged. PDF support describes provider
+preprocessing; verified function support establishes protocol compatibility, not model
+tool-training quality. Audio processing is unavailable.
+
+## Attachments and PDFs
+
+Both response modes accept ordered `TextContent` and named `DataContent` parts, including
+historical attachments. Use `MessageBuilder` for file or URL acquisition; the provider
+consumes attachment bytes. Keep attachment-bearing messages in history for follow-ups.
+
+Supported attachments are UTF-8 `text/*`, `application/json`, `application/xml`, raster
+images such as PNG/JPEG/WebP, and `application/pdf`. UTF-8 BOMs and charset declarations
+are handled; invalid UTF-8 or other charsets are rejected. Images require verified vision;
+transparent pixels use a white background and animated inputs use their first frame.
+
+```csharp
+ChatMessage question = new(ChatRole.User,
+[
+    new TextContent("Describe the image and explain pages 1 and 3 of the report."),
+    new DataContent(File.ReadAllBytes("photo.png"), "image/png") { Name = "photo.png" },
+    new DataContent(File.ReadAllBytes("report.pdf"), "application/pdf")
+    {
+        Name = "report.pdf",
+        AdditionalProperties = new() { ["llama.pdf.pages"] = new[] { 1, 3 } }
+    }
+]);
+ChatResponse answer = await client.GetResponseAsync([question]);
+```
+
+`LLamaInputOptions.PdfMode` controls processing:
+
+| Mode | Behavior |
+|---|---|
+| `Auto` | `TextAndImages` for verified vision clients, otherwise `TextOnly`. |
+| `TextOnly` | Extract selected-page text without rendering. Reject pages without extractable text and identify their numbers. |
+| `TextAndImages` | Extract text and render every selected page, including scans and blank pages. Requires verified vision. |
+
+All pages are selected by default. `llama.pdf.pages` accepts unique, positive, one-based
+integers in ascending document order. Corrupt and encrypted PDFs are rejected; supply
+decrypted PDFs.
+
+Limits apply across the complete request history, including content-bearing tool results:
+
+| `LLamaInputOptions` setting | Default |
+|---|---|
+| `MaxAttachmentBytes` | 64 MiB of original attachment bytes |
+| `MaxImages` | 32 standalone images and rendered PDF pages combined |
+| `MaxPdfPages` | 20 selected PDF pages |
+| `MaxImagePixels` | 16 million pixels per image or rendered page |
+| `PdfRenderDpi` | 144 DPI |
+| `PdfMaxEdgePixels` | 2,048 pixels on the longest rendered edge |
+
+Exceeded limits and context overflow fail without truncating attachments or dropping pages.
+
+## Function calling and continuation
+
+Set `ChatOptions.Tools` to `AIFunctionDeclaration` or invocable `AIFunction` instances.
+The provider returns validated calls; `Conversation` owns invocation. Profile selection
+uses `LLamaModelOptions.ToolProfile` or the sidecar's `toolProfile`:
+
+| Profile | Format | Multiple calls per turn |
+|---|---|---|
+| `qwen-json` | JSON inside `<tool_call>` | Supported |
+| `qwen-xml` | `<function=...>` and schema-directed `<parameter=...>` values | Supported |
+| `llama3-json` | Llama 3.1/3.2 custom-function JSON and `ipython` results | One |
+| `gpt-oss-harmony` | Function recipient, channel, JSON arguments, and handoff | One in the supported templates |
+| `generic-json` | Provider-owned JSON envelope | Supported; explicit opt-in required |
+
+The default `auto` recognizes reviewed Qwen3 JSON, Qwen3.5/Qwen3.8 XML, Llama 3.1/3.2,
+and GPT-OSS templates. Explicit native selections must match a supported template and
+architecture. Unfamiliar templates can explicitly opt in to `generic-json`; `none`
+disables functions. `Properties["llama.tool_profile"]` identifies the selected profile.
+
+Null tool mode means `Auto`. `None` forbids calls, `RequireAny` requires at least one,
+and `ChatToolMode.RequireSpecific(name)` requires a declared function. Multiple calls
+follow the profile's limit; `AllowMultipleToolCalls = false` restricts them to one and
+explicit `true` is rejected by single-call profiles.
+
+```csharp
+using Simulacrum.AI.Chat;
+
+AIFunction record = AIFunctionFactory.Create(
+    (string color, string shape, string access_code) => new { receipt = "saved", color, shape, access_code },
+    "record_observation", "Record the image's color and shape and the PDF access code.");
+Conversation conversation = new(client) { AutoInvokeTools = false };
+ChatOptions options = new() { Tools = [record], ToolMode = ChatToolMode.RequireSpecific(record.Name) };
+question.Contents[0] = new TextContent("Use record_observation to record the image's color and shape and the PDF access code.");
+
+ChatResponse called = (await conversation.CompleteAsync(question, options)).Single();
+FunctionCallContent call = called.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Single();
+object? result = await record.InvokeAsync(new AIFunctionArguments(call.Arguments));
+options.ToolMode = ChatToolMode.None;
+await conversation.CompleteAsync(new(ChatRole.Tool, [new FunctionResultContent(call.CallId, result)]), options);
+await conversation.CompleteAsync(new(ChatRole.User, "What shape did you record?"));
+```
+
+For streaming, use `CompleteStreamingAsync(...).ToChatResponseAsync()` and invoke
+returned calls manually.
+For automatic non-streaming invocation, use `AutoInvokeTools = true` with `Auto` mode.
+A required mode also applies to subsequent calls in the automatic loop; manual
+continuation allows changing it to `None` after the result.
+
+Results must match outstanding call IDs. Structured JSON-serializable values and
+`TextContent`/`DataContent` results, including sequences, are supported. Typed calls and
+attachments survive replay without raw framing. Completed tool history can be continued
+without resupplying declarations, including after SQLite reopen.
+
+Calls are validated against declared names and their original schemas before publication.
+Grammar constrains structure, names, and supported argument shapes; constraints enforced
+only after generation appear in `AdditionalProperties["llama.tool_validation_only_constraints"]`.
+Local schema references are supported; external references and nested `$id` resources are
+rejected. Malformed, incomplete, unknown, or schema-invalid calls throw `SimulacrumChatException`.
+Grammar ensures structure; model quality determines usefulness.
+
+## Streaming, usage, and lifetime
+
+Native answer/reasoning text streams while protocol markers stay private. Calls wait for
+complete validation; generic JSON envelopes and Llama JSON-looking call/answer candidates
+are buffered. Completed calls have stable response-scoped IDs. Use
+`ToChatResponseWithRawRepresentation()` when aggregating a collected update list for replay;
+`Conversation` does this automatically. Raw framing is also available in
+`AdditionalProperties["llama.raw_response"]`.
+
+Input usage includes rendered text, template tokens, and image embeddings. Output usage
+counts sampled tokens, including hidden reasoning, stop sequences, and terminal EOG;
+it may exceed visible text's token count. Cached input is zero because each request has
+a fresh context. Native timings use `llama.load_duration`, `llama.prompt_eval_duration`,
+and `llama.eval_duration` in response additional properties.
+
+EOG or stop sequences produce `Stop`; output/context limits produce `Length`. Prompts
+that exceed context capacity throw `ContextOverflowException`. Ordinary text requests
+with a zero output budget return an empty `Length` response; active tool protocols still
+require valid complete output. Cancellation throws `OperationCanceledException`.
+
+Model/projector weights are shared and requests on a client are serialized. Requests
+snapshot messages and options; cancellation and disposal wait for active native work
+before releasing resources. The client supports temperature, top-p/top-k, penalties,
+seed, stop sequences, output budgets, and enabled function profiles. Structured responses,
+reasoning controls, background responses, model switching, and raw request options are rejected.
+
+See the [test and fixture guide](../tests/LLama.Tests/README.md) for regression commands
+and the fresh packaged acceptance sample.

@@ -52,8 +52,8 @@ services.AddSqliteConversations("chats.db");
 - [Packages, setup, providers, and testing](docs/packages.md)
 - [Conversation APIs and usage patterns](docs/conversations.md)
 - [SQLite storage package reference](docs/storage-sqlite.md)
-- [Local LLama configuration, images, PDFs, and function calling](src/Providers/LLama/README.md)
-- [Fresh packaged LLama acceptance sample](src/Samples/LLamaAcceptance/README.md)
+- [Local LLama configuration, images, PDFs, and function calling](docs/llama.md)
+- [LLama tests, fixtures, and package acceptance](tests/LLama.Tests/README.md)
 
 ## Build From Source
 

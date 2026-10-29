@@ -179,7 +179,7 @@ namespace Simulacrum.AI.Providers
                     try
                     {
                         token.ThrowIfCancellationRequested();
-                        LlamaStreamingParser? parser = null;
+                        LlamaResponseParser? parser = null;
                         LlamaGenerationResult result;
                         using (ILlamaGenerationBackend backend = this.createBackend(options))
                         {
@@ -192,14 +192,14 @@ namespace Simulacrum.AI.Providers
                         }
                         parser ??= new(this.ModelInfo, result.AssistantPrefix, content => Write(CreateUpdate([content])));
                         parser.Complete();
-                        ChatMessage message = LlamaConverter.ResponseToChatMessage(result.RawText, this.ModelInfo, result.AssistantPrefix);
+                        string rawResponse = LlamaConverter.NormalizeRawResponse(result.RawText, this.ModelInfo, result.AssistantPrefix);
                         ChatResponseUpdate terminal = CreateUpdate([new UsageContent(result.ToUsageDetails())]);
                         // Response properties are scoped by the absence of MessageId.
                         terminal.MessageId = null;
                         terminal.FinishReason = result.FinishReason;
-                        terminal.RawRepresentation = message.RawRepresentation;
+                        terminal.RawRepresentation = rawResponse;
                         terminal.AdditionalProperties = result.ToAdditionalProperties();
-                        terminal.AdditionalProperties[LlamaConverter.RawResponseProperty] = message.RawRepresentation;
+                        terminal.AdditionalProperties[LlamaConverter.RawResponseProperty] = rawResponse;
                         Write(terminal);
                         updates.Writer.TryComplete();
                     }

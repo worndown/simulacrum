@@ -29,6 +29,8 @@ zero because contexts are not retained. Reasoning usage is left unset.
 Streaming yields answer and reasoning deltas as tokens are generated, followed by
 the finish reason, usage, and native timings. Stop sequences and recognized model
 framing are excluded from content deltas, including when split across tokens.
+Both response modes use the same parser. Completed non-streaming messages retain
+one content entry per answer or nonblank reasoning section, including empty answers.
 Cancelling or disposing a stream stops its worker and waits for pending native
 work to finish. Disposing the client also cancels outstanding streams.
 

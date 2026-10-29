@@ -3,9 +3,9 @@ using Microsoft.Extensions.AI;
 namespace Simulacrum.AI.Providers;
 
 /// <summary>
-/// Separates answer and reasoning deltas, buffering incomplete framing and whitespace.
+/// Parses answer and reasoning sections, emitting deltas while buffering incomplete framing and whitespace.
 /// </summary>
-internal sealed class LlamaStreamingParser
+internal sealed class LlamaResponseParser
 {
     private const string AssistantStart = "<|start|>assistant";
     private const string Channel = "<|channel|>";
@@ -13,6 +13,7 @@ internal sealed class LlamaStreamingParser
     private static readonly string[] GptTerminators = ["<|end|>", "<|start|>", "<|return|>"];
     private readonly string assistantPrefix;
     private readonly Action<AIContent> emit;
+    private readonly Action<bool>? onSectionCompleted;
     private Mode mode;
     private string pending = string.Empty;
     private string lineBreaks = string.Empty;
@@ -22,10 +23,13 @@ internal sealed class LlamaStreamingParser
     private bool hasReasoning;
     private bool hasText;
 
-    public LlamaStreamingParser(IModelInfo modelInfo, string assistantPrefix, Action<AIContent> emit)
+    // Collection uses section boundaries to preserve completed message entries.
+    // Streaming only needs deltas and does not retain completed sections.
+    public LlamaResponseParser(IModelInfo modelInfo, string assistantPrefix, Action<AIContent> emit, Action<bool>? onSectionCompleted = null)
     {
         this.assistantPrefix = assistantPrefix;
         this.emit = emit;
+        this.onSectionCompleted = onSectionCompleted;
         string architecture = LlamaConverter.GetArchitecture(modelInfo);
         this.mode = architecture.StartsWith("qwen", StringComparison.OrdinalIgnoreCase) ? Mode.QwenStart :
             architecture.Equals("gpt-oss", StringComparison.OrdinalIgnoreCase) ? Mode.GptStart : Mode.Plain;
@@ -52,6 +56,7 @@ internal sealed class LlamaStreamingParser
                 case Mode.Plain:
                     EmitBody(this.pending);
                     this.pending = string.Empty;
+                    if (complete) this.onSectionCompleted?.Invoke(false);
                     return;
                 case Mode.QwenStart:
                     this.pending = this.pending.TrimStart('\r', '\n');
@@ -71,6 +76,7 @@ internal sealed class LlamaStreamingParser
                     if (end >= 0)
                     {
                         EmitQwen(this.pending[..end], final: true);
+                        this.onSectionCompleted?.Invoke(true);
                         this.pending = this.pending[(end + 8)..];
                         ResetBody();
                         this.reasoning = false;
@@ -80,10 +86,12 @@ internal sealed class LlamaStreamingParser
                     int qwenLength = complete ? this.pending.Length : SafeLength(this.pending, ["</think>"], StringComparison.OrdinalIgnoreCase);
                     EmitQwen(this.pending[..qwenLength], final: complete);
                     this.pending = this.pending[qwenLength..];
+                    if (complete) this.onSectionCompleted?.Invoke(true);
                     return;
                 case Mode.QwenText:
                     EmitQwen(this.pending, final: complete);
                     this.pending = string.Empty;
+                    if (complete) this.onSectionCompleted?.Invoke(false);
                     return;
                 case Mode.GptStart:
                     if (this.pending.Length == 0) return;
@@ -149,6 +157,7 @@ internal sealed class LlamaStreamingParser
                     if (markerIndex >= 0)
                     {
                         EmitBody(this.pending[..markerIndex]);
+                        this.onSectionCompleted?.Invoke(this.reasoning);
                         this.pending = this.pending[(markerIndex + (marker == "<|start|>" ? 0 : marker!.Length))..];
                         this.mode = marker == "<|start|>" ? Mode.GptHeader : Mode.GptBetween;
                         continue;
@@ -156,6 +165,7 @@ internal sealed class LlamaStreamingParser
                     int gptLength = complete ? this.pending.Length : SafeLength(this.pending, GptTerminators, StringComparison.Ordinal);
                     EmitBody(this.pending[..gptLength]);
                     this.pending = this.pending[gptLength..];
+                    if (complete) this.onSectionCompleted?.Invoke(this.reasoning);
                     return;
                 case Mode.GptBetween:
                     int next = this.pending.IndexOf("<|start|>", StringComparison.Ordinal);
@@ -186,7 +196,7 @@ internal sealed class LlamaStreamingParser
         if (text.Length == 0) return;
         if (this.reasoning)
         {
-            // Match the non-streaming parser's omission of entirely blank reasoning.
+            // Entirely blank reasoning sections are omitted in both response modes.
             if (!this.hasReasoning)
             {
                 this.blankReasoning += text;

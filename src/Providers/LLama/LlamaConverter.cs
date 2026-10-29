@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+﻿using System.Text;
 using System.Globalization;
 using LLama.Common;
 using LLama.Sampling;
@@ -13,18 +13,6 @@ internal static class LlamaConverter
 {
     // ToChatResponse preserves message properties but does not copy update.RawRepresentation.
     internal const string RawResponseProperty = "llama.raw_response";
-
-    /// <summary>
-    /// Matches GPT-OSS Harmony assistant messages and captures their optional channel and content.
-    /// </summary>
-    /// <remarks>
-    /// Matches content across line breaks, including messages truncated before their closing marker,
-    /// with a one-second timeout to bound matching time.
-    /// </remarks>
-    private static readonly Regex GptMessageRegex = new(
-        @"<\|start\|>assistant(?:<\|channel\|>(?<channel>[^<]+))?<\|message\|>(?<content>.*?)(?=<\|end\|>|<\|start\|>|<\|return\|>|\z)",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Singleline,
-        TimeSpan.FromSeconds(1));
 
     /// <summary>
     /// Reads the model architecture from its properties.
@@ -230,109 +218,52 @@ internal static class LlamaConverter
     /// </remarks>
     public static ChatMessage ResponseToChatMessage(string response, IModelInfo modelInfo, string assistantPrefix = "")
     {
-        if (response.Length == 0)
-            return new ChatMessage(ChatRole.Assistant, string.Empty) { RawRepresentation = string.Empty };
-        string architecture = GetArchitecture(modelInfo);
         List<AIContent> contents = [];
-        string raw = response;
-        if (architecture.StartsWith("qwen", StringComparison.OrdinalIgnoreCase))
+        StringBuilder section = new();
+        LlamaResponseParser parser = new(modelInfo, assistantPrefix,
+            content => section.Append(content is TextReasoningContent reasoning ? reasoning.Text : ((TextContent)content).Text),
+            isReasoning =>
+            {
+                string text = section.ToString();
+                if (!isReasoning || !string.IsNullOrWhiteSpace(text))
+                    contents.Add(isReasoning ? new TextReasoningContent(text) : new TextContent(text));
+                section.Clear();
+            });
+        parser.Append(response);
+        parser.Complete();
+        if (!contents.Any(content => content is TextContent))
+            contents.Add(new TextContent(string.Empty));
+        return new ChatMessage(ChatRole.Assistant, contents)
         {
-            if (!response.TrimStart('\r', '\n').StartsWith("<think>", StringComparison.OrdinalIgnoreCase) &&
-                assistantPrefix.TrimEnd().EndsWith("<think>", StringComparison.OrdinalIgnoreCase))
-                raw = "<think>\n" + response;
-            ParseQwen(raw, contents);
-        }
-        else if (architecture.Equals("gpt-oss", StringComparison.OrdinalIgnoreCase))
+            RawRepresentation = NormalizeRawResponse(response, modelInfo, assistantPrefix)
+        };
+    }
+
+    /// <summary>
+    /// Restores template-supplied assistant framing for storage and history replay without parsing content.
+    /// </summary>
+    /// <param name="response">The decoded generated text.</param>
+    /// <param name="modelInfo">The model information whose architecture selects the framing rules.</param>
+    /// <param name="assistantPrefix">The template's assistant prefix.</param>
+    /// <returns>The restored raw text, or an empty string for empty generation.</returns>
+    internal static string NormalizeRawResponse(string response, IModelInfo modelInfo, string assistantPrefix = "")
+    {
+        if (response.Length == 0)
+            return string.Empty;
+        string architecture = GetArchitecture(modelInfo);
+        if (architecture.StartsWith("qwen", StringComparison.OrdinalIgnoreCase) &&
+            !response.TrimStart('\r', '\n').StartsWith("<think>", StringComparison.OrdinalIgnoreCase) &&
+            assistantPrefix.TrimEnd().EndsWith("<think>", StringComparison.OrdinalIgnoreCase))
+            return "<think>\n" + response;
+        if (architecture.Equals("gpt-oss", StringComparison.OrdinalIgnoreCase) &&
+            !response.StartsWith("<|start|>assistant", StringComparison.Ordinal))
         {
             int assistantStart = assistantPrefix.LastIndexOf("<|start|>assistant", StringComparison.Ordinal);
-            if (!response.StartsWith("<|start|>assistant", StringComparison.Ordinal))
-            {
-                if (assistantStart >= 0)
-                    raw = assistantPrefix[assistantStart..] + response;
-                else if (response.StartsWith("<|channel|>", StringComparison.Ordinal) || response.StartsWith("<|message|>", StringComparison.Ordinal))
-                    raw = "<|start|>assistant" + response;
-            }
-            ParseGpt(raw, contents);
+            if (assistantStart >= 0)
+                return assistantPrefix[assistantStart..] + response;
+            if (response.StartsWith("<|channel|>", StringComparison.Ordinal) || response.StartsWith("<|message|>", StringComparison.Ordinal))
+                return "<|start|>assistant" + response;
         }
-        else
-        {
-            contents.Add(new TextContent(raw));
-        }
-        return new ChatMessage(ChatRole.Assistant, contents) { RawRepresentation = raw };
-    }
-
-    /// <summary>
-    /// Appends reasoning and answer content parsed from an optional leading Qwen reasoning block.
-    /// </summary>
-    /// <param name="raw">The response text, including any restored reasoning opener.</param>
-    /// <param name="contents">The list to which parsed content is appended.</param>
-    /// <remarks>
-    /// Trims leading and trailing line breaks. A reasoning block without a closing tag produces reasoning
-    /// and empty answer text; nonblank reasoning is emitted as reasoning content.
-    /// </remarks>
-    private static void ParseQwen(string raw, List<AIContent> contents)
-    {
-        string text = raw.Trim('\r', '\n');
-        if (!text.StartsWith("<think>", StringComparison.OrdinalIgnoreCase))
-        {
-            contents.Add(new TextContent(text));
-            return;
-        }
-        int end = text.IndexOf("</think>", 7, StringComparison.OrdinalIgnoreCase);
-        string reasoning = (end < 0 ? text[7..] : text[7..end]).Trim('\r', '\n');
-        if (!string.IsNullOrWhiteSpace(reasoning))
-            contents.Add(new TextReasoningContent(reasoning));
-        // An unfinished reasoning block is reasoning, not a final answer.
-        contents.Add(new TextContent(end < 0 ? string.Empty : text[(end + 8)..].Trim('\r', '\n')));
-    }
-
-    /// <summary>
-    /// Appends reasoning and answer content parsed from GPT-OSS Harmony assistant messages.
-    /// </summary>
-    /// <param name="raw">The response text, including any restored Harmony framing.</param>
-    /// <param name="contents">The list to which parsed content is appended.</param>
-    /// <remarks>
-    /// Nonblank analysis content becomes reasoning; final or unchanneled messages become answer text.
-    /// An unrecognized channel and its following text, or wholly unmatched text, are preserved as plain text.
-    /// A truncated assistant header with no message content produces empty text, and analysis-only responses receive an empty answer.
-    /// </remarks>
-    /// <exception cref="RegexMatchTimeoutException">Matching assistant messages exceeds the regex timeout.</exception>
-    private static void ParseGpt(string raw, List<AIContent> contents)
-    {
-        MatchCollection matches = GptMessageRegex.Matches(raw);
-        if (matches.Count == 0 && raw.StartsWith("<|start|>assistant", StringComparison.Ordinal) &&
-            !raw.Contains("<|message|>", StringComparison.Ordinal))
-        {
-            // A token limit can interrupt the channel header before content.
-            contents.Add(new TextContent(string.Empty));
-            return;
-        }
-        if (matches.Count == 0)
-        {
-            contents.Add(new TextContent(raw));
-            return;
-        }
-        foreach (Match match in matches)
-        {
-            if (match.Groups["channel"].Value is not ("" or "analysis" or "final"))
-            {
-                // Preserve the unsupported suffix without changing content that
-                // has already been classified (and may already be streamed).
-                contents.Add(new TextContent(raw[match.Index..]));
-                break;
-            }
-            string content = match.Groups["content"].Value;
-            if (match.Groups["channel"].Value == "analysis")
-            {
-                if (!string.IsNullOrWhiteSpace(content))
-                    contents.Add(new TextReasoningContent(content));
-            }
-            else
-            {
-                contents.Add(new TextContent(content));
-            }
-        }
-        if (!contents.Any(c => c is TextContent))
-            contents.Add(new TextContent(string.Empty));
+        return response;
     }
 }

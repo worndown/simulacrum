@@ -27,7 +27,7 @@
     <Project Path="tests/Core.Tests/Core.Tests.csproj" />
     <Project Path="tests/DeepSeek.Tests/DeepSeek.Tests.csproj" />
     <Project Path="tests/Google.Tests/Google.Tests.csproj" Id="adc3edb1-e113-4d42-ab4c-ad669ec685db" />
-    <Project Path="tests/Llama.Tests/Llama.Tests.csproj" />
+    <Project Path="tests/LLama.Tests/LLama.Tests.csproj" DisplayName="LLama.Tests" />
     <Project Path="tests/OpenAI.Tests/OpenAI.Tests.csproj" />
     <Project Path="tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj" />
   </Folder>

@@ -9,7 +9,6 @@
     <PackageVersion Include="Google.GenAI" Version="1.21.0" />
     <PackageVersion Include="JsonSchema.Net" Version="9.4.0" />
     <PackageVersion Include="LLamaSharp" Version="0.30.0" />
-    <PackageVersion Include="LLamaSharp.Backend.Cuda12.Windows" Version="0.27.0" />
     <PackageVersion Include="LLamaSharp.Backend.Cuda13" Version="0.30.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.10" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.10" />

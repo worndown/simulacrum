@@ -93,6 +93,7 @@ jobs:
             "lib/net10.0/Simulacrum.AI.Providers.Azure.dll",
             "lib/net10.0/Simulacrum.AI.Providers.DeepSeek.dll",
             "lib/net10.0/Simulacrum.AI.Providers.Google.dll",
+            "lib/net10.0/Simulacrum.AI.Providers.LLama.dll",
             "lib/net10.0/Simulacrum.AI.Providers.OpenAI.dll"
           )
 
@@ -102,6 +103,8 @@ jobs:
             "DocumentFormat.OpenXml",
             "Google.GenAI",
             "JsonSchema.Net",
+            "LLamaSharp",
+            "LLamaSharp.Backend.Cuda13",
             "Microsoft.Extensions.AI.Abstractions",
             "ModelContextProtocol",
             "OpenAI",
@@ -117,6 +120,7 @@ jobs:
             "lib/net10.0/Simulacrum.AI.Providers.Azure.pdb",
             "lib/net10.0/Simulacrum.AI.Providers.DeepSeek.pdb",
             "lib/net10.0/Simulacrum.AI.Providers.Google.pdb",
+            "lib/net10.0/Simulacrum.AI.Providers.LLama.pdb",
             "lib/net10.0/Simulacrum.AI.Providers.OpenAI.pdb"
           )
 

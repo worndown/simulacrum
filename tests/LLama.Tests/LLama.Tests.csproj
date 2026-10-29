@@ -6,11 +6,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UseVSTest>true</UseVSTest>
-    <AssemblyName>Simulacrum.AI.Llama.Tests</AssemblyName>
+    <AssemblyName>Simulacrum.AI.LLama.Tests</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Core.Tests\Core.Tests.csproj" />
+    <ProjectReference Include="..\..\src\Providers\LLama\LLama.csproj" />
   </ItemGroup>
 
 </Project>

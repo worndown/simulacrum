@@ -16,7 +16,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Simulacrum.AI" />
-    <InternalsVisibleTo Include="Simulacrum.AI.Llama.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.LLama.Tests" />
   </ItemGroup>
 
   <ItemGroup>

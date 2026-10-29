@@ -56,20 +56,18 @@ public sealed class ConverterTests
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
-            InferenceParams parameters = LlamaConverter.ToInferenceParams(new Dictionary<string, string>
+            using DefaultSamplingPipeline pipeline = LlamaConverter.CreateSamplingPipeline(new Dictionary<string, string>
             {
                 ["general.sampling.temp"] = "0.65",
                 ["general.sampling.top_p"] = "0.95",
                 ["general.sampling.penalty_repeat"] = "1.1"
-            }, new() { PresencePenalty = 0.4f, FrequencyPenalty = -0.2f, Seed = 1234, StopSequences = ["END"] });
-            using DefaultSamplingPipeline pipeline = (DefaultSamplingPipeline)parameters.SamplingPipeline;
+            }, new() { PresencePenalty = 0.4f, FrequencyPenalty = -0.2f, Seed = 1234 });
             Assert.AreEqual(0.65f, pipeline.Temperature);
             Assert.AreEqual(0.95f, pipeline.TopP);
             Assert.AreEqual(1.1f, pipeline.RepeatPenalty);
             Assert.AreEqual(0.4f, pipeline.PresencePenalty);
             Assert.AreEqual(-0.2f, pipeline.FrequencyPenalty);
             Assert.AreEqual(1234u, pipeline.Seed);
-            CollectionAssert.AreEqual(new[] { "END" }, parameters.AntiPrompts.ToArray());
         }
         finally
         {
@@ -88,13 +86,13 @@ public sealed class ConverterTests
             ["general.sampling.min_p"] = "Infinity",
             ["general.sampling.penalty_repeat"] = "0"
         };
-        using DefaultSamplingPipeline fallback = (DefaultSamplingPipeline)LlamaConverter.ToInferenceParams(metadata).SamplingPipeline;
+        using DefaultSamplingPipeline fallback = LlamaConverter.CreateSamplingPipeline(metadata);
         Assert.AreEqual(0.75f, fallback.Temperature);
         Assert.AreEqual(0.9f, fallback.TopP);
         Assert.AreEqual(40, fallback.TopK);
         Assert.AreEqual(0.1f, fallback.MinP);
         Assert.AreEqual(1f, fallback.RepeatPenalty);
-        using DefaultSamplingPipeline overridden = (DefaultSamplingPipeline)LlamaConverter.ToInferenceParams(metadata, new() { Temperature = 0, TopP = 1, TopK = 0 }).SamplingPipeline;
+        using DefaultSamplingPipeline overridden = LlamaConverter.CreateSamplingPipeline(metadata, new() { Temperature = 0, TopP = 1, TopK = 0 });
         Assert.AreEqual(0f, overridden.Temperature);
         Assert.AreEqual(1f, overridden.TopP);
         Assert.AreEqual(0, overridden.TopK);
@@ -110,9 +108,21 @@ public sealed class ConverterTests
             new() { PresencePenalty = 2.1f }, new() { FrequencyPenalty = -2.1f }
         ];
         foreach (ChatOptions options in invalid)
+        {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), options));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => LlamaConverter.CreateSamplingPipeline(new Dictionary<string, string>(), options));
+        }
         Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), new() { StopSequences = [""] }));
         Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), new() { StopSequences = [null!] }));
+    }
+
+    [TestMethod]
+    [DataRow(-1L, uint.MaxValue)]
+    [DataRow(4294967297L, 1u)]
+    public void SamplingSeedRetainsUncheckedConversion(long seed, uint expected)
+    {
+        using DefaultSamplingPipeline pipeline = LlamaConverter.CreateSamplingPipeline(new Dictionary<string, string>(), new() { Seed = seed });
+        Assert.AreEqual(expected, pipeline.Seed);
     }
 
     [TestMethod]

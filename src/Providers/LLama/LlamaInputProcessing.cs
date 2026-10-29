@@ -1,7 +1,6 @@
 namespace Simulacrum.AI.Providers;
 
-// Injection boundaries for the forthcoming attachment pipeline. No public media capability
-// is enabled here. Implementations own their temporary resources and transfer only the
+// Injection boundaries for attachment processing. Implementations own temporary resources and transfer only the
 // returned image/document to the caller; partial failures must release everything acquired.
 internal interface ILlamaImageProcessor
 {

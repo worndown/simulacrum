@@ -43,7 +43,7 @@ internal static class LlamaConverter
     public static ChatHistory ToChatHistory(IModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options = null)
         => ToChatHistory(LlamaRequest.Create(modelInfo, messages, options));
 
-    internal static ChatHistory ToChatHistory(LlamaRequest request)
+    internal static ChatHistory ToChatHistory(LlamaRequest request, Func<LlamaImagePart, string>? renderImage = null)
     {
         List<string> systemMessages = [];
         if (!string.IsNullOrEmpty(request.Instructions))
@@ -74,6 +74,11 @@ internal static class LlamaConverter
                             break;
                         case LlamaReasoningPart:
                             break; // Retain the existing imported-reasoning behavior.
+                        case LlamaImagePart image when renderImage is not null:
+                            string imageName = JsonSerializer.Serialize(image.Name ?? "unnamed image", AttachmentNameOptions);
+                            rendered.Append("\n\n[Image: ").Append(imageName).Append("]\n")
+                                .Append(renderImage(image)).Append("\n[End image: ").Append(imageName).Append("]\n\n");
+                            break;
                         default:
                             throw new NotSupportedException($"Cannot render {part.GetType().Name} as a text prompt.");
                     }

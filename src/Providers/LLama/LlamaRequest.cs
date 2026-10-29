@@ -8,6 +8,15 @@ internal abstract record LlamaRequestPart;
 internal sealed record LlamaTextPart(string Text) : LlamaRequestPart;
 internal sealed record LlamaReasoningPart(string Text) : LlamaRequestPart;
 internal sealed record LlamaTextAttachmentPart(string Text, string? Name, string MediaType) : LlamaRequestPart;
+internal sealed record LlamaImagePart : LlamaRequestPart
+{
+    private readonly byte[] data;
+    internal LlamaImagePart(ReadOnlySpan<byte> data, string? name, string mediaType)
+        => (this.data, this.Name, this.MediaType) = (data.ToArray(), name, mediaType);
+    public ReadOnlyMemory<byte> Data => this.data;
+    public string? Name { get; }
+    public string MediaType { get; }
+}
 
 /// <summary>Ordered, immutable content and optional raw framing for history replay.</summary>
 internal sealed record LlamaRequestMessage(ChatRole Role, IReadOnlyList<LlamaRequestPart> Parts, string? RawResponse);
@@ -22,14 +31,19 @@ internal sealed class LlamaRequest
     // This private copy is never handed to a backend; each backend receives its own clone.
     private readonly ChatOptions? options;
 
-    private LlamaRequest(IReadOnlyList<LlamaRequestMessage> messages, ChatOptions? options)
+    private LlamaRequest(IModelInfo modelInfo, LLamaInputOptions inputOptions, IReadOnlyList<LlamaRequestMessage> messages, ChatOptions? options)
     {
+        this.ModelInfo = modelInfo;
+        this.InputOptions = inputOptions;
         this.Messages = messages;
         this.options = options;
         this.StopSequences = Array.AsReadOnly(options?.StopSequences?.ToArray() ?? []);
     }
 
     public IReadOnlyList<LlamaRequestMessage> Messages { get; }
+    public IModelInfo ModelInfo { get; }
+    public LLamaInputOptions InputOptions { get; }
+    public bool HasImages => this.Messages.Any(message => message.Parts.Any(part => part is LlamaImagePart));
     public string? Instructions => this.options?.Instructions;
     public int? MaxOutputTokens => this.options?.MaxOutputTokens;
     public IReadOnlyList<string> StopSequences { get; }
@@ -44,9 +58,13 @@ internal sealed class LlamaRequest
         cancellationToken.ThrowIfCancellationRequested();
         ChatOptions? snapshotOptions = options?.Clone();
         LlamaConverter.ValidateOptions(modelInfo, snapshotOptions);
-        long byteLimit = (modelInfo.Properties?.GetValueOrDefault("llama.input_options") as LLamaInputOptions ?? new()).MaxAttachmentBytes;
+        LLamaInputOptions input = modelInfo.Properties?.GetValueOrDefault("llama.input_options") as LLamaInputOptions ?? new();
+        long byteLimit = input.MaxAttachmentBytes;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(byteLimit);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(input.MaxImages);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(input.MaxImagePixels);
         long attachmentBytes = 0;
+        int imageCount = 0;
         List<LlamaRequestMessage> snapshot = [];
         bool conversationStarted = false;
         foreach (ChatMessage message in messages)
@@ -78,7 +96,16 @@ internal sealed class LlamaRequest
                         if (attachmentBytes > byteLimit)
                             throw new SimulacrumChatException(modelInfo,
                                 $"Attachments exceed the configured MaxAttachmentBytes limit of {byteLimit} bytes at '{data.Name ?? "unnamed attachment"}'.");
-                        parts.Add(SnapshotTextAttachment(modelInfo, data));
+                        if (new ContentType(data.MediaType).MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            LLamaCapability image = LlamaModelCapabilities.GetReport(modelInfo).Image;
+                            if (!image.IsSupported || image.Verification != LLamaVerificationStatus.Verified)
+                                throw new NotSupportedException($"Image attachment '{data.Name ?? "unnamed attachment"}' requires a verified vision projector. Configure projectorPath and enable vision when creating the LLaMA client.");
+                            if (++imageCount > input.MaxImages)
+                                throw new SimulacrumChatException(modelInfo, $"Images exceed the configured MaxImages limit of {input.MaxImages} at '{data.Name ?? "unnamed attachment"}'.");
+                            parts.Add(new LlamaImagePart(data.Data.Span, data.Name, data.MediaType));
+                        }
+                        else parts.Add(SnapshotTextAttachment(modelInfo, data));
                         break;
                     default:
                         throw new NotSupportedException($"LLaMA chat does not support {content.GetType().Name} in a {role} message.");
@@ -92,7 +119,7 @@ internal sealed class LlamaRequest
         cancellationToken.ThrowIfCancellationRequested();
         if (snapshot.Count == 0 || snapshot[^1].Role != ChatRole.User)
             throw new ArgumentException("Chat history must end with a user message.", nameof(messages));
-        return new(snapshot.AsReadOnly(), snapshotOptions);
+        return new(modelInfo, input, snapshot.AsReadOnly(), snapshotOptions);
     }
 
     private static LlamaTextAttachmentPart SnapshotTextAttachment(IModelInfo modelInfo, DataContent data)

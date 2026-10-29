@@ -193,8 +193,9 @@ For the persisted plan, maintain a phase ledger containing status, implementatio
 |---|---|---|---|
 | 0 — Regression harness | **Gate passed** (2026-10-29) | `8ae7965` (`Implement LLama Phase 0 regression harness`), based on `842c2712153b7fc8397e2e856e17d67667a59496`. | None. |
 | 1 — Discovery, configuration, and capabilities | **Gate passed** (2026-10-29) | `513271f` (`Implement LLama Phase 1 discovery and capabilities`), based on `8ae7965`. | None. |
-| 2 — Typed requests and text attachments | **Gate passed** (2026-10-29) | This commit (`Implement LLama Phase 2 typed requests and text attachments`), based on `513271f`. | None. |
-| 3–8 | Not started | — | Implementation and the respective exit gates remain pending. |
+| 2 — Typed requests and text attachments | **Gate passed** (2026-10-29) | `e897db8` (`Implement LLama Phase 2 typed requests and text attachments`), based on `513271f`. | None. |
+| 3 — Native image input | **Gate passed** (2026-10-29) | This commit (`Implement LLama Phase 3 native image input`), based on `e897db82bebcf6b95afc917186d72420da9b0264`. | None. |
+| 4–8 | Not started | — | Implementation and the respective exit gates remain pending. |
 
 Phase 0 implementation:
 
@@ -397,6 +398,105 @@ Remaining Phase 2 failures: **none**.
 **Native fixture:** use `unsloth/Qwen3.5-4B-GGUF`, revision `e87f176479d0855a907a41277aca2f8ee7a09523`, with `Qwen3.5-4B-Q4_K_M.gguf` and `mmproj-F16.gguf`. Record downloaded-file hashes in the fixture manifest.
 
 **Gate:** the fixture correctly describes a known image, accepts multiple images, continues an image-bearing conversation, and works in streaming and non-streaming modes. Incompatible projectors fail clearly.
+
+Phase 3 implementation (2026-10-29):
+
+- Configured projectors load during client creation and are checked through
+  `MtmdWeights.SupportsVision`. Missing or incompatible pairs identify the model,
+  projector path, and configuration remedy. `EnableVision=false` prevents loading.
+  Discovery now advertises inferred image support only for selected, enabled
+  projectors; effective client/catalog snapshots expose native verification.
+  Audio runtime evidence is recorded while audio, PDF, and function flags stay unset.
+- Image parts own snapshotted bytes and preserve names and order across mixed
+  content, historical images, and assistant replay. Templates must preserve each
+  image placeholder exactly once and in order. Standalone image counts and original
+  attachment bytes are bounded across the entire history before backend creation.
+- SkiaSharp **4.150.1** decodes the first frame of supported raster images into owned
+  packed RGB, compositing transparency onto white. Dimensions are bounded before
+  decoding allocation. Corrupt, truncated, unsupported, and excessive images fail
+  without removing content or truncating requests.
+- Explicit MTMD embeddings avoid the shared pending-media queue. Owned chunks use
+  native helpers for image preprocessing, non-causal attention, and M-RoPE. Usage
+  and context budgeting use actual token consumption; subsequent decode positions
+  use returned `nPast`. Missing required BOS is evaluated separately and counted;
+  implicit EOS insertion is disabled. Each request retains a fresh context/sampler
+  and serialized access to shared weights/projectors.
+- Native verification found that LLamaSharp **0.30.0** passes the terminating NUL
+  byte in its MTMD UTF-8 text length. The packaged native backend consumes that
+  byte as a token, causing the pinned Qwen fixture to stop immediately. A scoped
+  tokenizer correction supplies the exact UTF-8 byte count and explicit embeddings,
+  reusing LLamaSharp's selected native library and chunk ownership. It checks the
+  affected binding shape and must be reviewed when upgrading LLamaSharp. The actual
+  packaged MTMD text ABI includes `text_len`, unlike the cited upstream header;
+  native tests compare MTMD text chunks with vocabulary tokenization at several
+  lengths and with Unicode, without implicit BOS, EOS, or NUL tokens.
+- Cancellation is checked between native chunks. Native work is synchronized
+  before releasing chunks, followed by embeddings, decoded images, request contexts,
+  the client projector, and text weights. Failure cleanup releases all acquired
+  resources and keeps the client gate usable. Early stream disposal and client
+  disposal during active image evaluation have deterministic lifetime coverage.
+
+Phase 3 fixtures:
+
+- [Fixture manifest](../../tests/LLama.Tests/Fixtures/qwen3.5-4b.json) pins
+  `unsloth/Qwen3.5-4B-GGUF` revision
+  `e87f176479d0855a907a41277aca2f8ee7a09523`. Downloaded files were verified locally
+  under `E:\Models\SimulacrumFixtures\qwen3.5-4b-e87f176`:
+
+  | File | Bytes | SHA-256 |
+  |---|---|---|
+  | `Qwen3.5-4B-Q4_K_M.gguf` | 2,740,937,888 | `00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4` |
+  | `mmproj-F16.gguf` | 672,423,616 | `cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864` |
+
+- Checked-in 336 × 336 RGB fixtures have a white background with a red square or
+  blue circle. Their SHA-256 hashes are
+  `fe4b730b7379b8e919c089e4832c2c017ca54ced5f14e524d7613ef01f0369b9`
+  (`red-square.png`) and
+  `2b25f74960bfe12048de40a560791cfd95148292abdf0aeeeef5e9ff3b85ce422`
+  (`blue-circle.png`). Generated processor/media fixtures live in
+  `ImageInputTests.cs`, `ImageLifetimeTests.cs`, and `ImageTestSupport.cs`.
+- `NativeImageTests` checks the manifest before loading, uses an 8,192-token
+  context with full GPU offloading, and checks red-square recognition, both images
+  together, and a follow-up identifying the blue circle as the second image in
+  both response modes. The incompatible-pair check reuses the existing local
+  `Llama-3.2-3B-Instruct-bf16` weights with the pinned Qwen projector. The exact
+  tokenizer check uses vocabulary-only text weights and a CPU projector.
+- Native fixture lookup searches `LLAMA_MODELS_PATH` recursively for the pinned
+  model and uses `mmproj-F16.gguf` beside it. `LLAMA_VISION_FIXTURE_PATH` optionally
+  overrides the search root or disambiguates duplicates. The test provider selects
+  the model/projector pair explicitly, allowing other models in the same directory.
+  Existing downloaded files can be used directly; the
+  [download script](../../tests/LLama.Tests/Fixtures/Download-VisionFixture.ps1) is
+  optional. Missing or changed native files fail the manifest size/hash checks.
+  GGUF files are outside the repository. LLamaSharp and backend package versions
+  remain **0.30.0**, with the research revisions above.
+
+Phase 3 validation (Release, 2026-10-29):
+
+| Check | Command | Result |
+|---|---|---|
+| Required offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit"` | **343 passed**, 0 failed, 0 skipped (281 existing + 62 new cases). |
+| Guarded offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=Unit" --settings tests/LLama.Tests/offline.runsettings` | **343 passed**, 0 failed, 0 skipped; llama.cpp/MTMD initialization and default HTTP requests guarded; model/projector paths and cloud credentials unavailable. |
+| Complete native suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=NativeIntegration"` | **92 passed**, 0 failed, 0 skipped, in 5 min 19 sec; includes all 7 `NativeImageTests` and the 85 existing native checks. |
+| Solution build | `dotnet build Simulacrum.slnx -c Release --no-restore` | Passed, 0 warnings, 0 errors. |
+| Fixture/download verification | `tests/LLama.Tests/Fixtures/Download-VisionFixture.ps1 -Destination E:\Models\SimulacrumFixtures\qwen3.5-4b-e87f176` | Both required GGUF sizes and SHA-256 hashes verified. |
+| Reuse existing catalog fixtures | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=NativeIntegration&FullyQualifiedName~NativeImageTests"` | **7 passed**, 0 failed, 0 skipped, using the existing pair at `E:\Models\LMStudio\qwen\Qwen3.5-4B` discovered through `LLAMA_MODELS_PATH`; both hashes match the manifest. No download script or separate fixture path required. |
+
+Native acceptance produced “The shape is a square, and its color is red.” in both
+response modes, with identical input/output usage (**169/17**) and `Stop` finish
+reasons. The two-image response identified the red square first and blue circle
+second; replay answered that the second image contains the blue circle. Incompatible
+projector loading failed during client creation with the pairing/path error.
+The tokenizer regression matched vocabulary tokens at all four tested prompt
+lengths, including Unicode. The final six additional unit cases cover early stream
+disposal and cleanup failures; the native implementation was unchanged after the
+complete native run.
+
+Local TRX evidence is stored under
+`tests/LLama.Tests/TestResults/llama-phase3-{unit,offline,native}.trx`.
+Catalog-fixture reuse evidence is stored under
+`tests/LLama.Tests/TestResults/llama-phase3-model-path-{fixtures,offline}.trx`.
+Remaining Phase 3 failures: **none**.
 
 ### Phase 4 — PDF preparation
 

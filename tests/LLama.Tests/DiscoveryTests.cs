@@ -87,7 +87,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void UniqueSiblingPairInfersVisionAndAudioWithoutAdvertisingUnimplementedPaths()
+    public void UniqueSiblingPairInfersVisionAndKeepsUnimplementedPathsUnavailable()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -99,11 +99,11 @@ public sealed class DiscoveryTests
         Assert.AreEqual(LLamaSupportState.Supported, report.Image.ModelSupport);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Image.Verification);
         Assert.AreEqual(LLamaSupportState.Supported, report.Audio.ModelSupport);
-        Assert.IsFalse(report.Image.IsSupported);
+        Assert.IsTrue(report.Image.IsSupported);
         Assert.IsFalse(report.Audio.IsSupported);
         Assert.IsFalse(report.Pdf.IsSupported);
         Assert.IsFalse(report.Functions.IsSupported);
-        Assert.AreEqual(Modalities.Text, model.InputModality);
+        Assert.AreEqual(Modalities.Text | Modalities.Image, model.InputModality);
         Assert.AreEqual(Features.None, model.Features);
     }
 

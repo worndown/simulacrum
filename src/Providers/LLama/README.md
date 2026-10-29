@@ -1,9 +1,9 @@
 # Local LLaMA chat
 
-`GetResponseAsync` and `GetStreamingResponseAsync` accept a complete text conversation with text attachments, ending in a user message.
+`GetResponseAsync` and `GetStreamingResponseAsync` accept a complete conversation with text and image attachments, ending in a user message.
 Per-request instructions and leading system messages are combined, in that order.
 Each request has a fresh context and sampling pipeline; model weights are shared
-by the client. Requests on one client are serialized.
+by the client, along with any configured vision projector. Requests on one client are serialized.
 
 Use `IAIProvider.GetChatClient(modelInfo, contextSize, gpuLayerCount)` to configure
 offloading. `-1` offloads all layers, `0` keeps layers on the CPU, and a positive
@@ -46,6 +46,43 @@ before queuing generation or returning a stream. Text-only raw replay retains
 its existing precedence; attachments render from their typed content even when
 raw framing is present. Imported assistant reasoning without raw framing retains
 the existing behavior and is omitted from the text template.
+
+## Image attachments
+
+Configure a matching projector through `LLamaModelOptions.ProjectorPath`, a sidecar,
+or the unique sibling pairing described below. Client creation loads the pair and
+checks `MtmdWeights.SupportsVision`; an incompatible or missing projector fails with
+its path and pairing guidance. `EnableVision = false` keeps the client text-only.
+
+Pass image bytes through `DataContent`, for example:
+
+```csharp
+ChatMessage message = new(ChatRole.User,
+[
+    new TextContent("Describe this image."),
+    new DataContent(File.ReadAllBytes("photo.png"), "image/png") { Name = "photo.png" }
+]);
+ChatResponse response = await client.GetResponseAsync([message]);
+```
+
+SkiaSharp decodes supported raster formats, including PNG, JPEG, and WebP, into
+owned RGB data. Transparent pixels are composited onto white; animated inputs use
+the first frame. Multiple images, mixed text/image parts, and historical images
+retain their order and names in both response modes. Keep the image-bearing messages
+in the history when asking follow-up questions; each request reevaluates its images.
+Images require a client with verified vision support.
+
+`MaxImages` defaults to 32 across the complete history; `MaxImagePixels` defaults
+to 16 million per image and is checked before decoding allocation. The total 64 MiB
+original-byte limit also includes images. Invalid images and exceeded limits fail
+without truncation. PDF and audio processing remain unavailable.
+
+Image prompts use explicitly owned MTMD embeddings and native chunk helpers for
+preprocessing, non-causal attention, and M-RoPE. Required BOS is evaluated separately
+if absent; automatic EOS insertion is disabled. A scoped LLamaSharp 0.30.0 workaround
+excludes its UTF-8 string terminator from MTMD's text length, avoiding an unintended
+NUL token. It reuses LLamaSharp's selected native library and requires review when
+that dependency changes.
 
 ## Discovery and configuration
 
@@ -92,13 +129,10 @@ projector in the same directory. Ambiguous directories retain text discovery and
 require an explicit projector path to enable vision. `enableVision: false`
 prevents projector loading.
 
-Phase 1 accepts `auto`, `none`, and `generic-json` as configuration values. Native
-profiles fail clearly until their compatibility checks are implemented. Image,
-audio, PDF, and function input remain unavailable in Phase 1; configuring them
-records intent and metadata evidence without advertising those provider paths.
-Phase 2 implements text attachments and their total-byte limit.
-The remaining `LLamaInputOptions` settings record bounded preprocessing defaults
-for later phases.
+Tool profiles accept `auto`, `none`, and `generic-json` as configuration values.
+Native profiles fail clearly until their compatibility checks are implemented.
+Function, audio, and PDF paths remain unavailable; their configuration records
+intent and evidence. PDF settings retain their defaults for later implementation.
 
 `Properties["llama.capabilities"]` contains an immutable `LLamaCapabilityReport`.
 Each entry separates provider availability (`IsSupported`), model evidence
@@ -107,8 +141,9 @@ is unverified. Client creation checks the loaded decoder and renders its chat
 template, then exposes effective snapshots through
 `GetService(typeof(IModelInfo))` and `GetService(typeof(LLamaCapabilityReport))`.
 The provider replaces the catalog entry by canonical path; previously returned
-lists and descriptors remain unchanged. Text-only flags remain in effect until
-the corresponding attachment and tool pipelines are implemented.
+lists and descriptors remain unchanged. Discovery advertises inferred image support
+only when an enabled vision projector is selected; effective clients advertise it
+after native verification. Audio, PDF, and function flags remain unset.
 
 Metadata reading is bounded to 65,536 entries, 4 KiB keys, 4 MiB retained scalar
 strings, 16 MiB total retained metadata, a 256 MiB metadata extent, and 1,048,576
@@ -126,8 +161,9 @@ Cancellation throws `OperationCanceledException`; an in-progress native call is
 allowed to finish before its context is disposed. A zero output budget evaluates
 the prompt and returns an empty response with `Length`.
 
-`InputTokenCount` counts the rendered prompt, including template and required BOS
-tokens. `OutputTokenCount` counts every sampled token, including hidden tokens,
+`InputTokenCount` counts the rendered prompt, including image embeddings, template
+and required BOS tokens. Context budgeting uses actual token consumption; M-RoPE
+decoder positions can advance by a different amount. `OutputTokenCount` counts every sampled token, including hidden tokens,
 reasoning, matched stop sequences, and terminal EOG. It can exceed the token count
 of the visible response. `TotalTokenCount` is their sum. Cached input is always
 zero because contexts are not retained. Reasoning usage is left unset.

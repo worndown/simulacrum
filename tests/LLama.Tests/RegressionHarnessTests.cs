@@ -25,6 +25,7 @@ public sealed class RegressionHarnessTests
         })
             Environment.SetEnvironmentVariable(key, "offline-credentials-unavailable");
         Environment.SetEnvironmentVariable("LLAMA_MODELS_PATH", "__offline_models_unavailable__");
+        Environment.SetEnvironmentVariable("LLAMA_VISION_FIXTURE_PATH", "__offline_vision_fixture_unavailable__");
     }
 
     [AssemblyCleanup]

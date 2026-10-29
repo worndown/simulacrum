@@ -51,7 +51,8 @@ internal static class LlamaModelCapabilities
             imageEvidence.Add(new(LLamaEvidenceSource.Configuration, $"enableVision={enabled} from {configuration.VisionSource}."));
             if (!enabled) imageSupport = LLamaSupportState.Unsupported;
         }
-        imageEvidence.Add(new(LLamaEvidenceSource.Provider, "Image input is not implemented; no projector is loaded."));
+        bool imageAvailable = projector is not null && configuration.Options.EnableVision != false;
+        imageEvidence.Add(new(LLamaEvidenceSource.Provider, "Image decoding and MTMD evaluation are available; client creation must verify the configured model/projector pair."));
 
         LLamaSupportState audioSupport = LLamaSupportState.Unknown;
         List<LLamaCapabilityEvidence> audioEvidence = [];
@@ -67,7 +68,7 @@ internal static class LlamaModelCapabilities
             Capability(true, hasTemplate ? LLamaSupportState.Supported : LLamaSupportState.Unknown,
                 [new(LLamaEvidenceSource.Metadata, $"Architecture '{arch}', context length {contextLength}; " +
                     (hasTemplate ? "chat template present. Decoder and template compatibility require native verification." : "chat template absent; native compatibility is unverified."))]),
-            Capability(false, imageSupport, imageEvidence),
+            Capability(imageAvailable, imageSupport, imageEvidence),
             Capability(false, audioSupport, audioEvidence),
             Capability(false, LLamaSupportState.Unsupported,
                 [new(LLamaEvidenceSource.Provider, $"PDF preprocessing is not implemented (configured mode: {input.PdfMode}); PDFs have no native model capability.")]),
@@ -81,7 +82,7 @@ internal static class LlamaModelCapabilities
             [OptionsKey] = configuration.Options, ["llama.input_options"] = input
         };
         return new ModelInfo(Provider.LLama, id, $"{name} : {label}", contextLength, contextLength,
-            Features.None, Modalities.Text, Modalities.Text, HostedTools.None,
+            Features.None, imageAvailable ? Modalities.Text | Modalities.Image : Modalities.Text, Modalities.Text, HostedTools.None,
             new ReadOnlyDictionary<string, object>(properties));
     }
 
@@ -111,6 +112,30 @@ internal static class LlamaModelCapabilities
             Capability(true, LLamaSupportState.Unknown, []), Capability(false, LLamaSupportState.Unknown, []),
             Capability(false, LLamaSupportState.Unknown, []), Capability(false, LLamaSupportState.Unsupported, []),
             Capability(false, LLamaSupportState.Unknown, []));
+
+    internal static IModelInfo VerifyImages(IModelInfo model, ILlamaProjector? projector)
+    {
+        if (projector is not null && !projector.SupportsVision)
+            throw new NotSupportedException("The loaded projector does not support vision.");
+        LLamaCapabilityReport existing = GetReport(model);
+        LLamaCapabilityReport report = existing with
+        {
+            Image = new(projector is not null, projector is null ? LLamaSupportState.Unsupported : LLamaSupportState.Supported,
+                LLamaVerificationStatus.Verified,
+                [.. existing.Image.Evidence, new(LLamaEvidenceSource.Runtime, projector is null
+                    ? "No vision projector loaded; this client accepts text input."
+                    : "Matching model/projector pair loaded successfully; MtmdWeights.SupportsVision=true.")]),
+            Audio = projector is null ? existing.Audio : new(false,
+                projector.SupportsAudio ? LLamaSupportState.Supported : LLamaSupportState.Unsupported,
+                LLamaVerificationStatus.Verified, [.. existing.Audio.Evidence,
+                    new(LLamaEvidenceSource.Runtime, $"MtmdWeights.SupportsAudio={projector.SupportsAudio}; audio preprocessing is unavailable.")])
+        };
+        Dictionary<string, object> properties = model.Properties?.ToDictionary() ?? [];
+        properties[ReportKey] = report;
+        return new ModelInfo(Provider.LLama, model.Id, model.Name, model.ContextLength, model.MaxTokens,
+            model.Features, projector is null ? Modalities.Text : Modalities.Text | Modalities.Image,
+            model.OutputModality, model.HostedTools, new ReadOnlyDictionary<string, object>(properties), model.Reasoning);
+    }
 
     private static LLamaCapability Capability(bool available, LLamaSupportState support, IEnumerable<LLamaCapabilityEvidence> evidence) =>
         new(available, support, LLamaVerificationStatus.Unverified, evidence);

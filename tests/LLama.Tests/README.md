@@ -37,6 +37,35 @@ byte limits, single enumeration, immutable queued requests, and raw replay.
 Deterministic rendering/tokenization hooks compare usage, decode positions,
 output limits, EOG, and split stop sequences against equivalent expanded text.
 
+Phase 3 adds `ImageInputTests` and `ImageLifetimeTests`. The production image
+preparer runs against scripted MTMD embeddings/chunks, checking mixed and historical
+images, RGB normalization, limits, BOS, token/position divergence, cancellation,
+partial failures, queued snapshots, serialized projector access, and disposal order.
+SkiaSharp decoding is exercised with PNG, JPEG, WebP, transparent and corrupt images.
+
+The required native image gate uses the pinned model/projector pair and SHA-256
+hashes in [Fixtures/qwen3.5-4b.json](Fixtures/qwen3.5-4b.json). If you already have
+`Qwen3.5-4B-Q4_K_M.gguf` and its matching `mmproj-F16.gguf` together in a directory
+under `LLAMA_MODELS_PATH`, run the gate directly:
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=NativeIntegration&FullyQualifiedName~NativeImageTests"
+```
+
+The tests search `LLAMA_MODELS_PATH` recursively for that model and use the projector
+beside it, explicitly selecting the pair even if the directory contains other models.
+`LLAMA_VISION_FIXTURE_PATH` optionally overrides the search root for fixtures stored
+elsewhere or to disambiguate duplicate model files. No download is performed by the
+tests. `Fixtures/Download-VisionFixture.ps1` remains an optional helper for machines
+that do not already have the pinned files.
+
+Missing or changed files fail the gate. `NativeImageTests` describes the checked-in
+red-square and blue-circle images, accepts both together, and continues image-bearing
+history in both response modes. It also checks text generation on the vision client,
+incompatible projector rejection, and exact MTMD/vocabulary tokenization equivalence
+without implicit BOS, EOS, or NUL tokens. The incompatible-pair check uses the existing
+local `Llama-3.2-3B-Instruct-bf16` model from `LLAMA_MODELS_PATH`.
+
 Phase 1 adds generated metadata-only GGUF fixtures in `GgufTestFiles.cs`. They
 contain no vocabulary or tensor data, so discovery cannot depend on native loads.
 `GgufMetadataReaderTests` checks malformed/truncated inputs, bounds, and array

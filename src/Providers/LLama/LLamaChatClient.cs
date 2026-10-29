@@ -2,6 +2,7 @@
 using System.Threading.Channels;
 using LLama;
 using LLama.Common;
+using LLama.Native;
 using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.Providers
@@ -23,10 +24,10 @@ namespace Simulacrum.AI.Providers
         private LLamaChatClient(LoadedModel loaded, int contextSize) : base(loaded.ModelInfo)
         {
             this.contextSize = contextSize;
-            this.modelResource = loaded.Weights;
+            this.modelResource = new LlamaModelResources(loaded.Weights, loaded.Projector);
             this.createBackend = options => new LlamaNativeGenerationBackend(
                 loaded.Weights, loaded.Parameters, LlamaConverter.CreateSamplingPipeline(loaded.Weights.Metadata, options),
-                LlamaConverter.GetArchitecture(this.ModelInfo).Equals("gpt-oss", StringComparison.OrdinalIgnoreCase));
+                LlamaConverter.GetArchitecture(this.ModelInfo).Equals("gpt-oss", StringComparison.OrdinalIgnoreCase), loaded.Projector?.Weights);
         }
 
         private static LoadedModel LoadModel(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
@@ -48,6 +49,7 @@ namespace Simulacrum.AI.Providers
                 SwaFull = false
             };
             LLamaWeights weights = LLamaWeights.LoadFromFile(modelParams);
+            ILlamaProjector? projector = null;
             try
             {
                 if (weights.NativeHandle.HasEncoder || !weights.NativeHandle.HasDecoder || weights.NativeHandle.IsDiffusion)
@@ -58,17 +60,25 @@ namespace Simulacrum.AI.Providers
                 IModelInfo effective = LlamaModelCapabilities.VerifyText(modelInfo, new(
                     weights.Metadata, weights.NativeHandle.ContextSize, weights.NativeHandle.HasEncoder,
                     weights.NativeHandle.HasDecoder, weights.NativeHandle.IsDiffusion, TemplateVerified: true));
+                projector = LlamaProjector.Load(modelInfo, path =>
+                {
+                    MtmdContextParams parameters = MtmdContextParams.Default();
+                    parameters.UseGpu = gpuLayerCount != 0;
+                    parameters.Warmup = false;
+                    return new LlamaProjector(MtmdWeights.LoadFromFile(path, weights, parameters));
+                });
+                effective = LlamaModelCapabilities.VerifyImages(effective, projector);
                 ValidateContextSize(effective, contextSize);
-                return new(effective, weights, modelParams);
+                return new(effective, weights, modelParams, (LlamaProjector?)projector);
             }
             catch
             {
-                weights.Dispose();
+                new LlamaModelResources(weights, projector).Dispose();
                 throw;
             }
         }
 
-        private sealed record LoadedModel(IModelInfo ModelInfo, LLamaWeights Weights, ModelParams Parameters);
+        private sealed record LoadedModel(IModelInfo ModelInfo, LLamaWeights Weights, ModelParams Parameters, LlamaProjector? Projector);
 
         internal LLamaChatClient(IModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILlamaGenerationBackend> createBackend, IDisposable? modelResource = null)
             : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)))

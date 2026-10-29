@@ -1,0 +1,19 @@
+{
+  "repository": "unsloth/Qwen3.5-4B-GGUF",
+  "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+  "files": [
+    {
+      "name": "Qwen3.5-4B-Q4_K_M.gguf",
+      "bytes": 2740937888,
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+    },
+    {
+      "name": "mmproj-F16.gguf",
+      "bytes": 672423616,
+      "sha256": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864"
+    }
+  ],
+  "llamaSharp": "0.30.0",
+  "llamaCppRevision": "c0c7e147e7efa6c5858754b47259ba4880f8a906",
+  "images": "red-square.png and blue-circle.png: generated 336 x 336 RGB fixtures, white background with one solid colored shape"
+}

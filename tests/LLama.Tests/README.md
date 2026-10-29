@@ -76,6 +76,31 @@ It reuses the existing local `Llama-3.2-3B-Instruct-bf16` vocabulary with no wei
 or generation. This checks the grammar binding, independently of the scripted gate;
 it does not establish model tool-training quality or a native tool round trip.
 
+Phase 6 adds `NativeFunctionTests` for conservative template detection, exact prompt
+rendering, dialect/type conversion, imported calls and typed attachments, result
+correlation, reasoning/handoff framing, required prefixes, and single-call limits.
+`Fixtures/tool-profiles` contains six pinned Jinja templates and 18 independent prompt
+snapshots. `Create-ToolFixtures.py` regenerates them with Jinja2 3.1.6; no native model
+or network is needed. `NativeToolGrammarTests` also validates native required grammars
+against accepted/rejected real vocabulary sequences.
+
+`NativeToolRoundTripTests` gates all four profiles using the SHA-256-pinned models in
+`Fixtures/tool-profiles/models.json`. It checks `Auto` → validated call → explicit
+invocation → structured result → usable answer, then both required modes, in both
+response modes. Llama 3 also answers a follow-up about the result's verification code.
+Each client uses an 8,192-token context and full GPU offloading; vision is disabled
+for these tool-only gates. Missing or mismatched fixtures fail the gate.
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=NativeIntegration&FullyQualifiedName~NativeToolRoundTripTests"
+```
+
+The new Qwen JSON fixture is Qwen3-1.7B-Q8_0 (1,834,426,016 bytes). Download it with
+`Fixtures/tool-profiles/Download-QwenJsonFixture.ps1 -Destination <catalog-subdirectory>`.
+The other three models reuse existing catalog fixtures. All must be discoverable
+under `LLAMA_MODELS_PATH`; template provenance and model hashes are recorded beside
+the fixtures. Model quality remains separate from protocol compatibility.
+
 Run the PDF native gate with the same pinned Qwen fixture and the existing text-only
 `Llama-3.2-3B-Instruct-bf16` model:
 

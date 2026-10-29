@@ -48,6 +48,38 @@ public sealed class NativeToolGrammarTests
         }
     }
 
+    [TestMethod]
+    [DataRow("qwen-json")]
+    [DataRow("qwen-xml")]
+    [DataRow("llama3-json")]
+    [DataRow("gpt-oss-harmony")]
+    public void NativeRequiredGrammarsEnforceFramingNamesAndArgumentShapes(string profile)
+    {
+        using LLamaWeights weights = Util.LoadVocabulary("Llama-3.2-3B-Instruct-bf16");
+        LlamaRequest request = LlamaRequest.Create(NativeFunctionTests.Model(profile), [new(ChatRole.User, "q")],
+            new() { Tools = [GenericFunctionTests.Function()], ToolMode = ChatToolMode.RequireSpecific("weather"), AllowMultipleToolCalls = false });
+        string grammar = request.Tools!.Grammar;
+        string raw = NativeFunctionTests.Call(profile);
+        if (profile.StartsWith("qwen", StringComparison.Ordinal)) raw = raw["<tool_call>".Length..];
+        else if (profile == "gpt-oss-harmony") raw = raw["<|start|>assistant to=functions.".Length..^"<|call|>".Length];
+        Assert.IsTrue(Accepts(weights, grammar, raw));
+        Assert.IsFalse(Accepts(weights, grammar, raw.Replace("weather", "ghost", StringComparison.Ordinal)));
+        Assert.IsFalse(Accepts(weights, grammar, raw + "extra"));
+        Assert.IsFalse(Accepts(weights, grammar, raw[..^2]));
+        if (profile == "gpt-oss-harmony") Assert.IsFalse(Accepts(weights, grammar, " " + raw), "Leading whitespace would split the recipient name from functions.");
+        if (profile != "qwen-xml") Assert.IsFalse(Accepts(weights, grammar, raw.Replace("\"Seattle\"", "42", StringComparison.Ordinal)));
+        else
+        {
+            const string schema = """{"type":"object","properties":{"count":{"type":"integer"},"enabled":{"type":"boolean"}},"required":["count","enabled"],"additionalProperties":false}""";
+            grammar = LlamaRequest.Create(NativeFunctionTests.Model(profile), [new(ChatRole.User, "q")], new()
+                { Tools = [GenericFunctionTests.Function(schema)], ToolMode = ChatToolMode.RequireAny }).Tools!.Grammar;
+            const string xml = "<function=weather><parameter=count>42</parameter><parameter=enabled>true</parameter></function></tool_call>";
+            Assert.IsTrue(Accepts(weights, grammar, xml));
+            Assert.IsFalse(Accepts(weights, grammar, xml.Replace(">42<", ">1.2<", StringComparison.Ordinal)));
+            Assert.IsFalse(Accepts(weights, grammar, xml.Replace(">true<", ">yes<", StringComparison.Ordinal)));
+        }
+    }
+
     private static bool Accepts(LLamaWeights weights, string grammar, string text)
     {
         using SafeLLamaSamplerChainHandle sampler = SafeLLamaSamplerChainHandle.Create(LLamaSamplerChainParams.Default());

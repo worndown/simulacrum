@@ -167,10 +167,11 @@ projector in the same directory. Ambiguous directories retain text discovery and
 require an explicit projector path to enable vision. `enableVision: false`
 prevents projector loading.
 
-Tool profiles accept `auto`, `none`, and `generic-json` as configuration values.
-Native profiles fail clearly until their compatibility checks are implemented.
-`generic-json` explicitly enables the provider's grammar-constrained function protocol.
-`auto` and `none` leave function calling unavailable. Audio input remains unavailable.
+Tool profiles accept `auto`, `none`, `generic-json`, `qwen-json`, `qwen-xml`,
+`llama3-json`, and `gpt-oss-harmony`. `auto` selects a reviewed native template;
+unrecognized templates remain unavailable for functions. Explicit native selections
+must match a reviewed template and architecture. `none` disables functions;
+`generic-json` explicitly enables the provider's generic protocol. Audio input remains unavailable.
 
 `Properties["llama.capabilities"]` contains an immutable `LLamaCapabilityReport`.
 Each entry separates provider availability (`IsSupported`), model evidence
@@ -185,7 +186,10 @@ after native verification. PDF flags describe provider preprocessing; the report
 identifies text extraction or text plus rendered pages and distinguishes discovery
 inference from the loaded client's effective path. `generic-json` sets `Features.Functions`
 and reports provider availability, while model tool-training quality remains unknown
-and unverified. Audio flags remain unset.
+and unverified. Native profiles also set `Features.Functions`; discovery infers protocol
+support from the reviewed template, and client creation verifies that the loaded
+architecture/template still matches. This verification establishes protocol compatibility;
+it does not measure model tool-training quality. Audio flags remain unset.
 
 Metadata reading is bounded to 65,536 entries, 4 KiB keys, 4 MiB retained scalar
 strings, 16 MiB total retained metadata, a 256 MiB metadata extent, and 1,048,576
@@ -193,6 +197,43 @@ elements per skipped string array. Numeric arrays are skipped by seeking after
 checked length validation. Unsupported or malformed GGUF files are skipped;
 invalid sidecars and overrides produce configuration errors. Sidecars are limited
 to 64 KiB.
+
+## Native function calling
+
+The default `auto` selection recognizes the pinned Qwen3 JSON, Qwen3.5/Qwen3.8 XML,
+Llama 3.1/3.2 custom-function JSON, and GPT-OSS Harmony templates. Template checks use
+SHA-256 fingerprints with normalized line endings, corroborated by architecture.
+Renaming a model does not change selection. An altered or unfamiliar template stays
+unadvertised; explicitly select `generic-json` to use the generic fallback.
+`Properties["llama.tool_profile"]` identifies the resolved profile when available.
+
+| Profile | Call format | Multiple calls per turn |
+|---|---|---|
+| `qwen-json` | JSON `name`/`arguments` inside `<tool_call>` | Yes, unless disabled in options |
+| `qwen-xml` | `<function=...>` and `<parameter=...>` inside `<tool_call>` | Yes, unless disabled in options |
+| `llama3-json` | JSON `name`/`parameters`; `ipython` results | One |
+| `gpt-oss-harmony` | `functions.name` recipient, channel, JSON arguments and handoff | One in the pinned template |
+
+Use the same `ChatOptions.Tools`, `FunctionCallContent`, `FunctionResultContent`, and
+`Conversation` APIs shown below. Null mode means `Auto`. Native `Auto` leaves answer
+and reasoning generation unconstrained, then validates complete tool payloads. `None`
+omits declarations and rejects generated calls. Required modes add native framing and
+GBNF constraints for declared names and supported argument shapes. Explicit
+`AllowMultipleToolCalls = true` fails for the single-call templates; unspecified mode
+uses each profile's limit. Replay correlates results by typed call ID and preserves
+typed calls, reasoning, and attachments even when raw framing is absent or stale.
+
+Qwen XML conversion follows parameter schemas: numeric-looking strings remain strings;
+integers, numbers, booleans, nullable values, objects and arrays retain their JSON types.
+Local references and union/enum alternatives guide conversion. The Qwen3.5 template's
+`True`/`False`/`None` scalar spelling and Qwen3.8's JSON spelling are both accepted.
+Every completed argument object passes the original JSON-schema validator.
+
+Both response modes currently buffer native tool responses until validation completes,
+then publish public answer/reasoning content and calls. Protocol markers remain in replay
+framing, and calls get stable response-scoped IDs. Incremental native answer/reasoning
+publication and exhaustive split/lifecycle verification belong to the next phase.
+Conversations without declarations or tool history keep the existing text renderer.
 
 ## Generic function calling
 

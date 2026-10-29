@@ -60,7 +60,7 @@ internal sealed class LlamaJsonGrammar
         }
     }
 
-    private static JsonElement ResolveReference(JsonElement schema, string reference)
+    internal static JsonElement ResolveReference(JsonElement schema, string reference)
     {
         string fragment = Uri.UnescapeDataString(reference[1..]);
         if (fragment.Length == 0) return schema;
@@ -110,7 +110,21 @@ internal sealed class LlamaJsonGrammar
             string arguments = this.Build(function.Schema, 0);
             if (arguments == "value") arguments = "object"; // Function arguments are always named fields.
             if (protocol.RequiredName is null || protocol.RequiredName == function.Name)
-                calls.Add(this.Add($"\"{{\" space {JsonLiteral("name")} \":\" space {JsonLiteral(function.Name)} \",\" space {JsonLiteral("arguments")} \":\" space {arguments} \"}}\" space"));
+                calls.Add(this.Add(protocol.Profile.Id switch
+                {
+                    "gpt-oss-harmony" => Literal(function.Name + "<|channel|>commentary json<|message|>") + " " + arguments,
+                    "qwen-xml" => this.BuildXmlFunction(function),
+                    _ => $"\"{{\" space {JsonLiteral("name")} \":\" space {JsonLiteral(function.Name)} \",\" space {JsonLiteral(protocol.Profile.Id == "llama3-json" ? "parameters" : "arguments")} \":\" space {arguments} \"}}\" space"
+                }));
+        }
+        if (protocol.Profile.IsNative)
+        {
+            this.rules["call"] = calls.Count == 0 ? "[a] [^\\x00-\\U0010FFFF]" : string.Join(" | ", calls);
+            this.rules["root"] = protocol.Profile.Id is "qwen-json" or "qwen-xml"
+                ? "space call " + Literal("</tool_call>") + " space " + (protocol.AllowMultiple
+                    ? "(" + Literal("<tool_call>") + " space call " + Literal("</tool_call>") + " space)*" : "")
+                : protocol.Profile.Id == "gpt-oss-harmony" ? "call" : "space call";
+            return string.Join("\n", this.rules.Select(rule => $"{rule.Key} ::= {rule.Value}"));
         }
         this.rules["answer"] = $"\"{{\" space {JsonLiteral("kind")} \":\" space {JsonLiteral("answer")} \",\" space {JsonLiteral("text")} \":\" space string \"}}\" space";
         List<string> alternatives = [];
@@ -124,6 +138,38 @@ internal sealed class LlamaJsonGrammar
         }
         this.rules["root"] = "space (" + string.Join(" | ", alternatives) + ")";
         return string.Join("\n", this.rules.Select(rule => $"{rule.Key} ::= {rule.Value}"));
+    }
+
+    private string BuildXmlFunction(LlamaFunction function)
+    {
+        // Qwen's parameter blocks are a tag protocol, not an XML document. Strings are raw;
+        // objects/arrays use JSON. Exclude the closing delimiter from raw values.
+        this.rules["xml-char"] = "[^<] | \"<\" [^/] | \"</\" [^p] | \"</p\" [^a] | \"</pa\" [^r] | \"</par\" [^a] | \"</para\" [^m] | \"</param\" [^e] | \"</parame\" [^t] | \"</paramet\" [^e] | \"</paramete\" [^r] | \"</parameter\" [^>]";
+        JsonElement schema = LlamaXmlArguments.Dereference(function.Schema, function.Schema);
+        if (schema.ValueKind == JsonValueKind.False) return this.Add("[a] [^\\x00-\\U0010FFFF]");
+        if (schema.ValueKind != JsonValueKind.Object || !schema.TryGetProperty("properties", out JsonElement properties))
+        {
+            this.ValidationOnlyConstraints.Add("XML undeclared parameter shapes");
+            return Literal("<function=" + function.Name + ">") + " space (" + Literal("<parameter=") +
+                " [a-zA-Z_] [a-zA-Z0-9_.-]* " + Literal(">") + " space xml-char* " + Literal("</parameter>") +
+                " space)* " + Literal("</function>") + " space";
+        }
+        HashSet<string> required = schema.TryGetProperty("required", out JsonElement requiredProperties)
+            ? requiredProperties.EnumerateArray().Select(p => p.GetString()!).ToHashSet(StringComparer.Ordinal) : [];
+        List<string> parameters = [];
+        foreach (JsonProperty property in properties.EnumerateObject())
+        {
+            if (!LlamaNativeToolRenderer.IsIdentifier(property.Name))
+                throw new NotSupportedException($"Qwen XML parameter names must be protocol-safe identifiers: '{property.Name}'.");
+            HashSet<string> types = LlamaXmlArguments.Types(function.Schema, property.Value);
+            List<string> values = [];
+            if (types.Contains("string") || types.Count == 0) values.Add("xml-char*");
+            if (types.Any(t => t != "string")) values.Add(this.Build(property.Value, 0));
+            string parameter = Literal("<parameter=" + property.Name + ">") + " space (" + string.Join(" | ", values) + ") " + Literal("</parameter>") + " space";
+            parameters.Add(required.Contains(property.Name) ? "(" + parameter + ")" : "(" + parameter + ")?");
+        }
+        this.ValidationOnlyConstraints.Add("XML string constraints");
+        return Literal("<function=" + function.Name + ">") + " space " + string.Join(" ", parameters) + " " + Literal("</function>") + " space";
     }
 
     private string Build(JsonElement schema, int depth)

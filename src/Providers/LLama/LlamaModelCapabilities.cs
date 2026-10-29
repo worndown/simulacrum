@@ -64,6 +64,7 @@ internal static class LlamaModelCapabilities
         audioEvidence.Add(new(LLamaEvidenceSource.Provider, "Audio input is not implemented."));
 
         bool hasTemplate = metadata.GetValueOrDefault("tokenizer.chat_template") is { Length: > 0 };
+        LlamaToolProfile? toolProfile = LlamaToolProfile.Select(configuration.Options.ToolProfile!, metadata);
         LLamaCapabilityReport report = new(
             Capability(true, hasTemplate ? LLamaSupportState.Supported : LLamaSupportState.Unknown,
                 [new(LLamaEvidenceSource.Metadata, $"Architecture '{arch}', context length {contextLength}; " +
@@ -71,9 +72,12 @@ internal static class LlamaModelCapabilities
             Capability(imageAvailable, imageSupport, imageEvidence),
             Capability(false, audioSupport, audioEvidence),
             PdfCapability(input, imageAvailable, LLamaVerificationStatus.Unverified),
-            Capability(configuration.Options.ToolProfile == "generic-json", configuration.Options.ToolProfile == "none" ? LLamaSupportState.Unsupported : LLamaSupportState.Unknown,
+            Capability(toolProfile is not null, configuration.Options.ToolProfile == "none" ? LLamaSupportState.Unsupported :
+                toolProfile is { IsNative: true } ? LLamaSupportState.Supported : LLamaSupportState.Unknown,
                 [new(LLamaEvidenceSource.Configuration, $"Tool profile '{configuration.Options.ToolProfile}' selected by {configuration.ToolSource}."),
-                 new(LLamaEvidenceSource.Provider, configuration.Options.ToolProfile == "generic-json"
+                 new(LLamaEvidenceSource.Metadata, toolProfile is { IsNative: true } ? $"Reviewed {toolProfile.Id} chat-template SHA-256 '{toolProfile.TemplateHash}' with architecture '{arch}'; inferred protocol compatibility."
+                    : "No reviewed native tool-template match."),
+                 new(LLamaEvidenceSource.Provider, toolProfile is { IsNative: true } ? $"Native {toolProfile.Id} rendering, required-mode grammar and complete schema validation are available; model tool-training quality is unverified." : configuration.Options.ToolProfile == "generic-json"
                     ? "Opt-in generic-json protocol with grammar constraints and complete schema validation is available; model tool-training quality is unverified."
                     : "No implemented tool profile selected; template keywords do not verify tool-training quality.")])
         );
@@ -82,6 +86,8 @@ internal static class LlamaModelCapabilities
             ["arch"] = arch, ["path"] = model.Path, [ReportKey] = report,
             [OptionsKey] = configuration.Options, ["llama.input_options"] = input
         };
+        properties[LlamaToolProfile.TemplateKey] = metadata.GetValueOrDefault("tokenizer.chat_template") ?? string.Empty;
+        if (toolProfile is not null) properties[LlamaToolProfile.ProfileKey] = toolProfile.Id;
         return new ModelInfo(Provider.LLama, id, $"{name} : {label}", contextLength, contextLength,
             report.Functions.IsSupported ? Features.Functions : Features.None, Modalities.Text | (imageAvailable ? Modalities.Image : (Modalities)0) |
                 (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0), Modalities.Text, HostedTools.None,
@@ -102,10 +108,23 @@ internal static class LlamaModelCapabilities
                  new(LLamaEvidenceSource.Runtime, "Loaded model has a decoder, no encoder or diffusion; its chat template rendered successfully.")])
         };
         Dictionary<string, object> properties = discovery.Properties?.ToDictionary() ?? [];
+        properties[LlamaToolProfile.TemplateKey] = checks.Metadata.GetValueOrDefault("tokenizer.chat_template") ?? string.Empty;
+        string selection = (properties.GetValueOrDefault(OptionsKey) as LLamaModelOptions)?.ToolProfile ?? "auto";
+        LlamaToolProfile? toolProfile = LlamaToolProfile.Select(selection, checks.Metadata);
+        LLamaCapability functions = report.Functions;
+        report = report with { Functions = new(toolProfile is not null,
+            toolProfile is { IsNative: true } ? LLamaSupportState.Supported : selection == "none" ? LLamaSupportState.Unsupported : LLamaSupportState.Unknown,
+            toolProfile is { IsNative: true } ? LLamaVerificationStatus.Verified : LLamaVerificationStatus.Unverified,
+            [.. functions.Evidence, new(LLamaEvidenceSource.Runtime, toolProfile is { IsNative: true }
+                ? $"Loaded architecture/chat template matches reviewed {toolProfile.Id} protocol ({toolProfile.TemplateHash}); model tool-training quality remains unverified."
+                : "Loaded model has no selected native tool protocol; generic opt-in, if selected, does not verify tool-training quality.")]) };
         properties[ReportKey] = report;
+        properties.Remove(LlamaToolProfile.ProfileKey);
+        if (toolProfile is not null) properties[LlamaToolProfile.ProfileKey] = toolProfile.Id;
         if (checks.Metadata.TryGetValue("general.architecture", out string? arch)) properties["arch"] = arch;
         return new ModelInfo(Provider.LLama, discovery.Id, discovery.Name, checks.ContextLength, checks.ContextLength,
-            discovery.Features, Modalities.Text | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0), Modalities.Text, HostedTools.None,
+            report.Functions.IsSupported ? discovery.Features | Features.Functions : discovery.Features & ~Features.Functions,
+            Modalities.Text | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0), Modalities.Text, HostedTools.None,
             new ReadOnlyDictionary<string, object>(properties), discovery.Reasoning);
     }
 

@@ -1,0 +1,36 @@
+<|im_start|>system
+Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.
+
+Use the weather tool.<|im_end|>
+<|im_start|>user
+What is the weather in Seattle?<|im_end|>
+<|im_start|>assistant
+<think>
+Need current data.
+</think>
+
+<tool_call>
+<function=weather>
+<parameter=city>
+Seattle
+</parameter>
+<parameter=count>
+2
+</parameter>
+<parameter=enabled>
+true
+</parameter>
+<parameter=tags>
+["red", "blue"]
+</parameter>
+<parameter=config>
+{"units": "C"}
+</parameter>
+</function>
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"condition": "rain", "temperature": 17}
+</tool_response><|im_end|>
+<|im_start|>assistant
+<think>

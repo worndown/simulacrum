@@ -21,6 +21,10 @@ internal static class LlamaConverter
     };
     internal static string FormatAttachmentName(string name) => JsonSerializer.Serialize(name, AttachmentNameOptions);
 
+    internal static LlamaPrompt FormatPrompt(ILlamaGenerationBackend backend, LlamaRequest request, Func<LlamaImageRequestPart, string>? renderImage = null)
+        => request.Tools is { Profile.IsNative: true } ? LlamaNativeToolRenderer.Render(request, renderImage)
+            : backend.FormatPrompt(ToChatHistory(request, renderImage));
+
     /// <summary>
     /// Reads the model architecture from its properties.
     /// </summary>
@@ -59,48 +63,7 @@ internal static class LlamaConverter
             string text;
             if (message.RawResponse is { } raw && message.Parts.All(part => part is LlamaTextPart or LlamaReasoningPart))
                 text = raw;
-            else
-            {
-                StringBuilder rendered = new();
-                for (int partIndex = 0; partIndex < message.Parts.Count; partIndex++)
-                {
-                    LlamaRequestPart part = message.Parts[partIndex];
-                    switch (part)
-                    {
-                        case LlamaTextPart plain:
-                            rendered.Append(plain.Text);
-                            break;
-                        case LlamaTextAttachmentPart attachment:
-                            // Quoted names keep newlines/control characters inside the label.
-                            string name = FormatAttachmentName(attachment.Name ?? "unnamed attachment");
-                            rendered.Append("\n\n[Attachment: ").Append(name).Append(" (").Append(attachment.MediaType)
-                                .Append(")]\n").Append(attachment.Text).Append("\n[End attachment: ").Append(name).Append("]\n\n");
-                            break;
-                        case LlamaReasoningPart:
-                            break; // Retain the existing imported-reasoning behavior.
-                        case LlamaFunctionCallPart call:
-                            List<LlamaFunctionCallPart> calls = [call];
-                            while (partIndex + 1 < message.Parts.Count && message.Parts[partIndex + 1] is LlamaFunctionCallPart next)
-                            { calls.Add(next); partIndex++; }
-                            rendered.Append(JsonSerializer.Serialize(new { kind = "tool_calls", calls = calls.Select(c =>
-                                new { call_id = c.CallId, name = c.Name, arguments = c.Arguments }) }));
-                            break;
-                        case LlamaFunctionResultPart result:
-                            rendered.Append("\n[Function result: ").Append(JsonSerializer.Serialize(new {
-                                call_id = result.CallId, name = result.Name, is_error = result.IsError })).Append("]\n");
-                            if (result.Result is { } value) rendered.Append(value.GetRawText()).Append('\n');
-                            break;
-                        case LlamaImageRequestPart image when renderImage is not null:
-                            string imageName = FormatAttachmentName(image.Name ?? "unnamed image");
-                            rendered.Append("\n\n[Image: ").Append(imageName).Append("]\n")
-                                .Append(renderImage(image)).Append("\n[End image: ").Append(imageName).Append("]\n\n");
-                            break;
-                        default:
-                            throw new NotSupportedException($"Cannot render {part.GetType().Name} as a text prompt.");
-                    }
-                }
-                text = rendered.ToString();
-            }
+            else text = RenderParts(message.Parts, renderImage);
 
             if (role == AuthorRole.System)
                 systemMessages.Add(text);
@@ -111,6 +74,49 @@ internal static class LlamaConverter
         if (systemMessages.Count > 0)
             history.Messages.Insert(0, new ChatHistory.Message(AuthorRole.System, string.Join("\n\n", systemMessages)));
         return history;
+    }
+
+    internal static string RenderParts(IReadOnlyList<LlamaRequestPart> parts, Func<LlamaImageRequestPart, string>? renderImage = null)
+    {
+        StringBuilder rendered = new();
+        for (int partIndex = 0; partIndex < parts.Count; partIndex++)
+        {
+            LlamaRequestPart part = parts[partIndex];
+            switch (part)
+            {
+                case LlamaTextPart plain:
+                    rendered.Append(plain.Text);
+                    break;
+                case LlamaTextAttachmentPart attachment:
+                    // Quoted names keep newlines/control characters inside the label.
+                    string name = FormatAttachmentName(attachment.Name ?? "unnamed attachment");
+                    rendered.Append("\n\n[Attachment: ").Append(name).Append(" (").Append(attachment.MediaType)
+                        .Append(")]\n").Append(attachment.Text).Append("\n[End attachment: ").Append(name).Append("]\n\n");
+                    break;
+                case LlamaReasoningPart:
+                    break; // Retain the existing imported-reasoning behavior.
+                case LlamaFunctionCallPart call:
+                    List<LlamaFunctionCallPart> calls = [call];
+                    while (partIndex + 1 < parts.Count && parts[partIndex + 1] is LlamaFunctionCallPart next)
+                    { calls.Add(next); partIndex++; }
+                    rendered.Append(JsonSerializer.Serialize(new { kind = "tool_calls", calls = calls.Select(c =>
+                        new { call_id = c.CallId, name = c.Name, arguments = c.Arguments }) }));
+                    break;
+                case LlamaFunctionResultPart result:
+                    rendered.Append("\n[Function result: ").Append(JsonSerializer.Serialize(new {
+                        call_id = result.CallId, name = result.Name, is_error = result.IsError })).Append("]\n");
+                    if (result.Result is { } value) rendered.Append(value.GetRawText()).Append('\n');
+                    break;
+                case LlamaImageRequestPart image when renderImage is not null:
+                    string imageName = FormatAttachmentName(image.Name ?? "unnamed image");
+                    rendered.Append("\n\n[Image: ").Append(imageName).Append("]\n")
+                        .Append(renderImage(image)).Append("\n[End image: ").Append(imageName).Append("]\n\n");
+                    break;
+                default:
+                    throw new NotSupportedException($"Cannot render {part.GetType().Name} as a text prompt.");
+            }
+        }
+        return rendered.ToString();
     }
 
     /// <summary>

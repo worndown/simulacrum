@@ -197,7 +197,8 @@ For the persisted plan, maintain a phase ledger containing status, implementatio
 | 3 — Native image input | **Gate passed** (2026-10-29) | `230cd6b` (`Implement LLama Phase 3 native image input`), based on `e897db82bebcf6b95afc917186d72420da9b0264`. | None. |
 | 4 — PDF preparation | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 4 PDF preparation`), based on `230cd6baf69d33ebe7646405c317442d3890c348`. | None. |
 | 5 — Generic function-calling protocol | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 5 generic function calling`), based on `51eb5935eadc0adf0761efe386c5eda3470fd9a9`. | None. |
-| 6–8 | Not started | — | Implementation and the respective exit gates remain pending. |
+| 6 — Native tool profiles | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 6 native tool profiles`), based on `b5511fa` (`Implement LLama Phase 5 generic function calling`). | None. |
+| 7–8 | Not started | — | Implementation and the respective exit gates remain pending. |
 
 Phase 0 implementation:
 
@@ -697,6 +698,103 @@ Port required rendering branches from pinned template references. Keep the exist
 **Unit coverage:** template detection, exact rendering fixtures, imported calls without raw framing, JSON/XML dialect distinction, argument types, result correlation, reasoning plus calls, handoff markers, and single-call limitations.
 
 **Gate for each profile:** a matching model completes a native tool round trip with valid arguments and usable results. Unsupported templates remain unadvertised and can use explicit generic configuration.
+
+Phase 6 implementation (2026-10-29):
+
+- Added provider-owned Qwen JSON, Qwen XML, Llama 3.x custom-function JSON and
+  GPT-OSS Harmony profiles. `auto` selects only reviewed template fingerprints with
+  normalized line endings and corroborating architecture. Explicit native selections
+  require the same compatibility match. Renaming models does not affect selection;
+  changed/unfamiliar templates remain unadvertised and can opt in to `generic-json`.
+  Discovery records the selected profile, template evidence and inferred function
+  support. Loaded-client verification rechecks the actual architecture/template and
+  refreshes the effective catalog snapshot without claiming verified tool-training quality.
+- Ported the pinned templates' declaration, assistant-call, reasoning, result and
+  generation-prefix branches. Conversations without declarations or tool history
+  continue through the existing text renderer. Native text/image/PDF prompts share
+  ordered attachment rendering and the existing preparation/ownership paths.
+  Typed calls, reasoning and attachments survive imported histories and stale raw
+  framing. Qwen results use grouped user `<tool_response>` blocks, Llama uses
+  `ipython`, and Harmony uses correlated `functions.name` recipients.
+- Native `Auto` retains normal generation and validates complete payloads. `None`
+  omits declarations and forbids calls. Required modes use native forced prefixes and
+  GBNF for declared/required names and supported argument shapes. Required Harmony
+  grammar excludes whitespace inside its incomplete recipient header. Qwen profiles
+  support multiple calls; the pinned Llama and Harmony templates support one call
+  per turn and reject explicit or historical multiple-call requests.
+- Shared complete schema validation and stable response-scoped IDs across all profiles.
+  Qwen JSON reads the JSON value before its closing tag, including tag-looking quoted
+  strings. Qwen XML follows property schemas, local references and union/enum branches
+  when converting raw strings, numeric/boolean/null scalars, objects and arrays.
+  Qwen3.5's `True`/`False`/`None` and Qwen3.8's JSON spellings are supported.
+  Duplicate fields/parameters, malformed/truncated payloads, unknown names, invalid
+  arguments, mode violations and missing Harmony handoffs fail before publishing calls.
+  Raw rejected output is available in exception `Data["llama.raw_response"]` for diagnosis.
+- Both response modes use the same parser and currently buffer native tool responses
+  until validation, preserving reasoning, calls, usage and replay framing. Native
+  generation decodes required protocol tokens and retains terminal handoff/EOG pieces
+  for validation without counting or evaluating them twice. Incremental native text
+  publication and exhaustive split/lifecycle verification remain Phase 7 work.
+- Updated legacy native regressions for the newly available function capabilities:
+  known reviewed templates advertise functions, and required mode without declarations
+  fails request validation. Unsupported templates retain their rejection behavior.
+
+Phase 6 fixtures and profile gates:
+
+- [Tool protocol references](../../tests/LLama.Tests/Fixtures/tool-profiles/README.md)
+  pin six exact templates: Qwen3 JSON, Qwen3.5/Qwen3.8 XML, Llama 3.1/3.2 JSON and
+  GPT-OSS Harmony. Jinja2 **3.1.6** independently generates 18 checked-in initial,
+  call/result replay and history-only prompts from `request.json` through
+  `Create-ToolFixtures.py`. Template SHA-256 values and source revisions are recorded
+  beside the fixtures; no model, network or native library is needed for these checks.
+- [Native model manifest](../../tests/LLama.Tests/Fixtures/tool-profiles/models.json)
+  pins each real-model gate by filename, byte length and SHA-256. The new Qwen JSON
+  fixture is **Qwen3-1.7B-Q8_0**, from `Qwen/Qwen3-1.7B-GGUF` revision
+  `90862c4b9d2787eaed51d12237eafdfe7c5f6077`, **1,834,426,016 bytes**, SHA-256
+  `061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a`.
+  `Download-QwenJsonFixture.ps1` acquires and verifies it explicitly; it was added
+  under the existing `LLAMA_MODELS_PATH` catalog, outside the repository.
+- Qwen XML reuses the Phase 3 **Qwen3.5-4B-Q4_K_M** model and repository revision,
+  with vision disabled. Llama uses the existing **Llama-3.2-3B-Instruct-bf16**
+  (**6,433,688,032 bytes**, SHA-256
+  `565afd3802b4663635cfa8826f276ae380262299962def140b72fa701cbc060e`).
+  Harmony uses the existing **gpt-oss-20b-bf16** (**13,792,638,656 bytes**, SHA-256
+  `aab205256a9b6361e410c24de3086e30f907092ca6f9ba8cd4b22c8a2b025778`).
+  These two local GGUF conversion revisions are unavailable; their file hashes are
+  the pinned fixture revisions. The Harmony template also matches OpenAI's reference
+  at revision `6cee5e81ee83917806bbde320786a8fb61efebee`.
+- Native gates use **8,192-token** contexts, full GPU offloading, temperature **0**,
+  and seed **42**, with LLamaSharp/backends **0.30.0** and the pinned llama.cpp
+  revision above. Each profile returns a validated `weather(city="Seattle")` call
+  without provider invocation. The test explicitly invokes the function and replays
+  its correlated structured result. Both required modes also return valid calls,
+  and the entire sequence runs in both response modes.
+
+| Profile | Native Auto call usage (input/output) | Usable result and continuation | Profile gate |
+|---|---|---|---|
+| Qwen JSON | 214/119 | Weather plus `ORCHID742`; required-any/named calls both use 17 output tokens | **Passed** |
+| Qwen XML | 339/26 | Weather plus `ORCHID742`; required-any/named calls both use 24 output tokens | **Passed** |
+| Llama 3.x JSON | 241/16 | Rain and 17 degrees; a follow-up reads `ORCHID742` from the preserved result, usage 200/5; required calls use 16 output tokens | **Passed** |
+| GPT-OSS Harmony | 191/139 | Analysis, a function recipient and handoff; final `ORCHID742`, usage 323/8; required-any/named calls use 13/19 output tokens | **Passed** |
+
+Phase 6 validation (Release, 2026-10-29):
+
+| Check | Command | Result |
+|---|---|---|
+| Pre-change offline baseline | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore --filter "TestCategory=Unit"` | **506 passed**, 0 failed, 0 skipped. |
+| Required offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit"` | **548 passed**, 0 failed, 0 skipped; 42 new model-free cases. Final parser edge-case guards rechecked with `--no-build --no-restore`: **548 passed**. |
+| Guarded offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=Unit" --settings tests/LLama.Tests/offline.runsettings` | **548 passed**, 0 failed, 0 skipped; no llama.cpp/MTMD initialization or default HTTP requests. |
+| Individual native profile gates and grammar checks | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "FullyQualifiedName~NativeToolRoundTripTests\|FullyQualifiedName~NativeToolGrammarTests"` | **9 passed**, 0 failed, 0 skipped; four real-model round trips and five grammar sampler checks. |
+| Full native regression | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=NativeIntegration"` | **106 passed**, 0 failed, 0 skipped, in **6 min 30 sec**; all text/image/PDF/lifetime regressions and all native tool gates pass. |
+| AI conversation/context regressions | `dotnet test tests/AI.Tests/AI.Tests.csproj -c Release --no-build --no-restore` | **48 passed**, 0 failed, 0 skipped. |
+| Core regressions | `dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build --no-restore` | **235 passed**, 0 failed, 0 skipped. |
+| Solution build | `dotnet build Simulacrum.slnx -c Release --no-restore` | Passed, **0 warnings**, **0 errors**, including the final parser edge-case guards. |
+
+Local TRX evidence is stored under
+`tests/LLama.Tests/TestResults/llama-phase6-{baseline,unit,offline,native-tools,native}.trx`,
+`tests/AI.Tests/TestResults/llama-phase6-ai.trx`, and
+`tests/Core.Tests/TestResults/llama-phase6-core.trx`.
+Remaining Phase 6 failures: **none**. All four native profile gates and the Phase 6 gate are passed.
 
 ### Phase 7 — Streaming, replay, and lifecycle integration
 

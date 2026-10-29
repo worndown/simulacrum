@@ -169,9 +169,13 @@
             foreach (ChatOptions options in new ChatOptions[]
             {
                 new() { ResponseFormat = ChatResponseFormat.Json }, new() { Reasoning = new() },
-                new() { ToolMode = ChatToolMode.RequireAny }, new() { ModelId = "other-model" }
+                new() { ModelId = "other-model" }
             })
                 await Assert.ThrowsExactlyAsync<NotSupportedException>(() => CollectAsync(this.Client, [new(ChatRole.User, "Hello")], options));
+            if (this.Client.ModelInfo!.Features.HasFlag(Features.Functions))
+                await Assert.ThrowsExactlyAsync<ArgumentException>(() => CollectAsync(this.Client, [new(ChatRole.User, "Hello")], new() { ToolMode = ChatToolMode.RequireAny }));
+            else
+                await Assert.ThrowsExactlyAsync<NotSupportedException>(() => CollectAsync(this.Client, [new(ChatRole.User, "Hello")], new() { ToolMode = ChatToolMode.RequireAny }));
         }
 
         private ChatResponse AssertResponse(List<ChatResponseUpdate> updates)

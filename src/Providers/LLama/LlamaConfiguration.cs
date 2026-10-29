@@ -92,8 +92,8 @@ internal static class LlamaConfiguration
         string profile = programmatic?.ToolProfile ?? sidecar?.ToolProfile ?? "auto";
         string toolSource = programmatic?.ToolProfile is not null ? "programmatic override" :
             sidecar?.ToolProfile is not null ? $"sidecar '{sidecarPath}'" : "default";
-        if (profile is not ("auto" or "none" or "generic-json"))
-            throw Error(model.Path, $"toolProfile '{profile}' is unknown or not implemented. Available configuration values: auto, none, generic-json. Native profiles require an implemented compatibility check.");
+        try { _ = LlamaToolProfile.Select(profile, model.Metadata); }
+        catch (InvalidOperationException exception) { throw Error(model.Path, exception.Message); }
 
         return new(new LLamaModelOptions { ProjectorPath = projectorPath, ToolProfile = profile, EnableVision = enableVision },
             projector, projectorSource, toolSource, visionSource);

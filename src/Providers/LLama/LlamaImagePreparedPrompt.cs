@@ -49,12 +49,12 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
         {
             List<(LlamaImageRequestPart Image, string Placeholder)> images = [];
             cancellationToken.ThrowIfCancellationRequested();
-            LlamaPrompt prompt = backend.FormatPrompt(LlamaConverter.ToChatHistory(request, image =>
+            LlamaPrompt prompt = LlamaConverter.FormatPrompt(backend, request, image =>
             {
                 string placeholder = "SIMULACRUM_IMAGE_" + Guid.NewGuid().ToString("N");
                 images.Add((image, placeholder));
                 return placeholder;
-            }));
+            });
             prepared.AssistantPrefix = prompt.AssistantPrefix;
             string text = prompt.Text;
             // The template must preserve every typed image exactly once and in part order.

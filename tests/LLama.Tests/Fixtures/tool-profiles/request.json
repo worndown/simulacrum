@@ -1,0 +1,80 @@
+{
+  "function": {
+    "name": "weather",
+    "description": "Get current weather.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "city": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "config": {
+          "type": "object",
+          "properties": {
+            "units": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [
+        "city"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "Use the weather tool."
+    },
+    {
+      "role": "user",
+      "content": "What is the weather in Seattle?"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "reasoning_content": "Need current data.",
+      "thinking": "Need current data.",
+      "tool_calls": [
+        {
+          "function": {
+            "name": "weather",
+            "arguments": {
+              "city": "Seattle",
+              "count": 2,
+              "enabled": true,
+              "tags": [
+                "red",
+                "blue"
+              ],
+              "config": {
+                "units": "C"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "content": {
+        "temperature": 17,
+        "condition": "rain"
+      }
+    }
+  ]
+}

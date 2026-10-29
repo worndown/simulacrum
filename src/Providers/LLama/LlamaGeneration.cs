@@ -219,6 +219,9 @@ internal static class LlamaGeneration
             outputTokens++; // Include EOG and tokens that produce no visible text.
             if (backend.IsEndOfGeneration(token))
             {
+                // Native tool protocols need the terminal handoff/EOG piece to validate
+                // framing. Count it once, without decoding it into the KV cache.
+                if (request.Tools is { Profile.IsNative: true }) output.Append(backend.ReadToken(token));
                 finishReason = ChatFinishReason.Stop;
                 break;
             }

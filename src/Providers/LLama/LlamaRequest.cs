@@ -71,7 +71,8 @@ internal sealed class LlamaRequest
             // Backend options carry independent, non-invocable declarations only.
             copy.Tools = this.Tools.Functions.Select(f => (AITool)AIFunctionFactory.CreateDeclaration(f.Name, f.Description, f.Schema)).ToList();
             copy.AdditionalProperties ??= new();
-            copy.AdditionalProperties[LlamaToolProtocol.GrammarKey] = this.Tools.Grammar;
+            if (this.Tools.Grammar.Length > 0) copy.AdditionalProperties[LlamaToolProtocol.GrammarKey] = this.Tools.Grammar;
+            else copy.AdditionalProperties.Remove(LlamaToolProtocol.GrammarKey);
         }
         else copy?.AdditionalProperties?.Remove(LlamaToolProtocol.GrammarKey);
         return copy;
@@ -220,6 +221,8 @@ internal sealed class LlamaRequest
             throw new ArgumentException($"Missing function results for call IDs: {string.Join(", ", pendingCalls.Keys)}.", nameof(messages));
         if (snapshot.Count == 0 || (snapshot[^1].Role != ChatRole.User && snapshot[^1].Role != ChatRole.Tool))
             throw new ArgumentException("Chat history must end with a user message or correlated function results.", nameof(messages));
+        if (tools is { Profile.SupportsMultiple: false } && snapshot.Any(m => m.Parts.OfType<LlamaFunctionCallPart>().Count() > 1))
+            throw new NotSupportedException($"The {tools.Profile.Id} template supports one historical function call per turn.");
         if (tools is not null && (tools.Functions.Count > 0 || tools.Required || hasToolHistory)) tools.Compile();
         else tools = null;
         return new(modelInfo, input, snapshot.AsReadOnly(), snapshotOptions, tools);

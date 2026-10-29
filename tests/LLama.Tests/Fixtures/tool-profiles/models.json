@@ -1,0 +1,32 @@
+[
+  {
+    "profile": "qwen-json",
+    "name": "Qwen3-1.7B-Q8_0.gguf",
+    "bytes": 1834426016,
+    "sha256": "061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a",
+    "repository": "Qwen/Qwen3-1.7B-GGUF",
+    "revision": "90862c4b9d2787eaed51d12237eafdfe7c5f6077"
+  },
+  {
+    "profile": "qwen-xml",
+    "name": "Qwen3.5-4B-Q4_K_M.gguf",
+    "bytes": 2740937888,
+    "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+    "repository": "unsloth/Qwen3.5-4B-GGUF",
+    "revision": "e87f176479d0855a907a41277aca2f8ee7a09523"
+  },
+  {
+    "profile": "llama3-json",
+    "name": "Llama-3.2-3B-Instruct-bf16.gguf",
+    "bytes": 6433688032,
+    "sha256": "565afd3802b4663635cfa8826f276ae380262299962def140b72fa701cbc060e",
+    "revision": "existing local GGUF; pinned by SHA-256 (upstream conversion revision unavailable)"
+  },
+  {
+    "profile": "gpt-oss-harmony",
+    "name": "gpt-oss-20b-bf16.gguf",
+    "bytes": 13792638656,
+    "sha256": "aab205256a9b6361e410c24de3086e30f907092ca6f9ba8cd4b22c8a2b025778",
+    "revision": "existing local GGUF; pinned by SHA-256 (upstream conversion revision unavailable)"
+  }
+]

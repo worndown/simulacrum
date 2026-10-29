@@ -27,7 +27,8 @@ namespace Simulacrum.AI.Providers
             this.modelResource = new LlamaModelResources(loaded.Weights, loaded.Projector);
             this.createBackend = options => new LlamaNativeGenerationBackend(
                 loaded.Weights, loaded.Parameters, LlamaConverter.CreateSamplingPipeline(loaded.Weights.Metadata, options),
-                LlamaConverter.GetArchitecture(this.ModelInfo).Equals("gpt-oss", StringComparison.OrdinalIgnoreCase), loaded.Projector?.Weights);
+                LlamaConverter.GetArchitecture(this.ModelInfo).Equals("gpt-oss", StringComparison.OrdinalIgnoreCase) ||
+                    LlamaToolProfile.Get(this.ModelInfo) is { IsNative: true }, loaded.Projector?.Weights);
         }
 
         private static LoadedModel LoadModel(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
@@ -147,7 +148,7 @@ namespace Simulacrum.AI.Providers
 
                 string responseId = Guid.NewGuid().ToString("D");
                 ChatMessage message = request.Tools is { } tools
-                    ? tools.Parse(result.RawText, this.ModelInfo, responseId)
+                    ? tools.Parse(result.RawText, this.ModelInfo, responseId, result.AssistantPrefix)
                     : LlamaConverter.ResponseToChatMessage(result.RawText, this.ModelInfo, result.AssistantPrefix);
                 ChatResponse response = new(message)
                 {
@@ -221,9 +222,11 @@ namespace Simulacrum.AI.Providers
                                 });
                         }
                         ChatFinishReason finishReason = result.FinishReason;
+                        string? toolRawResponse = null;
                         if (request.Tools is { } protocol)
                         {
-                            ChatMessage message = protocol.Parse(result.RawText, this.ModelInfo, responseId);
+                            ChatMessage message = protocol.Parse(result.RawText, this.ModelInfo, responseId, result.AssistantPrefix);
+                            toolRawResponse = message.RawRepresentation as string;
                             if (message.Contents.Any(c => c is FunctionCallContent)) finishReason = ChatFinishReason.ToolCalls;
                             Write(CreateUpdate(message.Contents.ToList()));
                         }
@@ -232,7 +235,7 @@ namespace Simulacrum.AI.Providers
                             parser ??= new(this.ModelInfo, result.AssistantPrefix, content => Write(CreateUpdate([content])));
                             parser.Complete();
                         }
-                        string rawResponse = request.Tools is not null ? result.RawText :
+                        string rawResponse = request.Tools is not null ? toolRawResponse! :
                             LlamaConverter.NormalizeRawResponse(result.RawText, this.ModelInfo, result.AssistantPrefix);
                         ChatResponseUpdate terminal = CreateUpdate([new UsageContent(result.ToUsageDetails())]);
                         // Response properties are scoped by the absence of MessageId.

@@ -45,7 +45,7 @@ internal sealed class LlamaTextPreparedPrompt : ILlamaPreparedPrompt
         ILlamaGenerationBackend backend, LlamaRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        LlamaPrompt prompt = backend.FormatPrompt(LlamaConverter.ToChatHistory(request));
+        LlamaPrompt prompt = LlamaConverter.FormatPrompt(backend, request);
         cancellationToken.ThrowIfCancellationRequested();
         LLamaToken[] tokens = backend.Tokenize(prompt.Text);
         cancellationToken.ThrowIfCancellationRequested();

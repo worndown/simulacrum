@@ -1,0 +1,31 @@
+<|im_start|>system
+Use the weather tool.
+
+# Tools
+
+You may call one or more functions to assist with the user query.
+
+You are provided with function signatures within <tools></tools> XML tags:
+<tools>
+{"function": {"description": "Get current weather.", "name": "weather", "parameters": {"additionalProperties": false, "properties": {"city": {"type": "string"}, "config": {"properties": {"units": {"type": "string"}}, "type": "object"}, "count": {"type": "integer"}, "enabled": {"type": "boolean"}, "tags": {"items": {"type": "string"}, "type": "array"}}, "required": ["city"], "type": "object"}}, "type": "function"}
+</tools>
+
+For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:
+<tool_call>
+{"name": <function-name>, "arguments": <args-json-object>}
+</tool_call><|im_end|>
+<|im_start|>user
+What is the weather in Seattle?<|im_end|>
+<|im_start|>assistant
+<think>
+Need current data.
+</think>
+
+<tool_call>
+{"name": "weather", "arguments": {"city": "Seattle", "config": {"units": "C"}, "count": 2, "enabled": true, "tags": ["red", "blue"]}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"condition": "rain", "temperature": 17}
+</tool_response><|im_end|>
+<|im_start|>assistant

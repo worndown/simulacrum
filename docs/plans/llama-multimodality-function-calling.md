@@ -1,0 +1,323 @@
+# LLama multimodality and function calling
+
+## Objective, findings, and decisions
+
+Enable the existing `IChatClient` interface to accept text, image, and PDF attachments and support function calling, including streaming and conversation continuation. Capability reporting must describe what the configured local model and provider can actually support.
+
+**Plan destination:** `docs/plans/llama-multimodality-function-calling.md`.
+
+Research baseline:
+
+- Simulacrum commit: `c66d0a8bc429d27c93616ccee55e8b4a638855f1`.
+- LLamaSharp reference: version **0.30.0**, commit `d03b6cbca3c66357e2ed9ee9d0324f5eaeabfd4f`.
+- LLamaSharp's referenced llama.cpp revision: `c0c7e147e7efa6c5858754b47259ba4880f8a906`.
+- Existing model-free LLama tests: **102 passed**.
+- The configured local directory contains text-model GGUF files, but no projector GGUF files were found.
+
+The current provider rejects `DataContent`, tool definitions, tool-result messages, and non-user-ended histories. Its injectable generation backend provides a useful foundation for unit tests.
+
+### Capability detection
+
+| Capability | Available evidence | Recommended handling |
+|---|---|---|
+| Text chat | GGUF metadata, chat template, native encoder/decoder flags | Verify decoder and template compatibility during client creation. |
+| Image input | Projector metadata, including `clip.has_vision_encoder`; runtime `MtmdWeights.SupportsVision` | Infer during discovery and verify after loading the model/projector pair. |
+| Audio input | Projector metadata and `MtmdWeights.SupportsAudio` | Record native evidence; leave the public Audio flag unset until an audio pipeline exists. |
+| PDF input | No native PDF capability in LLamaSharp | Report provider preprocessing support, distinguishing text extraction from text plus page images. |
+| Function calling | Tool branches in chat templates, known protocol profiles, user configuration | Use tested template profiles and an explicit generic fallback. No runtime API establishes tool-training quality. |
+
+Architecture or filename mappings alone are insufficient. The inspected Llama 3.x and Mistral Small files both report architecture `llama`, while their tool templates differ. The local Qwen3.8 file reports `qwen35` and uses XML parameter blocks rather than the JSON tool-call format used by other Qwen releases.
+
+LLamaSharp exposes authoritative vision checks through [MtmdWeights.cs](D:/Repos/LLamaSharp/LLama/MtmdWeights.cs). Upstream llama.cpp also provides experimental `mtmd_get_cap_from_file`, but LLamaSharp leaves it unbound. Use managed metadata inspection and the existing runtime checks; avoid adding a dependency on that experimental ABI.
+
+Upstream has template-capability inspection through its richer C++ chat/Jinja layer. LLamaSharp's [LLamaTemplate.cs](D:/Repos/LLamaSharp/LLama/LLamaTemplate.cs) accepts role/content pairs and does not expose that layer's tools, structured messages, or capability reporting. Native tool support therefore requires provider-owned protocol renderers and parsers.
+
+Decisions confirmed with the user:
+
+- Vision models receive extracted PDF text **and rendered selected pages**.
+- Text-only models may consume extractable PDF text.
+- Scope includes tool modes, multiple calls where supported, streaming, and history replay.
+- Unfamiliar models use the generic tool protocol only after explicit opt-in.
+- Configuration supports per-model sidecars and typed programmatic overrides.
+- Discovery remains lightweight; native verification happens during client creation.
+
+Structured response formats, new reasoning controls, audio/video pipelines, image generation, and cloud-hosted services remain outside this implementation.
+
+## Architecture and contracts
+
+### Local configuration and capability reporting
+
+Add these public types in the abstractions assembly:
+
+- `LLamaProviderOptions`: model directory, per-model overrides, and input-processing defaults.
+- `LLamaModelOptions`: optional projector path, optional tool-profile selection, and nullable vision-enable override.
+- `LLamaInputOptions`: PDF processing mode and bounded attachment/rendering limits.
+- `LLamaCapabilityReport`: immutable support state, evidence source, and verification status for each relevant capability.
+
+Add `IAIProviderFactory.CreateLLamaProvider(LLamaProviderOptions options)`, with a default interface implementation that throws for unsupported factory implementations. Implement it in the existing factory. Existing provider creation overloads retain their behavior.
+
+Use an optional sidecar named `<model-file>.gguf.simulacrum.json`, containing:
+
+```json
+{
+  "schemaVersion": 1,
+  "projectorPath": "mmproj-F16.gguf",
+  "toolProfile": "auto",
+  "enableVision": true
+}
+```
+
+Configuration rules:
+
+- Non-null programmatic overrides take precedence over sidecar values; unspecified values inherit.
+- Override keys identify model files by canonical path, allowing paths relative to the configured model directory.
+- Sidecar projector paths resolve relative to the sidecar directory. Programmatic relative paths resolve against the configured model directory.
+- Automatic pairing is allowed only when a directory contains exactly one eligible text-model file and one vision-projector file. Ambiguous directories require configuration.
+- `enableVision: false` prevents projector loading.
+- Tool-profile values are `auto`, `none`, `generic-json`, or an implemented native profile identifier.
+- Explicit native profiles must pass compatibility checks. Invalid configuration produces an actionable error.
+
+Preserve `IModelInfo`, `Features`, and `Modalities`; no new capability flags are necessary.
+
+Store discovery evidence in `Properties["llama.capabilities"]`. Flags describe supported provider paths; the report distinguishes inferred support from completed native verification. A capability must not be advertised before its implementation is available.
+
+During client creation, construct an immutable effective `IModelInfo` from loaded-model checks. Expose it through `GetService(typeof(IModelInfo))`, expose the capability report similarly, and refresh the corresponding provider catalog entry by canonical model path. Previously returned descriptors remain immutable snapshots.
+
+Keep cloud entries in `ModelRegistry.cs` unchanged.
+
+### Request preparation and generation
+
+Replace the text-only conversion boundary with an internal immutable request representation containing ordered message parts, function declarations, tool settings, and replay information.
+
+Support:
+
+- `TextContent`.
+- UTF-8 `DataContent` for `text/*`, `application/json`, and `application/xml`.
+- Image and PDF `DataContent`.
+- Assistant reasoning and function calls.
+- Tool messages containing `FunctionResultContent`.
+
+Continue using `MessageBuilder` for file and URL attachment acquisition. Direct provider-side URL fetching is outside this iteration.
+
+Snapshot request inputs without modifying caller messages or options. Preserve part order and attachment names. Raw assistant framing may assist replay, but must not override or discard typed tool calls or attachments.
+
+Extend the injectable backend with a disposable prepared-prompt abstraction. Keep these quantities separate:
+
+- Input token count, including image embeddings and required special tokens.
+- Context/KV token consumption.
+- Decoder positions and the next position returned by evaluation.
+
+[SafeMtmdInputChunks.cs](D:/Repos/LLamaSharp/LLama/Native/SafeMtmdInputChunks.cs) exposes separate token and position counts. Use actual token consumption for context budgeting and returned `nPast` for subsequent decode positions.
+
+### Images and PDFs
+
+Decode supported images through SkiaSharp and create explicitly owned RGB embeddings. Use MTMD's explicit embedding-tokenization overload, avoiding its shared pending-media queue.
+
+Preserve existing BOS behavior without inserting implicit EOS tokens. If MTMD tokenization omits a required BOS, evaluate a separate BOS prefix and include it in accounting.
+
+Evaluate media through MTMD helpers, which handle model-specific preprocessing, non-causal attention, and M-RoPE. Check cancellation between chunks; allow an active native operation to finish before releasing its resources.
+
+Use:
+
+- **SkiaSharp 4.150.1** for image decoding.
+- **PdfPig 0.1.16** for PDF text extraction.
+- **PDFtoImage 5.4.0** for PDFium-backed rendering.
+
+Initial configurable defaults:
+
+- 64 MiB total original attachment bytes per request.
+- 32 total standalone images and rendered PDF pages.
+- 20 selected PDF pages per request.
+- 16 megapixels per decoded input image.
+- PDF rendering at 144 DPI, capped at a 2,048-pixel longest edge.
+- All PDF pages selected by default.
+
+Allow page selection through `DataContent.AdditionalProperties["llama.pdf.pages"]`, using unique, one-based page numbers in document order.
+
+`PdfMode.Auto` resolves to:
+
+- `TextAndImages` for verified vision clients.
+- `TextOnly` for text-only clients.
+
+Explicit `TextAndImages` requires vision. Text-only processing rejects selected pages without extractable text and identifies those pages. Vision processing supports scanned pages through rendering. Do not silently truncate attachments or remove pages to fit the context.
+
+### Function calling
+
+Accept `AIFunctionDeclaration`, including invocable `AIFunction` instances. The provider returns calls; the existing `Conversation` layer owns invocation.
+
+Implement these profiles:
+
+- `generic-json`: explicitly enabled, grammar-constrained response envelope.
+- `qwen-json`: JSON inside `<tool_call>` blocks.
+- `qwen-xml`: `<function=...>` and `<parameter=...>` blocks.
+- `llama3-json`: Llama 3.1/3.2 custom-function JSON and tool-result framing.
+- `gpt-oss-harmony`: function recipients, channels, and handoff framing.
+
+Select native profiles through tested template signatures, architecture/name corroboration, and explicit overrides. A keyword such as `tools` alone is insufficient. Unrecognized templates remain unverified; they require `generic-json` opt-in.
+
+Use an internal generic envelope:
+
+```json
+{
+  "kind": "tool_calls",
+  "calls": [
+    {
+      "name": "get_weather",
+      "arguments": { "city": "Seattle" }
+    }
+  ]
+}
+```
+
+The answer alternative is `{"kind":"answer","text":"..."}`. It is internal protocol data, not public response content.
+
+Support `Auto`, `None`, `RequireAny`, and required named tools. Treat null mode as `Auto`; validate required-tool existence before inference.
+
+Compile GBNF constraints using LLamaSharp's grammar sampler, with the pinned upstream JSON-schema converter as the implementation reference. Constrain envelope structure, declared names, and supported argument shapes. Validate complete arguments against the original schema using the existing JSON-schema utilities. Reject external schema references; record constraints handled only by post-generation validation.
+
+Native `Auto` responses retain normal text generation and undergo tool-payload validation. Required modes use profile-specific forced framing and grammar constraints.
+
+Preserve model limitations: Llama 3.x's inspected templates support one call at a time. Reject explicit multiple-call requests for such profiles. Support multiple calls in profiles whose rendering and parsing contracts support them.
+
+Reject malformed calls, unknown generated tool names, invalid arguments, and incomplete tool payloads with `SimulacrumChatException`. Never publish executable partial calls. Generate stable response-scoped call IDs when the model format lacks IDs, and preserve them through streaming aggregation and replay.
+
+## Implementation phases and exit gates
+
+Complete each phase before advancing. Within a phase, repeat implementation, unit verification, and required native verification until its gate passes.
+
+For the persisted plan, maintain a phase ledger containing status, implementation commit, test commands/results, fixture revisions, and remaining failures. A missing native fixture leaves its gate pending.
+
+### Phase 0 — Establish the regression harness
+
+- Categorize model-free LLama tests as `Unit` and model-dependent tests as `NativeIntegration`.
+- Extend scripted backends for prepared prompts, media counts, positions, tool outputs, and resource failures.
+- Add injected image/PDF-processing boundaries for deterministic error and cancellation tests.
+- Add the matching LLamaSharp CPU backend to the native test harness.
+- Record the existing 102-test baseline.
+
+**Gate:** the offline LLama suite passes without models, GPU, network access, or cloud credentials. Existing text-generation and lifetime assertions remain intact.
+
+### Phase 1 — Discovery, configuration, and capabilities
+
+- Implement a bounded, metadata-only GGUF reader supporting relevant scalar values and safely skipping arrays.
+- Classify projector files before native vocabulary probing.
+- Implement sidecars, canonical-path overrides, conservative pairing, and capability reports.
+- Preserve existing model IDs and quantization display behavior.
+- Add effective-model and capability services to the client.
+
+**Unit coverage:** malformed/truncated GGUF metadata, large skipped arrays, missing optional metadata, projector exclusion, ambiguous pairing, override precedence, renamed models, identical basenames in separate directories, unsupported sidecar versions, and inferred-versus-verified reporting.
+
+**Gate:** discovery performs no full-weight/projector loads; known local text models remain discoverable; projector files never appear as chat models.
+
+### Phase 2 — Typed requests and text attachments
+
+- Introduce the immutable request and prepared-prompt abstractions.
+- Adapt text generation to them before introducing native media evaluation.
+- Accept text, JSON, XML, and CSV attachments with readable name boundaries.
+- Preserve instructions, reasoning replay, message order, and current sampling behavior.
+
+**Unit coverage:** mixed text parts, multiple attachments, Unicode/BOM handling, invalid UTF-8, unsupported media types, single enumeration, request snapshots, and input immutability.
+
+**Gate:** all prior text tests and new text-attachment tests pass in both response modes with unchanged usage and stopping semantics.
+
+### Phase 3 — Native image input
+
+- Load and verify configured projectors during client creation.
+- Implement image decoding, explicit embedding ownership, MTMD preparation, and chunk evaluation.
+- Separate context accounting from decoder positions.
+- Preserve fresh request contexts and serialized access to shared weights/projectors.
+
+**Unit coverage:** mixed text/images, multiple historical images, format normalization, invalid images, limits, missing projectors, BOS behavior, divergent token/position counts, overflow before evaluation, cancellation, native failures, and disposal ordering.
+
+**Native fixture:** use `unsloth/Qwen3.5-4B-GGUF`, revision `e87f176479d0855a907a41277aca2f8ee7a09523`, with `Qwen3.5-4B-Q4_K_M.gguf` and `mmproj-F16.gguf`. Record downloaded-file hashes in the fixture manifest.
+
+**Gate:** the fixture correctly describes a known image, accepts multiple images, continues an image-bearing conversation, and works in streaming and non-streaming modes. Incompatible projectors fail clearly.
+
+### Phase 4 — PDF preparation
+
+- Add text extraction and bounded page rendering.
+- Preserve selected-page order and insert page labels, extracted text, and images at the attachment's original position.
+- Keep PDF conversion inside the LLama request pipeline.
+- Dispose streams, documents, bitmaps, and embeddings on every exit path.
+
+**Unit coverage:** searchable, scanned, mixed, rotated, blank, corrupt, and encrypted PDFs; page selection; limits; text-only behavior; cancellation; and meaningful rendering checks on a tiny checked-in fixture.
+
+**Gate:** a vision client answers a scanned-page question and a question requiring chart/layout content. A text-only client processes an extractable PDF and rejects pages requiring vision. Equivalent prepared prompts result in both response modes.
+
+### Phase 5 — Generic function-calling protocol
+
+- Implement function declaration snapshots, grammar construction, full argument validation, and the opt-in generic profile.
+- Accept tool-result-ended histories and correlate results with prior call IDs.
+- Support structured JSON results and normalize supported content-bearing results through the attachment pipeline.
+- Return validated `FunctionCallContent` and `ToolCalls` finish reasons.
+
+**Unit coverage:** all tool modes, required names, zero-argument and nested schemas, nullable/enum values, local references, multiple-call limits, malformed JSON, schema failures, unknown names, truncation, and proof that the provider never invokes functions.
+
+**Gate:** a scripted `Conversation` completes request → call → invocation → result → final answer. Manual mode exposes the call without invoking it.
+
+### Phase 6 — Native tool profiles
+
+Implement and gate profiles individually:
+
+1. Qwen JSON.
+2. Qwen XML, including schema-directed conversion of parameter values.
+3. Llama 3.x custom-function JSON.
+4. GPT-OSS Harmony.
+
+Port required rendering branches from pinned template references. Keep the existing text renderer for conversations without tool definitions or tool history. Preserve reasoning framing and decode protocol special tokens where required.
+
+**Unit coverage:** template detection, exact rendering fixtures, imported calls without raw framing, JSON/XML dialect distinction, argument types, result correlation, reasoning plus calls, handoff markers, and single-call limitations.
+
+**Gate for each profile:** a matching model completes a native tool round trip with valid arguments and usable results. Unsupported templates remain unadvertised and can use explicit generic configuration.
+
+### Phase 7 — Streaming, replay, and lifecycle integration
+
+- Share parsing and validation between response modes.
+- Buffer tool payloads until the completed response passes validation; publish each call exactly once.
+- Continue streaming native answer/reasoning text while withholding protocol markers.
+- Buffer the generic JSON envelope until validation, then emit its public content.
+- Preserve raw framing and call IDs through existing stream aggregation.
+- Retain the existing manual tool behavior for streamed `Conversation` turns.
+
+**Unit coverage:** every split point across markers and payloads, Unicode/escaped strings, multiple calls, stream/non-stream equivalence, replay, malformed terminal output, early disposal, bounded-channel cancellation, queued requests, and cleanup after failure.
+
+**Gate:** equivalent scripted generations produce equivalent public content, IDs, arguments, usage, and finish reasons. Streamed calls can be executed manually and followed by tool-result continuation.
+
+### Phase 8 — Combined acceptance, packaging, and documentation
+
+- Add combined image/PDF/function scenarios, including follow-up questions and tool-result replay.
+- Run relevant conversation, context-processing, and SQLite replay tests.
+- Include new dependencies and native assets in the unified package's existing packaging scheme.
+- Update provider and package documentation with configuration, capability evidence, PDF modes, limits, supported profiles, and examples.
+- Persist this plan and its completion ledger at the planned destination.
+
+**Gate:** a fresh packaged sample processes an image and scanned PDF, performs a function round trip, and continues the conversation. Offline tests, required native checks, Release build, and package asset checks pass.
+
+## Validation and completion criteria
+
+Run the offline LLama suite after every phase:
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit"
+```
+
+Run native checks at the phases that require them:
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=NativeIntegration"
+```
+
+At final acceptance, build the solution and run affected Core, AI, and storage tests. Cloud integration tests remain separate from the local-provider gates.
+
+Completion requires:
+
+- Text, image, and PDF `DataContent` reaches the model through the correct preparation path.
+- Searchable and scanned PDF behavior matches the configured capability.
+- Function declarations, validated calls, tool results, and continuation work through existing public chat APIs.
+- Streaming aggregation preserves executable calls and replay information.
+- Capability reports identify metadata, profile, override, and runtime evidence without claiming verified tool-training quality.
+- Context overflow, malformed content, cancellation, and disposal fail predictably without leaking resources.
+- Each supported native protocol passes a real-model round trip.
+- The plan file records completed gates and their evidence.
+
+Provider parity means equivalent input and function-calling contracts within each model's supported capabilities. Grammar can enforce response structure; model quality still determines whether a valid call is useful.

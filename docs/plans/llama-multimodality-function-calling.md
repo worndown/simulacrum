@@ -194,8 +194,9 @@ For the persisted plan, maintain a phase ledger containing status, implementatio
 | 0 — Regression harness | **Gate passed** (2026-10-29) | `8ae7965` (`Implement LLama Phase 0 regression harness`), based on `842c2712153b7fc8397e2e856e17d67667a59496`. | None. |
 | 1 — Discovery, configuration, and capabilities | **Gate passed** (2026-10-29) | `513271f` (`Implement LLama Phase 1 discovery and capabilities`), based on `8ae7965`. | None. |
 | 2 — Typed requests and text attachments | **Gate passed** (2026-10-29) | `e897db8` (`Implement LLama Phase 2 typed requests and text attachments`), based on `513271f`. | None. |
-| 3 — Native image input | **Gate passed** (2026-10-29) | This commit (`Implement LLama Phase 3 native image input`), based on `e897db82bebcf6b95afc917186d72420da9b0264`. | None. |
-| 4–8 | Not started | — | Implementation and the respective exit gates remain pending. |
+| 3 — Native image input | **Gate passed** (2026-10-29) | `230cd6b` (`Implement LLama Phase 3 native image input`), based on `e897db82bebcf6b95afc917186d72420da9b0264`. | None. |
+| 4 — PDF preparation | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 4 PDF preparation`), based on `230cd6baf69d33ebe7646405c317442d3890c348`. | None. |
+| 5–8 | Not started | — | Implementation and the respective exit gates remain pending. |
 
 Phase 0 implementation:
 
@@ -508,6 +509,95 @@ Remaining Phase 3 failures: **none**.
 **Unit coverage:** searchable, scanned, mixed, rotated, blank, corrupt, and encrypted PDFs; page selection; limits; text-only behavior; cancellation; and meaningful rendering checks on a tiny checked-in fixture.
 
 **Gate:** a vision client answers a scanned-page question and a question requiring chart/layout content. A text-only client processes an extractable PDF and rejects pages requiring vision. Equivalent prepared prompts result in both response modes.
+
+Phase 4 implementation (2026-10-29):
+
+- PDF `DataContent` owns snapshotted bytes, attachment names, and bounded page
+  selections. `llama.pdf.pages` accepts integer sequences and JSON arrays with unique,
+  positive, one-based page numbers in document order. Invalid, empty, repeated,
+  out-of-order, oversized, and nonexistent selections fail without dropping pages.
+- PdfPig **0.1.16** extracts selected-page text; PDFtoImage **5.4.0** renders pages
+  through its PDFium **152.0.7961** assets. Rendering dimensions are calculated from
+  page size and DPI, then capped before allocation. SkiaSharp **4.150.1** normalizes
+  bitmaps into owned RGB without an encode/decode round trip. Page rotation, aspect
+  ratio, chart colors, and white backgrounds are checked with actual rendered pixels.
+- PDF expansion stays inside prepared-prompt creation and inserts attachment/page
+  labels, extracted text, and optional typed page images at the original part position.
+  Both response modes use this same path and preserve instructions, history order,
+  image token/context accounting, and native decoder positions. Raw assistant framing
+  cannot replace typed PDFs, including PDFs expanded to text only.
+- `Auto` uses text plus page images for verified vision clients and text extraction
+  otherwise. Explicit `TextOnly` skips rendering on either client; explicit
+  `TextAndImages` requires verified vision before backend creation. Text-only requests
+  identify every selected page without extractable text. Scanned and blank pages work
+  through rendering on vision clients. Corrupt and encrypted PDFs identify the
+  attachment and fail clearly; encrypted files require decryption before submission.
+- The original-byte limit includes PDFs and all other attachments. Selected PDF
+  pages share a request-wide page budget; rendered pages and standalone/historical
+  images share the image budget. Rendering also enforces the decoded-pixel limit.
+  Limits and context overflow fail without truncating attachments or evaluating an
+  oversized prompt. Defaults remain 64 MiB, 20 selected pages, 32 combined images,
+  16 megapixels, 144 DPI, and a 2,048-pixel longest edge.
+- PDF streams/documents and temporary bitmaps are scoped to conversion. The outer
+  prepared prompt owns page images until the inner MTMD prompt releases chunks and
+  embeddings. Partial failures, cancellation, cleanup failures, early stream disposal,
+  queued requests, and client disposal during rendering retain deterministic ownership
+  and serialized shared-model access. Active native rendering completes before release.
+- Discovery and effective-client PDF flags now describe implemented provider
+  preprocessing. Capability evidence identifies text extraction or text plus rendered
+  pages, configured mode, and inferred versus loaded-client verification; it does not
+  claim a native PDF model capability. Provider and regression-test documentation
+  describe modes, page selection, limits, fixtures, and verification commands.
+
+Phase 4 fixtures:
+
+- `Fixtures/pdf-pages.pdf` contains five pages: searchable Seattle/Tuesday delivery
+  details, a raster-only access-code scan, a vector bar chart whose heights/colors
+  are absent from extracted text, a 90-degree rotated red square/blue circle page,
+  and a blank page. The searchable and scanned pages make the document a mixed PDF.
+  Encrypted variants cover a required password and an empty user password.
+
+  | File | Bytes | SHA-256 |
+  |---|---|---|
+  | `pdf-pages.pdf` | 19,454 | `4d2a1455ac203b13ff6655723cfc6cb5f52bdd4614c394179006c0dcdea986b5` |
+  | `pdf-encrypted.pdf` | 1,551 | `d0d2d8256f5c782af378974c7146b5384ad954f7c5ba3031074076353c32beed` |
+  | `pdf-encrypted-empty.pdf` | 1,551 | `b35ef6b6de4e50b5b1311d4dc2c9011139b02d10f18330f8582f617156dfa90e` |
+
+- `Fixtures/Create-PdfFixtures.py` reproduces these hashes with reportlab **5.1.0**,
+  pypdf **6.21.4**, and Pillow **12.3.0**, using the local Arial Bold font for the
+  scanned image. Poppler **26.09.0** rendering and the actual PDFium scan were
+  visually inspected. Deterministic scripted fixtures live in `PdfInputTests.cs`,
+  `PdfLifetimeTests.cs`, `PdfProcessorTests.cs`, and `PdfTestSupport.cs`.
+- Native PDF acceptance reuses the Phase 3 Qwen3.5-4B model/projector manifest and
+  revisions above, verified from the existing `LLAMA_MODELS_PATH` catalog pair.
+  `NativeImageTests` uses the same 8,192-token context and full GPU offloading. The
+  text-only check uses the existing `Llama-3.2-3B-Instruct-bf16` weights with a
+  4,096-token context and full GPU offloading. No new model download was needed.
+
+Phase 4 validation (Release, 2026-10-29):
+
+| Check | Command | Result |
+|---|---|---|
+| Pre-change offline baseline | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore --filter "TestCategory=Unit"` | **343 passed**, 0 failed, 0 skipped. |
+| Required offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=Unit"` | **414 passed**, 0 failed, 0 skipped; 73 new PDF cases, with the two former unsupported-PDF cases replaced by acceptance/rejection coverage. |
+| Guarded offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=Unit" --settings tests/LLama.Tests/offline.runsettings` | **414 passed**, 0 failed, 0 skipped; llama.cpp/MTMD and default HTTP requests guarded, model paths/cloud credentials unavailable. SkiaSharp/PDFium exercise local image/PDF conversion only. |
+| Scanned-page native acceptance | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=NativeIntegration&FullyQualifiedName~AnswersScannedPdf"` | **2 passed**, 0 failed, 0 skipped; both response modes transcribed the raster-only page and continued PDF-bearing history. |
+| Complete native regression, including all PDF acceptance checks | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=NativeIntegration"` | **97 passed**, 0 failed, 0 skipped, in 5 min 25 sec; includes all 5 new PDF native cases and the 92 existing native checks. |
+| Solution build | `dotnet build Simulacrum.slnx -c Release --no-restore` | Passed, 0 warnings, 0 errors. |
+| PDF fixture reproduction and visual verification | `python tests/LLama.Tests/Fixtures/Create-PdfFixtures.py`; Poppler/PDFium rendering | All three fixture hashes reproduced; five-page rendering visually verified; chart colors, rotation, blank background, and DPI/edge limits verified by pixel assertions. |
+
+Native acceptance transcribes `ACCESS CODE\nORCHID 742` in both modes, with
+input/output usage **507/15** and `Stop` finish reasons; the follow-up returns
+`742`. The chart answer identifies **Bananas** as the tallest bar and **blue** as
+its color, with identical output and usage **522/59** in both modes. The text-only
+client answers **Seattle**, with usage **71/2**, and matches the equivalent expanded
+text prompt's output, usage, and finish reason in both modes. It rejects the scanned
+page with its page number and vision guidance. No PDF rendering or native evaluation
+workaround was needed.
+
+Local TRX evidence is stored under
+`tests/LLama.Tests/TestResults/llama-phase4-{baseline,unit,offline,native,native-scan}.trx`.
+Remaining Phase 4 failures: **none**. The Phase 4 gate is passed.
 
 ### Phase 5 — Generic function-calling protocol
 

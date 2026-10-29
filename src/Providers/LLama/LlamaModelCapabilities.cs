@@ -70,8 +70,7 @@ internal static class LlamaModelCapabilities
                     (hasTemplate ? "chat template present. Decoder and template compatibility require native verification." : "chat template absent; native compatibility is unverified."))]),
             Capability(imageAvailable, imageSupport, imageEvidence),
             Capability(false, audioSupport, audioEvidence),
-            Capability(false, LLamaSupportState.Unsupported,
-                [new(LLamaEvidenceSource.Provider, $"PDF preprocessing is not implemented (configured mode: {input.PdfMode}); PDFs have no native model capability.")]),
+            PdfCapability(input, imageAvailable, LLamaVerificationStatus.Unverified),
             Capability(false, configuration.Options.ToolProfile == "none" ? LLamaSupportState.Unsupported : LLamaSupportState.Unknown,
                 [new(LLamaEvidenceSource.Configuration, $"Tool profile '{configuration.Options.ToolProfile}' selected by {configuration.ToolSource}."),
                  new(LLamaEvidenceSource.Provider, "Function calling is not implemented; template keywords and profile selection do not verify tool-training quality.")])
@@ -82,7 +81,8 @@ internal static class LlamaModelCapabilities
             [OptionsKey] = configuration.Options, ["llama.input_options"] = input
         };
         return new ModelInfo(Provider.LLama, id, $"{name} : {label}", contextLength, contextLength,
-            Features.None, imageAvailable ? Modalities.Text | Modalities.Image : Modalities.Text, Modalities.Text, HostedTools.None,
+            Features.None, Modalities.Text | (imageAvailable ? Modalities.Image : (Modalities)0) |
+                (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0), Modalities.Text, HostedTools.None,
             new ReadOnlyDictionary<string, object>(properties));
     }
 
@@ -103,7 +103,7 @@ internal static class LlamaModelCapabilities
         properties[ReportKey] = report;
         if (checks.Metadata.TryGetValue("general.architecture", out string? arch)) properties["arch"] = arch;
         return new ModelInfo(Provider.LLama, discovery.Id, discovery.Name, checks.ContextLength, checks.ContextLength,
-            Features.None, Modalities.Text, Modalities.Text, HostedTools.None,
+            Features.None, Modalities.Text | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0), Modalities.Text, HostedTools.None,
             new ReadOnlyDictionary<string, object>(properties), discovery.Reasoning);
     }
 
@@ -125,6 +125,8 @@ internal static class LlamaModelCapabilities
                 [.. existing.Image.Evidence, new(LLamaEvidenceSource.Runtime, projector is null
                     ? "No vision projector loaded; this client accepts text input."
                     : "Matching model/projector pair loaded successfully; MtmdWeights.SupportsVision=true.")]),
+            Pdf = PdfCapability(model.Properties?.GetValueOrDefault("llama.input_options") as LLamaInputOptions ?? new(),
+                projector is not null, LLamaVerificationStatus.Verified),
             Audio = projector is null ? existing.Audio : new(false,
                 projector.SupportsAudio ? LLamaSupportState.Supported : LLamaSupportState.Unsupported,
                 LLamaVerificationStatus.Verified, [.. existing.Audio.Evidence,
@@ -133,10 +135,22 @@ internal static class LlamaModelCapabilities
         Dictionary<string, object> properties = model.Properties?.ToDictionary() ?? [];
         properties[ReportKey] = report;
         return new ModelInfo(Provider.LLama, model.Id, model.Name, model.ContextLength, model.MaxTokens,
-            model.Features, projector is null ? Modalities.Text : Modalities.Text | Modalities.Image,
+            model.Features, Modalities.Text | (projector is null ? (Modalities)0 : Modalities.Image) |
+                (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
             model.OutputModality, model.HostedTools, new ReadOnlyDictionary<string, object>(properties), model.Reasoning);
     }
 
     private static LLamaCapability Capability(bool available, LLamaSupportState support, IEnumerable<LLamaCapabilityEvidence> evidence) =>
         new(available, support, LLamaVerificationStatus.Unverified, evidence);
+
+    private static LLamaCapability PdfCapability(LLamaInputOptions input, bool vision, LLamaVerificationStatus verification)
+    {
+        PdfMode mode = input.PdfMode == PdfMode.Auto ? (vision ? PdfMode.TextAndImages : PdfMode.TextOnly) : input.PdfMode;
+        bool supported = mode == PdfMode.TextOnly || vision;
+        return new(supported, supported ? LLamaSupportState.Supported : LLamaSupportState.Unsupported, verification,
+            [new(LLamaEvidenceSource.Provider, $"Provider PDF preprocessing: {mode} (configured mode: {input.PdfMode}). " +
+                (mode == PdfMode.TextOnly ? "Selected pages require extractable text; scanned/blank pages require vision."
+                    : "Extracted text and rendered selected pages; a verified vision projector is required.") +
+                " PDFs have no native model capability.")]);
+    }
 }

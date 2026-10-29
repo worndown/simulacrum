@@ -1,6 +1,6 @@
 # Local LLaMA chat
 
-`GetResponseAsync` and `GetStreamingResponseAsync` accept a complete conversation with text and image attachments, ending in a user message.
+`GetResponseAsync` and `GetStreamingResponseAsync` accept a complete conversation with text, image, and PDF attachments, ending in a user message.
 Per-request instructions and leading system messages are combined, in that order.
 Each request has a fresh context and sampling pipeline; model weights are shared
 by the client, along with any configured vision projector. Requests on one client are serialized.
@@ -75,7 +75,7 @@ Images require a client with verified vision support.
 `MaxImages` defaults to 32 across the complete history; `MaxImagePixels` defaults
 to 16 million per image and is checked before decoding allocation. The total 64 MiB
 original-byte limit also includes images. Invalid images and exceeded limits fail
-without truncation. PDF and audio processing remain unavailable.
+without truncation. Audio processing remains unavailable.
 
 Image prompts use explicitly owned MTMD embeddings and native chunk helpers for
 preprocessing, non-causal attention, and M-RoPE. Required BOS is evaluated separately
@@ -83,6 +83,44 @@ if absent; automatic EOS insertion is disabled. A scoped LLamaSharp 0.30.0 worka
 excludes its UTF-8 string terminator from MTMD's text length, avoiding an unintended
 NUL token. It reuses LLamaSharp's selected native library and requires review when
 that dependency changes.
+
+## PDF attachments
+
+Pass PDF bytes as `DataContent` with media type `application/pdf`. PdfPig extracts
+text, and PDFtoImage/PDFium renders selected pages for vision clients inside the
+request pipeline. Page labels, extracted text, and page images retain the attachment's
+original position and name, including historical PDFs and follow-up questions.
+
+`LLamaInputOptions.PdfMode` controls preprocessing:
+
+- `Auto` uses `TextAndImages` for a verified vision client and `TextOnly` otherwise.
+- `TextOnly` extracts selected-page text without rendering, including on vision clients.
+  Selected pages without extractable text are rejected with their page numbers.
+- `TextAndImages` extracts text and renders every selected page, including scanned and
+  blank pages. It requires a verified vision projector.
+
+All pages are selected by default. To select pages, set `llama.pdf.pages` to a
+sequence of unique, positive, one-based integers in ascending document order:
+
+```csharp
+DataContent pdf = new(File.ReadAllBytes("report.pdf"), "application/pdf")
+{
+    Name = "report.pdf",
+    AdditionalProperties = new() { ["llama.pdf.pages"] = new[] { 1, 3 } }
+};
+ChatMessage message = new(ChatRole.User, [new TextContent("Explain this chart."), pdf]);
+ChatResponse response = await client.GetResponseAsync([message]);
+```
+
+`MaxPdfPages` defaults to 20 selected pages across the complete history. `MaxImages`
+defaults to 32 standalone images and rendered PDF pages combined. PDF rendering defaults
+to 144 DPI, capped at a 2,048-pixel longest edge (`PdfRenderDpi` / `PdfMaxEdgePixels`);
+`MaxImagePixels` also applies before rendering allocation. Original PDF bytes count
+toward `MaxAttachmentBytes`. Limits and context overflow reject the request without
+dropping pages. Corrupt and encrypted PDFs fail clearly; supply decrypted PDFs.
+Streams, PDF documents, bitmaps, page RGB data, and embeddings are disposed on success,
+failure, cancellation, and early stream disposal. Rendering requires Windows, Linux,
+or macOS and the native assets supplied by PDFtoImage.
 
 ## Discovery and configuration
 
@@ -131,8 +169,7 @@ prevents projector loading.
 
 Tool profiles accept `auto`, `none`, and `generic-json` as configuration values.
 Native profiles fail clearly until their compatibility checks are implemented.
-Function, audio, and PDF paths remain unavailable; their configuration records
-intent and evidence. PDF settings retain their defaults for later implementation.
+Function and audio paths remain unavailable; their configuration records intent and evidence.
 
 `Properties["llama.capabilities"]` contains an immutable `LLamaCapabilityReport`.
 Each entry separates provider availability (`IsSupported`), model evidence
@@ -143,7 +180,9 @@ template, then exposes effective snapshots through
 The provider replaces the catalog entry by canonical path; previously returned
 lists and descriptors remain unchanged. Discovery advertises inferred image support
 only when an enabled vision projector is selected; effective clients advertise it
-after native verification. Audio, PDF, and function flags remain unset.
+after native verification. PDF flags describe provider preprocessing; the report
+identifies text extraction or text plus rendered pages and distinguishes discovery
+inference from the loaded client's effective path. Audio and function flags remain unset.
 
 Metadata reading is bounded to 65,536 entries, 4 KiB keys, 4 MiB retained scalar
 strings, 16 MiB total retained metadata, a 256 MiB metadata extent, and 1,048,576

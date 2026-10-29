@@ -139,8 +139,6 @@ public sealed class TextAttachmentTests
     [TestMethod]
     [DataRow(false, "image/png")]
     [DataRow(true, "image/png")]
-    [DataRow(false, "application/pdf")]
-    [DataRow(true, "application/pdf")]
     [DataRow(false, "application/octet-stream")]
     [DataRow(true, "application/octet-stream")]
     [DataRow(false, "audio/wav")]

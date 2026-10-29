@@ -96,6 +96,11 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
     public int BatchSize => checked((int)this.Context.BatchSize);
 
     public ILlamaPreparedPrompt PreparePrompt(LlamaRequest request, CancellationToken cancellationToken)
+        => request.HasPdfs
+            ? LlamaPdfPreparedPrompt.Create(request, new LlamaPdfProcessor(request.InputOptions.MaxImagePixels), this.PrepareExpandedPrompt, cancellationToken)
+            : this.PrepareExpandedPrompt(request, cancellationToken);
+
+    private ILlamaPreparedPrompt PrepareExpandedPrompt(LlamaRequest request, CancellationToken cancellationToken)
         => request.HasImages
             ? LlamaImagePreparedPrompt.Create(this, this, new LlamaImageProcessor(request.InputOptions.MaxImagePixels), request, cancellationToken)
             : LlamaTextPreparedPrompt.Create(this, request, cancellationToken);

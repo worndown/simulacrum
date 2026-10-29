@@ -19,6 +19,7 @@ internal static class LlamaConverter
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
+    internal static string FormatAttachmentName(string name) => JsonSerializer.Serialize(name, AttachmentNameOptions);
 
     /// <summary>
     /// Reads the model architecture from its properties.
@@ -43,7 +44,7 @@ internal static class LlamaConverter
     public static ChatHistory ToChatHistory(IModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options = null)
         => ToChatHistory(LlamaRequest.Create(modelInfo, messages, options));
 
-    internal static ChatHistory ToChatHistory(LlamaRequest request, Func<LlamaImagePart, string>? renderImage = null)
+    internal static ChatHistory ToChatHistory(LlamaRequest request, Func<LlamaImageRequestPart, string>? renderImage = null)
     {
         List<string> systemMessages = [];
         if (!string.IsNullOrEmpty(request.Instructions))
@@ -68,14 +69,14 @@ internal static class LlamaConverter
                             break;
                         case LlamaTextAttachmentPart attachment:
                             // Quoted names keep newlines/control characters inside the label.
-                            string name = JsonSerializer.Serialize(attachment.Name ?? "unnamed attachment", AttachmentNameOptions);
+                            string name = FormatAttachmentName(attachment.Name ?? "unnamed attachment");
                             rendered.Append("\n\n[Attachment: ").Append(name).Append(" (").Append(attachment.MediaType)
                                 .Append(")]\n").Append(attachment.Text).Append("\n[End attachment: ").Append(name).Append("]\n\n");
                             break;
                         case LlamaReasoningPart:
                             break; // Retain the existing imported-reasoning behavior.
-                        case LlamaImagePart image when renderImage is not null:
-                            string imageName = JsonSerializer.Serialize(image.Name ?? "unnamed image", AttachmentNameOptions);
+                        case LlamaImageRequestPart image when renderImage is not null:
+                            string imageName = FormatAttachmentName(image.Name ?? "unnamed image");
                             rendered.Append("\n\n[Image: ").Append(imageName).Append("]\n")
                                 .Append(renderImage(image)).Append("\n[End image: ").Append(imageName).Append("]\n\n");
                             break;

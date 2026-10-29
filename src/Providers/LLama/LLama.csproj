@@ -13,6 +13,8 @@
     <PackageReference Include="LLamaSharp" />
     <PackageReference Include="LLamaSharp.Backend.Cuda13" />
     <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="PdfPig" />
+    <PackageReference Include="PDFtoImage" />
   </ItemGroup>
 
   <ItemGroup>

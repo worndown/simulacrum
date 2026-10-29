@@ -1,7 +1,8 @@
 # LLama regression tests
 
 `Unit` tests use scripted generation and image/PDF-processing boundaries. They
-require no GGUF files, native libraries, GPU, network access, or cloud credentials.
+require no GGUF files, llama.cpp/MTMD libraries, GPU, network access, or cloud credentials.
+Image/PDF processor checks use the bundled SkiaSharp and PDFium native assets.
 The original text-generation, usage, streaming, and lifetime assertions are retained.
 
 Run the offline regression gate (required after every phase):
@@ -19,7 +20,7 @@ dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore --filte
 The settings enable rejection of llama.cpp/MTMD loading and HTTP requests through
 the default `HttpClient` proxy. Test-process model paths and cloud credentials are
 replaced with unavailable placeholders, including protection against user/machine
-credential fallback. Assembly cleanup checks that no native library was initialized.
+credential fallback. Assembly cleanup checks that llama.cpp and MTMD were never initialized.
 These guards apply only to this test process.
 
 `ScriptedBackend.PromptFactory` injects owned prepared prompts with independent
@@ -42,6 +43,28 @@ preparer runs against scripted MTMD embeddings/chunks, checking mixed and histor
 images, RGB normalization, limits, BOS, token/position divergence, cancellation,
 partial failures, queued snapshots, serialized projector access, and disposal order.
 SkiaSharp decoding is exercised with PNG, JPEG, WebP, transparent and corrupt images.
+
+Phase 4 adds `PdfInputTests`, `PdfProcessorTests`, and `PdfLifetimeTests`. They cover
+searchable/scanned/mixed/rotated/blank PDFs, corrupt and encrypted files, snapshotted
+page selection, combined image/page and byte limits, both PDF modes, exact expanded
+prompt equivalence, cancellation, partial cleanup, and early stream disposal.
+The tiny checked-in `Fixtures/pdf-pages.pdf` contains delivery text, a scanned code,
+a bar chart whose answer is absent from extracted text, a rotated shape page, and a
+blank page. Pixel checks verify chart colors, rotation, white background, and bounded
+dimensions. Encrypted variants exercise password and empty-password rejection.
+`Fixtures/Create-PdfFixtures.py` recreates these files using reportlab, pypdf, and Pillow.
+
+Run the PDF native gate with the same pinned Qwen fixture and the existing text-only
+`Llama-3.2-3B-Instruct-bf16` model:
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=NativeIntegration&FullyQualifiedName~Pdf"
+```
+
+`NativeImageTests` reads the scanned PDF code, answers a chart-height/color question,
+and continues PDF-bearing history in both response modes. `LocalClientCapabilitiesTests`
+checks native searchable-PDF output and usage against expanded text in both modes,
+and verifies that scanned pages are rejected by a text-only client.
 
 The required native image gate uses the pinned model/projector pair and SHA-256
 hashes in [Fixtures/qwen3.5-4b.json](Fixtures/qwen3.5-4b.json). If you already have

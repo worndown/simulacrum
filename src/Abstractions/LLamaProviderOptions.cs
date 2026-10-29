@@ -38,9 +38,12 @@ public enum PdfMode
 /// <summary>Bounded attachment and PDF rendering settings.</summary>
 public sealed record LLamaInputOptions
 {
+    /// <summary>Auto extracts text and renders pages for verified vision clients, or extracts text only otherwise.</summary>
     public PdfMode PdfMode { get; init; } = PdfMode.Auto;
     public long MaxAttachmentBytes { get; init; } = 64L * 1024 * 1024;
+    /// <summary>Total standalone images and rendered PDF pages across the request history.</summary>
     public int MaxImages { get; init; } = 32;
+    /// <summary>Total selected PDF pages across the request history; all pages are selected by default.</summary>
     public int MaxPdfPages { get; init; } = 20;
     public int MaxImagePixels { get; init; } = 16_000_000;
     public int PdfRenderDpi { get; init; } = 144;

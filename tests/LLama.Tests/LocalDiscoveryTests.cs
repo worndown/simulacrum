@@ -21,7 +21,7 @@ public sealed class LocalDiscoveryTests
         {
             IModelInfo model = provider.SupportedModels.Single(m => m.Id == id);
             Assert.EndsWith(" : " + label, model.Name);
-            Assert.AreEqual(Modalities.Text, model.InputModality);
+            Assert.AreEqual(Modalities.Text | Modalities.Pdf, model.InputModality);
             Assert.AreEqual(Features.None, model.Features);
             Console.WriteLine($"{model.Id} | {model.Name} | context={model.ContextLength} | {model.Properties!["path"]}");
         }

@@ -23,7 +23,7 @@ public sealed class DiscoveryTests
         Assert.AreEqual("qwen35", model.Properties!["arch"]);
         Assert.AreEqual(Path.GetFullPath(path), model.Properties["path"]);
         Assert.AreEqual(Features.None, model.Features);
-        Assert.AreEqual(Modalities.Text, model.InputModality);
+        Assert.AreEqual(Modalities.Text | Modalities.Pdf, model.InputModality);
         Assert.AreEqual(Modalities.Text, model.OutputModality);
         LLamaCapabilityReport report = Report(model);
         Assert.IsTrue(report.Text.IsSupported);
@@ -101,9 +101,9 @@ public sealed class DiscoveryTests
         Assert.AreEqual(LLamaSupportState.Supported, report.Audio.ModelSupport);
         Assert.IsTrue(report.Image.IsSupported);
         Assert.IsFalse(report.Audio.IsSupported);
-        Assert.IsFalse(report.Pdf.IsSupported);
+        Assert.IsTrue(report.Pdf.IsSupported);
         Assert.IsFalse(report.Functions.IsSupported);
-        Assert.AreEqual(Modalities.Text | Modalities.Image, model.InputModality);
+        Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Pdf, model.InputModality);
         Assert.AreEqual(Features.None, model.Features);
     }
 

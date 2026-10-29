@@ -47,7 +47,7 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
         string? name = null;
         try
         {
-            List<(LlamaImagePart Image, string Placeholder)> images = [];
+            List<(LlamaImageRequestPart Image, string Placeholder)> images = [];
             cancellationToken.ThrowIfCancellationRequested();
             LlamaPrompt prompt = backend.FormatPrompt(LlamaConverter.ToChatHistory(request, image =>
             {
@@ -70,12 +70,18 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
                 throw new InvalidDataException("The rendered chat contains a reserved MTMD media marker outside a typed image.");
 
             List<ILlamaMediaEmbedding> embeddings = [];
-            foreach ((LlamaImagePart image, string placeholder) in images)
+            foreach ((LlamaImageRequestPart image, string placeholder) in images)
             {
                 name = image.Name;
                 cancellationToken.ThrowIfCancellationRequested();
-                ILlamaImage decoded = processor.Decode(image.Data, cancellationToken);
-                prepared.resources.Add(decoded);
+                ILlamaImage decoded = image switch
+                {
+                    LlamaImagePart encoded => processor.Decode(encoded.Data, cancellationToken),
+                    LlamaRenderedImagePart rendered => rendered.Image,
+                    _ => throw new NotSupportedException($"Unsupported image part: {image.GetType().Name}.")
+                };
+                // Rendered pages belong to the outer PDF prompt; embeddings are released before page images.
+                if (image is LlamaImagePart) prepared.resources.Add(decoded);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (decoded.Width <= 0 || decoded.Height <= 0 || (long)decoded.Width * decoded.Height > request.InputOptions.MaxImagePixels)
                     throw new InvalidDataException($"Image dimensions exceed the configured MaxImagePixels limit of {request.InputOptions.MaxImagePixels}.");

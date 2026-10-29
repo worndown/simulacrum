@@ -1,5 +1,6 @@
 using System.Net.Mime;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.Providers;
@@ -8,14 +9,24 @@ internal abstract record LlamaRequestPart;
 internal sealed record LlamaTextPart(string Text) : LlamaRequestPart;
 internal sealed record LlamaReasoningPart(string Text) : LlamaRequestPart;
 internal sealed record LlamaTextAttachmentPart(string Text, string? Name, string MediaType) : LlamaRequestPart;
-internal sealed record LlamaImagePart : LlamaRequestPart
+internal abstract record LlamaImageRequestPart(string? Name) : LlamaRequestPart;
+internal sealed record LlamaRenderedImagePart(ILlamaImage Image, string? ImageName) : LlamaImageRequestPart(ImageName);
+internal sealed record LlamaImagePart : LlamaImageRequestPart
 {
     private readonly byte[] data;
-    internal LlamaImagePart(ReadOnlySpan<byte> data, string? name, string mediaType)
-        => (this.data, this.Name, this.MediaType) = (data.ToArray(), name, mediaType);
+    internal LlamaImagePart(ReadOnlySpan<byte> data, string? name, string mediaType) : base(name)
+        => (this.data, this.MediaType) = (data.ToArray(), mediaType);
+    public ReadOnlyMemory<byte> Data => this.data;
+    public string MediaType { get; }
+}
+internal sealed record LlamaPdfPart : LlamaRequestPart
+{
+    private readonly byte[] data;
+    internal LlamaPdfPart(ReadOnlySpan<byte> data, string? name, IReadOnlyList<int>? pages)
+        => (this.data, this.Name, this.Pages) = (data.ToArray(), name, pages);
     public ReadOnlyMemory<byte> Data => this.data;
     public string? Name { get; }
-    public string MediaType { get; }
+    public IReadOnlyList<int>? Pages { get; }
 }
 
 /// <summary>Ordered, immutable content and optional raw framing for history replay.</summary>
@@ -43,12 +54,20 @@ internal sealed class LlamaRequest
     public IReadOnlyList<LlamaRequestMessage> Messages { get; }
     public IModelInfo ModelInfo { get; }
     public LLamaInputOptions InputOptions { get; }
-    public bool HasImages => this.Messages.Any(message => message.Parts.Any(part => part is LlamaImagePart));
+    public bool HasImages => this.Messages.Any(message => message.Parts.Any(part => part is LlamaImageRequestPart));
+    public bool HasPdfs => this.Messages.Any(message => message.Parts.Any(part => part is LlamaPdfPart));
     public string? Instructions => this.options?.Instructions;
     public int? MaxOutputTokens => this.options?.MaxOutputTokens;
     public IReadOnlyList<string> StopSequences { get; }
 
     internal ChatOptions? CreateBackendOptions() => this.options?.Clone();
+    internal LlamaRequest WithMessages(IReadOnlyList<LlamaRequestMessage> messages)
+        => new(this.ModelInfo, this.InputOptions, messages, this.options);
+
+    internal PdfMode EffectivePdfMode => this.InputOptions.PdfMode == PdfMode.Auto
+        ? (LlamaModelCapabilities.GetReport(this.ModelInfo).Image is { IsSupported: true, Verification: LLamaVerificationStatus.Verified }
+            ? PdfMode.TextAndImages : PdfMode.TextOnly)
+        : this.InputOptions.PdfMode;
 
     internal static LlamaRequest Create(IModelInfo modelInfo, IEnumerable<ChatMessage> messages,
         ChatOptions? options = null, CancellationToken cancellationToken = default)
@@ -63,6 +82,10 @@ internal sealed class LlamaRequest
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(byteLimit);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(input.MaxImages);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(input.MaxImagePixels);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(input.MaxPdfPages);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(input.PdfRenderDpi);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(input.PdfMaxEdgePixels);
+        if (!Enum.IsDefined(input.PdfMode)) throw new ArgumentOutOfRangeException(nameof(input.PdfMode));
         long attachmentBytes = 0;
         int imageCount = 0;
         List<LlamaRequestMessage> snapshot = [];
@@ -96,7 +119,15 @@ internal sealed class LlamaRequest
                         if (attachmentBytes > byteLimit)
                             throw new SimulacrumChatException(modelInfo,
                                 $"Attachments exceed the configured MaxAttachmentBytes limit of {byteLimit} bytes at '{data.Name ?? "unnamed attachment"}'.");
-                        if (new ContentType(data.MediaType).MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                        string mime = new ContentType(data.MediaType).MediaType;
+                        if (mime.Equals("application/pdf", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (input.PdfMode == PdfMode.TextAndImages &&
+                                LlamaModelCapabilities.GetReport(modelInfo).Image is not { IsSupported: true, Verification: LLamaVerificationStatus.Verified })
+                                throw new NotSupportedException($"PDF attachment '{data.Name ?? "unnamed attachment"}' with PdfMode.TextAndImages requires a verified vision projector. Configure projectorPath or use PdfMode.TextOnly.");
+                            parts.Add(new LlamaPdfPart(data.Data.Span, data.Name, SnapshotPdfPages(data, input.MaxPdfPages, cancellationToken)));
+                        }
+                        else if (mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
                         {
                             LLamaCapability image = LlamaModelCapabilities.GetReport(modelInfo).Image;
                             if (!image.IsSupported || image.Verification != LLamaVerificationStatus.Verified)
@@ -120,6 +151,31 @@ internal sealed class LlamaRequest
         if (snapshot.Count == 0 || snapshot[^1].Role != ChatRole.User)
             throw new ArgumentException("Chat history must end with a user message.", nameof(messages));
         return new(modelInfo, input, snapshot.AsReadOnly(), snapshotOptions);
+    }
+
+    private static IReadOnlyList<int>? SnapshotPdfPages(DataContent data, int limit, CancellationToken cancellationToken)
+    {
+        if (data.AdditionalProperties?.TryGetValue("llama.pdf.pages", out object? value) != true) return null;
+        IEnumerable<int> selection = value switch
+        {
+            IEnumerable<int> pages => pages,
+            JsonElement { ValueKind: JsonValueKind.Array } json => json.EnumerateArray().Select(page =>
+                page.ValueKind == JsonValueKind.Number && page.TryGetInt32(out int number)
+                    ? number : throw new ArgumentException("llama.pdf.pages must contain integer page numbers.")),
+            _ => throw new ArgumentException("llama.pdf.pages must be a sequence of unique, one-based integer page numbers in document order.")
+        };
+        List<int> snapshot = [];
+        foreach (int page in selection)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (page <= (snapshot.Count == 0 ? 0 : snapshot[^1]))
+                throw new ArgumentException("llama.pdf.pages must contain unique, positive page numbers in document order.");
+            if (snapshot.Count == limit)
+                throw new ArgumentException($"llama.pdf.pages exceeds MaxPdfPages ({limit}).");
+            snapshot.Add(page);
+        }
+        if (snapshot.Count == 0) throw new ArgumentException("llama.pdf.pages must select at least one page.");
+        return snapshot.AsReadOnly();
     }
 
     private static LlamaTextAttachmentPart SnapshotTextAttachment(IModelInfo modelInfo, DataContent data)

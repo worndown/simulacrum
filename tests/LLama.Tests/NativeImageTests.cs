@@ -87,7 +87,7 @@ public sealed class NativeImageTests
         LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;
         Assert.IsTrue(report.Image.IsSupported);
         Assert.AreEqual(LLamaVerificationStatus.Verified, report.Image.Verification);
-        Assert.AreEqual(Modalities.Text | Modalities.Image, provider.SupportedModels.Single(model => model.Id == FixtureModelId).InputModality);
+        Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Pdf, provider.SupportedModels.Single(model => model.Id == FixtureModelId).InputModality);
     }
 
     [TestMethod]
@@ -147,6 +147,40 @@ public sealed class NativeImageTests
     }
 
     private static DataContent Image(string name) => new(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", name)), "image/png") { Name = name };
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AnswersScannedPdfQuestionAndContinuesPdfHistory(bool streaming)
+    {
+        ChatMessage first = new(ChatRole.User, [new TextContent("Transcribe all the text visible on the scanned PDF page, exactly as printed. /no_think"),
+            PdfTestSupport.Pdf(new[] { 2 }, PdfTestSupport.Fixture())]);
+        ChatResponse response = await Respond([first], streaming);
+        Console.WriteLine($"Scanned PDF: {response.Text}; usage: {response.Usage?.InputTokenCount}/{response.Usage?.OutputTokenCount}; finish: {response.FinishReason}");
+        StringAssert.Contains(response.Text.ToUpperInvariant(), "ORCHID");
+        StringAssert.Contains(response.Text, "742");
+        Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+        ChatResponse continuation = await Respond([first, response.Messages[0], new(ChatRole.User, "What is the numeric part of the access code? /no_think")], streaming);
+        StringAssert.Contains(continuation.Text, "742");
+        Console.WriteLine($"PDF continuation: {continuation.Text}");
+        LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;
+        Assert.IsTrue(report.Pdf.IsSupported);
+        Assert.AreEqual(LLamaVerificationStatus.Verified, report.Pdf.Verification);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AnswersPdfChartQuestionRequiringRenderedBarHeights(bool streaming)
+    {
+        ChatResponse response = await Respond([new(ChatRole.User,
+            [new TextContent("Which fruit has the tallest bar in this chart? State the fruit and the color of its bar. /no_think"),
+                PdfTestSupport.Pdf(new[] { 3 }, PdfTestSupport.Fixture())])], streaming);
+        Console.WriteLine($"PDF chart: {response.Text}; usage: {response.Usage?.InputTokenCount}/{response.Usage?.OutputTokenCount}; finish: {response.FinishReason}");
+        StringAssert.Contains(response.Text.ToLowerInvariant(), "banana");
+        StringAssert.Contains(response.Text.ToLowerInvariant(), "blue");
+        Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+    }
 
     private static async Task<ChatResponse> Respond(ChatMessage[] messages, bool streaming)
     {

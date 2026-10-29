@@ -201,10 +201,11 @@ public sealed class ImageLifetimeTests
         Assert.IsTrue(report.Image.IsSupported);
         Assert.AreEqual(LLamaVerificationStatus.Verified, report.Image.Verification);
         Assert.AreEqual(LLamaVerificationStatus.Verified, report.Audio.Verification);
-        Assert.IsFalse(report.Audio.IsSupported || report.Pdf.IsSupported || report.Functions.IsSupported);
+        Assert.IsFalse(report.Audio.IsSupported || report.Functions.IsSupported);
+        Assert.IsTrue(report.Pdf.IsSupported);
         Assert.AreEqual(audio ? LLamaSupportState.Supported : LLamaSupportState.Unsupported, report.Audio.ModelSupport);
-        Assert.AreEqual(Modalities.Text | Modalities.Image, effective.InputModality);
-        Assert.AreEqual(Modalities.Text, LlamaModelCapabilities.VerifyImages(effective, null).InputModality);
+        Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Pdf, effective.InputModality);
+        Assert.AreEqual(Modalities.Text | Modalities.Pdf, LlamaModelCapabilities.VerifyImages(effective, null).InputModality);
     }
 
     [TestMethod]

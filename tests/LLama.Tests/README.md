@@ -1,5 +1,29 @@
 # LLama regression tests
 
+Phase 8 adds `CombinedAcceptanceTests`: all five protocols run in both response modes
+with image and scanned-PDF preparation, a manual function round trip, SQLite reopen,
+typed call/result correlation, persisted PDF page selection, attachment order/ownership,
+and a follow-up through the actual `Conversation` and reasoning-strip context processor.
+These cases use scripted image/PDF/native-generation boundaries and a local temporary
+SQLite database; no model, GPU, network, or cloud credentials are required.
+
+`NativeCombinedAcceptanceTests` compiles the same public-API scenario as the standalone
+[packaged acceptance sample](../../src/Samples/LLamaAcceptance/README.md). It checks the
+pinned Qwen3.5 vision model with `qwen-xml`: image plus scanned PDF → validated visual
+arguments → explicit invocation → correlated structured receipt → follow-up without
+declarations, in both response modes. It uses the existing Phase 3/4 fixture revisions.
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~CombinedAcceptanceTests"
+./scripts/Test-LLamaPackage.ps1 -ModelsDirectory 'E:\Models\qwen3.5-4b'
+```
+
+The second command packs a unique version and restores/publishes a fresh consumer
+with no project references. Asset checks include managed assemblies, symbols, docs,
+dependency versions, PDFium/Skia assets for six desktop RIDs, and CUDA/MTMD restoration
+and Windows x64 publish layout. `-SkipNative` runs those packaging checks without models;
+it does not pass the complete native Phase 8 gate.
+
 `Unit` tests use scripted generation and image/PDF-processing boundaries. They
 require no GGUF files, llama.cpp/MTMD libraries, GPU, network access, or cloud credentials.
 Image/PDF processor checks use the bundled SkiaSharp and PDFium native assets.

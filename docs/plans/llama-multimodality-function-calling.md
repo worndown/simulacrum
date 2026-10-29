@@ -195,11 +195,11 @@ For the persisted plan, maintain a phase ledger containing status, implementatio
 | 1 — Discovery, configuration, and capabilities | **Gate passed** (2026-10-29) | `513271f` (`Implement LLama Phase 1 discovery and capabilities`), based on `8ae7965`. | None. |
 | 2 — Typed requests and text attachments | **Gate passed** (2026-10-29) | `e897db8` (`Implement LLama Phase 2 typed requests and text attachments`), based on `513271f`. | None. |
 | 3 — Native image input | **Gate passed** (2026-10-29) | `230cd6b` (`Implement LLama Phase 3 native image input`), based on `e897db82bebcf6b95afc917186d72420da9b0264`. | None. |
-| 4 — PDF preparation | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 4 PDF preparation`), based on `230cd6baf69d33ebe7646405c317442d3890c348`. | None. |
-| 5 — Generic function-calling protocol | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 5 generic function calling`), based on `51eb5935eadc0adf0761efe386c5eda3470fd9a9`. | None. |
-| 6 — Native tool profiles | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 6 native tool profiles`), based on `b5511fa` (`Implement LLama Phase 5 generic function calling`). | None. |
-| 7 — Streaming, replay, and lifecycle integration | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 7 streaming, replay, and lifecycle integration`), based on `12afd81` (`Implement LLama Phase 6 native tool profiles`). | None. |
-| 8 — Combined acceptance, packaging, and documentation | Not started | — | Implementation and the exit gate remain pending. |
+| 4 — PDF preparation | **Gate passed** (2026-10-29). | `51eb593` (`Implement LLama Phase 4 PDF preparation`), based on `230cd6baf69d33ebe7646405c317442d3890c348`. | None. |
+| 5 — Generic function-calling protocol | **Gate passed** (2026-10-29). | `b5511fa` (`Implement LLama Phase 5 generic function calling`), based on `51eb5935eadc0adf0761efe386c5eda3470fd9a9`. | None. |
+| 6 — Native tool profiles | **Gate passed** (2026-10-29). | `12afd81` (`Implement LLama Phase 6 native tool profiles`), based on `b5511fa` (`Implement LLama Phase 5 generic function calling`). | None. |
+| 7 — Streaming, replay, and lifecycle integration | **Gate passed** (2026-10-29). | `0db6a1d` (`Implement LLama Phase 7 streaming, replay, and lifecycle integration`), based on `12afd81` (`Implement LLama Phase 6 native tool profiles`). | None. |
+| 8 — Combined acceptance, packaging, and documentation | **Gate passed** (2026-10-29). | This commit (`Implement LLama Phase 8 acceptance and packaging`), based on `0db6a1d`. | None. |
 
 Phase 0 implementation:
 
@@ -881,6 +881,96 @@ and gate evidence are recorded in this commit.
 - Persist this plan and its completion ledger at the planned destination.
 
 **Gate:** a fresh packaged sample processes an image and scanned PDF, performs a function round trip, and continues the conversation. Offline tests, required native checks, Release build, and package asset checks pass.
+
+Phase 8 implementation (2026-10-29):
+
+- Added ten scripted combined scenarios across all five protocols and both response
+  modes. The actual LLama request preparation and `Conversation` APIs preserve image
+  and scanned-PDF order, selected pages, stable call IDs, and structured results through
+  an actual SQLite database reopen. A follow-up without declarations uses the real
+  context builder and reasoning-strip processor, retains the stored transcript, and
+  disposes every prepared prompt, document, image, embedding, and backend. The temporary
+  database's own connection pool is cleared for deterministic Windows cleanup.
+- Added a shared public-API combined native scenario, compiled by the native tests and
+  a standalone NuGet-only console sample. It loads the verified Qwen3.5 vision pair
+  with `qwen-xml`, reads a red-square image plus an image-only scanned PDF page, returns
+  validated `record_observation` arguments, explicitly invokes the function once,
+  consumes its correlated structured receipt, and answers a follow-up without current
+  declarations. The sequence runs in both response modes; the sample checks usage,
+  finish reasons, call identity, effective flags, and verified capability services.
+- Added SkiaSharp, PdfPig, and PDFtoImage to the unified package's explicit dependency
+  list. Backend `PrivateAssets="none"` allows CUDA13 build assets to reach consumers,
+  preserving the native runtime tree. Pack excludes inherited backend `Content` items
+  that otherwise flatten/repack native files and produce duplicate-package warnings.
+  Provider/core assembly and symbol bundling remains in the existing scheme.
+- Added the NuGet README and packaged provider/setup references. Updated documentation
+  for local setup, configuration and capability evidence, PDF modes/limits, profiles,
+  incremental native streaming, manual/automatic invocation, SQLite replay, combined
+  examples, native backend requirements, and reproducible acceptance commands.
+- Extracted package validation into `scripts/Test-Package.ps1` and added
+  `scripts/Test-LLamaPackage.ps1`. The latter packs a unique local version, copies the
+  sample into a fresh directory, restores only NuGet dependencies, checks assets, and
+  publishes/executes it. External dependency caches may be reused; the unique package
+  version and no-project-reference check prevent stale unified-package/source reuse.
+  The publish workflow runs the shared validator and fresh-consumer checks with
+  `-SkipNative`; native acceptance remains a separate local-fixture gate.
+
+Phase 8 fixtures and packaged acceptance evidence:
+
+- No new model or media fixture was downloaded or changed. The combined native scenario
+  reuses `unsloth/Qwen3.5-4B-GGUF` revision
+  `e87f176479d0855a907a41277aca2f8ee7a09523`, pinned in
+  [qwen3.5-4b.json](../../tests/LLama.Tests/Fixtures/qwen3.5-4b.json): model SHA-256
+  `00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4`, projector SHA-256
+  `cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864`.
+  Both are verified by byte length and SHA-256 before native acceptance loading.
+- The checked-in image SHA-256 is
+  `fe4b730b7379b8e919c089e4832c2c017ca54ced5f14e524d7613ef01f0369b9`;
+  `pdf-pages.pdf` SHA-256 is
+  `4d2a1455ac203b13ff6655723cfc6cb5f52bdd4614c394179006c0dcdea986b5`.
+  Selected page 2 has no extractable text and visibly prints **ORCHID 742**.
+  The initial sample assertion omitted that printed space; correcting the expected
+  fixture text made both native modes pass without changing provider behavior.
+- The fresh packaged sample returned exactly
+  `record_observation(color="red", shape="square", access_code="ORCHID 742")`,
+  with **1,006/56** input/output tokens in each mode. Correlated result replay returned
+  **ACCEPTED915** at **821/6** tokens. The follow-up recalled the **red square** and
+  numeric code **742** at **820/23** tokens. Full GPU offloading, an 8,192-token context,
+  temperature 0, and seed 42 match the native test scenario. LLamaSharp/backends remain
+  **0.30.0**, with the pinned llama.cpp/template revisions from earlier phases.
+- Package checks verify all ten bundled assemblies and PDBs, documentation and dependency
+  versions; restored PDFium/Skia native assets for Windows/Linux/macOS x64 and ARM64;
+  restored Windows/Linux x64 CUDA/MTMD files; and the published Windows x64 media/CUDA
+  runtime layout. The fresh consumer first exposed missing published backend binaries;
+  allowing backend build assets to flow fixed the defect. Windows x64 native execution
+  is verified; other media RIDs are checked for asset availability only.
+
+Phase 8 validation (Release, 2026-10-29):
+
+| Check | Command | Result |
+|---|---|---|
+| Pre-change offline baseline | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore --filter "TestCategory=Unit"` | **730 passed**, 0 failed, 0 skipped. |
+| Focused scripted combined/SQLite/context gate | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~CombinedAcceptanceTests&TestCategory=Unit"` | **10 passed**, 0 failed, 0 skipped. |
+| Required offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=Unit"` | **740 passed**, 0 failed, 0 skipped. |
+| Guarded offline suite | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=Unit" --settings tests/LLama.Tests/offline.runsettings` | **740 passed**, 0 failed, 0 skipped; no llama.cpp/MTMD initialization or default HTTP requests, model paths/cloud credentials unavailable. |
+| Combined native media/tool gate | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore --filter "FullyQualifiedName~NativeCombinedAcceptanceTests"` | **2 passed**, 0 failed, 0 skipped. |
+| Full native regression | `dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "TestCategory=NativeIntegration"` | **108 passed**, 0 failed, 0 skipped, in **6 min 51 sec**; all four native profile round trips, grammar, text/image/PDF/lifecycle regressions, and both new combined scenarios. |
+| Fresh packaged native sample and assets | `./scripts/Test-LLamaPackage.ps1 -ModelsDirectory <pinned-model-projector-directory>` | **Passed**: pack, fresh restore, dependency/media/native asset checks, Windows x64 publish, and both native response modes. Pack/publish treat warnings as errors. |
+| AI conversation/context regressions | `dotnet test tests/AI.Tests/AI.Tests.csproj -c Release --no-build --no-restore` | **48 passed**, 0 failed, 0 skipped. |
+| Core regressions | `dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build --no-restore` | **235 passed**, 0 failed, 0 skipped. |
+| SQLite regressions | `dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj -c Release --no-build --no-restore` | **34 passed**, 0 failed, 0 skipped. |
+| Chat sample regressions | `dotnet test tests/Chat.Tests/Chat.Tests.csproj -c Release --no-build --no-restore` | **16 passed**, 0 failed, 0 skipped. |
+| Solution build | `dotnet build Simulacrum.slnx -c Release` | Passed, **0 warnings**, **0 errors**. |
+
+Local evidence is stored in `tests/LLama.Tests/TestResults/llama-phase8-{baseline,combined,unit,offline,native-combined,native}.trx`
+and `llama-phase8-package.log`, plus `llama-phase8-{ai,core,storage,chat}.trx` under
+their respective test projects. The packaged consumer and local feed remain in the
+temporary directory printed in the package log for review. Phase 8 implementation
+and gate evidence are recorded in this commit, based on `0db6a1d`.
+
+Remaining Phase 8 failures: **none**. The Phase 8 gate and all preceding phase gates
+are passed. The completed implementation and its acceptance evidence are persisted
+at the planned destination.
 
 ## Validation and completion criteria
 

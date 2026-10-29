@@ -16,10 +16,12 @@
   <ItemGroup>
     <ProjectReference Include="..\Core.Tests\Core.Tests.csproj" />
     <ProjectReference Include="..\..\src\Providers\LLama\LLama.csproj" />
+    <ProjectReference Include="..\..\src\Storage\Sqlite\Sqlite.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <None Update="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\..\src\Samples\LLamaAcceptance\AcceptanceScenario.cs" Link="AcceptanceScenario.cs" />
   </ItemGroup>
 
 </Project>

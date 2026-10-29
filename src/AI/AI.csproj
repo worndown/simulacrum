@@ -12,6 +12,7 @@
     <RepositoryUrl>https://github.com/worndown/simulacrum</RepositoryUrl>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
@@ -41,17 +42,24 @@
     <PackageReference Include="Google.GenAI" />
     <PackageReference Include="JsonSchema.Net" />
     <PackageReference Include="LLamaSharp" />
-    <PackageReference Include="LLamaSharp.Backend.Cuda13" />
+    <!-- Backend build assets must flow to package consumers to copy the CUDA/MTMD runtime tree. -->
+    <PackageReference Include="LLamaSharp.Backend.Cuda13" PrivateAssets="none" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="OpenAI" />
+    <PackageReference Include="PdfPig" />
+    <PackageReference Include="PDFtoImage" />
+    <PackageReference Include="SkiaSharp" />
     <PackageReference Include="System.Drawing.Common" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="..\..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\..\docs\packages.md" Pack="true" PackagePath="docs/" Visible="false" />
+    <None Include="..\Providers\LLama\README.md" Pack="true" PackagePath="docs/llama.md" Visible="false" />
   </ItemGroup>
 
   <Target Name="IncludeBundledProjectOutputs">
@@ -65,6 +73,14 @@
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.LLama.dll" />
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.Google.dll" />
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.OpenAI.dll" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Dependency backend props copy native files for build/publish. Do not flatten those
+       inherited Content items into this package; native assets belong to their dependencies. -->
+  <Target Name="ExcludeDependencyContentFromPackage" BeforeTargets="_GetPackageFiles">
+    <ItemGroup>
+      <Content Update="@(Content)" Pack="false" />
     </ItemGroup>
   </Target>
 

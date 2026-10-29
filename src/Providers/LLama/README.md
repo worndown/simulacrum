@@ -229,10 +229,12 @@ Local references and union/enum alternatives guide conversion. The Qwen3.5 templ
 `True`/`False`/`None` scalar spelling and Qwen3.8's JSON spelling are both accepted.
 Every completed argument object passes the original JSON-schema validator.
 
-Both response modes currently buffer native tool responses until validation completes,
-then publish public answer/reasoning content and calls. Protocol markers remain in replay
-framing, and calls get stable response-scoped IDs. Incremental native answer/reasoning
-publication and exhaustive split/lifecycle verification belong to the next phase.
+Native answer and reasoning text stream during generation while protocol markers remain
+private. Tool payloads are buffered until the complete response passes validation, then
+each call is published once with a stable response-scoped ID. Llama's unframed JSON-looking
+answers also wait for complete parsing because they can represent calls. Generic JSON
+envelopes remain buffered in full. Both response modes share complete parsing and original
+schema validation; aggregation preserves raw framing, call IDs, usage, and finish reasons.
 Conversations without declarations or tool history keep the existing text renderer.
 
 ## Generic function calling
@@ -287,6 +289,67 @@ or `TextContent`/`DataContent` (including sequences of those content types). Str
 values keep their JSON types. Content-bearing results retain their order and attachment
 names and use the same text/image/PDF preparation, limits, and resource ownership as
 message attachments. An attached image still requires verified vision.
+
+## Combined conversation example
+
+Select a model with verified vision and a supported tool profile using the configuration
+above. A Qwen3.5 client can read both attachments, return a validated call, consume its
+result, and answer follow-up questions using the same history:
+
+```csharp
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+using Simulacrum.AI.Chat;
+
+AIFunction record = AIFunctionFactory.Create(
+    (string color, string shape, string access_code) => new { receipt = "saved", color, shape, access_code },
+    "record_observation", "Record the image's color and shape and the access code on the PDF page.");
+Conversation conversation = new(client) { AutoInvokeTools = false };
+ChatMessage question = new(ChatRole.User,
+[
+    new TextContent("Record the image's color and shape and the access code in this scanned PDF."),
+    new DataContent(File.ReadAllBytes("shape.png"), "image/png") { Name = "shape.png" },
+    new DataContent(File.ReadAllBytes("scan.pdf"), "application/pdf") { Name = "scan.pdf" }
+]);
+ChatOptions options = new() { Tools = [record], ToolMode = ChatToolMode.RequireSpecific(record.Name) };
+ChatResponse response = (await conversation.CompleteAsync(question, options)).Single();
+FunctionCallContent call = response.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Single();
+object? result = await record.InvokeAsync(new AIFunctionArguments(call.Arguments));
+options.ToolMode = ChatToolMode.None;
+await conversation.CompleteAsync(new(ChatRole.Tool, [new FunctionResultContent(call.CallId, result)]), options);
+await conversation.CompleteAsync(new(ChatRole.User, "What shape did you record?"));
+```
+
+For streaming, use `CompleteStreamingAsync(...).ToChatResponseAsync()` and execute the
+returned call manually in the same way. `AutoInvokeTools = true` enables the existing
+automatic loop for non-streaming `CompleteAsync` with `Auto` mode; a required mode also
+applies to subsequent model calls, so use manual continuation when changing it to `None`.
+Keep attachment-bearing messages in history. Attachment and page limits apply to the
+complete request history each time it is evaluated.
+
+SQLite storage preserves image/PDF bytes, attachment names, page selections, typed call
+IDs and JSON-serializable results. Reopened conversations can replay those typed parts
+without runtime `RawRepresentation`. Context processors may strip reasoning from the
+outbound request while retaining the persisted transcript.
+
+## Package and acceptance checks
+
+The unified `Simulacrum.AI` package bundles this provider and declares SkiaSharp **4.150.1**,
+PdfPig **0.1.16**, PDFtoImage **5.4.0**, and LLamaSharp/backend **0.30.0** dependencies.
+PDFtoImage supplies transitive PDFium and Skia native assets for supported Windows,
+Linux, and macOS RIDs. CUDA13 backend build assets flow to consumers and preserve the
+`runtimes/<rid>/native/cuda13` layout for Windows/Linux x64. CUDA requires compatible
+drivers and GPU memory. Other hardware needs a matching LLamaSharp backend; for example,
+add `LLamaSharp.Backend.Cpu` **0.30.0** and request `gpuLayerCount: 0` for CPU loading.
+Models and projectors are configured separately and are not packaged.
+
+[The packaged acceptance sample](../../Samples/LLamaAcceptance/README.md) verifies the
+pinned Qwen3.5 model/projector, reads an image and scanned PDF, explicitly invokes a
+validated function, consumes its receipt, and answers a follow-up in both response modes.
+It restores only the unified NuGet package in a fresh directory. Package checks cover
+assemblies, symbols, dependency versions, documentation, transitive media assets, and
+published CUDA/MTMD files. Only the Windows x64 native sample is executed by that script;
+the other media RIDs are checked for asset availability.
 
 ## Termination and usage
 

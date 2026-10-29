@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/license-GNU%20GPLv3-brightgreen)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-net10.0-512BD4)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 
-Simulacrum.AI is a `net10.0` library aligned with `Microsoft.Extensions.AI`. It gives you one chat-oriented surface across OpenAI, Azure OpenAI, Anthropic, Google Gemini, and DeepSeek, plus an optional SQLite-backed conversation store package.
+Simulacrum.AI is a `net10.0` library aligned with `Microsoft.Extensions.AI`. It gives you one chat-oriented surface across OpenAI, Azure OpenAI, Anthropic, Google Gemini, DeepSeek, and local GGUF models through LLamaSharp, plus an optional SQLite-backed conversation store package.
 
 ## Packages
 
@@ -52,6 +52,8 @@ services.AddSqliteConversations("chats.db");
 - [Packages, setup, providers, and testing](docs/packages.md)
 - [Conversation APIs and usage patterns](docs/conversations.md)
 - [SQLite storage package reference](docs/storage-sqlite.md)
+- [Local LLama configuration, images, PDFs, and function calling](src/Providers/LLama/README.md)
+- [Fresh packaged LLama acceptance sample](src/Samples/LLamaAcceptance/README.md)
 
 ## Build From Source
 

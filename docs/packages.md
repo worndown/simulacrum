@@ -28,6 +28,8 @@ The packages target `net10.0` and are intended to run on Windows, Linux, and mac
 
 Most features are cross-platform. The notable exception is image conversion for non-`JPEG`/`PNG`/`WebP` inputs, which uses `System.Drawing` and is Windows-only. On Linux and macOS, keep local and URL-fetched image inputs in `JPEG`, `PNG`, or `WebP` format.
 
+For local LLama backend and media requirements, see the [LLama reference](llama.md#setup).
+
 ## Supported Providers
 
 | Provider | Environment variables | Notes |
@@ -37,8 +39,12 @@ Most features are cross-platform. The notable exception is image conversion for 
 | Anthropic | `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, optional `ANTHROPIC_BASE_URL` | Supports either API key or auth token. |
 | Google Gemini | `GEMINI_API_KEY` | Uses the Google GenAI SDK. |
 | DeepSeek | `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL` | Defaults to `https://api.deepseek.com`. |
+| Local LLama | `LLAMA_MODELS_PATH`, or typed `LLamaProviderOptions` | Metadata-only GGUF discovery; configurable vision projector, PDF preprocessing, and supported tool protocols. |
 
 Model definitions live in `ModelRegistry`. For the exact provider and model catalog shipped by the current codebase, inspect `src/Core/ModelRegistry.cs`.
+
+Local LLama models are discovered from your directory. The [LLama reference](llama.md)
+covers configuration, capabilities, attachments, function calling, and examples.
 
 ## Message Building
 
@@ -93,3 +99,6 @@ dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj
 ```
 
 Provider-specific suites under `tests/OpenAI.Tests`, `tests/Azure.Tests`, `tests/Anthropic.Tests`, `tests/Google.Tests`, and `tests/DeepSeek.Tests` are integration tests. They call live APIs and require matching credentials in environment variables.
+
+The [LLama test guide](../tests/LLama.Tests/README.md) contains offline/native test
+commands, fixture setup and provenance, and fresh-package acceptance instructions.

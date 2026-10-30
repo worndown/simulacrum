@@ -3,7 +3,7 @@
     /// <summary>
     /// Model info.
     /// </summary>
-    public sealed class ModelInfo : IModelInfo, IEquatable<ModelInfo>
+    public sealed class ModelInfo : IModelInfo
     {
         /// <summary>
         /// Initializes a new instance of the ModelInfo class.

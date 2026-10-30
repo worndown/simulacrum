@@ -13,24 +13,46 @@ namespace Simulacrum.AI
         Provider Type { get; }
 
         /// <summary>
-        /// Returns list of supported models.
+        /// Gets list of supported models.
         /// </summary>
         IReadOnlyList<IModelInfo> SupportedModels { get; }
 
         /// <summary>
-        /// Gets chat client for the specified model.
+        /// Creates a chat client for the specified model.
         /// </summary>
         /// <param name="modelInfo">Model information.</param>
-        /// <returns>Chat client instance.</returns>
+        /// <returns>Ready to use instance of IChatClient.</returns>
         IChatClient GetChatClient(IModelInfo modelInfo);
 
         /// <summary>
-        /// Gets chat client for the specified model.
+        /// Creates a chat client for the specified model.
         /// </summary>
         /// <param name="modelInfo">Model information.</param>
         /// <param name="deploymentName">Model deployment name.</param>
-        /// <returns>Chat client instance.</returns>
+        /// <returns>Ready to use instance of IChatClient.</returns>
         IChatClient GetChatClient(IModelInfo modelInfo, string deploymentName);
+
+        /// <summary>
+        /// Creates a chat client for the specified model with the specified context size.
+        /// </summary>
+        /// <param name="modelInfo">Model information used to configure the chat client.</param>
+        /// <param name="contextSize">Maximum number of tokens for the chat context.</param>
+        /// <returns>Ready to use instance of IChatClient.</returns>
+        /// <remarks>
+        /// This method is intended for local LLaMA models only, and will throw an exception if used with other providers.
+        /// </remarks>
+        IChatClient GetChatClient(IModelInfo modelInfo, int contextSize)
+            => throw new NotSupportedException("Context size configuration is only supported for local LLaMA models.");
+
+        /// <summary>
+        /// Creates a local LLaMA chat client with the specified context size and GPU offload layer count.
+        /// </summary>
+        /// <param name="modelInfo">Model information.</param>
+        /// <param name="contextSize">Maximum number of tokens in the context.</param>
+        /// <param name="gpuLayerCount">Layers to offload: -1 for all layers, 0 for CPU, or a positive layer count.</param>
+        /// <returns>A ready to use chat client.</returns>
+        IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
+            => throw new NotSupportedException("GPU offload configuration is only supported for local LLaMA models.");
     }
 
     /// <summary>
@@ -42,6 +64,7 @@ namespace Simulacrum.AI
         Azure,
         Anthropic,
         Google,
-        DeepSeek
+        DeepSeek,
+        LLama
     }
 }

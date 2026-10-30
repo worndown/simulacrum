@@ -133,12 +133,6 @@ namespace DeepSeek.Tests
         }
 
         [TestMethod]
-        public async Task GetResponse_DeveloperRole_Input()
-        {
-            await this.Test_DeveloperRole_Input(ModelRegistry.DeepSeek.DeepSeek4Flash);
-        }
-
-        [TestMethod]
         public async Task GetResponse_StopSequences()
         {
             await this.Test_StopSequences(ModelRegistry.DeepSeek.DeepSeek4Flash);

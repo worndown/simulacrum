@@ -190,20 +190,17 @@ namespace Simulacrum.AI.Providers
                 return null;
             }
 
-            return new MessageParam
-            {
-                Role = Role.Assistant,
-                Content = new MessageParamContent(
-                    [
-                        new ContentBlockParam(
-                            new ToolUseBlockParam
-                            {
-                                Name = this.toolUseBlock.Name,
-                                ID = this.toolUseBlock.ID,
-                                Input = this.toolUseBlock.Input
-                            })
-                    ])
-            };
+            return new AssistantMessageParam(
+                new MessageContentParam(
+                [
+                    new ContentBlockParam(
+                        new ToolUseBlockParam
+                        {
+                            Name = this.toolUseBlock.Name,
+                            ID = this.toolUseBlock.ID,
+                            Input = this.toolUseBlock.Input
+                        })
+                ]));
         }
 
         /// <summary>
@@ -218,19 +215,16 @@ namespace Simulacrum.AI.Providers
                 return null;
             }
 
-            return new MessageParam
-            {
-                Role = Role.Assistant,
-                Content = new MessageParamContent(
-                    [
-                        new ContentBlockParam(
-                            new ThinkingBlockParam
-                            {
-                                Signature = this.signatureBuilder.ToString(),
-                                Thinking = this.contentBuilder.ToString()
-                            })
-                    ])
-            };
+            return new AssistantMessageParam(
+                new MessageContentParam(
+                [
+                    new ContentBlockParam(
+                        new ThinkingBlockParam
+                        {
+                            Signature = this.signatureBuilder.ToString(),
+                            Thinking = this.contentBuilder.ToString()
+                        })
+                ]));
         }
 
         /// <summary>

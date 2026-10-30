@@ -1,0 +1,37 @@
+<|im_start|>system
+Use the weather tool.<|im_end|>
+<|im_start|>user
+What is the weather in Seattle?<|im_end|>
+<|im_start|>assistant
+<think>
+Need current data.
+</think>
+
+<tool_call>
+<function=weather>
+<parameter=city>
+Seattle
+</parameter>
+<parameter=count>
+2
+</parameter>
+<parameter=enabled>
+True
+</parameter>
+<parameter=tags>
+["red", "blue"]
+</parameter>
+<parameter=config>
+{"units": "C"}
+</parameter>
+</function>
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"condition": "rain", "temperature": 17}
+</tool_response><|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+

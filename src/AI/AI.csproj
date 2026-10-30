@@ -12,6 +12,7 @@
     <RepositoryUrl>https://github.com/worndown/simulacrum</RepositoryUrl>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
@@ -30,26 +31,35 @@
     <ProjectReference Include="..\Providers\Azure\Azure.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Providers\DeepSeek\DeepSeek.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Providers\Google\Google.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Providers\LLama\LLama.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Providers\OpenAI\OpenAI.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Tools\Tools.csproj" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Anthropic" />
-    <PackageReference Include="Azure.AI.OpenAI" />
     <PackageReference Include="DocumentFormat.OpenXml" />
     <PackageReference Include="Google.GenAI" />
     <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="LLamaSharp" />
+    <!-- Backend build assets must flow to package consumers to copy the CUDA/MTMD runtime tree. -->
+    <PackageReference Include="LLamaSharp.Backend.Cuda13" PrivateAssets="none" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="OpenAI" />
+    <PackageReference Include="PdfPig" />
+    <PackageReference Include="PDFtoImage" />
+    <PackageReference Include="SkiaSharp" />
     <PackageReference Include="System.Drawing.Common" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="..\..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\..\docs\packages.md" Pack="true" PackagePath="docs/" Visible="false" />
+    <None Include="..\..\docs\llama.md" Pack="true" PackagePath="docs/" Visible="false" />
   </ItemGroup>
 
   <Target Name="IncludeBundledProjectOutputs">
@@ -60,8 +70,17 @@
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.Anthropic.dll" />
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.Azure.dll" />
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.DeepSeek.dll" />
+      <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.LLama.dll" />
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.Google.dll" />
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.OpenAI.dll" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Dependency backend props copy native files for build/publish. Do not flatten those
+       inherited Content items into this package; native assets belong to their dependencies. -->
+  <Target Name="ExcludeDependencyContentFromPackage" BeforeTargets="_GetPackageFiles">
+    <ItemGroup>
+      <Content Update="@(Content)" Pack="false" />
     </ItemGroup>
   </Target>
 
@@ -101,6 +120,11 @@
         <TargetFramework>$(TargetFramework)</TargetFramework>
         <TargetPath>Simulacrum.AI.Providers.Google.pdb</TargetPath>
         <FinalOutputPath>$(OutputPath)Simulacrum.AI.Providers.Google.pdb</FinalOutputPath>
+      </TfmSpecificDebugSymbolsFile>
+      <TfmSpecificDebugSymbolsFile Include="$(OutputPath)Simulacrum.AI.Providers.LLama.pdb">
+        <TargetFramework>$(TargetFramework)</TargetFramework>
+        <TargetPath>Simulacrum.AI.Providers.LLama.pdb</TargetPath>
+        <FinalOutputPath>$(OutputPath)Simulacrum.AI.Providers.LLama.pdb</FinalOutputPath>
       </TfmSpecificDebugSymbolsFile>
       <TfmSpecificDebugSymbolsFile Include="$(OutputPath)Simulacrum.AI.Providers.OpenAI.pdb">
         <TargetFramework>$(TargetFramework)</TargetFramework>

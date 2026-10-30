@@ -1,0 +1,234 @@
+using System.Text.Json;
+using LLama.Sampling;
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+using Simulacrum.AI.Chat;
+using Simulacrum.AI.Providers;
+
+namespace Llama.Tests;
+
+[TestClass]
+[TestCategory("Unit")]
+public sealed class GenericFunctionTests
+{
+    internal const string EmptySchema = """{"type":"object","properties":{},"additionalProperties":false}""";
+    internal const string CitySchema = """{"type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}""";
+    internal static IModelInfo Model(IModelInfo? basic = null)
+    {
+        basic ??= LlamaTestSupport.Model();
+        Dictionary<string, object> properties = basic.Properties?.ToDictionary() ?? [];
+        properties[LlamaModelCapabilities.OptionsKey] = new LLamaModelOptions { ToolProfile = "generic-json" };
+        return new ModelInfo(basic.Provider, basic.Id, basic.Name, basic.ContextLength, basic.MaxTokens,
+            Features.Functions, basic.InputModality, basic.OutputModality, basic.HostedTools, properties);
+    }
+    internal static AIFunctionDeclaration Function(string schema = CitySchema, string name = "weather")
+        => AIFunctionFactory.CreateDeclaration(name, "A test function", JsonElement.Parse(schema));
+    internal static ScriptedBackend Backend(string raw) => new() { Tokens = [new(raw), new("", true)] };
+    internal static string Envelope(string arguments, string name = "weather")
+        => "{\"kind\":\"tool_calls\",\"calls\":[{\"name\":" + JsonSerializer.Serialize(name) + ",\"arguments\":" + arguments + "}]}";
+    internal static LlamaRequest Request(ChatOptions options) => LlamaRequest.Create(Model(), [new(ChatRole.User, "question")], options);
+
+    [TestMethod]
+    [DataRow("null")]
+    [DataRow("auto")]
+    [DataRow("require-any")]
+    [DataRow("require-name")]
+    public async Task ModesReturnValidatedCallsWithoutInvokingFunctions(string mode)
+    {
+        int invoked = 0;
+        AIFunction function = AIFunctionFactory.Create((string city) => { invoked++; return city; }, "weather");
+        ChatOptions options = new() { Tools = [function], ToolMode = Mode(mode) };
+        ChatOptions? backendOptions = null;
+        ScriptedBackend backend = Backend(Envelope("{\"city\":\"Seattle\"}"));
+        using LLamaChatClient client = new(Model(), 4096, copy => { backendOptions = copy; return backend; });
+        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")], options);
+        FunctionCallContent call = response.Messages[0].Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("weather", call.Name);
+        Assert.AreEqual("Seattle", call.Arguments!["city"]);
+        Assert.AreEqual(response.ResponseId + ":0", call.CallId);
+        Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
+        Assert.AreEqual(2L, response.Usage!.OutputTokenCount);
+        Assert.AreEqual(0, invoked);
+        Assert.IsFalse(backendOptions!.Tools![0] is AIFunction);
+        using DefaultSamplingPipeline pipeline = LlamaConverter.CreateSamplingPipeline(new Dictionary<string, string>(), backendOptions);
+        Assert.AreEqual(backend.PreparedRequest!.Tools!.Grammar, pipeline.Grammar!.Gbnf);
+        Assert.AreSame(function, options.Tools![0]);
+    }
+
+    [TestMethod]
+    [DataRow("null")]
+    [DataRow("auto")]
+    [DataRow("none")]
+    public async Task OptionalAndNoneModesExposeAnswerTextOnly(string mode)
+    {
+        using LLamaChatClient client = new(Model(), 4096, _ => Backend("""{"kind":"answer","text":"café 😀"}"""));
+        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")], new() { Tools = [Function()], ToolMode = Mode(mode) });
+        Assert.AreEqual("café 😀", response.Text);
+        Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+        Assert.HasCount(1, response.Messages[0].Contents);
+    }
+
+    [TestMethod]
+    [DataRow("required-answer")]
+    [DataRow("none-call")]
+    [DataRow("wrong-required-name")]
+    [DataRow("multiple-disabled")]
+    public async Task GeneratedCallsRespectToolModeAndMultipleLimit(string scenario)
+    {
+        ChatOptions options = new() { Tools = [Function(), Function(EmptySchema, "other")] };
+        string raw = Envelope("{\"city\":\"Seattle\"}");
+        switch (scenario)
+        {
+            case "required-answer": options.ToolMode = ChatToolMode.RequireAny; raw = """{"kind":"answer","text":"no"}"""; break;
+            case "none-call": options.ToolMode = ChatToolMode.None; break;
+            case "wrong-required-name": options.ToolMode = ChatToolMode.RequireSpecific("other"); break;
+            case "multiple-disabled": options.AllowMultipleToolCalls = false; raw = """{"kind":"tool_calls","calls":[{"name":"other","arguments":{}},{"name":"other","arguments":{}}]}"""; break;
+        }
+        using LLamaChatClient client = new(Model(), 4096, _ => Backend(raw));
+        await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => client.GetResponseAsync([new(ChatRole.User, "question")], options));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task MultipleCallsHaveUniqueResponseScopedIds(bool explicitMultiple)
+    {
+        using LLamaChatClient client = new(Model(), 4096, _ => Backend("""{"kind":"tool_calls","calls":[{"name":"ping","arguments":{}},{"name":"ping","arguments":{}}]}"""));
+        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")],
+            new() { Tools = [Function(EmptySchema, "ping")], AllowMultipleToolCalls = explicitMultiple ? true : null });
+        FunctionCallContent[] calls = response.Messages[0].Contents.OfType<FunctionCallContent>().ToArray();
+        Assert.AreEqual(response.ResponseId + ":0", calls[0].CallId);
+        Assert.AreEqual(response.ResponseId + ":1", calls[1].CallId);
+        Assert.IsEmpty(calls[0].Arguments!);
+    }
+
+    [TestMethod]
+    [DataRow("no-tools")]
+    [DataRow("missing-name")]
+    [DataRow("duplicate-name")]
+    [DataRow("hosted-tool")]
+    public async Task InvalidDeclarationsFailBeforeBackendCreation(string scenario)
+    {
+        int created = 0;
+        ChatOptions options = scenario switch
+        {
+            "no-tools" => new() { ToolMode = ChatToolMode.RequireAny },
+            "missing-name" => new() { Tools = [Function()], ToolMode = ChatToolMode.RequireSpecific("absent") },
+            "duplicate-name" => new() { Tools = [Function(), Function()] },
+            _ => new() { Tools = [new HostedWebSearchTool()] }
+        };
+        using LLamaChatClient client = new(Model(), 4096, _ => { created++; return new ScriptedBackend(); });
+        await Assert.ThrowsAsync<Exception>(() => client.GetResponseAsync([new(ChatRole.User, "question")], options));
+        Assert.AreEqual(0, created);
+    }
+
+    [TestMethod]
+    [DataRow("not json")]
+    [DataRow("{}")]
+    [DataRow("{\"kind\":\"tool_calls\",\"calls\":[]}")]
+    [DataRow("{\"kind\":\"tool_calls\",\"calls\":[{\"name\":\"ghost\",\"arguments\":{}}]}")]
+    [DataRow("{\"kind\":\"tool_calls\",\"calls\":[{\"name\":\"weather\",\"arguments\":{}}]}")]
+    [DataRow("{\"kind\":\"tool_calls\",\"calls\":[{\"name\":\"weather\",\"arguments\":{\"city\":1}}]}")]
+    [DataRow("{\"kind\":\"tool_calls\",\"calls\":[{\"name\":\"weather\",\"arguments\":{\"city\":\"a\",\"extra\":1}}]}")]
+    [DataRow("{\"kind\":\"tool_calls\",\"calls\":[{\"name\":\"weather\",\"arguments\":{\"city\":\"a\",\"city\":\"b\"}}]}")]
+    [DataRow("{\"kind\":\"tool_calls\",\"calls\":[{\"name\":\"weather\",\"arguments\":null}]}")]
+    [DataRow("{\"kind\":\"tool_calls\",\"calls\":[{\"name\":\"weather\",\"arguments\":[]}]}")]
+    [DataRow("{\"kind\":\"tool_calls\",\"calls\":[{\"name\":\"weather\",\"arguments\":{\"city\":\"a\"}}")]
+    [DataRow("{\"kind\":\"answer\",\"text\":null}")]
+    [DataRow("{\"kind\":\"answer\",\"text\":1}")]
+    [DataRow("{\"kind\":\"answer\",\"text\":\"ok\",\"extra\":1}")]
+    [DataRow("{\"kind\":\"answer\",\"kind\":\"answer\",\"text\":\"ok\"}")]
+    [DataRow("{\"kind\":\"answer\",\"text\":\"ok\"} trailing")]
+    public async Task MalformedOrInvalidOutputNeverBecomesAnExecutableCall(string raw)
+    {
+        using LLamaChatClient client = new(Model(), 4096, _ => Backend(raw));
+        await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => client.GetResponseAsync([new(ChatRole.User, "question")], new() { Tools = [Function()] }));
+    }
+
+    [TestMethod]
+    public async Task TruncatedPayloadFailsAndClientRemainsUsable()
+    {
+        Queue<ScriptedBackend> backends = new([new() { Tokens = [new("{\"kind\":\"tool_calls\",")] }, Backend("""{"kind":"answer","text":"recovered"}""")]);
+        using LLamaChatClient client = new(Model(), 4096, _ => backends.Dequeue());
+        ChatOptions options = new() { Tools = [Function()], MaxOutputTokens = 1 };
+        await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => client.GetResponseAsync([new(ChatRole.User, "question")], options));
+        options.MaxOutputTokens = 2;
+        Assert.AreEqual("recovered", (await client.GetResponseAsync([new(ChatRole.User, "question")], options)).Text);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ConversationGateCompletesAutomaticAndManualRoundTrips(bool automatic)
+    {
+        int invoked = 0;
+        AIFunction function = AIFunctionFactory.Create((string city) => { invoked++; return new { city, temperature = 18 }; }, "weather");
+        ChatOptions options = new() { Tools = [function] };
+        ScriptedBackend final = Backend("""{"kind":"answer","text":"Seattle: 18 degrees"}""");
+        Queue<ScriptedBackend> backends = new([Backend(Envelope("{\"city\":\"Seattle\"}")), final]);
+        using LLamaChatClient client = new(Model(), 4096, _ => backends.Dequeue());
+        Conversation conversation = new(client) { AutoInvokeTools = automatic };
+        IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(new(ChatRole.User, "Seattle weather?"), options);
+        if (automatic)
+        {
+            Assert.AreEqual(1, invoked);
+            Assert.HasCount(2, responses);
+            Assert.HasCount(4, conversation.Messages);
+            Assert.AreEqual("Seattle: 18 degrees", responses[^1].Text);
+            FunctionCallContent call = conversation.Messages[1].Contents.OfType<FunctionCallContent>().Single();
+            FunctionResultContent result = conversation.Messages[2].Contents.OfType<FunctionResultContent>().Single();
+            Assert.AreEqual(call.CallId, result.CallId);
+        }
+        else
+        {
+            Assert.AreEqual(0, invoked);
+            Assert.HasCount(1, responses);
+            Assert.HasCount(2, conversation.Messages);
+            FunctionCallContent call = responses[0].Messages[0].Contents.OfType<FunctionCallContent>().Single();
+            object? result = await function.InvokeAsync(new AIFunctionArguments(call.Arguments));
+            Assert.AreEqual("Seattle: 18 degrees", (await conversation.CompleteAsync(new(ChatRole.Tool,
+                [new FunctionResultContent(call.CallId, result)]), options)).Single().Text);
+        }
+        LlamaFunctionResultPart resultPart = (LlamaFunctionResultPart)final.PreparedRequest!.Messages[^1].Parts[0];
+        Assert.AreEqual(18, resultPart.Result!.Value.GetProperty("temperature").GetInt32());
+        StringAssert.Contains(final.FormattedHistory!.Messages[^1].Content, "\"name\":\"weather\"");
+    }
+
+    [TestMethod]
+    public void OptInAdvertisesProviderSupportWithoutClaimingModelTrainingVerification()
+    {
+        using GgufTestFiles files = new();
+        files.Model();
+        using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath,
+            ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ToolProfile = "generic-json" } } });
+        IModelInfo discovery = provider.SupportedModels.Single();
+        Assert.AreEqual(Features.Functions, discovery.Features);
+        IModelInfo effective = LlamaModelCapabilities.VerifyText(discovery, new(new Dictionary<string, string>(), 4096, false, true, false, true));
+        Assert.AreEqual(Features.Functions, effective.Features);
+        LLamaCapability capability = LlamaModelCapabilities.GetReport(effective).Functions;
+        Assert.IsTrue(capability.IsSupported);
+        Assert.AreEqual(LLamaSupportState.Unknown, capability.ModelSupport);
+        Assert.AreEqual(LLamaVerificationStatus.Unverified, capability.Verification);
+    }
+
+    [TestMethod]
+    public async Task ValidatedNumbersRetainPrecisionDuringInvocationAndReplay()
+    {
+        const long value = 9007199254740993;
+        AIFunction function = AIFunctionFactory.Create((long count) => count, "count");
+        using LLamaChatClient client = new(Model(), 4096, _ => Backend(Envelope("{\"count\":9007199254740993}", "count")));
+        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")], new() { Tools = [function] });
+        FunctionCallContent call = response.Messages[0].Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual(value, ((JsonElement)call.Arguments!["count"]!).GetInt64());
+        object? result = await function.InvokeAsync(new AIFunctionArguments(call.Arguments));
+        Assert.AreEqual(value, ((JsonElement)result!).GetInt64());
+        LlamaRequest replay = LlamaRequest.Create(Model(), [response.Messages[0], FunctionReplayTests.Result(result, call.CallId)]);
+        Assert.AreEqual(value, ((LlamaFunctionCallPart)replay.Messages[0].Parts[0]).Arguments.GetProperty("count").GetInt64());
+    }
+
+    private static ChatToolMode? Mode(string name) => name switch
+    {
+        "null" => null, "none" => ChatToolMode.None, "auto" => ChatToolMode.Auto,
+        "require-name" => ChatToolMode.RequireSpecific("weather"), _ => ChatToolMode.RequireAny
+    };
+}

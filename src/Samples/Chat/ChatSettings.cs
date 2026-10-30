@@ -13,6 +13,18 @@ internal sealed record ChatSettings
     public string ApiKey { get; init; } = string.Empty;
 
     public string? Endpoint { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelsDirectoryPath { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModelPath { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ContextSize { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? GpuLayerCount { get; init; }
 }
 
 internal sealed class ChatSettingsStore
@@ -77,9 +89,22 @@ internal static class ChatSettingsValidator
 
         List<string> errors = new();
 
+        if (!Enum.IsDefined(settings.Provider)) errors.Add("Unknown provider.");
+
         if (string.IsNullOrWhiteSpace(settings.ModelId))
         {
             errors.Add("Model id is required.");
+        }
+
+        if (settings.Provider == Provider.LLama)
+        {
+            if (string.IsNullOrWhiteSpace(settings.ModelsDirectoryPath) || !Directory.Exists(settings.ModelsDirectoryPath))
+                errors.Add("Models directory must identify an existing directory.");
+            if (string.IsNullOrWhiteSpace(settings.ModelPath) || !File.Exists(settings.ModelPath))
+                errors.Add("Selected GGUF model file does not exist.");
+            if (settings.ContextSize is null or <= 0) errors.Add("Context size must be positive.");
+            if (settings.GpuLayerCount is null or < -1) errors.Add("GPU layers must be -1, 0, or a positive integer.");
+            return errors;
         }
 
         if (string.IsNullOrWhiteSpace(settings.ApiKey))
@@ -116,6 +141,17 @@ internal static class ChatSettingsValidator
     {
         ArgumentNullException.ThrowIfNull(settings);
 
+        if (settings.Provider == Provider.LLama)
+        {
+            string? directory = string.IsNullOrWhiteSpace(settings.ModelsDirectoryPath) ? null : Path.GetFullPath(settings.ModelsDirectoryPath.Trim());
+            return settings with
+            {
+                ModelId = settings.ModelId?.Trim() ?? string.Empty, ApiKey = string.Empty, Endpoint = null,
+                ModelsDirectoryPath = directory,
+                ModelPath = string.IsNullOrWhiteSpace(settings.ModelPath) ? null : Path.GetFullPath(settings.ModelPath.Trim(), directory ?? Environment.CurrentDirectory)
+            };
+        }
+
         string? endpoint = string.IsNullOrWhiteSpace(settings.Endpoint)
             ? null
             : settings.Endpoint.Trim();
@@ -127,9 +163,10 @@ internal static class ChatSettingsValidator
 
         return settings with
         {
-            ModelId = settings.ModelId.Trim(),
-            ApiKey = settings.ApiKey.Trim(),
-            Endpoint = endpoint
+            ModelId = settings.ModelId?.Trim() ?? string.Empty,
+            ApiKey = settings.ApiKey?.Trim() ?? string.Empty,
+            Endpoint = endpoint,
+            ModelsDirectoryPath = null, ModelPath = null, ContextSize = null, GpuLayerCount = null
         };
     }
 }

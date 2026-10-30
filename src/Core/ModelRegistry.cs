@@ -22,22 +22,11 @@ namespace Simulacrum.AI
         private static readonly ReasoningCapabilities AnthropicAdaptiveMax = new()
         {
             IsSupported = true,
-            CanDisable = true,
+            CanDisable = false,
             Strategy = ReasoningStrategy.Adaptive,
             SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh],
             RequiredTemperature = 1.0f,
             ClearTopP = true,
-        };
-
-        private static readonly ReasoningCapabilities AnthropicTokenBudget = new()
-        {
-            IsSupported = true,
-            CanDisable = true,
-            Strategy = ReasoningStrategy.TokenBudget,
-            SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High],
-            RequiredTemperature = 1.0f,
-            ClearTopP = true,
-            MinTokenBudget = 1024,
         };
 
         #endregion
@@ -235,13 +224,29 @@ namespace Simulacrum.AI
                 HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration,
                 reasoning: OpenAIEffortNoneToMax);
 
+            public static readonly IModelInfo Gpt56Sol = new ModelInfo(Provider.Azure, "gpt-5.6-sol", "GPT-5.6 Sol", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration | HostedTools.Skills | HostedTools.MCP | HostedTools.HostedShell,
+                reasoning: OpenAIEffortNoneToMax);
+
+            public static readonly IModelInfo Gpt61Sol = new ModelInfo(Provider.Azure, "gpt-6.1-sol", "GPT-6.1 Sol", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration | HostedTools.Skills | HostedTools.MCP | HostedTools.HostedShell,
+                reasoning: OpenAIEffortNoneToMax);
+
             public static IReadOnlyList<IModelInfo> AllModels =>
             [
                 Gpt54,
                 Gpt54Pro,
                 Gpt54Mini,
                 Gpt54Nano,
-                Gpt55
+                Gpt55,
+                Gpt56Sol,
+                Gpt61Sol
             ];
         }
 
@@ -250,56 +255,21 @@ namespace Simulacrum.AI
         /// </summary>
         public static class Anthropic
         {
-            public static readonly IModelInfo ClaudeHaiku45 = new ModelInfo(Provider.Anthropic, "claude-haiku-4-5", "Claude Haiku 4.5", 64000, 200000,
-                Features.Functions,
-                Modalities.Text | Modalities.Image,
-                Modalities.Text,
-                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
-                reasoning: AnthropicTokenBudget);
-
-            public static readonly IModelInfo ClaudeSonnet46 = new ModelInfo(Provider.Anthropic, "claude-sonnet-4-6", "Claude Sonnet 4.6", 64000, 200000,
+            public static readonly IModelInfo ClaudeHaiku55 = new ModelInfo(Provider.Anthropic, "claude-haiku-5-5", "Claude Haiku 5.5", 128000, 1000000,
                 Features.Functions,
                 Modalities.Text | Modalities.Image,
                 Modalities.Text,
                 HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
                 reasoning: AnthropicAdaptive);
 
-            public static readonly IModelInfo ClaudeSonnet5 = new ModelInfo(Provider.Anthropic, "claude-sonnet-5", "Claude Sonnet 5", 128000, 1000000,
+            public static readonly IModelInfo ClaudeSonnet55 = new ModelInfo(Provider.Anthropic, "claude-sonnet-5-5", "Claude Sonnet 5.5", 128000, 1000000,
                 Features.Functions,
                 Modalities.Text | Modalities.Image,
                 Modalities.Text,
                 HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
                 reasoning: AnthropicAdaptiveMax);
 
-            public static readonly IModelInfo ClaudeOpus46 = new ModelInfo(Provider.Anthropic, "claude-opus-4-6", "Claude Opus 4.6", 128000, 200000,
-                Features.Functions,
-                Modalities.Text | Modalities.Image,
-                Modalities.Text,
-                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
-                reasoning: AnthropicAdaptiveMax);
-
-            public static readonly IModelInfo ClaudeOpus47 = new ModelInfo(Provider.Anthropic, "claude-opus-4-7", "Claude Opus 4.7", 128000, 200000,
-                Features.Functions,
-                Modalities.Text | Modalities.Image,
-                Modalities.Text,
-                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
-                reasoning: AnthropicAdaptiveMax);
-
-            public static readonly IModelInfo ClaudeOpus48 = new ModelInfo(Provider.Anthropic, "claude-opus-4-8", "Claude Opus 4.8", 128000, 200000,
-                Features.Functions,
-                Modalities.Text | Modalities.Image,
-                Modalities.Text,
-                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
-                reasoning: AnthropicAdaptiveMax);
-
-            public static readonly IModelInfo ClaudeOpus5 = new ModelInfo(Provider.Anthropic, "claude-opus-5", "Claude Opus 5", 128000, 1000000,
-                Features.Functions,
-                Modalities.Text | Modalities.Image,
-                Modalities.Text,
-                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
-                reasoning: AnthropicAdaptiveMax);
-
-            public static readonly IModelInfo ClaudeFable5 = new ModelInfo(Provider.Anthropic, "claude-fable-5", "Claude Fable 5", 128000, 1000000,
+            public static readonly IModelInfo ClaudeOpus55 = new ModelInfo(Provider.Anthropic, "claude-opus-5-5", "Claude Opus 5.5", 128000, 1000000,
                 Features.Functions,
                 Modalities.Text | Modalities.Image,
                 Modalities.Text,
@@ -307,13 +277,6 @@ namespace Simulacrum.AI
                 reasoning: AnthropicAdaptiveMax);
 
             public static readonly IModelInfo ClaudeFable51 = new ModelInfo(Provider.Anthropic, "claude-fable-5-1", "Claude Fable 5.1", 128000, 1000000,
-                Features.Functions,
-                Modalities.Text | Modalities.Image,
-                Modalities.Text,
-                HostedTools.WebSearch | HostedTools.WebFetch | HostedTools.CodeExecution,
-                reasoning: AnthropicAdaptiveMax);
-
-            public static readonly IModelInfo ClaudeMythos5 = new ModelInfo(Provider.Anthropic, "claude-mythos-5", "Claude Mythos 5", 128000, 1000000,
                 Features.Functions,
                 Modalities.Text | Modalities.Image,
                 Modalities.Text,
@@ -329,16 +292,10 @@ namespace Simulacrum.AI
 
             public static IReadOnlyList<IModelInfo> AllModels =>
             [
-                ClaudeHaiku45,
-                ClaudeSonnet46,
-                ClaudeSonnet5,
-                ClaudeOpus46,
-                ClaudeOpus47,
-                ClaudeOpus48,
-                ClaudeOpus5,
-                ClaudeFable5,
+                ClaudeHaiku55,
+                ClaudeSonnet55,
+                ClaudeOpus55,
                 ClaudeFable51,
-                ClaudeMythos5,
                 ClaudeMythos51
             ];
         }

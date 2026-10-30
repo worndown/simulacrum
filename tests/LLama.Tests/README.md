@@ -1,0 +1,110 @@
+# LLama tests and fixtures
+
+Run commands from the repository root. The [provider reference](../../docs/llama.md)
+documents configuration and public behavior; this guide covers test prerequisites,
+fixture provenance, and regeneration.
+
+## Offline tests
+
+After restoring dependencies, run the model-free suite with native-model/network guards:
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore --filter "TestCategory=Unit" --settings tests/LLama.Tests/offline.runsettings
+```
+
+The guards reject llama.cpp/MTMD initialization and default `HttpClient` requests and
+replace test-process model paths and cloud credentials. No model or GPU is needed;
+image/PDF processor tests use the packaged SkiaSharp/PDFium libraries. Combined replay
+tests use temporary SQLite databases.
+
+## Native tests
+
+Set `LLAMA_MODELS_PATH` to a directory containing the test models, then run:
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=NativeIntegration"
+```
+
+The full suite expects `Llama-3.1-8B-Instruct-bf16`, `Llama-3.2-3B-Instruct-bf16`,
+`Mistral-Small-24B-Instruct-2501-bf16`, `gpt-oss-20b-bf16`, `Qwen3.8-27B-Q8_0`,
+`Qwen3-1.7B-Q8_0`, and `Qwen3.5-4B-Q4_K_M` GGUF files. It requests full GPU offloading
+and sufficient memory; vocabulary-only checks use zero GPU layers. Models are not downloaded
+by tests. Run selected classes with `FullyQualifiedName` filters when only their fixtures
+are available.
+
+Native tool round trips use the filenames, lengths, SHA-256 hashes, and available source
+revisions in [tool-profiles/models.json](Fixtures/tool-profiles/models.json). Vision and
+combined media/tool checks use the model/projector pair in
+[qwen3.5-4b.json](Fixtures/qwen3.5-4b.json). Keep that pair together; set
+`LLAMA_VISION_FIXTURE_PATH` to its directory to override the vision fixture search.
+Missing or mismatched pinned files fail the relevant checks.
+
+Optional acquisition helpers verify the downloaded Qwen fixtures:
+
+```powershell
+./tests/LLama.Tests/Fixtures/Download-VisionFixture.ps1 -Destination 'E:\Models\qwen3.5-4b'
+./tests/LLama.Tests/Fixtures/tool-profiles/Download-QwenJsonFixture.ps1 -Destination 'E:\Models\qwen3'
+```
+
+## Fresh package acceptance
+
+On Windows x64, check package assemblies, symbols, documentation, dependencies, and
+native assets without loading models:
+
+```powershell
+./scripts/Test-LLamaPackage.ps1 -SkipNative
+```
+
+To also execute the combined image/scanned-PDF/function/follow-up scenario in both
+response modes, supply the pinned Qwen3.5 model/projector directory:
+
+```powershell
+./scripts/Test-LLamaPackage.ps1 -ModelsDirectory 'E:\Models\qwen3.5-4b'
+```
+
+The script packs a unique local version, copies the [standalone sample](../../src/Samples/LLamaAcceptance/Program.cs)
+to a fresh directory, restores only NuGet dependencies, and publishes for Windows x64.
+External dependency caches may be reused; no repository project references are allowed.
+It prints the temporary artifact directory for inspection. Asset checks cover PDFium/Skia
+on desktop x64/ARM64 and CUDA/MTMD on Windows/Linux x64; native execution covers Windows x64.
+The sample remains outside the solution so normal restores do not need a local package.
+
+## Fixture provenance and regeneration
+
+The `.jinja` references under `Fixtures/tool-profiles` are stored as UTF-8 with LF line
+endings. Template fingerprints are checked by the provider and tests. Changes require
+reviewing the renderer/parser contract and regenerating independent prompt expectations.
+
+| Template | Source |
+|---|---|
+| `qwen-json.jinja` | `Qwen/Qwen3-1.7B-GGUF`, revision `90862c4b9d2787eaed51d12237eafdfe7c5f6077`, Q8_0 GGUF |
+| `qwen-xml.jinja` | `unsloth/Qwen3.5-4B-GGUF`, revision `e87f176479d0855a907a41277aca2f8ee7a09523`, Q4_K_M GGUF |
+| `qwen38-xml.jinja` | Local `Qwen3.8-27B-Q8_0` GGUF; conversion revision unavailable |
+| `llama3-json.jinja` | Local `Llama-3.2-3B-Instruct-bf16` GGUF; conversion revision unavailable |
+| `llama31-json.jinja` | Local `Llama-3.1-8B-Instruct-bf16` GGUF; conversion revision unavailable |
+| `gpt-oss-harmony.jinja` | Local `gpt-oss-20b-bf16` GGUF; matches OpenAI's template at revision `6cee5e81ee83917806bbde320786a8fb61efebee` |
+
+Original templates retain their model licenses: Qwen3/Qwen3.5 and GPT-OSS use Apache 2.0;
+Llama references use their respective Llama 3.1/3.2 licenses. The local Qwen3.8 template
+is retained as a protocol reference from the configured model. Model hashes and native
+dependency revisions are recorded in the JSON manifests rather than duplicated here.
+
+Regenerate tool prompts with Jinja2 3.1.6. The script records declarations, arguments,
+reasoning, and results in `request.json`, fixes the rendering date, and produces initial,
+call/result replay, and history-only snapshots:
+
+```powershell
+python tests/LLama.Tests/Fixtures/tool-profiles/Create-ToolFixtures.py
+```
+
+`Fixtures/pdf-pages.pdf` contains searchable delivery text, an image-only scanned code,
+a bar chart, a rotated shape, and a blank page. Regenerate it and encrypted variants with
+reportlab, pypdf, and Pillow on Windows; the script uses `C:/Windows/Fonts/arialbd.ttf`:
+
+```powershell
+python tests/LLama.Tests/Fixtures/Create-PdfFixtures.py
+```
+
+Review fixture changes alongside the assertions they support. Dependency-specific
+tokenizer and schema-conversion rationale lives beside the implementation in
+`LlamaMtmdTokenizer.cs` and `LlamaJsonGrammar.cs`.

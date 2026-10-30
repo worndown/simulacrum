@@ -17,7 +17,7 @@ internal static class ChatModelCatalog
 
     public static IReadOnlyList<IModelInfo> GetModels(Provider provider)
     {
-        return ModelsByProvider[provider];
+        return ModelsByProvider.GetValueOrDefault(provider) ?? [];
     }
 
     public static string GetSuggestedModelId(Provider provider)
@@ -26,7 +26,7 @@ internal static class ChatModelCatalog
         {
             Provider.OpenAI => ModelRegistry.OpenAI.Gpt54Mini.Id,
             Provider.Azure => ModelRegistry.AzureOpenAI.Gpt54Mini.Id,
-            Provider.Anthropic => ModelRegistry.Anthropic.ClaudeSonnet46.Id,
+            Provider.Anthropic => ModelRegistry.Anthropic.ClaudeSonnet55.Id,
             Provider.Google => ModelRegistry.Google.Gemini35Flash.Id,
             Provider.DeepSeek => ModelRegistry.DeepSeek.DeepSeek4Flash.Id,
             _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "Unknown provider.")
@@ -68,13 +68,14 @@ internal static class ChatModelCatalog
             "anthropic" => SetProvider(Provider.Anthropic, out provider),
             "google" or "gemini" => SetProvider(Provider.Google, out provider),
             "deepseek" => SetProvider(Provider.DeepSeek, out provider),
+            "llama" => SetProvider(Provider.LLama, out provider),
             _ => false
         };
     }
 
     public static string GetProviderList()
     {
-        return "openai, azure, anthropic, google, deepseek";
+        return "openai, azure, anthropic, google, deepseek, llama";
     }
 
     private static bool SetProvider(Provider value, out Provider provider)

@@ -13,14 +13,6 @@ namespace Simulacrum.AI.Providers
     /// </summary>
     internal static class AnthropicConverter
     {
-        private static readonly IReadOnlyDictionary<ReasoningEffort, float> TokenBudgetFractions =
-            new Dictionary<ReasoningEffort, float>
-            {
-                { ReasoningEffort.High, 0.8f },
-                { ReasoningEffort.Medium, 0.6f },
-                { ReasoningEffort.Low, 0.3f },
-            };
-
         /// <summary>
         /// Converts chat messages and options to Anthropic API parameters.
         /// </summary>
@@ -41,74 +33,32 @@ namespace Simulacrum.AI.Providers
             OutputConfig? outputConfig = null;
             List<ToolUnion>? tools = null;
             List<string>? stopSequences = null;
-            double? temperature = null;
-            float? topP = null;
-            long? topK = null;
 
             if (options?.StopSequences is not null && options.StopSequences.Count > 0)
             {
                 stopSequences = options.StopSequences.ToList();
             }
 
-            if (options?.Temperature is not null)
+            // All current Anthropic models support adaptive reasoning
+            if (modelInfo.Reasoning.Strategy != ReasoningStrategy.Adaptive)
             {
-                temperature = options.Temperature;
-            }
-
-            if (options?.TopP is not null)
-            {
-                topP = options.TopP;
-            }
-
-            if (options?.TopK is not null)
-            {
-                topK = options.TopK;
+                throw new InvalidOperationException("Only adaptive thinking strategy is supported.");
             }
 
             ReasoningEffort? reasoningEffort = options?.Reasoning?.Effort;
-            if (modelInfo.Reasoning.IsSupported &&
-                reasoningEffort is not null &&
-                reasoningEffort != ReasoningEffort.None)
+            if (reasoningEffort is not null)
             {
-                switch (modelInfo.Reasoning.Strategy)
+                if (reasoningEffort == ReasoningEffort.None)
                 {
-                    case ReasoningStrategy.Adaptive:
-                        effort = ToEffort(reasoningEffort.Value);
-                        thinkingConfig = new ThinkingConfigParam(new ThinkingConfigAdaptive());
-                        break;
-
-                    case ReasoningStrategy.TokenBudget:
-                        if (!TokenBudgetFractions.TryGetValue(reasoningEffort.Value, out float fraction))
-                        {
-                            fraction = TokenBudgetFractions[modelInfo.Reasoning.DefaultEffort];
-                        }
-
-                        long tokenBudget = (long)(fraction * maxTokens);
-                        int minBudget = modelInfo.Reasoning.MinTokenBudget;
-                        if (tokenBudget < minBudget)
-                        {
-                            if (maxTokens > minBudget)
-                            {
-                                tokenBudget = minBudget;
-                            }
-                            else
-                            {
-                                throw new ArgumentException("Increase MaxOutputTokens and/or thinking budget.");
-                            }
-                        }
-
-                        thinkingConfig = new ThinkingConfigParam(new ThinkingConfigEnabled(tokenBudget));
-                        break;
-
-                    default:
-                        thinkingConfig = new ThinkingConfigParam(new ThinkingConfigDisabled());
-                        break;
+                    thinkingConfig = modelInfo.Reasoning.CanDisable
+                        ? new ThinkingConfigParam(new ThinkingConfigDisabled())
+                        : new ThinkingConfigParam(new ThinkingConfigBetweenTools());
                 }
-            }
-            else
-            {
-                // Disable thinking explicitly
-                thinkingConfig = new ThinkingConfigParam(new ThinkingConfigDisabled());
+                else
+                {
+                    effort = ToEffort(reasoningEffort.Value);
+                    thinkingConfig = new ThinkingConfigParam(new ThinkingConfigAdaptive());
+                }
             }
 
             // Tools
@@ -361,16 +311,19 @@ namespace Simulacrum.AI.Providers
                     continue;
                 }
 
-                messageList.Add(new MessageParam
+                if (message.Role == ChatRole.Assistant)
                 {
-                    Role = message.Role == ChatRole.Assistant ? Role.Assistant : Role.User,
-                    Content = new MessageParamContent(contentBlocks)
-                });
+                    messageList.Add(new AssistantMessageParam(contentBlocks));
+                }
+                else
+                {
+                    messageList.Add(new UserMessageParam(contentBlocks));
+                }
             }
 
             if (messageList.Count == 0)
             {
-                messageList.Add(new MessageParam { Role = Role.User, Content = new MessageParamContent("\u200b") }); // zero-width space
+                messageList.Add(new UserMessageParam(new MessageContentParam("\u200b"))); // zero-width space
             }
 
             if (options is not null)
@@ -566,15 +519,15 @@ namespace Simulacrum.AI.Providers
                 "claude-fable-5" => Model.ClaudeFable5,
                 "claude-mythos-5-1" => Model.ClaudeMythos5_1,
                 "claude-mythos-5" => Model.ClaudeMythos5,
+                "claude-opus-5-5" => Model.ClaudeOpus5_5,
                 "claude-opus-5" => Model.ClaudeOpus5,
                 "claude-opus-4-8" => Model.ClaudeOpus4_8,
                 "claude-opus-4-7" => Model.ClaudeOpus4_7,
                 "claude-opus-4-6" => Model.ClaudeOpus4_6,
-                "claude-opus-4-5" => Model.ClaudeOpus4_5,
+                "claude-sonnet-5-5" => Model.ClaudeSonnet5_5,
                 "claude-sonnet-5" => Model.ClaudeSonnet5,
                 "claude-sonnet-4-6" => Model.ClaudeSonnet4_6,
-                "claude-sonnet-4-5" => Model.ClaudeSonnet4_5,
-                "claude-haiku-4-5" => Model.ClaudeHaiku4_5,
+                "claude-haiku-5-5" => Model.ClaudeHaiku5_5,
                 _ => (Model)(-1),
             };
         }

@@ -1,0 +1,316 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+using Simulacrum.AI.Providers;
+
+namespace Llama.Tests;
+
+[TestClass]
+[TestCategory("Unit")]
+public sealed class NativeFunctionTests
+{
+    internal static string Fixture(string file) => Path.Combine(AppContext.BaseDirectory, "Fixtures", "tool-profiles", file);
+    internal static IModelInfo Model(string profile, string? fixture = null)
+    {
+        string architecture = profile.StartsWith("qwen", StringComparison.Ordinal) ? "qwen35" : profile == "llama3-json" ? "llama" : "gpt-oss";
+        return new ModelInfo(Provider.LLama, "renamed-model", "Renamed Model", 4096, 4096, Features.Functions,
+            Modalities.Text, Modalities.Text, HostedTools.None, new Dictionary<string, object>
+            {
+                ["arch"] = architecture, [LlamaToolProfile.TemplateKey] = File.ReadAllText(Fixture((fixture ?? profile) + ".jinja")),
+                [LlamaModelCapabilities.OptionsKey] = new LLamaModelOptions { ToolProfile = profile }
+            });
+    }
+
+    [TestMethod]
+    [DataRow("qwen-json")]
+    [DataRow("qwen-xml")]
+    [DataRow("llama3-json")]
+    [DataRow("gpt-oss-harmony")]
+    public void ReviewedTemplatesAreDetectedAndExplicitProfilesAreChecked(string profile)
+    {
+        IModelInfo model = Model(profile);
+        Assert.AreEqual(profile, LlamaToolProfile.Get(model)!.Id);
+        using GgufTestFiles files = new();
+        files.Model(template: File.ReadAllText(Fixture(profile + ".jinja")), architecture: LlamaConverter.GetArchitecture(model));
+        using LLamaProvider provider = new(files.DirectoryPath);
+        IModelInfo inferred = provider.SupportedModels.Single();
+        Assert.IsTrue(inferred.Features.HasFlag(Features.Functions));
+        LLamaCapabilityReport report = LlamaModelCapabilities.GetReport(inferred);
+        Assert.AreEqual(LLamaSupportState.Supported, report.Functions.ModelSupport);
+        Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Functions.Verification);
+        Assert.AreEqual(profile, inferred.Properties![LlamaToolProfile.ProfileKey]);
+        IReadOnlyDictionary<string, string> metadata = new Dictionary<string, string> { ["general.architecture"] = LlamaConverter.GetArchitecture(model), ["tokenizer.chat_template"] = File.ReadAllText(Fixture(profile + ".jinja")) };
+        IModelInfo verified = LlamaModelCapabilities.VerifyText(inferred, new(metadata, 4096, false, true, false, true));
+        Assert.AreEqual(LLamaVerificationStatus.Verified, LlamaModelCapabilities.GetReport(verified).Functions.Verification);
+        Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Functions.Verification);
+        Dictionary<string, string> altered = new(metadata) { ["tokenizer.chat_template"] = metadata["tokenizer.chat_template"] + " changed branch" };
+        Assert.IsNull(LlamaToolProfile.Select("auto", altered));
+        Assert.ThrowsExactly<InvalidOperationException>(() => LlamaToolProfile.Select(profile, altered));
+        Assert.IsNotNull(LlamaToolProfile.Select("generic-json", altered));
+        Assert.IsNull(LlamaToolProfile.Select("none", metadata));
+        altered = new(metadata) { ["general.architecture"] = "unrelated" };
+        Assert.IsNull(LlamaToolProfile.Select("auto", altered));
+        Assert.ThrowsExactly<InvalidOperationException>(() => LlamaToolProfile.Select(profile, altered));
+        string wrong = profile == "qwen-json" ? "qwen-xml" : "qwen-json";
+        Assert.ThrowsExactly<InvalidOperationException>(() => LlamaToolProfile.Select(wrong, metadata));
+        Dictionary<string, string> loadedAltered = new(metadata) { ["tokenizer.chat_template"] = "tools" };
+        IModelInfo downgraded = LlamaModelCapabilities.VerifyText(inferred, new(loadedAltered, 4096, false, true, false, true));
+        Assert.IsFalse(downgraded.Features.HasFlag(Features.Functions));
+    }
+
+    [TestMethod]
+    [DataRow("qwen-json", "qwen-json")]
+    [DataRow("qwen-xml", "qwen-xml")]
+    [DataRow("qwen-xml", "qwen38-xml")]
+    [DataRow("llama3-json", "llama3-json")]
+    [DataRow("llama3-json", "llama31-json")]
+    [DataRow("gpt-oss-harmony", "gpt-oss-harmony")]
+    public void ToolPromptsMatchIndependentPinnedJinjaRendering(string profile, string fixture)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(Fixture("request.json")));
+        JsonElement function = document.RootElement.GetProperty("function");
+        AIFunctionDeclaration declaration = AIFunctionFactory.CreateDeclaration("weather", function.GetProperty("description").GetString(), function.GetProperty("parameters"));
+        foreach (string scenario in new[] { "initial", "replay", "history-only" })
+        {
+            List<ChatMessage> messages = [new(ChatRole.System, "Use the weather tool."), new(ChatRole.User, "What is the weather in Seattle?")];
+            if (scenario != "initial")
+            {
+                JsonElement arguments = document.RootElement.GetProperty("messages")[2].GetProperty("tool_calls")[0].GetProperty("function").GetProperty("arguments");
+                messages.Add(new(ChatRole.Assistant, [new TextReasoningContent("Need current data."), new FunctionCallContent("imported", "weather",
+                    arguments.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value.Clone()))]) { RawRepresentation = "discard this stale raw tool frame" });
+                messages.Add(new(ChatRole.Tool, [new FunctionResultContent("imported", new { temperature = 17, condition = "rain" })]));
+            }
+            LlamaRequest request = LlamaRequest.Create(Model(profile, fixture), messages, new() { Tools = scenario == "history-only" ? null : [declaration] });
+            LlamaPrompt actual = LlamaNativeToolRenderer.Render(request, date: new(2026, 10, 29));
+            Assert.AreEqual(File.ReadAllText(Fixture(fixture + "-" + scenario + ".prompt")).Replace("\r\n", "\n"), actual.Text, scenario);
+            Assert.IsFalse(actual.Text.Contains("discard this stale", StringComparison.Ordinal));
+        }
+    }
+
+    [TestMethod]
+    [DataRow("qwen-json")]
+    [DataRow("qwen-xml")]
+    [DataRow("llama3-json")]
+    [DataRow("gpt-oss-harmony")]
+    public void NativeGrammarIsUsedOnlyForRequiredModesAndNoToolRequestsKeepTextRenderer(string profile)
+    {
+        foreach (ChatToolMode mode in new ChatToolMode[] { ChatToolMode.Auto, ChatToolMode.None, ChatToolMode.RequireAny, ChatToolMode.RequireSpecific("weather") })
+        {
+            LlamaRequest request = LlamaRequest.Create(Model(profile), [new(ChatRole.User, "question")], new() { Tools = [GenericFunctionTests.Function()], ToolMode = mode });
+            Assert.AreEqual(mode is RequiredChatToolMode, request.Tools!.Grammar.Length > 0);
+            Assert.AreEqual(mode is RequiredChatToolMode, request.CreateBackendOptions()!.AdditionalProperties!.ContainsKey(LlamaToolProtocol.GrammarKey));
+            LlamaPrompt prompt = LlamaNativeToolRenderer.Render(request);
+            if (mode == ChatToolMode.None)
+            {
+                Assert.IsFalse(prompt.Text.Contains("function signatures", StringComparison.Ordinal));
+                Assert.IsFalse(prompt.Text.Contains("Given the following functions", StringComparison.Ordinal));
+                Assert.IsFalse(prompt.Text.Contains("namespace functions", StringComparison.Ordinal));
+            }
+            if (mode is RequiredChatToolMode && profile.StartsWith("qwen", StringComparison.Ordinal)) StringAssert.EndsWith(prompt.AssistantPrefix, "<tool_call>\n");
+            if (mode is RequiredChatToolMode && profile == "gpt-oss-harmony") StringAssert.EndsWith(prompt.AssistantPrefix, "to=functions.");
+        }
+        ScriptedBackend backend = new();
+        LlamaRequest text = LlamaRequest.Create(Model(profile), [new(ChatRole.User, "hello")]);
+        Assert.IsNull(text.Tools);
+        using var promptText = LlamaTextPreparedPrompt.Create(backend, text, default);
+        Assert.IsNotNull(backend.FormattedHistory);
+        Assert.AreEqual("hello", backend.FormattedHistory.Messages.Single().Content);
+    }
+
+    [TestMethod]
+    public void JsonArgumentsMayContainProtocolLookingStringsAndDuplicateKeysAreRejected()
+    {
+        foreach (string profile in new[] { "qwen-json", "llama3-json", "gpt-oss-harmony" })
+        {
+            LlamaToolProtocol tools = LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()] }).Tools!;
+            string value = profile == "gpt-oss-harmony" ? "Seattle <tool_call> Ω" : "Seattle </tool_call> <function=x> Ω";
+            string arguments = JsonSerializer.Serialize(new { city = value });
+            FunctionCallContent call = tools.Parse(Call(profile, arguments), Model(profile), "id").Contents.OfType<FunctionCallContent>().Single();
+            Assert.AreEqual(value, call.Arguments!["city"]);
+            Assert.ThrowsExactly<SimulacrumChatException>(() => tools.Parse(Call(profile, "{\"city\":\"Seattle\",\"city\":\"London\"}"), Model(profile), "id"));
+        }
+    }
+
+    [TestMethod]
+    [DataRow("qwen-json")]
+    [DataRow("qwen-xml")]
+    [DataRow("llama3-json")]
+    [DataRow("gpt-oss-harmony")]
+    public void NativeReplayKeepsAttachmentPartsAndRejectsResultCorrelationErrors(string profile)
+    {
+        List<ChatMessage> history = [new(ChatRole.User, "q"), new(ChatRole.Assistant, [new TextContent("Before "),
+            new DataContent(Encoding.UTF8.GetBytes("one"), "text/plain") { Name = "notes.txt" },
+            new FunctionCallContent("id", "weather", new Dictionary<string, object?> { ["city"] = "Seattle" })]) { RawRepresentation = "stale frame" },
+            new(ChatRole.Tool, [new FunctionResultContent("id", new AIContent[] { new TextContent("result "), new DataContent(Encoding.UTF8.GetBytes("two"), "text/plain") { Name = "result.txt" } })])];
+        LlamaRequest request = LlamaRequest.Create(Model(profile), history);
+        string prompt = LlamaNativeToolRenderer.Render(request).Text;
+        StringAssert.Contains(prompt, "notes.txt");
+        StringAssert.Contains(prompt, "result.txt");
+        StringAssert.Contains(prompt, "one");
+        StringAssert.Contains(prompt, "two");
+        Assert.IsFalse(prompt.Contains("stale frame", StringComparison.Ordinal));
+        history[^1] = new(ChatRole.Tool, [new FunctionResultContent("id", new { message = "weather failed" }) { Exception = new InvalidOperationException("failed") }]);
+        string error = LlamaNativeToolRenderer.Render(LlamaRequest.Create(Model(profile), history)).Text;
+        StringAssert.Contains(error, "is_error");
+        StringAssert.Contains(error, "weather failed");
+        history[^1] = new(ChatRole.Tool, [new FunctionResultContent("orphan", "bad")]);
+        Assert.ThrowsExactly<ArgumentException>(() => LlamaRequest.Create(Model(profile), history));
+        Assert.ThrowsExactly<ArgumentException>(() => LlamaRequest.Create(Model(profile), history.Take(2).Append(new(ChatRole.User, "missing result"))));
+    }
+
+    [TestMethod]
+    [DataRow("qwen-json")]
+    [DataRow("qwen-xml")]
+    [DataRow("llama3-json")]
+    [DataRow("gpt-oss-harmony")]
+    public void ZeroArgumentDeclarationsAndRequiredPrefixesReturnValidatedCalls(string profile)
+    {
+        foreach (string schema in new[] { GenericFunctionTests.EmptySchema, "true" })
+        {
+            LlamaRequest request = LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function(schema)], ToolMode = ChatToolMode.RequireAny });
+            LlamaPrompt prompt = LlamaNativeToolRenderer.Render(request);
+            string raw = profile == "qwen-xml" ? "<tool_call><function=weather></function></tool_call>" : Call(profile, "{}");
+            if (profile.StartsWith("qwen", StringComparison.Ordinal)) raw = raw["<tool_call>".Length..];
+            if (profile == "gpt-oss-harmony") raw = raw["<|start|>assistant to=functions.".Length..];
+            FunctionCallContent call = request.Tools!.Parse(raw, Model(profile), "id", prompt.AssistantPrefix).Contents.OfType<FunctionCallContent>().Single();
+            Assert.IsEmpty(call.Arguments!);
+            Assert.AreEqual("id:0", call.CallId);
+        }
+        Assert.ThrowsExactly<ArgumentException>(() => LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()], ToolMode = ChatToolMode.RequireSpecific("missing") }));
+    }
+
+    internal static string Call(string profile, string arguments = "{\"city\":\"Seattle\"}", string name = "weather") => profile switch
+    {
+        "qwen-json" => "<tool_call>\n{\"name\":\"" + name + "\",\"arguments\":" + arguments + "}\n</tool_call>",
+        "qwen-xml" => "<tool_call>\n<function=" + name + ">\n<parameter=city>\nSeattle\n</parameter>\n</function>\n</tool_call>",
+        "llama3-json" => "{\"name\":\"" + name + "\",\"parameters\":" + arguments + "}",
+        _ => "<|start|>assistant to=functions." + name + "<|channel|>commentary json<|message|>" + arguments + "<|call|>"
+    };
+
+    [TestMethod]
+    [DataRow("qwen-json", false)]
+    [DataRow("qwen-json", true)]
+    [DataRow("qwen-xml", false)]
+    [DataRow("qwen-xml", true)]
+    [DataRow("llama3-json", false)]
+    [DataRow("llama3-json", true)]
+    [DataRow("gpt-oss-harmony", false)]
+    [DataRow("gpt-oss-harmony", true)]
+    public async Task CompleteNativeCallsValidateAndReplayInBothResponseModes(string profile, bool streaming)
+    {
+        int invocations = 0;
+        AIFunction function = AIFunctionFactory.Create((string city) => { invocations++; return city; }, "weather");
+        ScriptedBackend backend = GenericFunctionTests.Backend(Call(profile));
+        using LLamaChatClient client = new(Model(profile), 4096, _ => backend);
+        List<ChatMessage> history = [new(ChatRole.User, "question")];
+        ChatOptions options = new() { Tools = [function] };
+        ChatResponse response = streaming ? await client.GetStreamingResponseAsync(history, options).ToChatResponseAsync() : await client.GetResponseAsync(history, options);
+        FunctionCallContent call = response.Messages.Single().Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("weather", call.Name);
+        Assert.AreEqual("Seattle", call.Arguments!["city"]);
+        Assert.AreEqual(response.ResponseId + ":0", call.CallId);
+        Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
+        Assert.AreEqual(0, invocations);
+        history.Add(response.Messages.Single());
+        history.Add(new(ChatRole.Tool, [new FunctionResultContent(call.CallId, new { condition = "rain" })]));
+        LlamaPrompt replay = LlamaNativeToolRenderer.Render(LlamaRequest.Create(Model(profile), history, options));
+        StringAssert.Contains(replay.Text, "rain");
+        StringAssert.Contains(replay.Text, "weather");
+        Assert.IsFalse(backend.PreparedRequest!.CreateBackendOptions()!.Tools![0] is AIFunction);
+    }
+
+    [TestMethod]
+    [DataRow("qwen-json")]
+    [DataRow("qwen-xml")]
+    [DataRow("llama3-json")]
+    [DataRow("gpt-oss-harmony")]
+    public void CallsMustRespectModeNameSchemaAndCompletion(string profile)
+    {
+        LlamaToolProtocol tools = LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()] }).Tools!;
+        foreach (string raw in new[] { Call(profile, name: "ghost"), Call(profile)[..^2] })
+            Assert.ThrowsExactly<SimulacrumChatException>(() => tools.Parse(raw, Model(profile), "id"), raw);
+        if (profile != "qwen-xml") Assert.ThrowsExactly<SimulacrumChatException>(() => tools.Parse(Call(profile, "{\"city\":42}"), Model(profile), "id"));
+        tools = LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()], ToolMode = ChatToolMode.None }).Tools!;
+        Assert.ThrowsExactly<SimulacrumChatException>(() => tools.Parse(Call(profile), Model(profile), "id"));
+        tools = LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()], ToolMode = ChatToolMode.RequireAny }).Tools!;
+        Assert.ThrowsExactly<SimulacrumChatException>(() => tools.Parse(profile == "gpt-oss-harmony" ? "<|start|>assistant<|channel|>final<|message|>hi<|return|>" : "hi", Model(profile), "id"));
+    }
+
+    [TestMethod]
+    [DataRow("qwen-json")]
+    [DataRow("qwen-xml")]
+    public void QwenDialectsAreDistinctAndMultipleCallsAreValidatedTogether(string profile)
+    {
+        LlamaToolProtocol tools = LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()] }).Tools!;
+        ChatMessage response = tools.Parse(Call(profile) + "\n" + Call(profile), Model(profile), "id");
+        Assert.HasCount(2, response.Contents.OfType<FunctionCallContent>());
+        Assert.ThrowsExactly<SimulacrumChatException>(() => tools.Parse(Call(profile == "qwen-json" ? "qwen-xml" : "qwen-json"), Model(profile), "id"));
+        Assert.ThrowsExactly<SimulacrumChatException>(() => tools.Parse(Call(profile) + "\n" + Call(profile, name: "ghost"), Model(profile), "id"));
+        tools = LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()], AllowMultipleToolCalls = false }).Tools!;
+        Assert.ThrowsExactly<SimulacrumChatException>(() => tools.Parse(Call(profile) + "\n" + Call(profile), Model(profile), "id"));
+    }
+
+    [TestMethod]
+    [DataRow("llama3-json")]
+    [DataRow("gpt-oss-harmony")]
+    public void SingleCallTemplatesRejectExplicitAndHistoricalMultipleCalls(string profile)
+    {
+        Assert.ThrowsExactly<NotSupportedException>(() => LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()], AllowMultipleToolCalls = true }));
+        List<ChatMessage> history = [new(ChatRole.User, "q"), new(ChatRole.Assistant, [new FunctionCallContent("a", "weather"), new FunctionCallContent("b", "weather")]),
+            new(ChatRole.Tool, [new FunctionResultContent("a", "a"), new FunctionResultContent("b", "b")])];
+        Assert.ThrowsExactly<NotSupportedException>(() => LlamaRequest.Create(Model(profile), history));
+    }
+
+    [TestMethod]
+    public void ReasoningAndHandoffFramesArePreservedWithoutProtocolLeakage()
+    {
+        foreach (string profile in new[] { "qwen-json", "qwen-xml", "gpt-oss-harmony" })
+        {
+            LlamaToolProtocol tools = LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()] }).Tools!;
+            string raw = profile == "gpt-oss-harmony" ? "<|start|>assistant<|channel|>analysis<|message|>Need data.<|end|>" + Call(profile)
+                : "<think>\nNeed data.\n</think>\n" + Call(profile);
+            ChatMessage message = tools.Parse(raw, Model(profile), "id");
+            Assert.AreEqual("Need data.", message.Contents.OfType<TextReasoningContent>().Single().Text);
+            Assert.AreEqual("id:0", message.Contents.OfType<FunctionCallContent>().Single().CallId);
+            Assert.IsFalse(message.Contents.OfType<TextContent>().Any());
+        }
+        LlamaToolProtocol harmony = LlamaRequest.Create(Model("gpt-oss-harmony"), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()] }).Tools!;
+        Assert.ThrowsExactly<SimulacrumChatException>(() => harmony.Parse(Call("gpt-oss-harmony").Replace("<|call|>", "<|end|>"), Model("gpt-oss-harmony"), "id"));
+        Assert.ThrowsExactly<SimulacrumChatException>(() => harmony.Parse(Call("gpt-oss-harmony").Replace("functions.", "browser."), Model("gpt-oss-harmony"), "id"));
+        Assert.ThrowsExactly<SimulacrumChatException>(() => harmony.Parse(Call("gpt-oss-harmony").Replace("assistant to=", "assistantish to="), Model("gpt-oss-harmony"), "id"));
+        Assert.ThrowsExactly<SimulacrumChatException>(() => harmony.Parse(Call("gpt-oss-harmony").Replace("weather<|channel|>", "weather to=functions.ghost<|channel|>"), Model("gpt-oss-harmony"), "id"));
+        ChatMessage reordered = harmony.Parse("<|start|>assistant<|channel|>commentary to=functions.weather<|message|>{\"city\":\"Seattle\"}<|call|>", Model("gpt-oss-harmony"), "id");
+        Assert.HasCount(1, reordered.Contents.OfType<FunctionCallContent>());
+    }
+
+    [TestMethod]
+    public void XmlValuesFollowSchemasIncludingReferencesNullableAndNestedJson()
+    {
+        const string schema = """{"type":"object","properties":{"text":{"type":"string"},"count":{"$ref":"#/$defs/count"},"enabled":{"type":"boolean"},"nothing":{"type":["string","null"]},"items":{"type":"array","items":{"type":"integer"}},"config":{"type":"object"}},"$defs":{"count":{"type":"integer"}},"required":["text","count","enabled","nothing","items","config"],"additionalProperties":false}""";
+        LlamaToolProtocol tools = LlamaRequest.Create(Model("qwen-xml"), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function(schema)] }).Tools!;
+        const string raw = """<tool_call><function=weather><parameter=text>42</parameter><parameter=count>42</parameter><parameter=enabled>True</parameter><parameter=nothing>None</parameter><parameter=items>[1,2]</parameter><parameter=config>{"city":"Seattle"}</parameter></function></tool_call>""";
+        FunctionCallContent call = tools.Parse(raw, Model("qwen-xml"), "id").Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("42", call.Arguments!["text"]);
+        Assert.AreEqual(42, ((JsonElement)call.Arguments["count"]!).GetInt32());
+        Assert.IsTrue((bool)call.Arguments["enabled"]!);
+        Assert.IsNull(call.Arguments["nothing"]);
+        Assert.AreEqual(2, ((JsonElement)call.Arguments["items"]!).GetArrayLength());
+        Assert.AreEqual("Seattle", ((JsonElement)call.Arguments["config"]!).GetProperty("city").GetString());
+        foreach (string invalid in new[] { raw.Replace("<parameter=count>42", "<parameter=count>1.2"), raw.Replace("</function>", "<parameter=text>again</parameter></function>"), raw.Replace("<parameter=count>", "<parameter=unknown>") })
+            Assert.ThrowsExactly<SimulacrumChatException>(() => tools.Parse(invalid, Model("qwen-xml"), "id"));
+    }
+
+    [TestMethod]
+    public void XmlRootUnionsAndEnumAlternativesGuideParameterConversion()
+    {
+        const string schema = """{"anyOf":[{"type":"object","properties":{"city":{"type":"string"},"value":{"anyOf":[{"type":"string","enum":["auto"]},{"type":"integer"}]}},"required":["city","value"],"additionalProperties":false}]}""";
+        LlamaToolProtocol tools = LlamaRequest.Create(Model("qwen-xml"), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function(schema)] }).Tools!;
+        string raw = Call("qwen-xml").Replace("</function>", "<parameter=value>42</parameter></function>", StringComparison.Ordinal);
+        FunctionCallContent number = tools.Parse(raw, Model("qwen-xml"), "id").Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("Seattle", number.Arguments!["city"]);
+        Assert.AreEqual(42, ((JsonElement)number.Arguments["value"]!).GetInt32());
+        FunctionCallContent text = tools.Parse(raw.Replace(">42<", ">auto<", StringComparison.Ordinal), Model("qwen-xml"), "id").Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("auto", text.Arguments!["value"]);
+    }
+}

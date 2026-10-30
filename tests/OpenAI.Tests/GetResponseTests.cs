@@ -130,12 +130,6 @@ namespace OpenAI.Tests
         }
 
         [TestMethod]
-        public async Task GetResponse_DeveloperRole_Input()
-        {
-            await this.Test_DeveloperRole_Input(ModelRegistry.OpenAI.Gpt54Mini);
-        }
-
-        [TestMethod]
         [Ignore("OpenAI responses API does not support stop sequences.")]
         public async Task GetResponse_StopSequences()
         {

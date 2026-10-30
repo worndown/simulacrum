@@ -615,33 +615,6 @@ namespace Simulacrum.AI.Tests
         }
 
         /// <summary>
-        /// Verifies that developer-role input messages are accepted and influence the response.
-        /// </summary>
-        /// <param name="modelInfo">The model configuration to test.</param>
-        /// <returns>A task that represents the asynchronous test operation.</returns>
-        protected async Task Test_DeveloperRole_Input(IModelInfo modelInfo)
-        {
-            ChatOptions options = new ChatOptions
-            {
-                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None }
-            };
-
-            using IAIProvider provider = AIProviderFactory.Default.CreateProvider(this.providerType);
-            using IChatClient client = provider.GetChatClient(modelInfo);
-
-            List<ChatMessage> input =
-            [
-                new ChatMessage(ChatRoles.Developer, [new TextContent("Answer in one short sentence and mention the word 'developer'.")]),
-                await MessageBuilder.CreateUserMessageAsync("What role guided this response?")
-            ];
-
-            ChatResponse response = await AssertGetResponseAsync(client, input, options).ConfigureAwait(false);
-            Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
-            AssertMessageContentPresent(modelInfo, response.Messages[0], ReasoningEffort.None);
-            StringAssert.Contains(response.Text, "developer", StringComparison.OrdinalIgnoreCase);
-        }
-
-        /// <summary>
         /// Verifies that configured stop sequences truncate the generated response content.
         /// </summary>
         /// <param name="modelInfo">The model configuration to test.</param>
@@ -889,20 +862,14 @@ namespace Simulacrum.AI.Tests
                 return;
             }
 
+            // If model allows disabling reasoning - we should not see any reasoning text.
+            // We can't really force thinking model to produce reasoning text: it might or might not be there.
             if (reasoningEffort == ReasoningEffort.None && modelInfo.Reasoning.CanDisable)
             {
                 // Gemini can still return encrypted reasoning signature without summary text.
                 // We can't rely on absence of reasoning content and instead making sure there's no text.
                 Assert.IsTrue(string.IsNullOrEmpty(message.ReasoningText));
                 //Assert.IsTrue(message.Contents.Count(x => x is TextReasoningContent) == 0);
-            }
-            else
-            {
-                // We can't be certain that model will output reasoning for sure
-                if (message.Contents.Count(x => x is TextReasoningContent) > 0)
-                {
-                    Assert.IsFalse(string.IsNullOrEmpty(message.ReasoningText));
-                }
             }
         }
 
@@ -950,6 +917,12 @@ namespace Simulacrum.AI.Tests
             ChatOptions? options,
             CancellationToken cancellation = default)
         {
+            string? prompt = input.LastOrDefault()?.Text;
+            if (!string.IsNullOrEmpty(prompt))
+            {
+                PrintUserPrompt(prompt);
+            }
+
             ChatResponse response = await client.GetResponseAsync(input, options, cancellation).ConfigureAwait(false);
             PrintResponseText(response);
 

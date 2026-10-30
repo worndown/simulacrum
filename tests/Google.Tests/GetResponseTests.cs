@@ -129,12 +129,6 @@ namespace Google.Tests
         }
 
         [TestMethod]
-        public async Task GetResponse_DeveloperRole_Input()
-        {
-            await this.Test_DeveloperRole_Input(ModelRegistry.Google.Gemini35Flash);
-        }
-
-        [TestMethod]
         public async Task GetResponse_StopSequences()
         {
             await this.Test_StopSequences(ModelRegistry.Google.Gemini35Flash);

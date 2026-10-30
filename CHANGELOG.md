@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Updated the Anthropic SDK to 13.3.0 and migrated request and streaming-replay messages to its separate assistant/user parameter types, preserving the zero-width-space placeholder for empty input.
+- Replaced older public Anthropic registry entries with `ClaudeHaiku55`, `ClaudeSonnet55`, and `ClaudeOpus55`, each with a 1,000,000-token context and 128,000-token output limit; retained Claude Fable 5.1 and Mythos 5.1. Consumers referencing removed registry fields must migrate to the current entries. Updated the Chat sample default and Anthropic integration tests to Claude Sonnet 5.5.
+- Restricted Anthropic request conversion to adaptive thinking and removed token-budget handling. Unspecified reasoning effort now uses the API default; `ReasoningEffort.None` disables thinking where supported and otherwise selects between-tools thinking. Sonnet 5.5, Opus 5.5, Fable 5.1, and Mythos 5.1 now report that thinking cannot be fully disabled.
+- Added user-prompt logging to non-streaming provider test requests, relaxed assertions for optional reasoning text, and removed non-streaming developer-role integration tests.
 - Enabled local LLama models in the Chat console sample, with metadata-only directory discovery, selection by numbered entry/unique ID/GGUF path, saved file identity, configurable context size and GPU layers, CPU fallback, and text/streaming conversation continuation. Local configuration skips credentials and projector loading, and streamed local turns omit unsupported cloud reasoning controls.
 - Added the local `Provider.LLama` adapter using LLamaSharp 0.30.0, with text chat and streaming through `IChatClient`, recursive GGUF discovery via `LLAMA_MODELS_PATH` or an explicit directory, configurable context size and CPU/GPU layer offloading, sampling controls, token usage, and native timing diagnostics.
 - Added bounded, managed GGUF metadata discovery that reads model names, architectures, context lengths, and quantization information without loading native libraries or model weights, excludes vision projectors from the chat-model catalog, and skips malformed or unsupported files.

@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Samples\Chat\Chat.csproj" />
+    <Compile Include="..\LLama.Tests\GgufTestFiles.cs" Link="GgufTestFiles.cs" />
   </ItemGroup>
 
 </Project>

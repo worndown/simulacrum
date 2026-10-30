@@ -1,13 +1,43 @@
-using System.Text.Json;
+using System.Globalization;
+using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Utilities;
 
 namespace Chat;
 
-internal static class ChatApplication
+internal sealed class ChatApplication
 {
-    public static async Task<int> RunAsync(string[] args, CancellationToken cancellationToken = default)
+    private readonly ChatSettingsStore settingsStore;
+    private readonly IAIProviderFactory providerFactory;
+    private readonly Func<string?>? inputReader;
+    private readonly Action<int> initializeLocalBackend;
+    private bool localStartup;
+
+    private ChatApplication(ChatSettingsStore settingsStore, IAIProviderFactory providerFactory,
+        Func<string?>? inputReader, Action<int> initializeLocalBackend)
+    {
+        this.settingsStore = settingsStore;
+        this.providerFactory = providerFactory;
+        this.inputReader = inputReader;
+        this.initializeLocalBackend = initializeLocalBackend;
+    }
+
+    public static Task<int> RunAsync(string[] args, CancellationToken cancellationToken = default) =>
+        new ChatApplication(new(), AIProviderFactory.Default, null, InitializeLocalBackend).ExecuteAsync(args, cancellationToken);
+
+    internal static Task<int> RunAsync(string[] args, ChatSettingsStore settingsStore, IAIProviderFactory providerFactory,
+        Func<string?> inputReader, CancellationToken cancellationToken = default, Action<int>? initializeLocalBackend = null)
+    {
+        ArgumentNullException.ThrowIfNull(settingsStore);
+        ArgumentNullException.ThrowIfNull(providerFactory);
+        ArgumentNullException.ThrowIfNull(inputReader);
+        return new ChatApplication(settingsStore, providerFactory, inputReader, initializeLocalBackend ?? InitializeLocalBackend)
+            .ExecuteAsync(args, cancellationToken);
+    }
+
+    private async Task<int> ExecuteAsync(string[] args, CancellationToken cancellationToken)
     {
         CommandLineParseResult parseResult = ChatCommandLineParser.Parse(args);
         if (!parseResult.IsSuccess)
@@ -18,26 +48,28 @@ internal static class ChatApplication
             return 1;
         }
 
-        ChatSettingsStore settingsStore = new();
         ChatCommandLine command = parseResult.Command!;
 
         try
         {
             return command.Mode switch
             {
-                ChatAppMode.Config => await RunConfigAsync(settingsStore, command.Config!, cancellationToken).ConfigureAwait(false),
-                ChatAppMode.Run => await RunChatAsync(settingsStore, command.Run!, cancellationToken).ConfigureAwait(false),
+                ChatAppMode.Config => await this.RunConfigAsync(this.settingsStore, command.Config!, cancellationToken).ConfigureAwait(false),
+                ChatAppMode.Run => await this.RunChatAsync(this.settingsStore, command.Run!, cancellationToken).ConfigureAwait(false),
                 _ => 1
             };
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.Error.WriteLine($"Configuration error: {ex.Message}");
+            Console.Error.WriteLine(command.Run?.Verbose == true ? ex.ToString() : $"{(command.Mode == ChatAppMode.Config ? "Configuration" : "Startup")} error: {ex.Message}");
+            Console.Error.WriteLine("Run `Chat config` to check the saved configuration.");
+            if (this.localStartup)
+                Console.Error.WriteLine("Check backend availability and model memory requirements; reduce context size or GPU layers if needed.");
             return 1;
         }
     }
 
-    private static async Task<int> RunConfigAsync(
+    private async Task<int> RunConfigAsync(
         ChatSettingsStore settingsStore,
         ConfigCommandArguments command,
         CancellationToken cancellationToken)
@@ -64,7 +96,7 @@ internal static class ChatApplication
         return 0;
     }
 
-    private static async Task<int> RunChatAsync(
+    private async Task<int> RunChatAsync(
         ChatSettingsStore settingsStore,
         RunCommandArguments command,
         CancellationToken cancellationToken)
@@ -80,14 +112,28 @@ internal static class ChatApplication
             return 1;
         }
 
-        if (!ChatModelCatalog.TryGetModel(settings.Provider, settings.ModelId, out IModelInfo? model))
+        cancellationToken.ThrowIfCancellationRequested();
+        this.localStartup = settings.Provider == Provider.LLama;
+        using IAIProvider provider = this.CreateProvider(settings);
+        IModelInfo? model;
+        if (settings.Provider == Provider.LLama)
+        {
+            model = ChatLocalModels.FindByPath(provider.SupportedModels, settings.ModelPath)
+                ?? throw new InvalidOperationException($"Saved GGUF '{settings.ModelPath}' is not a discoverable chat model. Run `Chat config` again.");
+            ChatLocalModels.ValidateContext(model, settings.ContextSize!.Value);
+            settings = settings with { ModelId = model.Id };
+            Console.WriteLine($"Loading local model: {settings.ModelPath}");
+            this.initializeLocalBackend(settings.GpuLayerCount!.Value);
+        }
+        else if (!ChatModelCatalog.TryGetModel(settings.Provider, settings.ModelId, out model))
         {
             Console.Error.WriteLine($"Saved model '{settings.ModelId}' is not valid for provider '{settings.Provider}'. Run `Chat config` again.");
             return 1;
         }
 
-        using IAIProvider provider = CreateProvider(settings);
-        using IChatClient client = provider.GetChatClient(model!);
+        using IChatClient client = settings.Provider == Provider.LLama
+            ? provider.GetChatClient(model!, settings.ContextSize!.Value, settings.GpuLayerCount!.Value)
+            : provider.GetChatClient(model!);
 
         Console.WriteLine("Interactive chat session started.");
         Console.WriteLine("Type /help for commands.");
@@ -101,7 +147,7 @@ internal static class ChatApplication
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            string? input = ReadChatInput();
+            string? input = this.inputReader is null ? ReadChatInput() : this.inputReader();
             if (input is null)
             {
                 Console.WriteLine();
@@ -152,11 +198,11 @@ internal static class ChatApplication
 
                 if (command.Stream)
                 {
-                    await ExecuteStreamingTurnAsync(conversation, userMessage, command.Verbose, cancellationToken).ConfigureAwait(false);
+                    await ExecuteStreamingTurnAsync(conversation, userMessage, settings.Provider, command.Verbose, cancellationToken).ConfigureAwait(false);
                 }
                 else
                 {
-                    await ExecuteSyncTurnAsync(conversation, userMessage, command.Verbose, cancellationToken).ConfigureAwait(false);
+                    await ExecuteSyncTurnAsync(conversation, userMessage, settings.Provider, command.Verbose, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -166,7 +212,7 @@ internal static class ChatApplication
         }
     }
 
-    private static async Task<ChatSettings> ResolveSettingsAsync(
+    private async Task<ChatSettings> ResolveSettingsAsync(
         ChatSettings? existing,
         ConfigCommandArguments command,
         CancellationToken cancellationToken)
@@ -174,6 +220,14 @@ internal static class ChatApplication
         cancellationToken.ThrowIfCancellationRequested();
 
         Provider provider = await ResolveProviderAsync(existing, command.Provider).ConfigureAwait(false);
+        if (provider == Provider.LLama)
+        {
+            if (command.ApiKey.IsSpecified || command.Endpoint.IsSpecified)
+                throw new InvalidOperationException("LLama uses local models; --api-key and --endpoint are cloud-only options.");
+            return await this.ResolveLocalSettingsAsync(existing, command, cancellationToken).ConfigureAwait(false);
+        }
+        if (command.ModelsPath.IsSpecified || command.ContextSize.IsSpecified || command.GpuLayers.IsSpecified)
+            throw new InvalidOperationException("--models-path, --context-size, and --gpu-layers require --provider llama.");
         string modelId = await ResolveModelIdAsync(provider, existing, command.ModelId).ConfigureAwait(false);
         string apiKey = await ResolveApiKeyAsync(provider, existing, command.ApiKey).ConfigureAwait(false);
         string? endpoint = await ResolveEndpointAsync(provider, existing, command.Endpoint).ConfigureAwait(false);
@@ -187,7 +241,7 @@ internal static class ChatApplication
         };
     }
 
-    private static async Task<Provider> ResolveProviderAsync(ChatSettings? existing, OptionValue<string> providerOption)
+    private async Task<Provider> ResolveProviderAsync(ChatSettings? existing, OptionValue<string> providerOption)
     {
         if (providerOption.IsSpecified)
         {
@@ -219,7 +273,121 @@ internal static class ChatApplication
         }
     }
 
-    private static async Task<string> ResolveModelIdAsync(
+    private async Task<ChatSettings> ResolveLocalSettingsAsync(ChatSettings? existing,
+        ConfigCommandArguments command, CancellationToken cancellationToken)
+    {
+        ChatSettings? current = existing?.Provider == Provider.LLama ? existing : null;
+        string? suggestedDirectory = current?.ModelsDirectoryPath ?? SystemUtil.GetEnvironmentVariableValue("LLAMA_MODELS_PATH");
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string directoryText = command.ModelsPath.IsSpecified ? command.ModelsPath.Value ?? string.Empty
+                : Prompt($"Models directory [{suggestedDirectory ?? "required"}]: ");
+            if (!command.ModelsPath.IsSpecified && string.IsNullOrWhiteSpace(directoryText)) directoryText = suggestedDirectory ?? string.Empty;
+            IAIProvider discovery;
+            string directory;
+            try
+            {
+                if (string.IsNullOrWhiteSpace(directoryText)) throw new InvalidOperationException("Models directory is required.");
+                directory = Path.GetFullPath(directoryText.Trim());
+                // This creates a metadata catalog only. Native weights are loaded exclusively in run mode.
+                discovery = this.providerFactory.CreateLLamaProvider(new() { ModelsDirectoryPath = directory });
+            }
+            catch (Exception ex) when (!command.ModelsPath.IsSpecified &&
+                (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException))
+            {
+                Console.Error.WriteLine(ex.Message);
+                await Task.Yield();
+                continue;
+            }
+
+            using (discovery)
+            {
+                IModelInfo[] models = ChatLocalModels.Catalog(discovery, directory);
+                if (models.Length == 0) throw new InvalidOperationException($"No eligible GGUF chat models were found in '{directory}'.");
+                IModelInfo suggestedModel = ChatLocalModels.FindByPath(models, current?.ModelPath) ?? models[0];
+                IModelInfo selected;
+                if (command.ModelId.IsSpecified)
+                    selected = ChatLocalModels.Select(models, directory, command.ModelId.Value ?? string.Empty, allowNumber: false);
+                else
+                {
+                    Console.WriteLine("Available local models:");
+                    for (int index = 0; index < models.Length; index++)
+                    {
+                        IModelInfo model = models[index];
+                        string marker = ReferenceEquals(model, suggestedModel) ? " (default)" : string.Empty;
+                        Console.WriteLine($"  {index + 1}. {model.Id} | {model.Name} | {Path.GetRelativePath(directory, ChatLocalModels.ModelPath(model))}{marker}");
+                    }
+                    while (true)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        string value = Prompt($"Model number, ID, or GGUF path [{Path.GetRelativePath(directory, ChatLocalModels.ModelPath(suggestedModel))}]: ");
+                        try
+                        {
+                            selected = string.IsNullOrWhiteSpace(value) ? suggestedModel : ChatLocalModels.Select(models, directory, value, allowNumber: true);
+                            break;
+                        }
+                        catch (InvalidOperationException ex) { Console.Error.WriteLine(ex.Message); await Task.Yield(); }
+                    }
+                }
+
+                int suggestedContext = current?.ContextSize is { } savedContext && savedContext > 0 && savedContext <= selected.ContextLength
+                    ? savedContext : Math.Min(8192, selected.ContextLength);
+                int context = await this.ResolveIntegerAsync(command.ContextSize, "Context size", suggestedContext,
+                    value => ChatLocalModels.ValidateContext(selected, value), cancellationToken).ConfigureAwait(false);
+                int layers = await this.ResolveIntegerAsync(command.GpuLayers, "GPU layers (-1 = all, 0 = CPU, positive = partial)",
+                    current?.GpuLayerCount is >= -1 ? current.GpuLayerCount.Value : -1,
+                    value => { if (value < -1) throw new InvalidOperationException("GPU layers must be -1, 0, or a positive integer."); }, cancellationToken).ConfigureAwait(false);
+                return new()
+                {
+                    Provider = Provider.LLama, ModelId = selected.Id, ModelsDirectoryPath = directory,
+                    ModelPath = Path.GetFullPath(ChatLocalModels.ModelPath(selected)), ContextSize = context, GpuLayerCount = layers
+                };
+            }
+        }
+    }
+
+    private async Task<int> ResolveIntegerAsync(OptionValue<int> option, string name, int suggested,
+        Action<int> validate, CancellationToken cancellationToken)
+    {
+        if (option.IsSpecified) { validate(option.Value); return option.Value; }
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string text = Prompt($"{name} [{suggested}]: ");
+            try
+            {
+                int value = suggested;
+                if (!string.IsNullOrWhiteSpace(text) && !int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+                    throw new InvalidOperationException($"{name} must be a 32-bit integer.");
+                validate(value);
+                return value;
+            }
+            catch (InvalidOperationException ex) { Console.Error.WriteLine(ex.Message); await Task.Yield(); }
+        }
+    }
+
+    internal static ChatOptions? CreateTurnOptions(Provider provider, bool streaming)
+    {
+        if (provider == Provider.LLama) return new() { ResponseFormat = ChatResponseFormat.Text };
+        return streaming ? new()
+        {
+            Reasoning = new() { Effort = ReasoningEffort.High, Output = ReasoningOutput.Full },
+            ResponseFormat = ChatResponseFormat.Text
+        } : null;
+    }
+
+    private static void InitializeLocalBackend(int layers)
+    {
+        // Backend selection is process-wide and must precede the first model load.
+        if (layers == 0) NativeLibraryConfig.All.WithCuda(false).WithVulkan(false);
+        NativeLogConfig.llama_log_set((level, message) =>
+        {
+            if (level is LLamaLogLevel.Warning or LLamaLogLevel.Error) Console.Error.Write(message);
+        });
+    }
+
+    private async Task<string> ResolveModelIdAsync(
         Provider provider,
         ChatSettings? existing,
         OptionValue<string> modelOption)
@@ -258,7 +426,7 @@ internal static class ChatApplication
         }
     }
 
-    private static async Task<string> ResolveApiKeyAsync(
+    private async Task<string> ResolveApiKeyAsync(
         Provider provider,
         ChatSettings? existing,
         OptionValue<string> apiKeyOption)
@@ -297,7 +465,7 @@ internal static class ChatApplication
         }
     }
 
-    private static async Task<string?> ResolveEndpointAsync(
+    private async Task<string?> ResolveEndpointAsync(
         Provider provider,
         ChatSettings? existing,
         OptionValue<string> endpointOption)
@@ -377,11 +545,12 @@ internal static class ChatApplication
     private static async Task ExecuteSyncTurnAsync(
         Conversation conversation,
         ChatMessage userMessage,
+        Provider provider,
         bool verbose,
         CancellationToken cancellationToken)
     {
         int messageCountBefore = conversation.Messages.Count;
-        IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(userMessage, cancellationToken: cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(userMessage, CreateTurnOptions(provider, streaming: false), cancellationToken).ConfigureAwait(false);
         WriteTurnMessages(conversation.Messages.Skip(messageCountBefore + 1), verbose);
 
         if (verbose)
@@ -393,6 +562,7 @@ internal static class ChatApplication
     private static async Task ExecuteStreamingTurnAsync(
         Conversation conversation,
         ChatMessage userMessage,
+        Provider provider,
         bool verbose,
         CancellationToken cancellationToken)
     {
@@ -403,11 +573,7 @@ internal static class ChatApplication
         bool reasoningStreamed = false;
         StreamedOutputSection activeSection = StreamedOutputSection.None;
 
-        ChatOptions options = new ChatOptions
-        {
-            Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High, Output = ReasoningOutput.Full },
-            ResponseFormat = ChatResponseFormat.Text
-        };
+        ChatOptions? options = CreateTurnOptions(provider, streaming: true);
 
         await foreach (ChatResponseUpdate update in conversation
                            .CompleteStreamingAsync(userMessage, options, cancellationToken)
@@ -652,6 +818,14 @@ internal static class ChatApplication
         Console.WriteLine($"Config file: {settingsPath}");
         Console.WriteLine($"Provider: {settings.Provider}");
         Console.WriteLine($"Model: {settings.ModelId}");
+        if (settings.Provider == Provider.LLama)
+        {
+            Console.WriteLine($"Models directory: {settings.ModelsDirectoryPath}");
+            Console.WriteLine($"GGUF file: {settings.ModelPath}");
+            Console.WriteLine($"Context size: {settings.ContextSize}");
+            Console.WriteLine($"GPU layers: {settings.GpuLayerCount} (-1 = all, 0 = CPU)");
+            return;
+        }
         Console.WriteLine($"API key: {MaskSecret(settings.ApiKey)}");
         Console.WriteLine($"Endpoint: {settings.Endpoint ?? "<default>"}");
     }
@@ -736,10 +910,19 @@ internal static class ChatApplication
         return false;
     }
 
-    private static IAIProvider CreateProvider(ChatSettings settings)
+    private IAIProvider CreateProvider(ChatSettings settings)
     {
+        if (settings.Provider == Provider.LLama)
+            return this.providerFactory.CreateLLamaProvider(new()
+            {
+                ModelsDirectoryPath = settings.ModelsDirectoryPath,
+                ModelOverrides = new Dictionary<string, LLamaModelOptions>
+                {
+                    [settings.ModelPath!] = new() { EnableVision = false }
+                }
+            });
         Uri? endpoint = settings.Endpoint is null ? null : new Uri(settings.Endpoint);
-        return AIProviderFactory.Default.CreateProvider(settings.Provider, settings.ApiKey, endpoint);
+        return this.providerFactory.CreateProvider(settings.Provider, settings.ApiKey, endpoint);
     }
 
     private static async Task<ChatSettings> LoadRequiredSettingsAsync(ChatSettingsStore settingsStore, CancellationToken cancellationToken)
@@ -774,10 +957,11 @@ internal static class ChatApplication
         return settings;
     }
 
-    private static string Prompt(string prompt)
+    private string Prompt(string prompt)
     {
         Console.Write(prompt);
-        return Console.ReadLine() ?? string.Empty;
+        return (this.inputReader is null ? Console.ReadLine() : this.inputReader())
+            ?? throw new InvalidOperationException("Input ended before configuration was completed.");
     }
 
     private static string? ReadChatInput()
@@ -818,12 +1002,13 @@ internal static class ChatApplication
         }
     }
 
-    private static string ReadSecret(string prompt)
+    private string ReadSecret(string prompt)
     {
         Console.Write(prompt);
-        if (Console.IsInputRedirected)
+        if (this.inputReader is not null || Console.IsInputRedirected)
         {
-            return Console.ReadLine() ?? string.Empty;
+            return (this.inputReader is null ? Console.ReadLine() : this.inputReader())
+                ?? throw new InvalidOperationException("Input ended before configuration was completed.");
         }
 
         List<char> chars = new();

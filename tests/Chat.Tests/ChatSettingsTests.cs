@@ -6,6 +6,33 @@ namespace Chat.Tests;
 public sealed class ChatSettingsTests
 {
     [TestMethod]
+    public async Task ExistingCloudJsonWithoutLocalFieldsRemainsValid()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"chat-tests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string path = Path.Combine(directory, "settings.json");
+            File.WriteAllText(path, """{"provider":"OpenAI","modelId":"gpt-5.4-mini","apiKey":"secret"}""");
+            ChatSettings settings = ChatSettingsValidator.Normalize((await new ChatSettingsStore(path).LoadAsync())!);
+            Assert.IsEmpty(ChatSettingsValidator.Validate(settings));
+            Assert.IsNull(settings.ModelsDirectoryPath);
+            Assert.IsNull(settings.ContextSize);
+            Assert.IsNull(settings.GpuLayerCount);
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [TestMethod]
+    public void LocalProviderParsingIsCaseInsensitive()
+    {
+        Assert.IsTrue(ChatModelCatalog.TryParseProvider("LLama", out Provider provider));
+        Assert.AreEqual(Provider.LLama, provider);
+        Assert.IsNull(ChatApplication.CreateTurnOptions(provider, streaming: true)!.Reasoning);
+        Assert.IsNull(ChatApplication.CreateTurnOptions(Provider.OpenAI, streaming: false));
+    }
+
+    [TestMethod]
     public async Task SettingsStore_RoundTripsJson()
     {
         string directory = Path.Combine(Path.GetTempPath(), $"chat-tests-{Guid.NewGuid():N}");

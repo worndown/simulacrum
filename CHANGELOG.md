@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Enabled local LLama models in the Chat console sample, with metadata-only directory discovery, selection by numbered entry/unique ID/GGUF path, saved file identity, configurable context size and GPU layers, CPU fallback, and text/streaming conversation continuation. Local configuration skips credentials and projector loading, and streamed local turns omit unsupported cloud reasoning controls.
 - Added the local `Provider.LLama` adapter using LLamaSharp 0.30.0, with text chat and streaming through `IChatClient`, recursive GGUF discovery via `LLAMA_MODELS_PATH` or an explicit directory, configurable context size and CPU/GPU layer offloading, sampling controls, token usage, and native timing diagnostics.
 - Added bounded, managed GGUF metadata discovery that reads model names, architectures, context lengths, and quantization information without loading native libraries or model weights, excludes vision projectors from the chat-model catalog, and skips malformed or unsupported files.
 - Added `CreateLLamaProvider(LLamaProviderOptions)`, per-model `LLamaModelOptions`, input-processing options, optional `.gguf.simulacrum.json` sidecars, canonical-path overrides, and conservative model/projector pairing. Added immutable `LLamaCapabilityReport` evidence distinguishing discovery inference from loaded-client verification, with effective model/capability services and catalog snapshot refresh.

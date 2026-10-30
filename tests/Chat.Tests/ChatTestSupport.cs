@@ -1,0 +1,140 @@
+using System.Net;
+using System.Runtime.CompilerServices;
+using LLama.Abstractions;
+using LLama.Native;
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+
+namespace Chat.Tests;
+
+[TestClass]
+public sealed class OfflineGuard
+{
+    [AssemblyInitialize]
+    public static void Initialize(TestContext _)
+    {
+        NativeLibraryConfig.All.WithSelectingPolicy(new RejectNative());
+        HttpClient.DefaultProxy = new RejectNetwork();
+    }
+
+    [AssemblyCleanup]
+    public static void Cleanup()
+    {
+        Assert.IsFalse(NativeLibraryConfig.LLama.LibraryHasLoaded);
+        Assert.IsFalse(NativeLibraryConfig.Mtmd.LibraryHasLoaded);
+    }
+
+    private sealed class RejectNative : INativeLibrarySelectingPolicy
+    {
+        public IEnumerable<INativeLibrary> Apply(NativeLibraryConfig.Description description, SystemInfo systemInfo,
+            NativeLogConfig.LLamaLogCallback? logCallback = null) => throw new InvalidOperationException("Chat unit tests must not load native models.");
+    }
+
+    private sealed class RejectNetwork : IWebProxy
+    {
+        public ICredentials? Credentials { get; set; }
+        public bool IsBypassed(Uri host) => false;
+        public Uri GetProxy(Uri destination) => new("offline://network-disabled");
+    }
+}
+
+internal sealed class CapturedConsole : IDisposable
+{
+    private readonly TextWriter originalOutput = Console.Out;
+    private readonly TextWriter originalError = Console.Error;
+    public StringWriter Output { get; } = new();
+    public StringWriter Error { get; } = new();
+    public CapturedConsole() { Console.SetOut(this.Output); Console.SetError(this.Error); }
+    public void Dispose()
+    {
+        Console.SetOut(this.originalOutput);
+        Console.SetError(this.originalError);
+        this.Output.Dispose(); this.Error.Dispose();
+    }
+}
+
+internal sealed class SampleProviderFactory : IAIProviderFactory
+{
+    public List<LLamaProviderOptions> LocalOptions { get; } = [];
+    public List<SampleProvider> Providers { get; } = [];
+    public List<(Provider Provider, string ApiKey, Uri? Endpoint)> CloudOptions { get; } = [];
+    public SampleClient Client { get; } = new();
+    public Exception? LoadFailure { get; set; }
+    public int? ContextSize { get; private set; }
+    public int? GpuLayers { get; private set; }
+    public int ClientCreations { get; private set; }
+
+    public IAIProvider CreateLLamaProvider(LLamaProviderOptions options)
+    {
+        this.LocalOptions.Add(options);
+        IAIProvider metadata = AIProviderFactory.Default.CreateLLamaProvider(options);
+        SampleProvider provider = new(this, Provider.LLama, metadata.SupportedModels, metadata);
+        this.Providers.Add(provider);
+        return provider;
+    }
+    public IAIProvider CreateProvider(Provider provider) => throw new NotSupportedException();
+    public IAIProvider CreateProvider(Provider provider, string apiKey, Uri? endpoint = null)
+    {
+        this.CloudOptions.Add((provider, apiKey, endpoint));
+        SampleProvider result = new(this, provider, ChatModelCatalog.GetModels(provider));
+        this.Providers.Add(result);
+        return result;
+    }
+
+    internal sealed class SampleProvider(SampleProviderFactory owner, Provider type, IReadOnlyList<IModelInfo> models, IAIProvider? metadata = null) : IAIProvider
+    {
+        public Provider Type => type;
+        public IReadOnlyList<IModelInfo> SupportedModels => models;
+        public int DisposeCalls { get; private set; }
+        public IChatClient GetChatClient(IModelInfo modelInfo) => this.Create(modelInfo, null, null);
+        public IChatClient GetChatClient(IModelInfo modelInfo, string deploymentName) => throw new NotSupportedException();
+        public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount) => this.Create(modelInfo, contextSize, gpuLayerCount);
+        private IChatClient Create(IModelInfo model, int? context, int? layers)
+        {
+            owner.ClientCreations++;
+            owner.ContextSize = context; owner.GpuLayers = layers;
+            if (owner.LoadFailure is { } failure) throw failure;
+            owner.Client.Model = model;
+            return owner.Client;
+        }
+        public void Dispose() { this.DisposeCalls++; metadata?.Dispose(); }
+    }
+}
+
+internal sealed class SampleClient : IChatClient
+{
+    public IModelInfo? Model { get; set; }
+    public List<(ChatMessage[] Messages, ChatOptions? Options)> Requests { get; } = [];
+    public Func<int, Exception?>? Failure { get; set; }
+    public int DisposeCalls { get; private set; }
+    public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(this.Respond(messages, options));
+    }
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ChatResponse response = this.Respond(messages, options);
+        yield return new(ChatRole.Assistant, response.Text);
+        await Task.Yield();
+        yield return new(ChatRole.Assistant, [])
+        {
+            ModelId = this.Model!.Id, FinishReason = ChatFinishReason.Stop,
+            AdditionalProperties = new() { ["llama.raw_response"] = response.Messages[0].RawRepresentation }
+        };
+    }
+    private ChatResponse Respond(IEnumerable<ChatMessage> messages, ChatOptions? options)
+    {
+        int index = this.Requests.Count;
+        this.Requests.Add((messages.ToArray(), options));
+        if (this.Model!.Provider == Provider.LLama && options?.Reasoning is not null)
+            throw new NotSupportedException("Local reasoning controls are unsupported.");
+        if (this.Failure?.Invoke(index) is { } failure) throw failure;
+        return new(new ChatMessage(ChatRole.Assistant, index switch { 0 => "Hello", 1 => "ORCHID742", _ => "fresh" })
+        { RawRepresentation = "raw-" + index }) { FinishReason = ChatFinishReason.Stop, ModelId = this.Model.Id };
+    }
+    public object? GetService(Type serviceType, object? serviceKey = null) => serviceType == typeof(IModelInfo) ? this.Model : null;
+    public void Dispose() => this.DisposeCalls++;
+}

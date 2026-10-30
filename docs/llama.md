@@ -36,7 +36,33 @@ A null `ModelsDirectoryPath` uses `LLAMA_MODELS_PATH`. The existing
 `gpuLayerCount` selects full offloading (`-1`, the default), CPU loading (`0`), or
 a positive number of layers. Context size and offloading must fit the selected hardware.
 
+## Chat console sample
+
+From the repository root, configure and run the existing Chat sample:
+
+```powershell
+dotnet run --project src/Samples/Chat -- config --provider llama --models-path 'E:\Models' --model 'Qwen3.5-4B-Q4_K_M' --context-size 8192 --gpu-layers -1
+dotnet run --project src/Samples/Chat -- run --stream
+```
+
+Omit `--model` to choose from a numbered list showing model names and GGUF paths.
+The command option accepts a unique model ID or a relative/absolute GGUF path;
+use a path when IDs are duplicated. The selected file path is saved for subsequent runs.
+`--models-path` can also use the saved directory or `LLAMA_MODELS_PATH` through the
+interactive prompt. No API key or endpoint is needed.
+
+Context size defaults to 8,192 tokens, capped by the selected model's capacity.
+GPU layers default to `-1`; use `0` for CPU loading or a positive count for partial
+offloading. The sample includes the matching CPU fallback backend. Unspecified settings
+are prompted for, and valid saved values can be retained. Configuration reads metadata;
+`run` loads the model. `--verbose` and `/config` show the active configuration.
+
+The sample uses text prompts, supports streamed follow-ups, and skips vision projector
+loading. Sidecar configuration is still validated. `/new` starts a fresh conversation
+with the loaded client, `/history` prints the transcript, and `/exit` ends the session.
+
 ## Model configuration and capabilities
+
 
 Discovery reads GGUF metadata without loading native libraries or weights and excludes
 projectors from the chat-model catalog. IDs are filenames without `.gguf`; names and

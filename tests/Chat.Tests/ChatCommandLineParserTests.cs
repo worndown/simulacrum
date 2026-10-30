@@ -4,6 +4,31 @@ namespace Chat.Tests;
 public sealed class ChatCommandLineParserTests
 {
     [TestMethod]
+    [DataRow("--context-size", "0")]
+    [DataRow("--context-size", "-1")]
+    [DataRow("--context-size", "2147483648")]
+    [DataRow("--context-size", "1.5")]
+    [DataRow("--gpu-layers", "-2")]
+    [DataRow("--gpu-layers", "oops")]
+    public void InvalidLocalNumericOptionsAreRejected(string option, string value)
+    {
+        Assert.IsFalse(ChatCommandLineParser.Parse(["config", option, value]).IsSuccess);
+    }
+
+    [TestMethod]
+    public void LocalOptionsPreserveQuotedPathsAndNegativeLayers()
+    {
+        CommandLineParseResult result = ChatCommandLineParser.Parse(["config", "--provider", "llama", "--models-path", @"E:\My Models", "--model", @"nested\model.gguf", "--context-size", "8192", "--gpu-layers", "-1"]);
+        Assert.IsTrue(result.IsSuccess);
+        Assert.AreEqual(@"E:\My Models", result.Command!.Config!.ModelsPath.Value);
+        Assert.AreEqual(8192, result.Command.Config.ContextSize.Value);
+        Assert.AreEqual(-1, result.Command.Config.GpuLayers.Value);
+        Assert.IsFalse(ChatCommandLineParser.Parse(["config", "--gpu-layers", "0", "--gpu-layers", "1"]).IsSuccess);
+        Assert.IsFalse(ChatCommandLineParser.Parse(["config", "--models-path"]).IsSuccess);
+        Assert.IsFalse(ChatCommandLineParser.Parse(["run", "--context-size", "128"]).IsSuccess);
+    }
+
+    [TestMethod]
     public void Parse_ConfigOptions_Succeeds()
     {
         CommandLineParseResult result = ChatCommandLineParser.Parse(

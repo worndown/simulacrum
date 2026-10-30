@@ -17,7 +17,7 @@ internal static class ChatModelCatalog
 
     public static IReadOnlyList<IModelInfo> GetModels(Provider provider)
     {
-        return ModelsByProvider[provider];
+        return ModelsByProvider.GetValueOrDefault(provider) ?? [];
     }
 
     public static string GetSuggestedModelId(Provider provider)
@@ -68,13 +68,14 @@ internal static class ChatModelCatalog
             "anthropic" => SetProvider(Provider.Anthropic, out provider),
             "google" or "gemini" => SetProvider(Provider.Google, out provider),
             "deepseek" => SetProvider(Provider.DeepSeek, out provider),
+            "llama" => SetProvider(Provider.LLama, out provider),
             _ => false
         };
     }
 
     public static string GetProviderList()
     {
-        return "openai, azure, anthropic, google, deepseek";
+        return "openai, azure, anthropic, google, deepseek, llama";
     }
 
     private static bool SetProvider(Provider value, out Provider provider)

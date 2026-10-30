@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.5] - 2026-10-30
 
 - Updated the Anthropic SDK to 13.3.0 and migrated request and streaming-replay messages to its separate assistant/user parameter types, preserving the zero-width-space placeholder for empty input.
 - Replaced older public Anthropic registry entries with `ClaudeHaiku55`, `ClaudeSonnet55`, and `ClaudeOpus55`, each with a 1,000,000-token context and 128,000-token output limit; retained Claude Fable 5.1 and Mythos 5.1. Consumers referencing removed registry fields must migrate to the current entries. Updated the Chat sample default and Anthropic integration tests to Claude Sonnet 5.5.

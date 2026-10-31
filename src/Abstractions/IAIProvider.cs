@@ -18,19 +18,17 @@ namespace Simulacrum.AI
         IReadOnlyList<IModelInfo> SupportedModels { get; }
 
         /// <summary>
-        /// Creates a chat client for the specified model.
+        /// Refreshes list of models asynchronously.
         /// </summary>
-        /// <param name="modelInfo">Model information.</param>
-        /// <returns>Ready to use instance of IChatClient.</returns>
-        IChatClient GetChatClient(IModelInfo modelInfo);
+        /// <returns>Task representing async operation.</returns>
+        Task RefreshModelsAsync();
 
         /// <summary>
         /// Creates a chat client for the specified model.
         /// </summary>
         /// <param name="modelInfo">Model information.</param>
-        /// <param name="deploymentName">Model deployment name.</param>
         /// <returns>Ready to use instance of IChatClient.</returns>
-        IChatClient GetChatClient(IModelInfo modelInfo, string deploymentName);
+        IChatClient GetChatClient(IModelInfo modelInfo);
 
         /// <summary>
         /// Creates a chat client for the specified model with the specified context size.
@@ -65,6 +63,7 @@ namespace Simulacrum.AI
         Anthropic,
         Google,
         DeepSeek,
-        LLama
+        LLama,
+        OpenRouter
     }
 }

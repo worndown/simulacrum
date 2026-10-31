@@ -6,6 +6,7 @@
     <Project Path="src/Tools/Tools.csproj" />
   </Folder>
   <Folder Name="/src/Providers/">
+    <Project Path="src/Providers/OpenRouter/OpenRouter.csproj" Id="dcdc8204-c98a-4809-8ca8-6f9be1ac4afb" />
     <Project Path="src/Providers/Anthropic/Anthropic.csproj" />
     <Project Path="src/Providers/Azure/Azure.csproj" />
     <Project Path="src/Providers/DeepSeek/DeepSeek.csproj" />
@@ -27,7 +28,7 @@
     <Project Path="tests/Core.Tests/Core.Tests.csproj" />
     <Project Path="tests/DeepSeek.Tests/DeepSeek.Tests.csproj" />
     <Project Path="tests/Google.Tests/Google.Tests.csproj" Id="adc3edb1-e113-4d42-ab4c-ad669ec685db" />
-    <Project Path="tests/LLama.Tests/LLama.Tests.csproj" DisplayName="LLama.Tests" />
+    <Project Path="tests/LLama.Tests/LLama.Tests.csproj" />
     <Project Path="tests/OpenAI.Tests/OpenAI.Tests.csproj" />
     <Project Path="tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj" />
   </Folder>

@@ -42,6 +42,15 @@ namespace Simulacrum.AI.Providers
         }
 
         /// <summary>
+        /// Refreshes list of models asynchronously.
+        /// </summary>
+        /// <returns>Task representing async operation.</returns>
+        public Task RefreshModelsAsync()
+        {
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
         /// Gets chat client for the specified model.
         /// </summary>
         /// <param name="modelInfo">Model information.</param>
@@ -49,17 +58,6 @@ namespace Simulacrum.AI.Providers
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
             return new GoogleChatClient(this.client, modelInfo);
-        }
-
-        /// <summary>
-        /// Gets chat client for the specified model.
-        /// </summary>
-        /// <param name="modelInfo">Model information.</param>
-        /// <param name="deploymentName">Model deployment name.</param>
-        /// <returns>Chat client instance.</returns>
-        public IChatClient GetChatClient(IModelInfo modelInfo, string deploymentName)
-        {
-            throw new NotImplementedException();
         }
 
         /// <summary>

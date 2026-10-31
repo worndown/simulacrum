@@ -50,29 +50,26 @@ namespace Simulacrum.AI.Providers
         }
 
         /// <summary>
-        /// Gets chat client for the specified model.
+        /// Refreshes list of models asynchronously.
         /// </summary>
-        /// <param name="modelInfo">Model information.</param>
-        /// <returns>Chat client instance.</returns>
-        public IChatClient GetChatClient(IModelInfo modelInfo)
+        /// <returns>Task representing async operation.</returns>
+        public Task RefreshModelsAsync()
         {
-            return this.GetChatClient(modelInfo, string.Empty);
+            return Task.CompletedTask;
         }
 
         /// <summary>
         /// Gets chat client for the specified model.
         /// </summary>
         /// <param name="modelInfo">Model information.</param>
-        /// <param name="deploymentName">Model deployment name.</param>
         /// <returns>Chat client instance.</returns>
-        public IChatClient GetChatClient(IModelInfo modelInfo, string deploymentName)
+        public IChatClient GetChatClient(IModelInfo modelInfo)
         {
             if (modelInfo.Provider != this.Type)
             {
                 throw new ArgumentException($"Model {modelInfo.Provider}/{modelInfo.Id} is not compatible with {this.Type} provider.", nameof(modelInfo));
             }
 
-            // TODO: AzureOpenAIClient uses 'null' for the deployment name and there's no way of passing it
             ResponsesClient chatClient = this.client.GetResponsesClient();
             return new OpenAIChatClient(chatClient, modelInfo);
         }

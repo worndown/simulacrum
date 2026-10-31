@@ -86,8 +86,8 @@ internal sealed class SampleProviderFactory : IAIProviderFactory
         public Provider Type => type;
         public IReadOnlyList<IModelInfo> SupportedModels => models;
         public int DisposeCalls { get; private set; }
+        public Task RefreshModelsAsync() => Task.CompletedTask;
         public IChatClient GetChatClient(IModelInfo modelInfo) => this.Create(modelInfo, null, null);
-        public IChatClient GetChatClient(IModelInfo modelInfo, string deploymentName) => throw new NotSupportedException();
         public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount) => this.Create(modelInfo, contextSize, gpuLayerCount);
         private IChatClient Create(IModelInfo model, int? context, int? layers)
         {

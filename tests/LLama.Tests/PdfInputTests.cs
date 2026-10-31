@@ -14,6 +14,61 @@ public sealed class PdfInputTests
     [DataRow(true, false)]
     [DataRow(false, true)]
     [DataRow(true, true)]
+    public async Task ExtractedNulsDoNotTruncatePdfTextOrPageImages(bool streaming, bool vision)
+    {
+        ScriptedPdfDocument document = new()
+        {
+            PageCount = 3,
+            OnExtract = (page, _) => $"Page {page}: \0cumula\0ve ﬁancée 東京 😀\0\0after",
+            OnRender = (page, _) => new ScriptedImage { RgbPixels = new byte[] { (byte)page, 0, 0 } }
+        };
+        ScriptedMediaBackend media = new();
+        ScriptedBackend? backend = null;
+        backend = new()
+        {
+            // Native chat formatting reads each message as a null-terminated string.
+            PromptFormatter = history => new(string.Join("\n", history.Messages.Select(message => message.Content.Split('\0')[0])), "assistant"),
+            PromptFactory = (request, token) => LlamaPdfPreparedPrompt.Create(request,
+                new ScriptedPdfProcessor { OnOpen = (_, _) => document },
+                (expanded, cancellation) => expanded.HasImages
+                    ? LlamaImagePreparedPrompt.Create(backend!, media, new ScriptedImageProcessor(), expanded, cancellation)
+                    : LlamaTextPreparedPrompt.Create(backend!, expanded, cancellation), token)
+        };
+        using LLamaChatClient client = new(PdfTestSupport.Model(vision), 4096, _ => backend);
+        ChatMessage[] history = [ImageTestSupport.Message(new TextContent("before PDF"), PdfTestSupport.Pdf(new[] { 1, 3 }), new TextContent("after PDF")),
+            new(ChatRole.Assistant, "reply"), new(ChatRole.User, "question")];
+
+        ChatResponse response = await TextAttachmentTests.Respond(client, streaming, history);
+
+        string prompt = vision ? media.Prompt! : backend.TokenizedPrompt!;
+        Assert.AreEqual("Hello", response.Text);
+        Assert.DoesNotContain("\0", prompt);
+        foreach (int page in new[] { 1, 3 })
+            StringAssert.Contains(prompt, $"Page {page}: \uFFFDcumula\uFFFDve ﬁancée 東京 😀\uFFFD\uFFFDafter");
+        StringAssert.Contains(prompt, "before PDF");
+        StringAssert.Contains(prompt, "after PDF");
+        StringAssert.Contains(prompt, "question");
+        Assert.DoesNotContain("[PDF page 2]", prompt);
+        CollectionAssert.AreEqual(new[] { 1, 3 }, document.ExtractedPages);
+        if (vision)
+        {
+            Assert.HasCount(3, prompt.Split(media.Marker, StringSplitOptions.None));
+            int firstImage = prompt.IndexOf(media.Marker, StringComparison.Ordinal);
+            int lastImage = prompt.LastIndexOf(media.Marker, StringComparison.Ordinal);
+            Assert.IsTrue(prompt.IndexOf("[PDF page 1]", StringComparison.Ordinal) < firstImage &&
+                firstImage < prompt.IndexOf("[End PDF page 1]", StringComparison.Ordinal));
+            Assert.IsTrue(prompt.IndexOf("[PDF page 3]", StringComparison.Ordinal) < lastImage &&
+                lastImage < prompt.IndexOf("[End PDF page 3]", StringComparison.Ordinal));
+            CollectionAssert.AreEqual(new byte[] { 1, 3 }, media.Pixels.Select(pixels => pixels[0]).ToArray());
+        }
+        else Assert.HasCount(0, document.RenderedPages);
+    }
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
     public async Task SelectedPagesExpandAtOriginalPositionWithEquivalentUsageAndDecoding(bool streaming, bool vision)
     {
         ScriptedPdfDocument document = new() { PageCount = 4, OnRender = (page, _) => new ScriptedImage { RgbPixels = new byte[] { (byte)page, 0, 0 } } };

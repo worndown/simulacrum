@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.3.6] - 2026-10-31
+
+- Fix PDF prompt truncation in LLama provider caused by extracted NUL characters.
+- Latest OpenAI model definitions.
+
 ## [1.3.5] - 2026-10-30
 
 - Updated the Anthropic SDK to 13.3.0 and migrated request and streaming-replay messages to its separate assistant/user parameter types, preserving the zero-width-space placeholder for empty input.

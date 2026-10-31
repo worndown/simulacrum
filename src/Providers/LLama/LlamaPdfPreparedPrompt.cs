@@ -58,6 +58,8 @@ internal sealed class LlamaPdfPreparedPrompt : ILlamaPreparedPrompt
                         cancellationToken.ThrowIfCancellationRequested();
                         string text = document.ExtractText(page, cancellationToken);
                         cancellationToken.ThrowIfCancellationRequested();
+                        // Unmapped PDF glyphs can yield NUL, which terminates native chat-template strings.
+                        text = text.Replace('\0', '\uFFFD');
                         parts.Add(new LlamaTextPart($"\n[PDF page {page}]\n{text}\n"));
                         if (render)
                         {

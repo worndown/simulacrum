@@ -170,6 +170,27 @@ namespace Simulacrum.AI
                 HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration | HostedTools.Skills | HostedTools.MCP | HostedTools.HostedShell,
                 reasoning: OpenAIEffortNoneToMax);
 
+            public static readonly IModelInfo Gpt6Luna = new ModelInfo(Provider.OpenAI, "gpt-6-luna", "GPT-6 Luna", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration | HostedTools.Skills | HostedTools.MCP | HostedTools.HostedShell,
+                reasoning: OpenAIEffortNoneToMax);
+
+            public static readonly IModelInfo Gpt61Terra = new ModelInfo(Provider.OpenAI, "gpt-6.1-terra", "GPT-6.1 Terra", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration | HostedTools.Skills | HostedTools.MCP | HostedTools.HostedShell,
+                reasoning: OpenAIEffortNoneToMax);
+
+            public static readonly IModelInfo Gpt61Sol = new ModelInfo(Provider.OpenAI, "gpt-6.1-sol", "GPT-6.1 Sol", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration | HostedTools.Skills | HostedTools.MCP | HostedTools.HostedShell,
+                reasoning: OpenAIEffortNoneToMax);
+
             public static IReadOnlyList<IModelInfo> AllModels =>
             [
                 Gpt53Chat,
@@ -180,7 +201,10 @@ namespace Simulacrum.AI
                 Gpt55,
                 Gpt56Luna,
                 Gpt56Terra,
-                Gpt56Sol
+                Gpt56Sol,
+                Gpt6Luna,
+                Gpt61Terra,
+                Gpt61Sol
             ];
         }
 
@@ -231,6 +255,20 @@ namespace Simulacrum.AI
                 HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration | HostedTools.Skills | HostedTools.MCP | HostedTools.HostedShell,
                 reasoning: OpenAIEffortNoneToMax);
 
+            public static readonly IModelInfo Gpt6Luna = new ModelInfo(Provider.Azure, "gpt-6-luna", "GPT-6 Luna", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration | HostedTools.Skills | HostedTools.MCP | HostedTools.HostedShell,
+                reasoning: OpenAIEffortNoneToMax);
+
+            public static readonly IModelInfo Gpt61Terra = new ModelInfo(Provider.Azure, "gpt-6.1-terra", "GPT-6.1 Terra", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration | HostedTools.Skills | HostedTools.MCP | HostedTools.HostedShell,
+                reasoning: OpenAIEffortNoneToMax);
+
             public static readonly IModelInfo Gpt61Sol = new ModelInfo(Provider.Azure, "gpt-6.1-sol", "GPT-6.1 Sol", 128000, 1050000,
                 Features.Functions,
                 Modalities.Text | Modalities.Image,
@@ -246,6 +284,8 @@ namespace Simulacrum.AI
                 Gpt54Nano,
                 Gpt55,
                 Gpt56Sol,
+                Gpt6Luna,
+                Gpt61Terra,
                 Gpt61Sol
             ];
         }

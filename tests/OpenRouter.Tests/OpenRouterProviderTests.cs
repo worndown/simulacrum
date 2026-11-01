@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 using Simulacrum.AI.Providers;
 using Simulacrum.AI.Tests.Utilities;
@@ -10,6 +11,18 @@ namespace OpenRouter.Tests;
 [TestCategory("Unit")]
 public sealed class OpenRouterProviderTests
 {
+    [TestMethod]
+    public async Task ManualTest()
+    {
+        OpenRouterProvider provider = new OpenRouterProvider();
+        await provider.RefreshModelsAsync().ConfigureAwait(false);
+        IModelInfo? modelInfo = provider.SupportedModels.FirstOrDefault(x => x.Id == "~anthropic/claude-opus-latest");
+        Assert.IsNotNull(modelInfo);
+        IChatClient client = provider.GetChatClient(modelInfo);
+        var response = await client.GetResponseAsync(new ChatMessage(ChatRole.User, "Write haiku about cats."));
+        Console.WriteLine(response.Messages);
+    }
+
     [TestMethod]
     public async Task GetModelListRetrievesFixtureAndFollowsRootRelativeNextLink()
     {

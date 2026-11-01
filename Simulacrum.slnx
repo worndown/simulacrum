@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Clients/Clients.csproj" Id="53961ade-12f1-40de-8bd9-ef9bcc21a324" />
     <Project Path="src/Abstractions/Abstractions.csproj" />
     <Project Path="src/AI/AI.csproj" />
     <Project Path="src/Core/Core.csproj" />

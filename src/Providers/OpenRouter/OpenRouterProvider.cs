@@ -2,6 +2,7 @@
 using Simulacrum.AI.Utilities;
 using System.Globalization;
 using System.Text.Json;
+using Simulacrum.AI.Clients.OpenAI.Responses;
 
 namespace Simulacrum.AI.Providers
 {
@@ -12,6 +13,7 @@ namespace Simulacrum.AI.Providers
 
         public const string ApiKeyEnvVar = "OPENROUTER_API_KEY";
 
+        private readonly string apiKey;
         private readonly RestClient client;
 
         /// <summary>
@@ -25,6 +27,7 @@ namespace Simulacrum.AI.Providers
         public OpenRouterProvider(string apiKey)
             : base(Provider.OpenRouter)
         {
+            this.apiKey = apiKey;
             this.client = new RestClient(BaseUri, apiKey);
         }
 
@@ -32,6 +35,7 @@ namespace Simulacrum.AI.Providers
             : base(Provider.OpenRouter)
         {
             ArgumentNullException.ThrowIfNull(httpClient);
+            this.apiKey = apiKey;
             this.client = new RestClient(BaseUri, apiKey, httpClient);
         }
 
@@ -48,7 +52,7 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         /// <param name="cancellationToken">The token to monitor for cancellation.</param>
         /// <returns>Task representing async operation.</returns>
-        public async Task RefreshModelsAsync(CancellationToken cancellationToken)
+        public async Task RefreshModelsAsync(CancellationToken cancellationToken = default)
         {
             List<OpenRouterModel> models = await this.GetModelList(cancellationToken).ConfigureAwait(false);
 
@@ -73,7 +77,14 @@ namespace Simulacrum.AI.Providers
         /// <returns>Ready to use instance of IChatClient.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            throw new NotImplementedException();
+            if (modelInfo.Provider != Provider.OpenRouter)
+            {
+                throw new ArgumentException($"Unexpected model provider: {modelInfo.Provider}.");
+            }
+
+            // All OpenRouter models support all API types.
+            // We use responses API for all models.
+            return new OpenAIResponsesChatClient(BaseUri, this.apiKey, modelInfo);
         }
 
         /// <summary>

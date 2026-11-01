@@ -415,9 +415,7 @@ namespace Simulacrum.AI.Providers.Common
         {
             ReasoningEffort? reasoningEffort = chatOptions.Reasoning?.Effort;
 
-            if (!modelInfo.Reasoning.IsSupported ||
-                modelInfo.Reasoning.Strategy != ReasoningStrategy.EffortLevel ||
-                reasoningEffort is null)
+            if (!modelInfo.Reasoning.IsSupported || reasoningEffort is null)
             {
                 return null;
             }

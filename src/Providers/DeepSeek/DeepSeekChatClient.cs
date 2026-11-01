@@ -843,9 +843,7 @@ namespace Simulacrum.AI.Providers
             // DeepSeek-V4 supports 'high' and 'max' reasoning levels.
             ReasoningEffort? effort = input.Reasoning?.Effort;
 
-            if (!modelInfo.Reasoning.IsSupported ||
-                modelInfo.Reasoning.Strategy != ReasoningStrategy.EffortLevel ||
-                effort is null)
+            if (!modelInfo.Reasoning.IsSupported || effort is null)
             {
                 return;
             }

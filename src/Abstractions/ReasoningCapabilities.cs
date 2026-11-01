@@ -24,11 +24,6 @@ namespace Simulacrum.AI
         public bool CanDisable { get; init; }
 
         /// <summary>
-        /// Gets the reasoning strategy used by the model.
-        /// </summary>
-        public ReasoningStrategy Strategy { get; init; }
-
-        /// <summary>
         /// Gets the effort levels the model supports.
         /// Used for clamping: if the user picks an unsupported level, fall back to <see cref="DefaultEffort"/>.
         /// </summary>
@@ -38,26 +33,5 @@ namespace Simulacrum.AI
         /// Gets the fallback effort when the requested level is not in <see cref="SupportedEfforts"/>.
         /// </summary>
         public ReasoningEffort DefaultEffort { get; init; } = ReasoningEffort.Medium;
-    }
-
-    /// <summary>
-    /// How the model implements reasoning/thinking.
-    /// </summary>
-    public enum ReasoningStrategy
-    {
-        /// <summary>
-        /// No reasoning.
-        /// </summary>
-        None,
-
-        /// <summary>
-        /// Adaptive reasoning (model decides budget or effort/thinking level).
-        /// </summary>
-        Adaptive,
-
-        /// <summary>
-        /// OpenAI/Google effort/thinking levels (None/Low/Medium/High).
-        /// </summary>
-        EffortLevel
     }
 }

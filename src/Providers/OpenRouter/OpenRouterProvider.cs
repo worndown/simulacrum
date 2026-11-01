@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.AI;
 using Simulacrum.AI.Utilities;
+using System.Globalization;
 using System.Text.Json;
 
 namespace Simulacrum.AI.Providers
@@ -51,9 +52,17 @@ namespace Simulacrum.AI.Providers
             List<OpenRouterModel> models = await this.GetModelList(cancellationToken).ConfigureAwait(false);
 
             // Discard batch models
-            models.RemoveAll(m => m.Id.EndsWith(":batch"));
+            models.RemoveAll(m => m.Id.EndsWith(":batch", StringComparison.Ordinal));
 
-            // TODO: Convert to IModelInfo and populate SupportedModels
+            IModelInfo[] supportedModels = new IModelInfo[models.Count];
+            for (int i = 0; i < models.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                supportedModels[i] = ConvertModel(models[i]);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            this.SupportedModels = supportedModels;
         }
 
         /// <summary>
@@ -97,6 +106,102 @@ namespace Simulacrum.AI.Providers
             }
 
             return models;
+        }
+
+        private static ModelInfo ConvertModel(OpenRouterModel model)
+        {
+            return new ModelInfo(
+                Provider.OpenRouter,
+                model.Id,
+                model.Name,
+                model.TopProvider?.MaxCompletionTokens ?? model.ContextLength,
+                model.ContextLength,
+                model.SupportedParameters?.Contains("tools") == true ? Features.Functions : Features.None,
+                ConvertModalities(model.Architecture?.InputModalities),
+                ConvertModalities(model.Architecture?.OutputModalities),
+                reasoning: ConvertReasoning(model),
+                pricing: ConvertPricing(model.Pricing))
+            {
+                Tokenizer = model.Architecture?.Tokenizer ?? string.Empty
+            };
+        }
+
+        private static Modalities ConvertModalities(string[]? modalities)
+        {
+            Modalities result = 0;
+            foreach (string modality in modalities ?? [])
+            {
+                result |= modality switch
+                {
+                    "text" => Modalities.Text,
+                    "image" => Modalities.Image,
+                    "audio" => Modalities.Audio,
+                    "video" => Modalities.Video,
+                    "pdf" => Modalities.Pdf,
+                    "file" => Modalities.File,
+                    _ => 0
+                };
+            }
+
+            return result;
+        }
+
+        private static Pricing? ConvertPricing(OpenRouterPricing? pricing)
+        {
+            return pricing is null ? null : new Pricing
+            {
+                Input = ParsePrice(pricing.Prompt),
+                Output = ParsePrice(pricing.Completion),
+                InputCacheRead = ParsePrice(pricing.InputCacheRead),
+                InputCacheWrite = ParsePrice(pricing.InputCacheWrite),
+                WebSearch = ParsePrice(pricing.WebSearch, scale: 1)
+            };
+        }
+
+        private static float? ParsePrice(string? value, double scale = 1_000_000)
+        {
+            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double price))
+            {
+                return null;
+            }
+
+            float result = (float)(price * scale);
+            return float.IsFinite(result) ? result : null;
+        }
+
+        private static ReasoningCapabilities ConvertReasoning(OpenRouterModel model)
+        {
+            if (model.Reasoning is null &&
+                model.SupportedParameters?.Contains("reasoning") != true &&
+                model.SupportedParameters?.Contains("reasoning_effort") != true)
+            {
+                return ReasoningCapabilities.None;
+            }
+
+            return new ReasoningCapabilities
+            {
+                IsSupported = true,
+                CanDisable = model.Reasoning?.Mandatory == false,
+                SupportedEfforts = model.Reasoning?.SupportedEfforts?
+                    .Select(ParseReasoningEffort)
+                    .OfType<ReasoningEffort>()
+                    .Distinct()
+                    .ToArray(),
+                DefaultEffort = ParseReasoningEffort(model.Reasoning?.DefaultEffort) ?? ReasoningEffort.Medium
+            };
+        }
+
+        private static ReasoningEffort? ParseReasoningEffort(string? effort)
+        {
+            return effort switch
+            {
+                "none" => ReasoningEffort.None,
+                "minimal" or "low" => ReasoningEffort.Low,
+                "medium" => ReasoningEffort.Medium,
+                "high" => ReasoningEffort.High,
+                "xhigh" or "max" => ReasoningEffort.ExtraHigh,
+                _ => null
+            };
         }
     }
 }

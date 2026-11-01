@@ -40,11 +40,6 @@ namespace Simulacrum.AI.Providers
             }
 
             // All current Anthropic models support adaptive reasoning
-            if (modelInfo.Reasoning.Strategy != ReasoningStrategy.Adaptive)
-            {
-                throw new InvalidOperationException("Only adaptive thinking strategy is supported.");
-            }
-
             ReasoningEffort? reasoningEffort = options?.Reasoning?.Effort;
             if (reasoningEffort is not null)
             {

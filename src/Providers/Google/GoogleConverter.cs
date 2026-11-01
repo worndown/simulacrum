@@ -252,7 +252,7 @@ namespace Simulacrum.AI.Providers
             ReasoningEffort? effort = options?.Reasoning?.Effort;
             if (effort is not null &&
                 effort != ReasoningEffort.None &&
-                modelInfo.Reasoning is { IsSupported: true, Strategy: ReasoningStrategy.EffortLevel })
+                modelInfo.Reasoning is { IsSupported: true })
             {
                 config.IncludeThoughts = true;
 

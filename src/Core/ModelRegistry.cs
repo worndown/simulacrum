@@ -13,7 +13,6 @@ namespace Simulacrum.AI
         {
             IsSupported = true,
             CanDisable = true,
-            Strategy = ReasoningStrategy.Adaptive,
             SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High],
         };
 
@@ -21,7 +20,6 @@ namespace Simulacrum.AI
         {
             IsSupported = true,
             CanDisable = false,
-            Strategy = ReasoningStrategy.Adaptive,
             SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh],
         };
 
@@ -33,7 +31,6 @@ namespace Simulacrum.AI
         {
             IsSupported = true,
             CanDisable = true,
-            Strategy = ReasoningStrategy.EffortLevel,
             SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh],
         };
 
@@ -41,7 +38,6 @@ namespace Simulacrum.AI
         {
             IsSupported = true,
             CanDisable = false,
-            Strategy = ReasoningStrategy.EffortLevel,
             SupportedEfforts = [ReasoningEffort.Medium],
             DefaultEffort = ReasoningEffort.Medium,
         };
@@ -50,7 +46,6 @@ namespace Simulacrum.AI
         {
             IsSupported = true,
             CanDisable = false,
-            Strategy = ReasoningStrategy.EffortLevel,
             SupportedEfforts = [ReasoningEffort.High],
             DefaultEffort = ReasoningEffort.High,
         };
@@ -63,7 +58,6 @@ namespace Simulacrum.AI
         {
             IsSupported = true,
             CanDisable = true,
-            Strategy = ReasoningStrategy.EffortLevel,
             SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High],
         };
 
@@ -71,7 +65,6 @@ namespace Simulacrum.AI
         {
             IsSupported = true,
             CanDisable = false,
-            Strategy = ReasoningStrategy.EffortLevel,
             SupportedEfforts = [ReasoningEffort.Low, ReasoningEffort.High],
             DefaultEffort = ReasoningEffort.High,
         };
@@ -88,7 +81,6 @@ namespace Simulacrum.AI
         {
             IsSupported = true,
             CanDisable = true,
-            Strategy = ReasoningStrategy.EffortLevel,
             SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.High, ReasoningEffort.ExtraHigh],
             DefaultEffort = ReasoningEffort.High
         };

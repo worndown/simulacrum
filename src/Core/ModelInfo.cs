@@ -18,6 +18,7 @@
         /// <param name="outputModality">Output modality.</param>
         /// <param name="properties">Additional properties.</param>
         /// <param name="reasoning">Reasoning capabilities.</param>
+        /// <param name="pricing">Pricing information.</param>
         public ModelInfo(
             Provider provider,
             string id,
@@ -28,7 +29,8 @@
             Modalities inputModality,
             Modalities outputModality,
             IReadOnlyDictionary<string, object>? properties = null,
-            ReasoningCapabilities? reasoning = null)
+            ReasoningCapabilities? reasoning = null,
+            IPricing? pricing = null)
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxTokens, nameof(maxTokens));
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextLength, nameof(contextLength));
@@ -43,6 +45,7 @@
             this.OutputModality = outputModality;
             this.Reasoning = reasoning ?? ReasoningCapabilities.None;
             this.Properties = properties;
+            this.Pricing = pricing;
         }
 
         /// <summary>
@@ -156,7 +159,7 @@
         /// <summary>
         /// Pricing information.
         /// </summary>
-        public IPricing? Pricing { get; } = null;
+        public IPricing? Pricing { get; }
 
         /// <summary>
         /// Gets supported features.

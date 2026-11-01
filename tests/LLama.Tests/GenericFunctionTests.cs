@@ -19,7 +19,7 @@ public sealed class GenericFunctionTests
         Dictionary<string, object> properties = basic.Properties?.ToDictionary() ?? [];
         properties[LlamaModelCapabilities.OptionsKey] = new LLamaModelOptions { ToolProfile = "generic-json" };
         return new ModelInfo(basic.Provider, basic.Id, basic.Name, basic.ContextLength, basic.MaxTokens,
-            Features.Functions, basic.InputModality, basic.OutputModality, basic.HostedTools, properties);
+            Features.Functions, basic.InputModality, basic.OutputModality, properties);
     }
     internal static AIFunctionDeclaration Function(string schema = CitySchema, string name = "weather")
         => AIFunctionFactory.CreateDeclaration(name, "A test function", JsonElement.Parse(schema));

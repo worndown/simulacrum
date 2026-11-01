@@ -15,7 +15,7 @@ public sealed class NativeFunctionTests
     {
         string architecture = profile.StartsWith("qwen", StringComparison.Ordinal) ? "qwen35" : profile == "llama3-json" ? "llama" : "gpt-oss";
         return new ModelInfo(Provider.LLama, "renamed-model", "Renamed Model", 4096, 4096, Features.Functions,
-            Modalities.Text, Modalities.Text, HostedTools.None, new Dictionary<string, object>
+            Modalities.Text, Modalities.Text, new Dictionary<string, object>
             {
                 ["arch"] = architecture, [LlamaToolProfile.TemplateKey] = File.ReadAllText(Fixture((fixture ?? profile) + ".jinja")),
                 [LlamaModelCapabilities.OptionsKey] = new LLamaModelOptions { ToolProfile = profile }

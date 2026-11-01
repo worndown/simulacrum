@@ -223,7 +223,7 @@ public sealed class ImageLifetimeTests
             EnableVision = scenario == "disabled" ? false : scenario == "required" ? true : null };
         IModelInfo baseModel = LlamaTestSupport.Model();
         IModelInfo model = new ModelInfo(baseModel.Provider, baseModel.Id, baseModel.Name, baseModel.MaxTokens, baseModel.ContextLength,
-            baseModel.Features, baseModel.InputModality, baseModel.OutputModality, baseModel.HostedTools,
+            baseModel.Features, baseModel.InputModality, baseModel.OutputModality,
             new Dictionary<string, object> { [LlamaModelCapabilities.OptionsKey] = options });
         ScriptedProjector projector = new() { SupportsVision = scenario != "unsupported" };
         int loads = 0;

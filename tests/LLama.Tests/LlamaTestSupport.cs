@@ -10,7 +10,7 @@ internal static class LlamaTestSupport
 {
     public static IModelInfo Model(string? architecture = null) => new ModelInfo(
         Provider.LLama, "test-model", "Test Model", 4096, 4096,
-        Features.None, Modalities.Text, Modalities.Text, HostedTools.None,
+        Features.None, Modalities.Text, Modalities.Text,
         architecture is null ? null : new Dictionary<string, object> { ["arch"] = architecture });
 
     public static LlamaRequest Request() => LlamaRequest.Create(Model(), [new(ChatRole.User, "Hello")]);

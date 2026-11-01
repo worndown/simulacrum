@@ -160,8 +160,7 @@ namespace Simulacrum.AI.Tests.Services
                 8192,
                 Features.None,
                 Modalities.Text,
-                Modalities.Text,
-                HostedTools.None);
+                Modalities.Text);
 
         private sealed class RecordingChatClient : ChatClientBase, IChatClient
         {

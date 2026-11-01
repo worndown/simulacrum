@@ -72,7 +72,7 @@ internal static class ImageTestSupport
     {
         IModelInfo model = LlamaTestSupport.Model();
         model = new ModelInfo(model.Provider, model.Id, model.Name, model.MaxTokens, model.ContextLength,
-            model.Features, model.InputModality, model.OutputModality, model.HostedTools,
+            model.Features, model.InputModality, model.OutputModality,
             new Dictionary<string, object> { ["llama.input_options"] = input ?? new LLamaInputOptions() });
         return LlamaModelCapabilities.VerifyImages(model, new ScriptedProjector());
     }

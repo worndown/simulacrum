@@ -88,9 +88,15 @@ internal static class LlamaModelCapabilities
         };
         properties[LlamaToolProfile.TemplateKey] = metadata.GetValueOrDefault("tokenizer.chat_template") ?? string.Empty;
         if (toolProfile is not null) properties[LlamaToolProfile.ProfileKey] = toolProfile.Id;
-        return new ModelInfo(Provider.LLama, id, $"{name} : {label}", contextLength, contextLength,
-            report.Functions.IsSupported ? Features.Functions : Features.None, Modalities.Text | (imageAvailable ? Modalities.Image : (Modalities)0) |
-                (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0), Modalities.Text, HostedTools.None,
+        return new ModelInfo(
+            Provider.LLama,
+            id,
+            $"{name} : {label}",
+            contextLength,
+            contextLength,
+            report.Functions.IsSupported ? Features.Functions : Features.None,
+            Modalities.Text | (imageAvailable ? Modalities.Image : (Modalities)0) | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
+            Modalities.Text,
             new ReadOnlyDictionary<string, object>(properties));
     }
 
@@ -124,7 +130,7 @@ internal static class LlamaModelCapabilities
         if (checks.Metadata.TryGetValue("general.architecture", out string? arch)) properties["arch"] = arch;
         return new ModelInfo(Provider.LLama, discovery.Id, discovery.Name, checks.ContextLength, checks.ContextLength,
             report.Functions.IsSupported ? discovery.Features | Features.Functions : discovery.Features & ~Features.Functions,
-            Modalities.Text | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0), Modalities.Text, HostedTools.None,
+            Modalities.Text | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0), Modalities.Text,
             new ReadOnlyDictionary<string, object>(properties), discovery.Reasoning);
     }
 
@@ -158,7 +164,7 @@ internal static class LlamaModelCapabilities
         return new ModelInfo(Provider.LLama, model.Id, model.Name, model.ContextLength, model.MaxTokens,
             model.Features, Modalities.Text | (projector is null ? (Modalities)0 : Modalities.Image) |
                 (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
-            model.OutputModality, model.HostedTools, new ReadOnlyDictionary<string, object>(properties), model.Reasoning);
+            model.OutputModality, new ReadOnlyDictionary<string, object>(properties), model.Reasoning);
     }
 
     private static LLamaCapability Capability(bool available, LLamaSupportState support, IEnumerable<LLamaCapabilityEvidence> evidence) =>

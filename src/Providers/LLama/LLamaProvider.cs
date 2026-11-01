@@ -36,14 +36,14 @@ internal class LLamaProvider : AIProvider, IAIProvider
         this.createClient = createClient ?? throw new ArgumentNullException(nameof(createClient));
         this.options = options;
 
-        this.RefreshModelsAsync();
+        this.RefreshModelsAsync(CancellationToken.None);
     }
 
     public void Dispose()
     {
     }
 
-    public Task RefreshModelsAsync()
+    public Task RefreshModelsAsync(CancellationToken cancellationToken)
     {
         string? directory = this.options.ModelsDirectoryPath ?? SystemUtil.GetEnvironmentVariableValue(ModelsPathEnvVar);
         if (string.IsNullOrWhiteSpace(directory))

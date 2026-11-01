@@ -120,7 +120,7 @@ public sealed class NativeImageTests
         Dictionary<string, object> properties = model.Properties!.ToDictionary();
         properties[LlamaModelCapabilities.OptionsKey] = new LLamaModelOptions { ProjectorPath = Path.Combine(FixtureDirectory, "mmproj-F16.gguf") };
         IModelInfo incompatible = new ModelInfo(model.Provider, model.Id, model.Name, model.MaxTokens, model.ContextLength,
-            model.Features, model.InputModality, model.OutputModality, model.HostedTools, properties);
+            model.Features, model.InputModality, model.OutputModality, properties);
         SimulacrumChatException exception = Assert.ThrowsExactly<SimulacrumChatException>(() => new LLamaChatClient(incompatible, 4096));
         StringAssert.Contains(exception.Message, "matching model/projector pair");
         StringAssert.Contains(exception.Message, "mmproj-F16.gguf");

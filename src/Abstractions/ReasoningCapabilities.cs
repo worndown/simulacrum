@@ -38,22 +38,6 @@ namespace Simulacrum.AI
         /// Gets the fallback effort when the requested level is not in <see cref="SupportedEfforts"/>.
         /// </summary>
         public ReasoningEffort DefaultEffort { get; init; } = ReasoningEffort.Medium;
-
-        /// <summary>
-        /// Gets the temperature the provider requires when reasoning is active.
-        /// Null means the provider requires temperature to be unset (e.g., OpenAI).
-        /// </summary>
-        public float? RequiredTemperature { get; init; }
-
-        /// <summary>
-        /// Gets a value indicating whether TopP must be null when reasoning is enabled (e.g., OpenAI).
-        /// </summary>
-        public bool ClearTopP { get; init; }
-
-        /// <summary>
-        /// Gets the minimum token budget for <see cref="ReasoningStrategy.TokenBudget"/> strategy.
-        /// </summary>
-        public int MinTokenBudget { get; init; } = 1024;
     }
 
     /// <summary>
@@ -70,11 +54,6 @@ namespace Simulacrum.AI
         /// Adaptive reasoning (model decides budget or effort/thinking level).
         /// </summary>
         Adaptive,
-
-        /// <summary>
-        /// Anthropic token-budget thinking (fraction of MaxTokens).
-        /// </summary>
-        TokenBudget,
 
         /// <summary>
         /// OpenAI/Google effort/thinking levels (None/Low/Medium/High).

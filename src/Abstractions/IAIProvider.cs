@@ -20,8 +20,9 @@ namespace Simulacrum.AI
         /// <summary>
         /// Refreshes list of models asynchronously.
         /// </summary>
+        /// <param name="cancellationToken">The token to monitor for cancellation.</param>
         /// <returns>Task representing async operation.</returns>
-        Task RefreshModelsAsync();
+        Task RefreshModelsAsync(CancellationToken cancellationToken);
 
         /// <summary>
         /// Creates a chat client for the specified model.

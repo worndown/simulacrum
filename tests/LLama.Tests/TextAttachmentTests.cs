@@ -263,7 +263,7 @@ public sealed class TextAttachmentTests
     public async Task ByteLimitIncludesAllHistoricalAttachmentsAndAllowsExactLimit(bool streaming)
     {
         IModelInfo model = new ModelInfo(Provider.LLama, "test-model", "Test", 4096, 4096,
-            Features.None, Modalities.Text, Modalities.Text, HostedTools.None,
+            Features.None, Modalities.Text, Modalities.Text,
             new Dictionary<string, object> { ["llama.input_options"] = new LLamaInputOptions { MaxAttachmentBytes = 6 } });
         ScriptedBackend backend = new();
         int created = 0;

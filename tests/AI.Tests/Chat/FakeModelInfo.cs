@@ -17,13 +17,15 @@ namespace AI.Tests.Chat
 
         public int ContextLength => 0;
 
+        public string Tokenizer { get; } = string.Empty;
+
+        public IPricing? Pricing { get; } = null;
+
         public Features Features => Features.None;
 
         public Modalities InputModality => Modalities.Text;
 
         public Modalities OutputModality => Modalities.Text;
-
-        public HostedTools HostedTools => HostedTools.None;
 
         public IReadOnlyDictionary<string, object>? Properties => null;
 

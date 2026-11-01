@@ -19,7 +19,10 @@ namespace Simulacrum.AI
         /// </summary>
         public static IAIProviderFactory Default = new AIProviderFactory();
 
-        /// <summary>Creates a local LLaMA provider with typed configuration.</summary>
+        /// <summary>
+        /// Creates a local LLaMA provider with typed configuration.
+        /// </summary>
+        /// <param name="options">LLama specific options.</param>
         public IAIProvider CreateLLamaProvider(LLamaProviderOptions options) => new LLamaProvider(options);
 
         /// <summary>
@@ -58,6 +61,11 @@ namespace Simulacrum.AI
             if (provider is Provider.LLama)
             {
                 return new LLamaProvider();
+            }
+
+            if (provider is Provider.OpenRouter)
+            {
+                return new OpenRouterProvider();
             }
 
             throw new ArgumentException($"Unknown provider: {provider}.");
@@ -101,6 +109,11 @@ namespace Simulacrum.AI
             {
                 // Using apiKey parameter to pass models path for LLamaProvider
                 return new LLamaProvider(apiKey);
+            }
+
+            if (provider is Provider.OpenRouter)
+            {
+                return new OpenRouterProvider(apiKey);
             }
 
             throw new ArgumentException($"Unknown provider: {provider}.");

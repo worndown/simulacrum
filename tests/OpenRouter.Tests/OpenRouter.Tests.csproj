@@ -1,0 +1,21 @@
+<Project Sdk="MSTest.Sdk/4.0.2">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseVSTest>true</UseVSTest>
+    <AssemblyName>Simulacrum.AI.OpenRouter.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Core.Tests\TestEnvironment.cs" Link="TestEnvironment.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AI\AI.csproj" />
+    <ProjectReference Include="..\..\src\Providers\OpenRouter\OpenRouter.csproj" />
+    <None Update="Fixtures\models_response.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

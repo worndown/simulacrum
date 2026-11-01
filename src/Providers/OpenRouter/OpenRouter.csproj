@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Simulacrum.AI" />
+    <InternalsVisibleTo Include="Simulacrum.AI.OpenRouter.Tests" />
   </ItemGroup>
 
   <ItemGroup>

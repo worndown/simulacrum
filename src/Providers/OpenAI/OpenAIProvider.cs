@@ -54,8 +54,9 @@ namespace Simulacrum.AI.Providers
         /// <summary>
         /// Refreshes list of models asynchronously.
         /// </summary>
+        /// <param name="cancellationToken">The token to monitor for cancellation.</param>
         /// <returns>Task representing async operation.</returns>
-        public Task RefreshModelsAsync()
+        public Task RefreshModelsAsync(CancellationToken cancellationToken)
         {
             return Task.CompletedTask;
         }

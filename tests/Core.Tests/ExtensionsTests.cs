@@ -34,8 +34,7 @@ namespace Simulacrum.AI.Tests
                 8192,
                 Features.None,
                 Modalities.Text,
-                Modalities.Text,
-                HostedTools.None);
+                Modalities.Text);
 
         private sealed class TestChatClient : ChatClientBase, IChatClient
         {

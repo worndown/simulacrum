@@ -33,6 +33,7 @@
     <ProjectReference Include="..\Providers\Google\Google.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Providers\LLama\LLama.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Providers\OpenAI\OpenAI.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Providers\OpenRouter\OpenRouter.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Tools\Tools.csproj" PrivateAssets="all" />
   </ItemGroup>
 
@@ -73,6 +74,7 @@
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.LLama.dll" />
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.Google.dll" />
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.OpenAI.dll" />
+      <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.OpenRouter.dll" />
     </ItemGroup>
   </Target>
 
@@ -130,6 +132,11 @@
         <TargetFramework>$(TargetFramework)</TargetFramework>
         <TargetPath>Simulacrum.AI.Providers.OpenAI.pdb</TargetPath>
         <FinalOutputPath>$(OutputPath)Simulacrum.AI.Providers.OpenAI.pdb</FinalOutputPath>
+      </TfmSpecificDebugSymbolsFile>
+      <TfmSpecificDebugSymbolsFile Include="$(OutputPath)Simulacrum.AI.Providers.OpenRouter.pdb">
+        <TargetFramework>$(TargetFramework)</TargetFramework>
+        <TargetPath>Simulacrum.AI.Providers.OpenRouter.pdb</TargetPath>
+        <FinalOutputPath>$(OutputPath)Simulacrum.AI.Providers.OpenRouter.pdb</FinalOutputPath>
       </TfmSpecificDebugSymbolsFile>
     </ItemGroup>
   </Target>

@@ -16,7 +16,6 @@
         /// <param name="features">Supported features.</param>
         /// <param name="inputModality">Input modality.</param>
         /// <param name="outputModality">Output modality.</param>
-        /// <param name="hostedTools">Supported hosted tools.</param>
         /// <param name="properties">Additional properties.</param>
         /// <param name="reasoning">Reasoning capabilities.</param>
         public ModelInfo(
@@ -28,7 +27,6 @@
             Features features,
             Modalities inputModality,
             Modalities outputModality,
-            HostedTools hostedTools,
             IReadOnlyDictionary<string, object>? properties = null,
             ReasoningCapabilities? reasoning = null)
         {
@@ -43,7 +41,6 @@
             this.Features = features;
             this.InputModality = inputModality;
             this.OutputModality = outputModality;
-            this.HostedTools = hostedTools;
             this.Reasoning = reasoning ?? ReasoningCapabilities.None;
             this.Properties = properties;
         }
@@ -152,6 +149,16 @@
         public int ContextLength { get; }
 
         /// <summary>
+        /// Tokenizer used by the model.
+        /// </summary>
+        public string Tokenizer { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Pricing information.
+        /// </summary>
+        public IPricing? Pricing { get; } = null;
+
+        /// <summary>
         /// Gets supported features.
         /// </summary>
         public Features Features { get; }
@@ -165,11 +172,6 @@
         /// Gets supported output modalities.
         /// </summary>
         public Modalities OutputModality { get; }
-
-        /// <summary>
-        /// Gets supported tools.
-        /// </summary>
-        public HostedTools HostedTools { get; }
 
         /// <summary>
         /// Gets additional read-only properties for the model.

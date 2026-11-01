@@ -16,7 +16,7 @@ internal static class PdfTestSupport
     {
         IModelInfo basic = LlamaTestSupport.Model();
         IModelInfo configured = new ModelInfo(basic.Provider, basic.Id, basic.Name, basic.ContextLength, basic.MaxTokens,
-            basic.Features, basic.InputModality, basic.OutputModality, basic.HostedTools,
+            basic.Features, basic.InputModality, basic.OutputModality,
             new Dictionary<string, object> { ["llama.input_options"] = input ?? new() });
         return LlamaModelCapabilities.VerifyImages(configured, vision ? new ScriptedProjector() : null);
     }

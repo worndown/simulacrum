@@ -1,5 +1,6 @@
 ﻿using System.ClientModel;
 using System.ClientModel.Primitives;
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 using OpenAI;
 using OpenAI.Responses;
@@ -15,10 +16,12 @@ namespace Simulacrum.AI.Providers
         private const string KeyEnvVar = "OPENAI_API_KEY";
         private const string EndpointEnvVar = "OPENAI_ENDPOINT";
 
+        private static readonly Uri BaseUri = new Uri("https://api.openai.com/v1/");
         private static readonly TimeSpan OperationTimeout = TimeSpan.FromMinutes(10);
         private static readonly ClientRetryPolicy RetryPolicy = new ClientRetryPolicy();
 
         private readonly OpenAIClient client;
+        private readonly RestClient restClient;
 
         /// <summary>
         /// Initializes a new instance of the OpenAIProvider class.
@@ -31,6 +34,7 @@ namespace Simulacrum.AI.Providers
                 this.client = this.CreateClient(
                     apiKey,
                     endpoint is null ? null : new Uri(endpoint));
+                this.restClient = new RestClient(BaseUri, apiKey!);
         }
 
         /// <summary>
@@ -42,6 +46,15 @@ namespace Simulacrum.AI.Providers
             : base(Provider.OpenAI)
         {
             this.client = this.CreateClient(apiKey, endpoint);
+            this.restClient = new RestClient(BaseUri, apiKey);
+        }
+
+        internal OpenAIProvider(string apiKey, Uri? endpoint, HttpClient httpClient)
+            : base(Provider.OpenAI)
+        {
+            ArgumentNullException.ThrowIfNull(httpClient);
+            this.client = this.CreateClient(apiKey, endpoint);
+            this.restClient = new RestClient(BaseUri, apiKey, httpClient);
         }
 
         /// <summary>
@@ -49,6 +62,7 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         public void Dispose()
         {
+            this.restClient.Dispose();
         }
 
         /// <summary>
@@ -56,9 +70,35 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         /// <param name="cancellationToken">The token to monitor for cancellation.</param>
         /// <returns>Task representing async operation.</returns>
-        public Task RefreshModelsAsync(CancellationToken cancellationToken)
+        public async Task RefreshModelsAsync(CancellationToken cancellationToken)
         {
-            return Task.CompletedTask;
+            OpenAIModelsResponse response = await this.restClient.SendAsync<OpenAIModelsResponse>(
+                HttpMethod.Get, "models", cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (response.Data is null)
+            {
+                throw new JsonException("OpenAI model responses must contain a non-null data array of model objects.");
+            }
+
+            Dictionary<string, IModelInfo> registeredModels = ModelRegistry.OpenAI.AllModels
+                .ToDictionary(model => model.Id, StringComparer.Ordinal);
+            List<IModelInfo> supportedModels = [];
+            foreach (OpenAIModel model in response.Data)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (model is null || string.IsNullOrWhiteSpace(model.Id))
+                {
+                    throw new JsonException("OpenAI model responses must contain model objects with non-empty IDs.");
+                }
+
+                // Use the registry for capabilities absent from the API response.
+                if (registeredModels.TryGetValue(model.Id, out IModelInfo? modelInfo))
+                {
+                    supportedModels.Add(modelInfo);
+                }
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            this.SupportedModels = supportedModels.ToArray();
         }
 
         /// <summary>

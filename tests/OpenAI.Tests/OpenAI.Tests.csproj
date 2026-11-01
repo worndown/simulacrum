@@ -10,7 +10,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Core.Tests\TestEnvironment.cs" Link="TestEnvironment.cs" />
+    <Compile Include="..\Core.Tests\Utilities\HttpTestSupport.cs" Link="HttpTestSupport.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Core.Tests\Core.Tests.csproj" />
+    <ProjectReference Include="..\..\src\Providers\OpenAI\OpenAI.csproj" />
   </ItemGroup>
 
 </Project>

@@ -22,7 +22,7 @@ namespace Simulacrum.AI
         /// </summary>
         /// <param name="cancellationToken">The token to monitor for cancellation.</param>
         /// <returns>Task representing async operation.</returns>
-        Task RefreshModelsAsync(CancellationToken cancellationToken);
+        Task RefreshModelsAsync(CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Creates a chat client for the specified model.

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Simulacrum.AI;
 using Simulacrum.AI.Providers;
+using Simulacrum.AI.Tests.Utilities;
 
 namespace OpenRouter.Tests;
 

@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Simulacrum.AI.Core.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Providers.OpenRouter" />
     <InternalsVisibleTo Include="Simulacrum.AI.Providers.DeepSeek" />
     <InternalsVisibleTo Include="Simulacrum.AI.Providers.Azure" />
     <InternalsVisibleTo Include="Simulacrum.AI.Providers.OpenAI" />

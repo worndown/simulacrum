@@ -2,26 +2,35 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Utilities;
 
-/// <summary>Sends authenticated OpenRouter requests and deserializes JSON responses.</summary>
-internal sealed class OpenRouterRestClient : IDisposable
+/// <summary>Sends authenticated REST requests and deserializes JSON responses.</summary>
+internal sealed class RestClient : IDisposable
 {
-    private static readonly Uri BaseUri = new("https://openrouter.ai/api/v1/");
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    private readonly Uri baseUri;
     private readonly string apiKey;
     private readonly HttpClient httpClient;
     private readonly bool ownsHttpClient;
     private bool disposed;
 
-    public OpenRouterRestClient(string apiKey, HttpClient? httpClient = null)
+    public RestClient(Uri baseUri, string apiKey, HttpClient? httpClient = null)
     {
-        if (string.IsNullOrWhiteSpace(apiKey))
+        ArgumentNullException.ThrowIfNull(baseUri);
+        if (!baseUri.IsAbsoluteUri ||
+            (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps) ||
+            baseUri.UserInfo.Length != 0)
         {
-            throw new ArgumentException("Missing OpenRouter API key.", nameof(apiKey));
+            throw new ArgumentException("The base URI must be an absolute HTTP or HTTPS URI without user information.", nameof(baseUri));
         }
 
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            throw new ArgumentException("Missing API key.", nameof(apiKey));
+        }
+
+        this.baseUri = baseUri;
         this.apiKey = apiKey;
         this.httpClient = httpClient ?? new HttpClient();
         this.ownsHttpClient = httpClient is null;
@@ -61,7 +70,7 @@ internal sealed class OpenRouterRestClient : IDisposable
                 disposable.Dispose();
             }
 
-            throw new JsonException("OpenRouter returned a JSON-null response.");
+            throw new JsonException("The server returned a JSON-null response.");
         }
 
         return result;
@@ -70,13 +79,13 @@ internal sealed class OpenRouterRestClient : IDisposable
     internal Uri ResolveEndpoint(string endpoint)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
-        if (!Uri.TryCreate(BaseUri, endpoint, out Uri? uri) ||
-            uri.Scheme != BaseUri.Scheme ||
-            uri.Host != BaseUri.Host ||
-            uri.Port != BaseUri.Port ||
+        if (!Uri.TryCreate(this.baseUri, endpoint, out Uri? uri) ||
+            uri.Scheme != this.baseUri.Scheme ||
+            uri.Host != this.baseUri.Host ||
+            uri.Port != this.baseUri.Port ||
             uri.UserInfo.Length != 0)
         {
-            throw new ArgumentException("The endpoint must resolve to the OpenRouter HTTPS origin.", nameof(endpoint));
+            throw new ArgumentException("The endpoint must resolve to the base URI origin without user information.", nameof(endpoint));
         }
 
         return uri;

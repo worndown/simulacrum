@@ -7,11 +7,12 @@ namespace Simulacrum.AI.Providers
 {
     internal class OpenRouterProvider : AIProvider, IAIProvider
     {
+        private static readonly Uri BaseUri = new("https://openrouter.ai/api/v1/");
         private const string ModelsEndpoint = "models";
 
         public const string ApiKeyEnvVar = "OPENROUTER_API_KEY";
 
-        private readonly OpenRouterRestClient client;
+        private readonly RestClient client;
 
         /// <summary>
         /// Initializes a provider using the OpenRouter API key from the environment.
@@ -24,14 +25,14 @@ namespace Simulacrum.AI.Providers
         public OpenRouterProvider(string apiKey)
             : base(Provider.OpenRouter)
         {
-            this.client = new OpenRouterRestClient(apiKey);
+            this.client = new RestClient(BaseUri, apiKey);
         }
 
         internal OpenRouterProvider(string apiKey, HttpClient httpClient)
             : base(Provider.OpenRouter)
         {
             ArgumentNullException.ThrowIfNull(httpClient);
-            this.client = new OpenRouterRestClient(apiKey, httpClient);
+            this.client = new RestClient(BaseUri, apiKey, httpClient);
         }
 
         /// <summary>
@@ -110,6 +111,7 @@ namespace Simulacrum.AI.Providers
 
         private static ModelInfo ConvertModel(OpenRouterModel model)
         {
+            // TODO: model info should contain which API model supports so we can create correct client
             return new ModelInfo(
                 Provider.OpenRouter,
                 model.Id,

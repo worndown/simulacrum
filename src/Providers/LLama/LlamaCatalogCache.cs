@@ -41,29 +41,37 @@ internal sealed class LlamaCatalogCache
         this.Cache = new ModelCatalogCache(Provider.LLama, scope, this.Decode, cacheDirectory);
     }
 
-    internal LLamaProviderOptions Options { get; }
-    internal ModelCatalogCache Cache { get; }
+    public LLamaProviderOptions Options { get; }
+    public ModelCatalogCache Cache { get; }
 
     internal static LlamaCatalogCache Create(LLamaProviderOptions options, string? cacheDirectory)
     {
         ArgumentNullException.ThrowIfNull(options);
         string? directory = options.ModelsDirectoryPath ?? SystemUtil.GetEnvironmentVariableValue(LLamaProvider.ModelsPathEnvVar);
         if (string.IsNullOrWhiteSpace(directory))
+        {
             throw new ArgumentException($"The {LLamaProvider.ModelsPathEnvVar} environment variable or ModelsDirectoryPath must identify a valid directory.", nameof(options));
+        }
+
         directory = Path.GetFullPath(directory);
         if (!Directory.Exists(directory))
+        {
             throw new DirectoryNotFoundException($"The LLaMA models directory '{directory}' does not exist.");
+        }
+
         IReadOnlyDictionary<string, LLamaModelOptions> overrides = LlamaConfiguration.SnapshotOverrides(options, directory);
         
-        return new(options with
-        {
-            ModelsDirectoryPath = directory,
-            ModelOverrides = new ReadOnlyDictionary<string, LLamaModelOptions>(overrides.ToDictionary(LlamaConfiguration.PathComparer)),
-            Input = options.Input with { }
-        }, cacheDirectory);
+        return new LlamaCatalogCache(
+            options with
+            {
+                ModelsDirectoryPath = directory,
+                ModelOverrides = new ReadOnlyDictionary<string, LLamaModelOptions>(overrides.ToDictionary(LlamaConfiguration.PathComparer)),
+                Input = options.Input with { }
+            },
+            cacheDirectory);
     }
 
-    internal string[] ModelPaths() => Directory.EnumerateFiles(this.Options.ModelsDirectoryPath!, "*.gguf", Enumeration)
+    public string[] ModelPaths() => Directory.EnumerateFiles(this.Options.ModelsDirectoryPath!, "*.gguf", Enumeration)
         .Select(Path.GetFullPath).Order(LlamaConfiguration.PathComparer).ToArray();
 
     internal FileStamp[] Manifest(IEnumerable<string> externalPaths)

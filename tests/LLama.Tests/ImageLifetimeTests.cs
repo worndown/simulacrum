@@ -224,7 +224,7 @@ public sealed class ImageLifetimeTests
         IModelInfo baseModel = LlamaTestSupport.Model();
         IModelInfo model = new ModelInfo(baseModel.Provider, baseModel.Id, baseModel.Name, baseModel.MaxTokens, baseModel.ContextLength,
             baseModel.Features, baseModel.InputModality, baseModel.OutputModality,
-            new Dictionary<string, object> { [LlamaModelCapabilities.OptionsKey] = options });
+            new Dictionary<string, object> { ["llama.options"] = options });
         ScriptedProjector projector = new() { SupportsVision = scenario != "unsupported" };
         int loads = 0;
         ILlamaProjector? Load() => LlamaProjector.Load(model, _ => { loads++; if (scenario == "load-failure") throw new InvalidDataException("incompatible"); return projector; });

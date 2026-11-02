@@ -380,8 +380,8 @@ public sealed class DiscoveryTests
 
     private static IModelInfo Find(IAIProvider provider, string path) =>
         provider.SupportedModels.Single(m => LlamaConfiguration.PathComparer.Equals((string)m.Properties!["path"], Path.GetFullPath(path)));
-    private static LLamaCapabilityReport Report(IModelInfo model) => (LLamaCapabilityReport)model.Properties![LlamaModelCapabilities.ReportKey];
-    private static LLamaModelOptions Options(IModelInfo model) => (LLamaModelOptions)model.Properties![LlamaModelCapabilities.OptionsKey];
+    private static LLamaCapabilityReport Report(IModelInfo model) => (LLamaCapabilityReport)model.Properties!["llama.capabilities"];
+    private static LLamaModelOptions Options(IModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
 
     private sealed class UnsupportedFactory : IAIProviderFactory
     {

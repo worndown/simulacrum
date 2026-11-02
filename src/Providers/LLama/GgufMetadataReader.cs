@@ -27,25 +27,38 @@ internal static class GgufMetadataReader
     {
         ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanRead || !stream.CanSeek)
+        {
             throw new ArgumentException("GGUF metadata requires a readable, seekable stream.", nameof(stream));
+        }
+
         using BinaryReader reader = new(stream, Utf8, leaveOpen: true);
         long start = stream.Position;
         long limit = start + Math.Min(stream.Length - start, MaxMetadataBytes);
         Dictionary<string, string> metadata = new(StringComparer.Ordinal);
         int retainedBytes = 0;
+
         try
         {
             Ensure(24);
             if (reader.ReadUInt32() != 0x46554747)
+            {
                 throw new InvalidDataException("Invalid GGUF magic (little-endian GGUF required).");
+            }
+
             uint version = reader.ReadUInt32();
             if (version is not (2 or 3))
+            {
                 throw new InvalidDataException($"Unsupported GGUF version {version}; expected 2 or 3.");
+            }
+
             _ = reader.ReadUInt64(); // Tensor count; tensor descriptors and data are deliberately not read.
             ulong entries = reader.ReadUInt64();
             if (entries > MaxEntries)
+            {
                 throw new InvalidDataException("GGUF metadata entry count exceeds the discovery limit.");
-            for (ulong i = 0; i < entries; i++)
+            }
+
+            for (ulong i = 0; i < entries; ++i)
             {
                 string key = ReadString(MaxKeyBytes);
                 Ensure(4);
@@ -53,11 +66,19 @@ internal static class GgufMetadataReader
                 bool keep = IsRelevant(key);
                 string? value = null;
                 if (type == 9)
+                {
                     SkipArray();
+                }
                 else if (type == 8)
                 {
-                    if (keep) value = ReadString(MaxValueBytes);
-                    else SkipString();
+                    if (keep)
+                    {
+                        value = ReadString(MaxValueBytes);
+                    }
+                    else
+                    {
+                        SkipString();
+                    }
                 }
                 else
                 {
@@ -77,17 +98,28 @@ internal static class GgufMetadataReader
                         12 => reader.ReadDouble(),
                         _ => throw new InvalidDataException($"Invalid GGUF value type {type}.")
                     };
-                    if (keep) value = Convert.ToString(scalar, CultureInfo.InvariantCulture);
+
+                    if (keep)
+                    {
+                        value = Convert.ToString(scalar, CultureInfo.InvariantCulture);
+                    }
                 }
+
                 if (keep && value is not null)
                 {
                     retainedBytes = checked(retainedBytes + Utf8.GetByteCount(key) + Utf8.GetByteCount(value));
                     if (retainedBytes > MaxRetainedBytes)
+                    {
                         throw new InvalidDataException("GGUF retained metadata exceeds the discovery limit.");
+                    }
+
                     if (!metadata.TryAdd(key, value))
+                    {
                         throw new InvalidDataException($"Duplicate GGUF metadata key '{key}'.");
+                    }
                 }
             }
+
             return new ReadOnlyDictionary<string, string>(metadata);
         }
         catch (Exception ex) when (ex is EndOfStreamException or OverflowException or DecoderFallbackException)
@@ -159,8 +191,8 @@ internal static class GgufMetadataReader
         _ => throw new InvalidDataException($"Invalid GGUF scalar/array element type {type}.")
     };
 
-    private static bool IsRelevant(string key) => key is
-        "general.architecture" or "general.name" or "general.type" or "general.file_type" or
+    private static bool IsRelevant(string key) 
+        => key is "general.architecture" or "general.name" or "general.type" or "general.file_type" or
         "tokenizer.chat_template" or "clip.has_vision_encoder" or "clip.has_audio_encoder" ||
         key.EndsWith(".context_length", StringComparison.Ordinal);
 }

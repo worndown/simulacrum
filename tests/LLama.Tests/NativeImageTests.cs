@@ -119,7 +119,7 @@ public sealed class NativeImageTests
         using IAIProvider text = AIProviderFactory.Default.CreateProvider(Provider.LLama);
         IModelInfo model = text.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-bf16");
         Dictionary<string, object> properties = model.Properties!.ToDictionary();
-        properties[LlamaModelCapabilities.OptionsKey] = new LLamaModelOptions { ProjectorPath = Path.Combine(FixtureDirectory, "mmproj-F16.gguf") };
+        properties["llama.options"] = new LLamaModelOptions { ProjectorPath = Path.Combine(FixtureDirectory, "mmproj-F16.gguf") };
         IModelInfo incompatible = new ModelInfo(model.Provider, model.Id, model.Name, model.MaxTokens, model.ContextLength,
             model.Features, model.InputModality, model.OutputModality, properties);
         SimulacrumChatException exception = Assert.ThrowsExactly<SimulacrumChatException>(() => new LLamaChatClient(incompatible, 4096));

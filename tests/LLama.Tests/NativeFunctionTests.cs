@@ -20,7 +20,7 @@ public sealed class NativeFunctionTests
             Modalities.Text, Modalities.Text, new Dictionary<string, object>
             {
                 ["arch"] = architecture, [LlamaToolProfile.TemplateKey] = File.ReadAllText(Fixture((fixture ?? profile) + ".jinja")),
-                [LlamaModelCapabilities.OptionsKey] = new LLamaModelOptions { ToolProfile = profile }
+                ["llama.options"] = new LLamaModelOptions { ToolProfile = profile }
             });
     }
 

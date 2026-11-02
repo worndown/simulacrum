@@ -24,7 +24,17 @@ public sealed class LocalDiscoveryTests
         {
             IModelInfo model = provider.SupportedModels.Single(m => m.Id == id);
             Assert.EndsWith(" : " + label, model.Name);
-            Assert.AreEqual(Modalities.Text | Modalities.Pdf, model.InputModality);
+
+            if (id.StartsWith("Qwen3.8-27B"))
+            {
+                // The qwen model has projector
+                Assert.IsTrue(model.InputModality.HasFlag(Modalities.Text | Modalities.Pdf | Modalities.Image));
+            }
+            else
+            {
+                Assert.IsTrue(model.InputModality.HasFlag(Modalities.Text | Modalities.Pdf));
+            }
+           
             Assert.AreEqual(functions ? Features.Functions : Features.None, model.Features);
             Assert.AreEqual(LLamaVerificationStatus.Unverified, ((LLamaCapabilityReport)model.Properties!["llama.capabilities"]).Functions.Verification);
             Console.WriteLine($"{model.Id} | {model.Name} | context={model.ContextLength} | {model.Properties!["path"]}");

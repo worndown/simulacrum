@@ -15,10 +15,19 @@ public sealed class OpenRouterProviderTests
     public async Task ManualTest()
     {
         OpenRouterProvider provider = new OpenRouterProvider();
-        IModelInfo? modelInfo = provider.SupportedModels.FirstOrDefault(x => x.Id == "anthropic/claude-haiku-5.5");
+        IModelInfo? modelInfo = provider.SupportedModels.FirstOrDefault(x => x.Id == "~openai/gpt-terra-latest");
         Assert.IsNotNull(modelInfo);
         IChatClient client = provider.GetChatClient(modelInfo);
-        var response = await client.GetResponseAsync(new ChatMessage(ChatRole.User, "Write haiku about cats."));
+
+        ChatOptions options = new ChatOptions
+        {
+            Instructions = "You're assistant who speaks like a drunk pirate.",
+            Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High }
+        };
+
+        var response = await client.GetResponseAsync(
+            new ChatMessage(ChatRole.User, "Tell me that story when your ship sank and you had to swim 5 miles to get to the shore."),
+            options);
         Console.WriteLine(response.Messages);
     }
 

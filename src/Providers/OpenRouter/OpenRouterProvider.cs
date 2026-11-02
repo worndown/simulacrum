@@ -1,10 +1,8 @@
-﻿using Microsoft.Extensions.AI;
-using Simulacrum.AI.Utilities;
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.Json;
-using Simulacrum.AI.Clients.Anthropic.Messages;
-using Simulacrum.AI.Clients.OpenAI.Completions;
+using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.OpenAI.Responses;
+using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
 {
@@ -61,12 +59,9 @@ namespace Simulacrum.AI.Providers
         {
             this.EnsureModelProvider(modelInfo);
 
-            // All OpenRouter models support all API types.
-            // We use responses API for all models.
-            // TODO: should we use "native" APIs when possible?
-            //return new OpenAIResponsesChatClient(BaseUri, this.apiKey, modelInfo);
-            //return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo);
-            return new AnthropicMessagesChatClient(BaseUri, this.apiKey, modelInfo);
+            // If we ever decide to use Anthropic messages API here we will have to pass "https://openrouter.ai/api/"
+            // as endpoint to `AnthropicMessagesChatClient`. Anthropic C# SDK uses "v1/messages" as relative Uri.
+            return new OpenAIResponsesChatClient(BaseUri, this.apiKey, modelInfo);
         }
 
         /// <summary>

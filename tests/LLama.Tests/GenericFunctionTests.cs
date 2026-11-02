@@ -18,7 +18,7 @@ public sealed class GenericFunctionTests
     {
         basic ??= LlamaTestSupport.Model();
         Dictionary<string, object> properties = basic.Properties?.ToDictionary() ?? [];
-        properties[LlamaModelCapabilities.OptionsKey] = new LLamaModelOptions { ToolProfile = "generic-json" };
+        properties["llama.options"] = new LLamaModelOptions { ToolProfile = "generic-json" };
         return new ModelInfo(basic.Provider, basic.Id, basic.Name, basic.ContextLength, basic.MaxTokens,
             Features.Functions, basic.InputModality, basic.OutputModality, properties);
     }

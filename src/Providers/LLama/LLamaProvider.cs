@@ -10,7 +10,7 @@ namespace Simulacrum.AI.Providers;
 internal class LLamaProvider : AIProvider, IAIProvider
 {
     public const string ModelsPathEnvVar = "LLAMA_MODELS_PATH";
-    private readonly object catalogGate = new();
+    private readonly Lock catalogGate = new();
     private readonly Func<IModelInfo, int, int, LLamaChatClient> createClient;
     private readonly LLamaProviderOptions options;
     private readonly LlamaCatalogCache modelCatalogCache;
@@ -111,6 +111,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     }
 
     public IChatClient GetChatClient(IModelInfo modelInfo) => this.GetChatClient(modelInfo, modelInfo.ContextLength);
+
     public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize) => this.GetChatClient(modelInfo, contextSize, -1);
 
     public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
@@ -125,9 +126,12 @@ internal class LLamaProvider : AIProvider, IAIProvider
             lock (this.catalogGate)
             {
                 // Replace the list and its entry, preserving previously returned snapshots.
-                this.SupportedModels = Array.AsReadOnly(this.SupportedModels.Select(model =>
-                    model.Properties?.GetValueOrDefault("path") is string modelPath &&
-                    LlamaConfiguration.PathComparer.Equals(modelPath, path) ? effective : model).ToArray());
+                this.SupportedModels = Array.AsReadOnly(
+                    this.SupportedModels.Select(model =>
+                        model.Properties?.GetValueOrDefault("path") is string modelPath &&
+                        LlamaConfiguration.PathComparer.Equals(modelPath, path) 
+                            ? effective 
+                            : model).ToArray());
             }
         }
         return client;

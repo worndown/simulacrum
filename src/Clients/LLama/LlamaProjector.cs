@@ -17,14 +17,18 @@ internal sealed class LlamaProjector(MtmdWeights weights) : ILlamaProjector
 
     internal static ILlamaProjector? Load(IModelInfo model, Func<string, ILlamaProjector> load)
     {
-        LLamaModelOptions? options = model.Properties?.GetValueOrDefault(LlamaModelCapabilities.OptionsKey) as LLamaModelOptions;
+        LLamaModelOptions? options = model.Properties?.GetValueOrDefault("llama.options") as LLamaModelOptions;
         if (options?.EnableVision == false) return null;
         if (options?.ProjectorPath is not { } path)
         {
             if (options?.EnableVision == true)
+            {
                 throw new SimulacrumChatException(model, "enableVision=true requires a configured projectorPath.");
+            }
+
             return null;
         }
+
         ILlamaProjector? projector = null;
         try
         {

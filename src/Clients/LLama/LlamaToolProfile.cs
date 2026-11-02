@@ -49,7 +49,7 @@ internal sealed record LlamaToolProfile(string Id, string TemplateHash)
 
     internal static LlamaToolProfile? Get(IModelInfo model)
     {
-        string selection = (model.Properties?.GetValueOrDefault(LlamaModelCapabilities.OptionsKey) as LLamaModelOptions)?.ToolProfile ?? "auto";
+        string selection = (model.Properties?.GetValueOrDefault("llama.options") as LLamaModelOptions)?.ToolProfile ?? "auto";
         return Select(selection, new Dictionary<string, string>
         {
             ["general.architecture"] = LlamaConverter.GetArchitecture(model),

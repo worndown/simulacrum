@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Simulacrum.AI.Providers;
 

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Json.Schema;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>
 /// Bounded managed schema-to-GBNF compiler. Primitive and ordered-object construction follows

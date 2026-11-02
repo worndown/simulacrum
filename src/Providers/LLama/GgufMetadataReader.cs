@@ -4,7 +4,9 @@ using System.Text;
 
 namespace Simulacrum.AI.Providers;
 
-/// <summary>Reads only the GGUF v2/v3 header and metadata. Never reads tensors or initializes native code.</summary>
+/// <summary>
+/// Reads only the GGUF v2/v3 header and metadata. Never reads tensors or initializes native code.
+/// </summary>
 internal static class GgufMetadataReader
 {
     private const ulong MaxEntries = 65_536;

@@ -6,7 +6,7 @@ using LLama.Common;
 using LLama.Sampling;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>
 /// Converts chat messages and options to LLamaSharp types and parses model responses into chat content.

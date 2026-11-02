@@ -4,7 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>Ports the tool branches of the pinned Jinja templates. Ordinary text still uses LLamaSharp.</summary>
 internal static class LlamaNativeToolRenderer

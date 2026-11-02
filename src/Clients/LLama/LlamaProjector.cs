@@ -1,7 +1,6 @@
 using LLama;
-using LLama.Native;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 internal interface ILlamaProjector : IDisposable
 {

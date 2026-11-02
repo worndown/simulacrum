@@ -1,6 +1,8 @@
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
+using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Providers;
+
 using static Llama.Tests.GgufTestFiles;
 
 namespace Llama.Tests;

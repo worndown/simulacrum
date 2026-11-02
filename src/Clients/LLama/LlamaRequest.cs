@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 internal abstract record LlamaRequestPart;
 internal sealed record LlamaTextPart(string Text) : LlamaRequestPart;

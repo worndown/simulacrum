@@ -1,9 +1,12 @@
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers;
 
-/// <summary>Local GGUF provider with managed, metadata-only discovery.</summary>
+/// <summary>
+/// Local GGUF provider with managed, metadata-only discovery.
+/// </summary>
 internal class LLamaProvider : AIProvider, IAIProvider
 {
     public const string ModelsPathEnvVar = "LLAMA_MODELS_PATH";
@@ -100,7 +103,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
         {
             cancellationToken.ThrowIfCancellationRequested();
             LlamaModelConfiguration configuration = LlamaConfiguration.Resolve(model, directory, overrides.GetValueOrDefault(model.Path), files);
-            catalog.Add(LlamaModelCapabilities.Discover(model, configuration, this.options.Input with { }));
+            catalog.Add(LlamaModel.Discover(model, configuration, this.options.Input with { }));
             cachedModels.Add(new(model, configuration));
         }
 

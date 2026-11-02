@@ -2,7 +2,9 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
+using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Providers;
+using LlamaToolProfile = Simulacrum.AI.Clients.LLama.LlamaToolProfile;
 
 namespace Llama.Tests;
 

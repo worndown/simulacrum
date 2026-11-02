@@ -17,14 +17,23 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Simulacrum.AI.Providers.LLama" />
+    <InternalsVisibleTo Include="Simulacrum.AI.LLama.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="OpenAI" />
     <PackageReference Include="Anthropic" />
     <PackageReference Include="Tiktoken" />
+    <PackageReference Include="LLamaSharp" />
+    <PackageReference Include="LLamaSharp.Backend.Cuda13" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="PdfPig" />
+    <PackageReference Include="PDFtoImage" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Abstractions\Abstractions.csproj" />
     <ProjectReference Include="..\Core\Core.csproj" />
   </ItemGroup>
 

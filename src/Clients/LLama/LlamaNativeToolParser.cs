@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>Parses complete native responses. All calls are validated before any content escapes.</summary>
 internal static partial class LlamaNativeToolParser

@@ -1,6 +1,6 @@
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>
 /// Parses answer and reasoning sections, emitting deltas while buffering incomplete framing and whitespace.

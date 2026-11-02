@@ -1,6 +1,6 @@
 using SkiaSharp;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>Decodes the first image frame to owned packed RGB, bounding dimensions before allocation.</summary>
 internal sealed class LlamaImageProcessor(int maxPixels) : ILlamaImageProcessor

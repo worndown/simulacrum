@@ -2,7 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 internal sealed record LlamaFunction(string Name, string Description, JsonElement Schema);
 internal sealed record LlamaFunctionCallPart(string CallId, string Name, JsonElement Arguments) : LlamaRequestPart;

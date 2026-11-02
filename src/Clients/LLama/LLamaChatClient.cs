@@ -5,9 +5,9 @@ using LLama.Common;
 using LLama.Native;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Providers
+namespace Simulacrum.AI.Clients.LLama
 {
-    internal class LLamaChatClient : ChatClientBase, IChatClient
+    public sealed class LLamaChatClient : ChatClientBase, IChatClient
     {
         private readonly Func<ChatOptions?, ILlamaGenerationBackend> createBackend;
         private readonly IDisposable? modelResource;

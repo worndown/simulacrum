@@ -5,7 +5,7 @@ using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 using UglyToad.PdfPig.Exceptions;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>Extracts text with PdfPig and renders selected pages with PDFium, bounding dimensions before allocation.</summary>
 internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor

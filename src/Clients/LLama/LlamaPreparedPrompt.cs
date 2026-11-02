@@ -1,7 +1,6 @@
-using LLama.Common;
 using LLama.Native;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>
 /// Owns the resources needed to evaluate a prepared prompt. The generation runner disposes

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
+using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Providers;
 using Simulacrum.AI.Tests.Utilities;
 

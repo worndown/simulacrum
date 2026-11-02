@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>Schema-directed conversion of Qwen parameter blocks; no XML entities, DTDs or external resources.</summary>
 internal static class LlamaXmlArguments

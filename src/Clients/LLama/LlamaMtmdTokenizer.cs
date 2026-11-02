@@ -4,7 +4,7 @@ using System.Text;
 using LLama;
 using LLama.Native;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>
 /// Corrects LLamaSharp 0.30.0's MTMD text length, which includes the terminating NUL byte.

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Simulacrum.AI.Providers;
 

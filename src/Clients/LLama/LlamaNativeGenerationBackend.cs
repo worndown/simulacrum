@@ -6,7 +6,7 @@ using LLama.Native;
 using LLama.Sampling;
 using LLama.Transformers;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>
 /// Implements chat prompt preparation, token evaluation, and sampling using LLamaSharp's native API.

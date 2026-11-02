@@ -4,7 +4,7 @@ using LLama.Exceptions;
 using LLama.Native;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>
 /// Provides prompt preparation, token evaluation, sampling, and performance measurements for chat generation.

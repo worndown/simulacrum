@@ -1,7 +1,7 @@
 using System.Runtime.ExceptionServices;
 using LLama.Native;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 internal interface ILlamaMediaEmbedding : IDisposable { }
 

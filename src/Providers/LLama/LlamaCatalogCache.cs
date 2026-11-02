@@ -1,10 +1,13 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers;
 
-/// <summary>Validated constructor inputs and metadata-only discovery snapshots.</summary>
+/// <summary>
+/// Validated constructor inputs and metadata-only discovery snapshots.
+/// </summary>
 internal sealed class LlamaCatalogCache
 {
     private static readonly EnumerationOptions Enumeration = new()
@@ -27,8 +30,10 @@ internal sealed class LlamaCatalogCache
                     path = ScopePath(pair.Key),
                     options = pair.Value with
                     {
-                        ProjectorPath = pair.Value.ProjectorPath is { } path && !string.IsNullOrWhiteSpace(path)
-                            ? ScopePath(LlamaConfiguration.CanonicalPath(path, options.ModelsDirectoryPath!)) : pair.Value.ProjectorPath
+                        ProjectorPath = pair.Value.ProjectorPath is { } path &&
+                            !string.IsNullOrWhiteSpace(path)
+                            ? ScopePath(LlamaConfiguration.CanonicalPath(path, options.ModelsDirectoryPath!))
+                            : pair.Value.ProjectorPath
                     }
                 }),
             options.Input
@@ -49,6 +54,7 @@ internal sealed class LlamaCatalogCache
         if (!Directory.Exists(directory))
             throw new DirectoryNotFoundException($"The LLaMA models directory '{directory}' does not exist.");
         IReadOnlyDictionary<string, LLamaModelOptions> overrides = LlamaConfiguration.SnapshotOverrides(options, directory);
+        
         return new(options with
         {
             ModelsDirectoryPath = directory,
@@ -98,7 +104,7 @@ internal sealed class LlamaCatalogCache
                 pair.First.Exists != pair.Second.Exists || pair.First.Length != pair.Second.Length ||
                 pair.First.LastWriteUtcTicks != pair.Second.LastWriteUtcTicks))
             throw new JsonException("Local model inputs have changed.");
-        return Array.AsReadOnly(snapshot.Models.Select(model => LlamaModelCapabilities.Discover(
+        return Array.AsReadOnly(snapshot.Models.Select(model => LlamaModel.Discover(
             model.Model, model.Configuration, this.Options.Input)).ToArray());
     }
 

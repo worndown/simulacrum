@@ -1,4 +1,4 @@
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Clients.LLama;
 
 // Injection boundaries for attachment processing. Implementations own temporary resources and transfer only the
 // returned image/document to the caller; partial failures must release everything acquired.

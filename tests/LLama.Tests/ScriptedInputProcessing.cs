@@ -1,5 +1,5 @@
 using System.Runtime.ExceptionServices;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 

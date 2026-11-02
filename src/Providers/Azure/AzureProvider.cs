@@ -1,55 +1,62 @@
-﻿using System.ClientModel;
-using System.ClientModel.Primitives;
-using Microsoft.Extensions.AI;
-using OpenAI;
-using OpenAI.Responses;
+﻿using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.Anthropic.Messages;
+using Simulacrum.AI.Clients.OpenAI.Completions;
+using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
 {
+    /// <summary>
+    /// Azure provider.
+    /// </summary>
     internal class AzureProvider : AIProvider, IAIProvider
     {
         private const string AzureKeyEnvVar = "AZURE_OPENAI_API_KEY";
         private const string AzureEndpointEnvVar = "AZURE_OPENAI_ENDPOINT";
 
-        private static readonly TimeSpan OperationTimeout = TimeSpan.FromMinutes(10);
-        private static readonly ClientRetryPolicy RetryPolicy = new ClientRetryPolicy();
-
-        private readonly OpenAIClient client;
+        private readonly string apiKey;
+        private readonly Uri endpoint;
 
         /// <summary>
         /// Initializes a new instance of the AzureProvider class.
         /// </summary>
         public AzureProvider()
-            : this(SystemUtil.GetEnvironmentVariableValue(AzureKeyEnvVar) ?? throw new ArgumentException("Missing Azure OpenAI API key."), ReadEndpoint())
+            : this(
+                SystemUtil.GetEnvironmentVariableValue(AzureKeyEnvVar) ?? throw new ArgumentException("Missing Azure OpenAI API key."),
+                ReadEndpoint())
         {
         }
 
         /// <summary>
         /// Initializes a new instance of the AzureProvider class.
         /// </summary>
-        /// <param name="apiKey">API key.</param>
+        /// <param name="apiKey">Azure API key.</param>
         /// <param name="endpoint">Azure endpoint URI.</param>
-        public AzureProvider(string apiKey, Uri? endpoint) : this(apiKey, endpoint, null)
+        public AzureProvider(string apiKey, Uri endpoint)
+            : this(apiKey, endpoint, null)
         {
         }
 
-        internal AzureProvider(string apiKey, Uri? endpoint, string? cacheDirectory)
-            : base(Provider.Azure, ModelCatalogCache.Registry(Provider.Azure, EffectiveEndpoint(endpoint), apiKey,
-                () => ModelRegistry.AzureOpenAI.AllModels, cacheDirectory))
+        /// <summary>
+        /// Initializes a new instance of the AzureProvider class.
+        /// </summary>
+        /// <param name="apiKey">Azure API key.</param>
+        /// <param name="endpoint">Azure endpoint.</param>
+        /// <param name="cacheDirectory">Path to model cache directory.</param>
+        internal AzureProvider(string apiKey, Uri endpoint, string? cacheDirectory)
+            : base(
+                Provider.Azure,
+                ModelCatalogCache.Registry(
+                    Provider.Azure,
+                    endpoint,
+                    apiKey,
+                    () => ModelRegistry.AzureOpenAI.AllModels,
+                    cacheDirectory))
         {
-            this.client = this.CreateClient(apiKey, endpoint);
+            this.apiKey = apiKey;
+            this.endpoint = new UriBuilder(endpoint) { Path = endpoint.AbsolutePath.TrimEnd('/') + "/" }.Uri;
             this.InitializeModels(this.RefreshModelsAsync);
         }
-
-        private static Uri? ReadEndpoint()
-        {
-            string? endpoint = SystemUtil.GetEnvironmentVariableValue(AzureEndpointEnvVar);
-            return endpoint is null ? null : new Uri(endpoint);
-        }
-
-        private static Uri EffectiveEndpoint(Uri? endpoint)
-            => new(ModelCatalogCache.NormalizeEndpoint(endpoint ?? throw new ArgumentException("Missing Azure OpenAI endpoint.")), "openai/v1/");
 
         /// <summary>
         /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
@@ -76,43 +83,39 @@ namespace Simulacrum.AI.Providers
         /// <returns>Chat client instance.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            if (modelInfo.Provider != this.Type)
+            this.EnsureModelProvider(modelInfo);
+
+            if (modelInfo.Id.StartsWith("gpt", StringComparison.OrdinalIgnoreCase))
             {
-                throw new ArgumentException($"Model {modelInfo.Provider}/{modelInfo.Id} is not compatible with {this.Type} provider.", nameof(modelInfo));
+                return new OpenAIResponsesChatClient(
+                    new Uri(this.endpoint, "openai/v1/"),
+                    this.apiKey,
+                    modelInfo);
             }
 
-            ResponsesClient chatClient = this.client.GetResponsesClient();
-            return new OpenAIChatClient(chatClient, modelInfo);
+            if (modelInfo.Id.StartsWith("claude", StringComparison.OrdinalIgnoreCase))
+            {
+                return new AnthropicMessagesChatClient(
+                    new Uri(this.endpoint, "anthropic/v1/"),
+                    this.apiKey,
+                    modelInfo);
+            }
+
+            if (modelInfo.Id.StartsWith("deepseek", StringComparison.OrdinalIgnoreCase))
+            {
+                return new OpenAICompletionsChatClient(
+                    new Uri(this.endpoint, "openai/v1/"),
+                    this.apiKey,
+                    modelInfo);
+            }
+
+            throw new NotSupportedException();
         }
 
-        /// <summary>
-        /// Creates OpenAI client.
-        /// </summary>
-        /// <param name="apiKey">API key.</param>
-        /// <param name="endpoint">Azure endpoint.</param>
-        /// <returns>Azure OpenAI client.</returns>
-        private OpenAIClient CreateClient(string? apiKey, Uri? endpoint)
+        private static Uri ReadEndpoint()
         {
-            if (string.IsNullOrEmpty(apiKey))
-            {
-                throw new ArgumentException("Missing Azure OpenAI API key.");
-            }
-
-            if (endpoint is null)
-            {
-                throw new ArgumentException("Missing Azure OpenAI endpoint");
-            }
-
-            endpoint = EffectiveEndpoint(endpoint);
-
-            OpenAIClientOptions options = new OpenAIClientOptions
-            {
-                NetworkTimeout = OperationTimeout,
-                RetryPolicy = RetryPolicy,
-                Endpoint = endpoint
-            };
-
-            return new OpenAIClient(new ApiKeyCredential(apiKey), options);
+            string endpoint = SystemUtil.GetEnvironmentVariableValue(AzureEndpointEnvVar) ?? throw new ArgumentException("Missing Azure endpoint.");
+            return new Uri(endpoint);
         }
     }
 }

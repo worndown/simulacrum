@@ -5,33 +5,46 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using global::OpenAI.Chat;
 using Microsoft.Extensions.AI;
-using OpenAI.Chat;
+using OpenAI;
 using Simulacrum.AI.Services;
 using Simulacrum.AI.Utilities;
 using ChatFinishReason = Microsoft.Extensions.AI.ChatFinishReason;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 using ChatResponseFormat = OpenAI.Chat.ChatResponseFormat;
 
-namespace Simulacrum.AI.Providers
+namespace Simulacrum.AI.Clients.OpenAI.Completions
 {
     /// <summary>
-    /// DeepSeek chat client (uses OpenAI chat API).
+    /// OpenAI chat completions client.
     /// </summary>
-    internal partial class DeepSeekChatClient : ChatClientBase, IChatClient
+    public class OpenAICompletionsChatClient : ClientBase, IChatClient
     {
         private static readonly Regex InvalidAuthorNameRegex = new Regex("[^a-zA-Z0-9_]+", RegexOptions.Compiled);
         private readonly ChatClient chatClient;
 
         /// <summary>
-        /// Initializes a new instance of the DeepSeekChatClient class.
+        /// Initializes a new instance of the OpenAICompletionsChatClient class using default OpenAI endpoint.
         /// </summary>
-        /// <param name="chatClient">Chat client instance.</param>
-        /// <param name="modelInfo">Model info.</param>
-        public DeepSeekChatClient(ChatClient chatClient, IModelInfo modelInfo) 
+        /// <param name="apiKey">OpenAI API key.</param>
+        /// <param name="modelInfo">Model information.</param>
+        public OpenAICompletionsChatClient(string apiKey, IModelInfo modelInfo)
             : base(modelInfo)
         {
-            this.chatClient = chatClient;
+            this.chatClient = this.CreateChatClient(apiKey, endpoint: null);
+        }
+        
+        /// <summary>
+        /// Initializes a new instance of the OpenAICompletionsChatClient class using specified endpoint.
+        /// </summary>
+        /// <param name="endpoint">Endpoint URI.</param>
+        /// <param name="apiKey">API key.</param>
+        /// <param name="modelInfo">Model information.</param>
+        public OpenAICompletionsChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo)
+            : base(modelInfo)
+        {
+            this.chatClient = this.CreateChatClient(apiKey, NormalizeEndpoint(endpoint));
         }
 
         /// <summary>
@@ -55,9 +68,9 @@ namespace Simulacrum.AI.Providers
         {
             this.ValidateReasoningOptions(options?.Reasoning);
 
-            List<OpenAI.Chat.ChatMessage> inputMessages = ToOpenAIChatMessages(messages, options);
+            List<global::OpenAI.Chat.ChatMessage> inputMessages = ToOpenAIChatMessages(messages, options);
             ChatCompletionOptions completionOptions = this.ToOpenAIChatCompletionOptions(options);
-            
+
             ClientResult<ChatCompletion>? openAIResponse = await this.chatClient.CompleteChatAsync(inputMessages, completionOptions, cancellationToken).ConfigureAwait(false);
             ChatCompletion openAICompletion = openAIResponse?.Value ?? throw new SimulacrumChatException(this.ModelInfo, "No result was returned.");
 
@@ -167,7 +180,7 @@ namespace Simulacrum.AI.Providers
             ChatOptions? options = null,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            List<OpenAI.Chat.ChatMessage> inputMessages = ToOpenAIChatMessages(messages, options);
+            List<global::OpenAI.Chat.ChatMessage> inputMessages = ToOpenAIChatMessages(messages, options);
             ChatCompletionOptions completionOptions = this.ToOpenAIChatCompletionOptions(options);
             StreamingToolCallsBuilder toolCallsBuilder = new StreamingToolCallsBuilder();
 
@@ -175,7 +188,7 @@ namespace Simulacrum.AI.Providers
             string? responseId = null;
             DateTimeOffset? createdAt = null;
 
-            ConfiguredCancelableAsyncEnumerable<StreamingChatCompletionUpdate> updates = 
+            ConfiguredCancelableAsyncEnumerable<StreamingChatCompletionUpdate> updates =
                 this.chatClient.CompleteChatStreamingAsync(inputMessages, completionOptions, cancellationToken).ConfigureAwait(false);
             await foreach (StreamingChatCompletionUpdate completionUpdate in updates)
             {
@@ -228,76 +241,76 @@ namespace Simulacrum.AI.Providers
                 // If we have finish reason set - handle it
                 switch (completionUpdate.FinishReason)
                 {
-                    case OpenAI.Chat.ChatFinishReason.Stop:
-                    {
-                        UsageContent usageContent = new UsageContent(FromOpenAIUsage(completionUpdate.Usage) ?? new UsageDetails());
-                        yield return new ChatResponseUpdate(ChatRole.Assistant, [usageContent])
+                    case global::OpenAI.Chat.ChatFinishReason.Stop:
                         {
-                            ModelId = modelId,
-                            CreatedAt = createdAt,
-                            ResponseId = responseId,
-                            FinishReason = ChatFinishReason.Stop
-                        };
+                            UsageContent usageContent = new UsageContent(FromOpenAIUsage(completionUpdate.Usage) ?? new UsageDetails());
+                            yield return new ChatResponseUpdate(ChatRole.Assistant, [usageContent])
+                            {
+                                ModelId = modelId,
+                                CreatedAt = createdAt,
+                                ResponseId = responseId,
+                                FinishReason = ChatFinishReason.Stop
+                            };
 
-                        break;
-                    }
-
-                    case OpenAI.Chat.ChatFinishReason.ToolCalls:
-                    {
-                        List<AIContent> contents = new List<AIContent>();
-
-                        IReadOnlyList<ChatToolCall> toolCalls = toolCallsBuilder.Build();
-                        foreach (ChatToolCall toolCall in toolCalls)
-                        {
-                            contents.Add(
-                                new FunctionCallContent(
-                                    toolCall.Id,
-                                    toolCall.FunctionName,
-                                    JsonUtil.ExtractArguments(toolCall.FunctionArguments.ToString()))
-                                {
-                                    RawRepresentation = toolCall
-                                });
+                            break;
                         }
 
-                        if (FromOpenAIUsage(completionUpdate.Usage) is { } usage)
+                    case global::OpenAI.Chat.ChatFinishReason.ToolCalls:
                         {
-                            contents.Add(new UsageContent(usage));
+                            List<AIContent> contents = new List<AIContent>();
+
+                            IReadOnlyList<ChatToolCall> toolCalls = toolCallsBuilder.Build();
+                            foreach (ChatToolCall toolCall in toolCalls)
+                            {
+                                contents.Add(
+                                    new FunctionCallContent(
+                                        toolCall.Id,
+                                        toolCall.FunctionName,
+                                        JsonUtil.ExtractArguments(toolCall.FunctionArguments.ToString()))
+                                    {
+                                        RawRepresentation = toolCall
+                                    });
+                            }
+
+                            if (FromOpenAIUsage(completionUpdate.Usage) is { } usage)
+                            {
+                                contents.Add(new UsageContent(usage));
+                            }
+
+                            yield return new ChatResponseUpdate(ChatRole.Tool, contents)
+                            {
+                                ModelId = modelId,
+                                CreatedAt = createdAt,
+                                ResponseId = responseId,
+                                FinishReason = ChatFinishReason.ToolCalls
+                            };
+
+                            break;
                         }
 
-                        yield return new ChatResponseUpdate(ChatRole.Tool, contents)
+                    case global::OpenAI.Chat.ChatFinishReason.Length:
                         {
-                            ModelId = modelId,
-                            CreatedAt = createdAt,
-                            ResponseId = responseId,
-                            FinishReason = ChatFinishReason.ToolCalls
-                        };
+                            List<AIContent> contents = [new ErrorContent("Token limit exceeded.")];
+                            if (FromOpenAIUsage(completionUpdate.Usage) is { } usage)
+                            {
+                                contents.Add(new UsageContent(usage));
+                            }
 
-                        break;
-                    }
+                            yield return new ChatResponseUpdate(ChatRole.Assistant, contents)
+                            {
+                                ModelId = modelId,
+                                CreatedAt = createdAt,
+                                ResponseId = responseId,
+                                FinishReason = ChatFinishReason.Length
+                            };
 
-                    case OpenAI.Chat.ChatFinishReason.Length:
-                    {
-                        List<AIContent> contents = [new ErrorContent("Token limit exceeded.")];
-                        if (FromOpenAIUsage(completionUpdate.Usage) is { } usage)
-                        {
-                            contents.Add(new UsageContent(usage));
+                            break;
                         }
 
-                        yield return new ChatResponseUpdate(ChatRole.Assistant, contents)
-                        {
-                            ModelId = modelId,
-                            CreatedAt = createdAt,
-                            ResponseId = responseId,
-                            FinishReason = ChatFinishReason.Length
-                        };
-
-                        break;
-                    }
-
-                    case OpenAI.Chat.ChatFinishReason.ContentFilter:
+                    case global::OpenAI.Chat.ChatFinishReason.ContentFilter:
                         throw new NotImplementedException("Omitted content due to a content filter flag.");
 
-                    case OpenAI.Chat.ChatFinishReason.FunctionCall:
+                    case global::OpenAI.Chat.ChatFinishReason.FunctionCall:
                         throw new NotImplementedException("Deprecated in favor of tool calls.");
 
                     case null:
@@ -339,6 +352,21 @@ namespace Simulacrum.AI.Providers
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Creates OpenAI chat completions client.
+        /// </summary>
+        /// <param name="apiKey">API key.</param>
+        /// <param name="endpoint">Endpoint URI or null.</param>
+        /// <returns>OpenAI chat completions client.</returns>
+        private ChatClient CreateChatClient(string apiKey, Uri? endpoint)
+        {
+            OpenAIClientOptions options = endpoint is null
+                ? new OpenAIClientOptions { NetworkTimeout = RequestTimeout, RetryPolicy = RetryPolicy }
+                : new OpenAIClientOptions { Endpoint = endpoint, NetworkTimeout = RequestTimeout, RetryPolicy = RetryPolicy };
+            OpenAIClient openAIClient = new OpenAIClient(new ApiKeyCredential(apiKey), options);
+            return openAIClient.GetChatClient(this.ModelInfo.Id);
         }
 
         #region To OpenAI types conversions
@@ -552,9 +580,9 @@ namespace Simulacrum.AI.Providers
         /// <param name="inputs">The input chat messages to convert.</param>
         /// <param name="options">The chat options that may supply additional instructions.</param>
         /// <returns>A list of OpenAI chat messages.</returns>
-        private static List<OpenAI.Chat.ChatMessage> ToOpenAIChatMessages(IEnumerable<ChatMessage> inputs, ChatOptions? options)
+        private static List<global::OpenAI.Chat.ChatMessage> ToOpenAIChatMessages(IEnumerable<ChatMessage> inputs, ChatOptions? options)
         {
-            List<OpenAI.Chat.ChatMessage> messages = new List<OpenAI.Chat.ChatMessage>();
+            List<global::OpenAI.Chat.ChatMessage> messages = new List<global::OpenAI.Chat.ChatMessage>();
 
             if (options?.Instructions is { } instructions && !string.IsNullOrWhiteSpace(instructions))
             {
@@ -563,7 +591,7 @@ namespace Simulacrum.AI.Providers
 
             foreach (ChatMessage input in inputs)
             {
-                if (input.RawRepresentation is OpenAI.Chat.ChatMessage raw)
+                if (input.RawRepresentation is global::OpenAI.Chat.ChatMessage raw)
                 {
                     messages.Add(raw);
                     continue;
@@ -574,7 +602,7 @@ namespace Simulacrum.AI.Providers
                     List<ChatMessageContentPart> parts = ToOpenAIChatContent(input.Contents);
                     string? name = SanitizeAuthorName(input.AuthorName);
 
-                    OpenAI.Chat.ChatMessage message = input.Role == ChatRole.System || input.Role == ChatRoles.Developer
+                    global::OpenAI.Chat.ChatMessage message = input.Role == ChatRole.System || input.Role == ChatRoles.Developer
                         ? new SystemChatMessage(parts) { ParticipantName = name }
                         : new UserChatMessage(parts) { ParticipantName = name };
 
@@ -899,7 +927,7 @@ namespace Simulacrum.AI.Providers
                 case ChatMessageContentPartKind.File:
                     aiContent = contentPart.FileId is not null
                         ? new HostedFileContent(contentPart.FileId) { Name = contentPart.Filename }
-                        : contentPart.FileBytes is not null 
+                        : contentPart.FileBytes is not null
                             ? new DataContent(contentPart.FileBytes.ToMemory(), contentPart.FileBytesMediaType) { Name = contentPart.Filename }
                             : null;
                     break;
@@ -953,16 +981,16 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         /// <param name="finishReason">The OpenAI finish reason to convert.</param>
         /// <returns>The corresponding finish reason, or <see langword="null"/> if no reason was provided.</returns>
-        private static ChatFinishReason? FromOpenAIFinishReason(OpenAI.Chat.ChatFinishReason? finishReason)
+        private static ChatFinishReason? FromOpenAIFinishReason(global::OpenAI.Chat.ChatFinishReason? finishReason)
         {
             return finishReason?.ToString() is not string s
                 ? null
                 : finishReason switch
                 {
-                    OpenAI.Chat.ChatFinishReason.Stop => ChatFinishReason.Stop,
-                    OpenAI.Chat.ChatFinishReason.Length => ChatFinishReason.Length,
-                    OpenAI.Chat.ChatFinishReason.ContentFilter => ChatFinishReason.ContentFilter,
-                    OpenAI.Chat.ChatFinishReason.ToolCalls or OpenAI.Chat.ChatFinishReason.FunctionCall => ChatFinishReason.ToolCalls,
+                    global::OpenAI.Chat.ChatFinishReason.Stop => ChatFinishReason.Stop,
+                    global::OpenAI.Chat.ChatFinishReason.Length => ChatFinishReason.Length,
+                    global::OpenAI.Chat.ChatFinishReason.ContentFilter => ChatFinishReason.ContentFilter,
+                    global::OpenAI.Chat.ChatFinishReason.ToolCalls or global::OpenAI.Chat.ChatFinishReason.FunctionCall => ChatFinishReason.ToolCalls,
                     _ => new ChatFinishReason(s),
                 };
         }

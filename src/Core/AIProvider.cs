@@ -81,6 +81,14 @@ namespace Simulacrum.AI
             }
         }
 
+        protected void EnsureModelProvider(IModelInfo modelInfo)
+        {
+            if (modelInfo.Provider != this.Type)
+            {
+                throw new ArgumentException($"Model definition provider mismatch. Expected: '{this.Type}', received: '{modelInfo.Provider}'.", nameof(modelInfo));
+            }
+        }
+
         private void PublishCatalog(ModelCatalog catalog, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

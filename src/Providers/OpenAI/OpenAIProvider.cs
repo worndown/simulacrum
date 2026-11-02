@@ -1,9 +1,6 @@
-﻿using System.ClientModel;
-using System.ClientModel.Primitives;
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
-using OpenAI;
-using OpenAI.Responses;
+using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
@@ -14,56 +11,57 @@ namespace Simulacrum.AI.Providers
     internal class OpenAIProvider : AIProvider, IAIProvider
     {
         private const string KeyEnvVar = "OPENAI_API_KEY";
-        private const string EndpointEnvVar = "OPENAI_ENDPOINT";
-
         private static readonly Uri BaseUri = new Uri("https://api.openai.com/v1/");
-        private static readonly TimeSpan OperationTimeout = TimeSpan.FromMinutes(10);
-        private static readonly ClientRetryPolicy RetryPolicy = new ClientRetryPolicy();
-
-        private readonly OpenAIClient client;
+        private readonly string apiKey;
         private readonly RestClient restClient;
 
         /// <summary>
         /// Initializes a new instance of the OpenAIProvider class.
         /// </summary>
         public OpenAIProvider()
-            : this(SystemUtil.GetEnvironmentVariableValue(KeyEnvVar) ?? throw new ArgumentException("Missing OpenAI API key."), ReadEndpoint())
+            : this(SystemUtil.GetEnvironmentVariableValue(KeyEnvVar) ?? throw new ArgumentException("Missing OpenAI API key."))
         {
         }
 
-        /// <summary>Creates a provider using explicit credentials and an optional API endpoint.</summary>
-        public OpenAIProvider(string apiKey, Uri? endpoint)
-            : this(apiKey, endpoint, null)
+        /// <summary>
+        /// Initializes a new instance of the OpenAIProvider class using explicit credentials.
+        /// </summary>
+        /// <param name="apiKey">OpenAI API key.</param>
+        public OpenAIProvider(string apiKey)
+            : this(apiKey, null)
         {
         }
 
-        internal OpenAIProvider(string apiKey, Uri? endpoint, HttpClient? httpClient, string? cacheDirectory = null)
-            : base(Provider.OpenAI, CreateModelCache(apiKey, endpoint, cacheDirectory))
+        internal OpenAIProvider(string apiKey, HttpClient? httpClient, string? cacheDirectory = null)
+            : base(Provider.OpenAI, CreateModelCache(apiKey, cacheDirectory))
         {
-            Uri effectiveEndpoint = EffectiveEndpoint(endpoint);
-            this.client = this.CreateClient(apiKey, effectiveEndpoint);
-            this.restClient = new RestClient(effectiveEndpoint, apiKey, httpClient);
-            try { this.InitializeModels(this.RefreshModelsAsync); }
-            catch { this.restClient.Dispose(); throw; }
+            this.apiKey = apiKey;
+            this.restClient = new RestClient(BaseUri, apiKey, httpClient);
+            try
+            {
+                this.InitializeModels(this.RefreshModelsAsync);
+            }
+            catch
+            {
+                this.restClient.Dispose();
+                throw;
+            }
         }
 
-        private static Uri? ReadEndpoint()
-        {
-            string? endpoint = SystemUtil.GetEnvironmentVariableValue(EndpointEnvVar);
-            return endpoint is null ? null : new Uri(endpoint);
-        }
-
-        private static Uri EffectiveEndpoint(Uri? endpoint)
-            => ModelCatalogCache.NormalizeEndpoint(endpoint ?? BaseUri);
-
-        internal static ModelCatalogCache CreateModelCache(string apiKey, Uri? endpoint, string? cacheDirectory = null)
-            => ModelCatalogCache.Cloud(Provider.OpenAI, EffectiveEndpoint(endpoint), apiKey, payload =>
+        internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
+            => ModelCatalogCache.Cloud(Provider.OpenAI, BaseUri, apiKey, payload =>
             {
                 string[] responses = payload.GetProperty("responses").Deserialize<string[]>(ModelCatalogCache.JsonOptions)
                     ?? throw new JsonException("Missing cached OpenAI response.");
-                if (responses.Length != 1) throw new JsonException("Expected one OpenAI model response.");
+
+                if (responses.Length != 1)
+                {
+                    throw new JsonException("Expected one OpenAI model response.");
+                }
+
                 OpenAIModelsResponse response = JsonSerializer.Deserialize<OpenAIModelsResponse>(responses[0], ModelCatalogCache.JsonOptions)
                     ?? throw new JsonException("Missing OpenAI model response.");
+                
                 return ConvertModels(response, CancellationToken.None);
             }, cacheDirectory);
 
@@ -127,13 +125,8 @@ namespace Simulacrum.AI.Providers
         /// <returns>Chat client instance.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            if (modelInfo.Provider != this.Type)
-            {
-                throw new ArgumentException($"Model {modelInfo.Provider}/{modelInfo.Id} is not compatible with {this.Type} provider.", nameof(modelInfo));
-            }
-
-            ResponsesClient chatClient = this.client.GetResponsesClient();
-            return new OpenAIChatClient(chatClient, modelInfo);
+            this.EnsureModelProvider(modelInfo);
+            return new OpenAIResponsesChatClient(this.apiKey, modelInfo);
         }
 
         /// <summary>
@@ -148,33 +141,6 @@ namespace Simulacrum.AI.Providers
         public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize)
         {
             throw new NotSupportedException("This method is intended for local LLaMA models only.");
-        }
-
-        /// <summary>
-        /// Creates OpenAI client.
-        /// </summary>
-        /// <param name="apiKey">API key.</param>
-        /// <param name="endpoint">Azure endpoint.</param>
-        /// <returns>OpenAI client.</returns>
-        private OpenAIClient CreateClient(string? apiKey, Uri? endpoint)
-        {
-            if (string.IsNullOrEmpty(apiKey))
-            {
-                throw new ArgumentException("Missing OpenAI API key.");
-            }
-
-            OpenAIClientOptions options = new OpenAIClientOptions
-            {
-                NetworkTimeout = OperationTimeout,
-                RetryPolicy = RetryPolicy
-            };
-
-            if (endpoint is not null)
-            {
-                options.Endpoint = endpoint;
-            }
-
-            return new OpenAIClient(new ApiKeyCredential(apiKey), options);
         }
     }
 }

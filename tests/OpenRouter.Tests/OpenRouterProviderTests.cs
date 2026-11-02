@@ -15,7 +15,7 @@ public sealed class OpenRouterProviderTests
     public async Task ManualTest()
     {
         OpenRouterProvider provider = new OpenRouterProvider();
-        IModelInfo? modelInfo = provider.SupportedModels.FirstOrDefault(x => x.Id == "~anthropic/claude-opus-latest");
+        IModelInfo? modelInfo = provider.SupportedModels.FirstOrDefault(x => x.Id == "anthropic/claude-haiku-5.5");
         Assert.IsNotNull(modelInfo);
         IChatClient client = provider.GetChatClient(modelInfo);
         var response = await client.GetResponseAsync(new ChatMessage(ChatRole.User, "Write haiku about cats."));

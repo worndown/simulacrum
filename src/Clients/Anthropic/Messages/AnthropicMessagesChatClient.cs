@@ -1,30 +1,52 @@
 ﻿using System.Runtime.CompilerServices;
 using Anthropic;
 using Anthropic.Models.Messages;
-using Anthropic.Services;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Services;
 using Simulacrum.AI.Utilities;
 using Type = System.Type;
 
-namespace Simulacrum.AI.Providers
+namespace Simulacrum.AI.Clients.Anthropic.Messages
 {
     /// <summary>
-    /// Anthropic chat client implementation.
+    /// Anthropic messages chat client.
     /// </summary>
-    internal class AnthropicChatClient : ChatClientBase, IChatClient
+    public sealed class AnthropicMessagesChatClient : ClientBase, IChatClient
     {
-        private readonly IMessageService client;
+        private readonly AnthropicClient client;
 
         /// <summary>
-        /// Initializes a new instance of the AnthropicChatClient class.
+        /// Initializes a new instance of the AnthropicMessagesChatClient class using default Anthropic endpoint.
         /// </summary>
-        /// <param name="anthropicClient">Anthropic client.</param>
+        /// <param name="apiKey">Anthropic API key.</param>
         /// <param name="modelInfo">Model info.</param>
-        public AnthropicChatClient(IAnthropicClient anthropicClient, IModelInfo modelInfo)
+        public AnthropicMessagesChatClient(string apiKey, IModelInfo modelInfo)
             : base(modelInfo)
         {
-            this.client = anthropicClient.Messages;
+            this.client = new AnthropicClient
+            {
+                ApiKey = apiKey,
+                Timeout = RequestTimeout,
+                MaxRetries = 3
+            };
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the AnthropicMessagesChatClient class using specified endpoint.
+        /// </summary>
+        /// <param name="endpoint">The endpoint URI.</param>
+        /// <param name="apiKey">API key.</param>
+        /// <param name="modelInfo">Model info.</param>
+        public AnthropicMessagesChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo)
+            : base(modelInfo)
+        {
+            this.client = new AnthropicClient
+            {
+                BaseUrl = NormalizeEndpoint(endpoint).AbsoluteUri,
+                ApiKey = apiKey,
+                Timeout = RequestTimeout,
+                MaxRetries = 3
+            };
         }
 
         /// <summary>
@@ -32,6 +54,7 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         public void Dispose()
         {
+            this.client.Dispose();
         }
 
         #region IChatClient implementation
@@ -50,7 +73,7 @@ namespace Simulacrum.AI.Providers
 
             ChatMessage responseMessage = new ChatMessage(ChatRole.Assistant, new List<AIContent>());
             MessageCreateParams messageCreateParams = AnthropicConverter.ToMessageCreateParams(messages, this.ModelInfo, options);
-            Message message = await this.client.Create(messageCreateParams, cancellationToken).ConfigureAwait(false);
+            Message message = await this.client.Messages.Create(messageCreateParams, cancellationToken).ConfigureAwait(false);
 
             foreach (ContentBlock contentBlock in message.Content)
             {
@@ -159,7 +182,7 @@ namespace Simulacrum.AI.Providers
 
             return new ChatResponse
             {
-                Messages = [ responseMessage ],
+                Messages = [responseMessage],
                 CreatedAt = DateTimeOffset.UtcNow,
                 FinishReason = AnthropicConverter.ToChatFinishReason(message.StopReason),
                 Usage = AnthropicConverter.ToUsageDetails(message.Usage),
@@ -191,7 +214,7 @@ namespace Simulacrum.AI.Providers
             UsageDetails usageDetails = new UsageDetails();
             List<FunctionCallContent> functionCalls = new List<FunctionCallContent>();
 
-            await foreach (RawMessageStreamEvent streamEvent in this.client.CreateStreaming(parameters).WithCancellation(cancellationToken))
+            await foreach (RawMessageStreamEvent streamEvent in this.client.Messages.CreateStreaming(parameters).WithCancellation(cancellationToken))
             {
                 if (streamEvent.TryPickStart(out RawMessageStartEvent? messageStart))
                 {

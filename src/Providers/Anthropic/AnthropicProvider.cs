@@ -1,5 +1,5 @@
-﻿using Anthropic;
-using Microsoft.Extensions.AI;
+﻿using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
@@ -9,18 +9,16 @@ namespace Simulacrum.AI.Providers
     /// </summary>
     internal class AnthropicProvider : AIProvider, IAIProvider
     {
-        private readonly AnthropicClient client;
+        private static readonly Uri BaseUri = new Uri("https://api.anthropic.com/");
+        private readonly string apiKey;
 
         public const string ApiKeyEnvVar = "ANTHROPIC_API_KEY";
-        public const string AuthTokenEnvVar = "ANTHROPIC_AUTH_TOKEN";
-        public const string BaseUrlEnvVar = "ANTHROPIC_BASE_URL";
 
         /// <summary>
         /// Initializes a new instance of the AnthropicProvider class.
         /// </summary>
         public AnthropicProvider()
-            : this(SystemUtil.GetEnvironmentVariableValue(ApiKeyEnvVar),
-                SystemUtil.GetEnvironmentVariableValue(AuthTokenEnvVar), ReadBaseUrl())
+            : this(SystemUtil.GetEnvironmentVariableValue(ApiKeyEnvVar))
         {
         }
 
@@ -28,27 +26,28 @@ namespace Simulacrum.AI.Providers
         /// Initializes a new instance of the AnthropicProvider class.
         /// </summary>
         /// <param name="apiKey">API key.</param>
-        /// <param name="authToken">Auth token.</param>
-        /// <param name="baseUrl">Base URL.</param>
-        public AnthropicProvider(string? apiKey, string? authToken, Uri? baseUrl)
-            : this(apiKey, authToken, baseUrl, null)
+        public AnthropicProvider(string? apiKey)
+            : this(apiKey, null)
         {
         }
 
-        internal AnthropicProvider(string? apiKey, string? authToken, Uri? baseUrl, string? cacheDirectory)
-            : base(Provider.Anthropic, ModelCatalogCache.Registry(Provider.Anthropic,
-                ModelCatalogCache.NormalizeEndpoint(baseUrl ?? new Uri("https://api.anthropic.com/")),
-                string.IsNullOrEmpty(apiKey) ? "token:" + authToken : "key:" + apiKey,
-                () => ModelRegistry.Anthropic.AllModels, cacheDirectory))
+        internal AnthropicProvider(string? apiKey, string? cacheDirectory)
+            : base(
+                Provider.Anthropic,
+                ModelCatalogCache.Registry(
+                    Provider.Anthropic,
+                    BaseUri,
+                    apiKey,
+                    () => ModelRegistry.Anthropic.AllModels,
+                    cacheDirectory))
         {
-            this.client = this.CreateAnthropicClient(apiKey, authToken, baseUrl);
+            if (string.IsNullOrEmpty(apiKey))
+            {
+                throw new ArgumentException("Missing Anthropic API key.");
+            }
+
+            this.apiKey = apiKey;
             this.InitializeModels(this.RefreshModelsAsync);
-        }
-
-        private static Uri? ReadBaseUrl()
-        {
-            string? url = SystemUtil.GetEnvironmentVariableValue(BaseUrlEnvVar);
-            return url is null ? null : new Uri(url);
         }
 
         /// <summary>
@@ -56,7 +55,6 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         public void Dispose()
         {
-            // Nothing to release here
         }
 
         /// <summary>
@@ -77,38 +75,8 @@ namespace Simulacrum.AI.Providers
         /// <returns>Chat client instance.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            if (modelInfo.Provider != Provider.Anthropic)
-            {
-                throw new ArgumentException($"Model {modelInfo.Id} is not compatible with {this.Type} provider.", nameof(modelInfo));
-            }
-
-            return new AnthropicChatClient(this.client, modelInfo);
-        }
-
-        /// <summary>
-        /// Creates Anthropic client.
-        /// </summary>
-        /// <param name="apiKey">API key or null.</param>
-        /// <param name="authToken">Auth token or null.</param>
-        /// <param name="baseUrl">Base URL or null.</param>
-        /// <returns>Anthropic client.</returns>
-        private AnthropicClient CreateAnthropicClient(string? apiKey, string? authToken, Uri? baseUrl)
-        {
-            if (string.IsNullOrEmpty(apiKey) && string.IsNullOrEmpty(authToken))
-            {
-                throw new ArgumentException("Missing Anthropic credentials.");
-            }
-
-            if (baseUrl is null)
-            {
-                return string.IsNullOrEmpty(apiKey)
-                    ? new AnthropicClient { AuthToken = authToken }
-                    : new AnthropicClient { ApiKey = apiKey };
-            }
-
-            return string.IsNullOrEmpty(apiKey)
-                ? new AnthropicClient { AuthToken = authToken, BaseUrl = baseUrl.AbsoluteUri }
-                : new AnthropicClient { ApiKey = apiKey, BaseUrl = baseUrl.AbsoluteUri };
+            this.EnsureModelProvider(modelInfo);
+            return new AnthropicMessagesChatClient(this.apiKey, modelInfo);
         }
     }
 }

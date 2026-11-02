@@ -116,8 +116,8 @@ public sealed class ModelCatalogCacheTests
     private static IAIProvider CreateRegistryProvider(Provider type, string directory) => type switch
     {
         Provider.Azure => new AzureProvider("test-key", new Uri("https://azure.invalid/"), directory),
-        Provider.Anthropic => new AnthropicProvider("test-key", null, null, directory),
-        Provider.DeepSeek => new DeepSeekProvider("test-key", null, null, directory),
+        Provider.Anthropic => new AnthropicProvider("test-key", directory),
+        Provider.DeepSeek => new DeepSeekProvider("test-key", directory),
         Provider.Google => new GoogleProvider("test-key", directory),
         _ => throw new ArgumentOutOfRangeException(nameof(type))
     };

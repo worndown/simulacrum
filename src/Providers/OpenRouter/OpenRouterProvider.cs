@@ -2,6 +2,8 @@
 using Simulacrum.AI.Utilities;
 using System.Globalization;
 using System.Text.Json;
+using Simulacrum.AI.Clients.Anthropic.Messages;
+using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Clients.OpenAI.Responses;
 
 namespace Simulacrum.AI.Providers
@@ -51,6 +53,23 @@ namespace Simulacrum.AI.Providers
         }
 
         /// <summary>
+        /// Creates a chat client for the specified model.
+        /// </summary>
+        /// <param name="modelInfo">Model information.</param>
+        /// <returns>Ready to use instance of IChatClient.</returns>
+        public IChatClient GetChatClient(IModelInfo modelInfo)
+        {
+            this.EnsureModelProvider(modelInfo);
+
+            // All OpenRouter models support all API types.
+            // We use responses API for all models.
+            // TODO: should we use "native" APIs when possible?
+            //return new OpenAIResponsesChatClient(BaseUri, this.apiKey, modelInfo);
+            //return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo);
+            return new AnthropicMessagesChatClient(BaseUri, this.apiKey, modelInfo);
+        }
+
+        /// <summary>
         /// Refreshes list of models asynchronously.
         /// </summary>
         /// <param name="cancellationToken">The token to monitor for cancellation.</param>
@@ -95,51 +114,11 @@ namespace Simulacrum.AI.Providers
                 cacheDirectory);
         }
 
-        private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
-        {
-            List<string> responses = [];
-            List<OpenRouterModel> models = await this.GetModelList(cancellationToken, responses).ConfigureAwait(false);
-            return new ModelCatalog(
-                ConvertModels(models, cancellationToken),
-                JsonSerializer.SerializeToElement(new { responses }, ModelCatalogCache.JsonOptions));
-        }
-
-        private static IReadOnlyList<IModelInfo> ConvertModels(List<OpenRouterModel> models, CancellationToken cancellationToken)
-        {
-            // Discard batch models without changing the cached response JSON.
-            models.RemoveAll(model => model.Id.EndsWith(":batch", StringComparison.Ordinal));
-            IModelInfo[] supportedModels = new IModelInfo[models.Count];
-            for (int i = 0; i < models.Count; i++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                supportedModels[i] = ConvertModel(models[i]);
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            return supportedModels;
-        }
-
-        /// <summary>
-        /// Creates a chat client for the specified model.
-        /// </summary>
-        /// <param name="modelInfo">Model information.</param>
-        /// <returns>Ready to use instance of IChatClient.</returns>
-        public IChatClient GetChatClient(IModelInfo modelInfo)
-        {
-            if (modelInfo.Provider != Provider.OpenRouter)
-            {
-                throw new ArgumentException($"Unexpected model provider: {modelInfo.Provider}.");
-            }
-
-            // All OpenRouter models support all API types.
-            // We use responses API for all models.
-            return new OpenAIResponsesChatClient(BaseUri, this.apiKey, modelInfo);
-        }
-
         /// <summary>
         /// Retrieves all pages of raw OpenRouter model metadata.
         /// </summary>
         /// <param name="cancellationToken">Token used to cancel requests and deserialization.</param>
+        /// <param name="responses">Received raw output JSON response.</param>
         /// <returns>Models in API response order, before conversion to IModelInfo.</returns>
         internal async Task<List<OpenRouterModel>> GetModelList(CancellationToken cancellationToken = default, List<string>? responses = null)
         {
@@ -165,6 +144,30 @@ namespace Simulacrum.AI.Providers
             }
 
             return models;
+        }
+
+        private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
+        {
+            List<string> responses = [];
+            List<OpenRouterModel> models = await this.GetModelList(cancellationToken, responses).ConfigureAwait(false);
+            return new ModelCatalog(
+                ConvertModels(models, cancellationToken),
+                JsonSerializer.SerializeToElement(new { responses }, ModelCatalogCache.JsonOptions));
+        }
+
+        private static IReadOnlyList<IModelInfo> ConvertModels(List<OpenRouterModel> models, CancellationToken cancellationToken)
+        {
+            // Discard batch models without changing the cached response JSON.
+            models.RemoveAll(model => model.Id.EndsWith(":batch", StringComparison.Ordinal));
+            IModelInfo[] supportedModels = new IModelInfo[models.Count];
+            for (int i = 0; i < models.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                supportedModels[i] = ConvertModel(models[i]);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            return supportedModels;
         }
 
         private static void ValidatePage(OpenRouterModelsResponse response)

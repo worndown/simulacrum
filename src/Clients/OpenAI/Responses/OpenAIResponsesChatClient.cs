@@ -1,5 +1,4 @@
 ﻿using System.ClientModel;
-using System.ClientModel.Primitives;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 using OpenAI;
@@ -13,18 +12,27 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
     {
         private readonly ResponsesClient client;
 
+        /// <summary>
+        /// Initializes a new instance of the OpenAIResponsesChatClient using default OpenAI endpoint.
+        /// </summary>
+        /// <param name="apiKey">OpenAI API key.</param>
+        /// <param name="modelInfo">Model info.</param>
+        public OpenAIResponsesChatClient(string apiKey, IModelInfo modelInfo)
+            : base(modelInfo)
+        {
+            this.client = CreateResponsesClient(apiKey, endpoint: null);
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the OpenAIResponsesChatClient using specified endpoint.
+        /// </summary>
+        /// <param name="endpoint">The endpoint to use.</param>
+        /// <param name="apiKey">API key.</param>
+        /// <param name="modelInfo">Model info.</param>
         public OpenAIResponsesChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo)
             : base(modelInfo)
         {
-            OpenAIClientOptions options = new OpenAIClientOptions
-            {
-                Endpoint = endpoint,
-                NetworkTimeout = TimeSpan.FromMinutes(10),
-                RetryPolicy = new ClientRetryPolicy()
-            };
-
-            OpenAIClient openAIClient = new OpenAIClient(new ApiKeyCredential(apiKey), options);
-            this.client = openAIClient.GetResponsesClient();
+            this.client = CreateResponsesClient(apiKey, NormalizeEndpoint(endpoint));
         }
 
         /// <summary>
@@ -269,10 +277,10 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             }
         }
 
-        /// <summary>Asks the chat client for an object of the specified type <paramref name="serviceType" />.</summary>
+        /// <summary>Asks the chat client for an object of the specified type.</summary>
         /// <param name="serviceType">The type of object being requested.</param>
         /// <param name="serviceKey">An optional key that can be used to help identify the target service.</param>
-        /// <returns>The found object, otherwise <see langword="null" />.</returns>
+        /// <returns>The found object, otherwise 'null'.</returns>
         /// <remarks>
         /// The purpose of this method is to allow for the retrieval of strongly typed services that might be provided by the chat client,
         /// including itself or any services it might be wrapping.
@@ -304,6 +312,22 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Creates OpenAI responses client.
+        /// </summary>
+        /// <param name="apiKey">API key.</param>
+        /// <param name="endpoint">Endpoint URI or null.</param>
+        /// <returns>OpenAI responses client instance.</returns>
+        private static ResponsesClient CreateResponsesClient(string apiKey, Uri? endpoint)
+        {
+            OpenAIClientOptions options = endpoint is null
+                ? new OpenAIClientOptions { NetworkTimeout = RequestTimeout, RetryPolicy = RetryPolicy }
+                : new OpenAIClientOptions { Endpoint = endpoint, NetworkTimeout = RequestTimeout, RetryPolicy = RetryPolicy };
+
+            OpenAIClient openAIClient = new OpenAIClient(new ApiKeyCredential(apiKey), options);
+            return openAIClient.GetResponsesClient();
         }
     }
 }

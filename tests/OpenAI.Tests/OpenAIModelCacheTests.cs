@@ -18,7 +18,7 @@ public sealed class OpenAIModelCacheTests
         using ModelCacheTestDirectory cache = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Response);
         using HttpClient http = new(handler);
-        using OpenAIProvider first = new("test-key", null, http, cache.Path);
+        using OpenAIProvider first = new("test-key", http, cache.Path);
         Assert.AreSame(ModelRegistry.OpenAI.Gpt54, first.SupportedModels.Single());
         using JsonDocument file = JsonDocument.Parse(File.ReadAllText(Directory.GetFiles(cache.Path).Single()));
         Assert.AreEqual(Response, file.RootElement.GetProperty("payload").GetProperty("responses")[0].GetString());
@@ -26,7 +26,7 @@ public sealed class OpenAIModelCacheTests
 
         using ScriptedHttpHandler offline = ScriptedHttpHandler.ForJson();
         using HttpClient offlineHttp = new(offline);
-        using OpenAIProvider second = new("test-key", null, offlineHttp, cache.Path);
+        using OpenAIProvider second = new("test-key", offlineHttp, cache.Path);
         Assert.AreSame(ModelRegistry.OpenAI.Gpt54, second.SupportedModels.Single());
         Assert.HasCount(1, handler.Requests);
         Assert.IsEmpty(offline.Requests);
@@ -38,26 +38,10 @@ public sealed class OpenAIModelCacheTests
         using ModelCacheTestDirectory cache = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"data":[]}""");
         using HttpClient http = new(handler);
-        using OpenAIProvider first = new("test-key", null, http, cache.Path);
-        using OpenAIProvider second = new("test-key", null, http, cache.Path);
+        using OpenAIProvider first = new("test-key", http, cache.Path);
+        using OpenAIProvider second = new("test-key", http, cache.Path);
         Assert.IsEmpty(second.SupportedModels);
         Assert.HasCount(1, handler.Requests);
-    }
-
-    [TestMethod]
-    public void CredentialsAndEndpointsAreIsolatedAndCustomEndpointIsUsed()
-    {
-        using ModelCacheTestDirectory cache = new();
-        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Response, Response, Response);
-        using HttpClient http = new(handler);
-        using OpenAIProvider first = new("first-key", null, http, cache.Path);
-        using OpenAIProvider differentKey = new("second-key", null, http, cache.Path);
-        using OpenAIProvider differentEndpoint = new("first-key", new Uri("https://custom.invalid/v1"), http, cache.Path);
-        Assert.HasCount(3, handler.Requests);
-        Assert.AreEqual(new Uri("https://custom.invalid/v1/models"), handler.Requests[2].Uri);
-        Assert.HasCount(3, Directory.GetFiles(cache.Path, "openai-*.models.json"));
-        using OpenAIProvider normalizedEndpoint = new("first-key", new Uri("https://custom.invalid/v1/"), http, cache.Path);
-        Assert.HasCount(3, handler.Requests);
     }
 
     [TestMethod]
@@ -67,10 +51,10 @@ public sealed class OpenAIModelCacheTests
     public void CorruptCacheIsRefreshed(string json)
     {
         using ModelCacheTestDirectory cache = new();
-        File.WriteAllText(OpenAIProvider.CreateModelCache("test-key", null, cache.Path).FilePath!, json);
+        File.WriteAllText(OpenAIProvider.CreateModelCache("test-key", cache.Path).FilePath!, json);
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Response);
         using HttpClient http = new(handler);
-        using OpenAIProvider provider = new("test-key", null, http, cache.Path);
+        using OpenAIProvider provider = new("test-key", http, cache.Path);
         Assert.AreSame(ModelRegistry.OpenAI.Gpt54, provider.SupportedModels.Single());
         Assert.HasCount(1, handler.Requests);
     }
@@ -81,7 +65,7 @@ public sealed class OpenAIModelCacheTests
         using ModelCacheTestDirectory cache = new();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)));
         using HttpClient http = new(handler);
-        Assert.ThrowsExactly<HttpRequestException>(() => new OpenAIProvider("test-key", null, http, cache.Path));
+        Assert.ThrowsExactly<HttpRequestException>(() => new OpenAIProvider("test-key", http, cache.Path));
         Assert.IsEmpty(Directory.GetFiles(cache.Path));
         Assert.IsFalse(handler.Disposed);
     }
@@ -92,7 +76,7 @@ public sealed class OpenAIModelCacheTests
         using ModelCacheTestDirectory cache = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Response, "{}");
         using HttpClient http = new(handler);
-        using OpenAIProvider provider = new("test-key", null, http, cache.Path);
+        using OpenAIProvider provider = new("test-key", http, cache.Path);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
         string path = Directory.GetFiles(cache.Path).Single();
         string original = File.ReadAllText(path);
@@ -112,7 +96,7 @@ public sealed class OpenAIModelCacheTests
         using ModelCacheTestDirectory cache = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Response, """{"data":[{"id":"gpt-5.5"}]}""");
         using HttpClient http = new(handler);
-        using OpenAIProvider provider = new("test-key", null, http, cache.Path);
+        using OpenAIProvider provider = new("test-key", http, cache.Path);
         string path = Directory.GetFiles(cache.Path).Single();
         string previous = File.ReadAllText(path);
         using (FileStream locked = new(path, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -144,7 +128,7 @@ public sealed class OpenAIModelCacheTests
             });
         });
         using HttpClient http = new(handler);
-        using OpenAIProvider provider = new("test-key", null, http, cache.Path);
+        using OpenAIProvider provider = new("test-key", http, cache.Path);
         Task first = provider.RefreshModelsAsync(CancellationToken.None);
         try
         {
@@ -154,7 +138,7 @@ public sealed class OpenAIModelCacheTests
             release.TrySetResult();
             await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.AreSame(ModelRegistry.OpenAI.Gpt61Sol, provider.SupportedModels.Single());
-            using OpenAIProvider restored = new("test-key", null, http, cache.Path);
+            using OpenAIProvider restored = new("test-key", http, cache.Path);
             Assert.AreSame(ModelRegistry.OpenAI.Gpt61Sol, restored.SupportedModels.Single());
             Assert.HasCount(3, handler.Requests);
         }

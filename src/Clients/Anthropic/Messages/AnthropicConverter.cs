@@ -6,7 +6,7 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI.Utilities;
 using Type = Anthropic.Models.Messages.Type;
 
-namespace Simulacrum.AI.Providers
+namespace Simulacrum.AI.Clients.Anthropic.Messages
 {
     /// <summary>
     /// Converts between Microsoft.Extensions.AI types and Anthropic SDK types.
@@ -24,7 +24,6 @@ namespace Simulacrum.AI.Providers
         {
             (List<MessageParam> messageParams, MessageCreateParamsSystem? system) = ToMessageParams(messages, options);
 
-            Model model = ToModel(modelInfo.Id);
             ToolChoice toolChoice = ToAnthropicToolChoice(options?.ToolMode);
             long maxTokens = options?.MaxOutputTokens ?? modelInfo.MaxTokens;
             ThinkingConfigParam? thinkingConfig = null;
@@ -104,7 +103,7 @@ namespace Simulacrum.AI.Providers
                     // TODO: Anthropic doesn't support non-schematized Json output
                     throw new SimulacrumChatException(modelInfo, "Only JSON schema response format is supported.");
                 }
-                
+
                 if (options.ResponseFormat is ChatResponseFormatJson { Schema: not null } jsonSchema)
                 {
                     format = new JsonOutputFormat
@@ -126,7 +125,7 @@ namespace Simulacrum.AI.Providers
             return new MessageCreateParams
             {
                 Messages = messageParams,
-                Model = model,
+                Model = modelInfo.Id,
                 MaxTokens = maxTokens,
                 System = system,
                 Tools = tools,
@@ -498,32 +497,6 @@ namespace Simulacrum.AI.Providers
             {
                 Annotations = annotations,
                 RawRepresentation = new ContentBlockParam(new TextBlockParam { Text = textBlock.Text })
-            };
-        }
-
-        /// <summary>
-        /// Converts a model ID string to an Anthropic <see cref="Model"/> enumeration value.
-        /// </summary>
-        /// <param name="modelId">The string identifier of the model.</param>
-        /// <returns>The corresponding <see cref="Model"/> enumeration value, or -1 if the model ID is not recognized.</returns>
-        private static Model ToModel(string modelId)
-        {
-            return modelId switch
-            {
-                "claude-fable-5-1" => Model.ClaudeFable5_1,
-                "claude-fable-5" => Model.ClaudeFable5,
-                "claude-mythos-5-1" => Model.ClaudeMythos5_1,
-                "claude-mythos-5" => Model.ClaudeMythos5,
-                "claude-opus-5-5" => Model.ClaudeOpus5_5,
-                "claude-opus-5" => Model.ClaudeOpus5,
-                "claude-opus-4-8" => Model.ClaudeOpus4_8,
-                "claude-opus-4-7" => Model.ClaudeOpus4_7,
-                "claude-opus-4-6" => Model.ClaudeOpus4_6,
-                "claude-sonnet-5-5" => Model.ClaudeSonnet5_5,
-                "claude-sonnet-5" => Model.ClaudeSonnet5,
-                "claude-sonnet-4-6" => Model.ClaudeSonnet4_6,
-                "claude-haiku-5-5" => Model.ClaudeHaiku5_5,
-                _ => (Model)(-1),
             };
         }
 

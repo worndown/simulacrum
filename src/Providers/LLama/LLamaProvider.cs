@@ -113,8 +113,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
-        if (modelInfo.Provider != Provider.LLama)
-            throw new ArgumentException("The model must belong to the LLaMA provider.", nameof(modelInfo));
+        this.EnsureModelProvider(modelInfo);
 
         LLamaChatClient client = this.createClient(modelInfo, contextSize, gpuLayerCount);
         IModelInfo effective = client.ModelInfo;

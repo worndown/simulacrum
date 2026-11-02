@@ -78,6 +78,7 @@ namespace Simulacrum.AI.Providers
         /// <returns>Chat client instance.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
+            this.EnsureModelProvider(modelInfo);
             return new GoogleChatClient(this.client, modelInfo);
         }
 

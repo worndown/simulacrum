@@ -31,7 +31,7 @@ public sealed class OpenAIRefreshModelsTests
             """);
         using HttpClient httpClient = new(handler);
         using ModelCacheTestDirectory cache = new();
-        using OpenAIProvider provider = new("test-key", null, httpClient, cache.Path);
+        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
 
         Assert.HasCount(2, provider.SupportedModels);
         Assert.AreSame(ModelRegistry.OpenAI.Gpt54Mini, provider.SupportedModels[0]);
@@ -52,7 +52,7 @@ public sealed class OpenAIRefreshModelsTests
             """{"data":[{"id":"unregistered-model"}]}""");
         using HttpClient httpClient = new(handler);
         using ModelCacheTestDirectory cache = new();
-        using OpenAIProvider provider = new("test-key", null, httpClient, cache.Path);
+        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
 
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
         Assert.HasCount(1, original);
@@ -85,7 +85,7 @@ public sealed class OpenAIRefreshModelsTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OriginalResponse, json);
         using HttpClient httpClient = new(handler);
         using ModelCacheTestDirectory cache = new();
-        using OpenAIProvider provider = new("test-key", null, httpClient, cache.Path);
+        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
 
         await Assert.ThrowsAsync<JsonException>(() => provider.RefreshModelsAsync(CancellationToken.None));
@@ -102,7 +102,7 @@ public sealed class OpenAIRefreshModelsTests
             : ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)));
         using HttpClient httpClient = new(handler);
         using ModelCacheTestDirectory cache = new();
-        using OpenAIProvider provider = new("test-key", null, httpClient, cache.Path);
+        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
 
         await Assert.ThrowsAsync<HttpRequestException>(() => provider.RefreshModelsAsync(CancellationToken.None));
@@ -117,8 +117,8 @@ public sealed class OpenAIRefreshModelsTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"data":[]}""");
         using HttpClient httpClient = new(handler);
         using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenAIProvider.CreateModelCache("test-key", null, cache.Path), """{"data":[]}""");
-        using OpenAIProvider provider = new("test-key", null, httpClient, cache.Path);
+        cache.SeedResponses(OpenAIProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
+        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
@@ -144,7 +144,7 @@ public sealed class OpenAIRefreshModelsTests
         });
         using HttpClient httpClient = new(handler);
         using ModelCacheTestDirectory cache = new();
-        using OpenAIProvider provider = new("test-key", null, httpClient, cache.Path);
+        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
         using CancellationTokenSource cancellation = new();
         Task pending = provider.RefreshModelsAsync(cancellation.Token);
@@ -167,8 +167,8 @@ public sealed class OpenAIRefreshModelsTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("{}");
         using HttpClient httpClient = new(handler);
         using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenAIProvider.CreateModelCache("test-key", null, cache.Path), """{"data":[]}""");
-        using OpenAIProvider provider = new("test-key", null, httpClient, cache.Path);
+        cache.SeedResponses(OpenAIProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
+        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
         provider.Dispose();
         provider.Dispose();
 

@@ -1,8 +1,8 @@
-﻿using System.Text.Json;
-using System.Text.Json.Serialization;
-
-namespace Simulacrum.AI.Providers
+﻿namespace Simulacrum.AI.Clients.OpenAI.Completions
 {
+    using System.Text.Json;
+    using System.Text.Json.Serialization;
+
     internal sealed class FunctionToolCallOutputElement
     {
         [JsonPropertyName("type")]

@@ -82,17 +82,17 @@ namespace Simulacrum.AI
         {
             if (provider is Provider.Anthropic)
             {
-                return new AnthropicProvider(apiKey, authToken: null, baseUrl: endpoint);
+                return new AnthropicProvider(apiKey);
             }
 
             if (provider is Provider.OpenAI)
             {
-                return new OpenAIProvider(apiKey, endpoint);
+                return new OpenAIProvider(apiKey);
             }
 
             if (provider is Provider.Azure)
             {
-                return new AzureProvider(apiKey, endpoint);
+                return new AzureProvider(apiKey, endpoint ?? throw new ArgumentException("Missing Azure endpoint."));
             }
 
             if (provider is Provider.Google)
@@ -102,7 +102,7 @@ namespace Simulacrum.AI
 
             if (provider is Provider.DeepSeek)
             {
-                return new DeepSeekProvider(apiKey, authToken: null, baseUrl: endpoint);
+                return new DeepSeekProvider(apiKey);
             }
 
             if (provider is Provider.LLama)

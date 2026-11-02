@@ -1,9 +1,9 @@
-﻿using System.Buffers;
-using System.Diagnostics;
-using OpenAI.Chat;
-
-namespace Simulacrum.AI.Providers
+﻿namespace Simulacrum.AI.Clients.OpenAI.Completions
 {
+    using System.Buffers;
+    using System.Diagnostics;
+    using global::OpenAI.Chat;
+
     /// <summary>
     /// Accumulates streamed OpenAI-compatible tool call fragments and reconstructs complete tool calls.
     /// </summary>

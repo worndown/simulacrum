@@ -9,15 +9,16 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-    <NoWarn>1701;1702;OPENAI001</NoWarn>
+    <NoWarn>1701;1702;OPENAI001;SCME0001</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
-    <NoWarn>1701;1702;OPENAI001</NoWarn>
+    <NoWarn>1701;1702;OPENAI001;SCME0001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="OpenAI" />
+    <PackageReference Include="Anthropic" />
     <PackageReference Include="Tiktoken" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
   </ItemGroup>

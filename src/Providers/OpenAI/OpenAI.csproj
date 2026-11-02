@@ -18,12 +18,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\Common\OpenAIChatClient.cs" Link="OpenAIChatClient.cs" />
-    <Compile Include="..\Common\OpenAIConverter.cs" Link="OpenAIConverter.cs" />
-    <Compile Include="..\Common\OpenAITokenizer.cs" Link="OpenAITokenizer.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="OpenAI" />
     <PackageReference Include="Tiktoken" />
   </ItemGroup>
@@ -34,7 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Core\Core.csproj" />
+    <ProjectReference Include="..\..\Clients\Clients.csproj" />
   </ItemGroup>
 
 </Project>

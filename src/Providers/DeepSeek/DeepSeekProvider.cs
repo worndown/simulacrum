@@ -1,8 +1,5 @@
-﻿using System.ClientModel;
-using System.ClientModel.Primitives;
-using Microsoft.Extensions.AI;
-using OpenAI;
-using OpenAI.Chat;
+﻿using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
@@ -12,48 +9,43 @@ namespace Simulacrum.AI.Providers
     /// </summary>
     internal class DeepSeekProvider : AIProvider, IAIProvider
     {
-        private const string DeepSeekOpenAIEndpoint = "https://api.deepseek.com";
-
-        private static readonly TimeSpan OperationTimeout = TimeSpan.FromMinutes(10);
-        private static readonly ClientRetryPolicy RetryPolicy = new ClientRetryPolicy();
-        private readonly OpenAIClient client;
+        private static readonly Uri BaseUri = new Uri("https://api.deepseek.com/");
+        private readonly string apiKey;
 
         public const string ApiKeyEnvVar = "DEEPSEEK_API_KEY";
-        public const string BaseUrlEnvVar = "DEEPSEEK_BASE_URL";
 
         /// <summary>
         /// Initializes a new instance of the AnthropicProvider class.
         /// </summary>
         public DeepSeekProvider()
-            : this(SystemUtil.GetEnvironmentVariableValue(ApiKeyEnvVar), null, ReadBaseUrl())
+            : this(SystemUtil.GetEnvironmentVariableValue(ApiKeyEnvVar), null)
         {
         }
 
-        /// <summary>
-        /// Initializes a new instance of the DeepSeekProvider class.
-        /// </summary>
-        /// <param name="apiKey">API key.</param>
-        /// <param name="authToken">Auth token.</param>
-        /// <param name="baseUrl">Base URL.</param>
-        public DeepSeekProvider(string? apiKey, string? authToken, Uri? baseUrl)
-            : this(apiKey, authToken, baseUrl, null)
+        public DeepSeekProvider(string apiKey)
+            : this(apiKey, null)
         {
         }
 
-        internal DeepSeekProvider(string? apiKey, string? authToken, Uri? baseUrl, string? cacheDirectory)
-            : base(Provider.DeepSeek, ModelCatalogCache.Registry(Provider.DeepSeek,
-                ModelCatalogCache.NormalizeEndpoint(baseUrl ?? new Uri(DeepSeekOpenAIEndpoint)), apiKey,
-                () => ModelRegistry.DeepSeek.AllModels, cacheDirectory))
+        internal DeepSeekProvider(string? apiKey, string? cacheDirectory)
+            : base(
+                Provider.DeepSeek,
+                ModelCatalogCache.Registry(
+                    Provider.DeepSeek,
+                    BaseUri,
+                    apiKey,
+                    () => ModelRegistry.DeepSeek.AllModels,
+                    cacheDirectory))
         {
-            this.client = this.CreateClient(apiKey, ModelCatalogCache.NormalizeEndpoint(baseUrl ?? new Uri(DeepSeekOpenAIEndpoint)));
+            if (string.IsNullOrEmpty(apiKey))
+            {
+                throw new ArgumentException("Missing DeepSeek API key.");
+            }
+
+            this.apiKey = apiKey;
             this.InitializeModels(this.RefreshModelsAsync);
         }
 
-        private static Uri? ReadBaseUrl()
-        {
-            string? url = SystemUtil.GetEnvironmentVariableValue(BaseUrlEnvVar);
-            return url is null ? null : new Uri(url);
-        }
 
         /// <summary>
         /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
@@ -81,41 +73,8 @@ namespace Simulacrum.AI.Providers
         /// <returns>Chat client instance.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            if (modelInfo.Provider != Provider.DeepSeek)
-            {
-                throw new ArgumentException($"Model {modelInfo.Id} is not compatible with {this.Type} provider.", nameof(modelInfo));
-            }
-
-            ChatClient chatClient = this.client.GetChatClient(modelInfo.Id);
-            return new DeepSeekChatClient(chatClient, modelInfo);
-        }
-
-        /// <summary>
-        /// Creates OpenAI client.
-        /// </summary>
-        /// <param name="apiKey">API key.</param>
-        /// <param name="endpoint">Azure endpoint.</param>
-        /// <returns>OpenAI client.</returns>
-        private OpenAIClient CreateClient(string? apiKey, Uri? endpoint)
-        {
-            if (string.IsNullOrEmpty(apiKey))
-            {
-                throw new ArgumentException("Missing DeepSeek API key.");
-            }
-
-            if (endpoint is null)
-            {
-                throw new ArgumentException("Missing DeepSeek endpoint");
-            }
-
-            return new OpenAIClient(
-                new ApiKeyCredential(apiKey),
-                new OpenAIClientOptions
-                {
-                    Endpoint = endpoint,
-                    NetworkTimeout = OperationTimeout,
-                    RetryPolicy = RetryPolicy
-                });
+            this.EnsureModelProvider(modelInfo);
+            return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo);
         }
     }
 }

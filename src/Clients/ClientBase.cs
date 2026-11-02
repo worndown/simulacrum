@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.ClientModel.Primitives;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Utilities;
@@ -7,11 +8,21 @@ namespace Simulacrum.AI.Clients
 {
     public abstract class ClientBase
     {
+        protected static readonly TimeSpan RequestTimeout = TimeSpan.FromMinutes(10);
+        protected static readonly PipelinePolicy RetryPolicy = new ClientRetryPolicy();
+
+        /// <summary>
+        /// Initializes a new instance of the ClientBase class.
+        /// </summary>
+        /// <param name="modelInfo">Model information.</param>
         protected ClientBase(IModelInfo modelInfo)
         {
             this.ModelInfo = modelInfo;
         }
 
+        /// <summary>
+        /// Model information.
+        /// </summary>
         public IModelInfo ModelInfo { get; }
 
         /// <summary>
@@ -73,6 +84,14 @@ namespace Simulacrum.AI.Clients
             }
 
             return JsonSerializer.Serialize(response);
+        }
+
+        protected static Uri NormalizeEndpoint(Uri endpoint)
+        {
+            return new UriBuilder(endpoint)
+            {
+                Path = endpoint.AbsolutePath.TrimEnd('/') + "/"
+            }.Uri;
         }
 
         /// <summary>

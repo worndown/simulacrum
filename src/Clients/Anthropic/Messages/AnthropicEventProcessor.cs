@@ -2,24 +2,22 @@
 using System.Text;
 using Anthropic.Models.Messages;
 
-namespace Simulacrum.AI.Providers
+namespace Simulacrum.AI.Clients.Anthropic.Messages
 {
     /// <summary>
     /// Processes streaming events from Anthropic API responses and builds content blocks.
     /// </summary>
     internal class AnthropicEventProcessor
     {
-        private TextBlock? textBlock;
-        private ThinkingBlock? thinkingBlock;
+        private readonly StringBuilder contentBuilder = new StringBuilder();
+        private readonly StringBuilder signatureBuilder = new StringBuilder();
         private readonly RedactedThinkingBlock? redactedThinkingBlock;
         private readonly ToolUseBlock? toolUseBlock;
         private readonly ServerToolUseBlock? serverToolUseBlock;
         private readonly WebSearchToolResultBlock? webSearchToolResultBlock;
-
         private List<TextCitation>? citations;
-
-        private readonly StringBuilder contentBuilder = new StringBuilder();
-        private readonly StringBuilder signatureBuilder = new StringBuilder();
+        private TextBlock? textBlock;
+        private ThinkingBlock? thinkingBlock;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="AnthropicEventProcessor"/> class.

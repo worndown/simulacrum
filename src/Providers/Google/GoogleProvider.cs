@@ -17,20 +17,39 @@ namespace Simulacrum.AI.Providers
         /// Initializes a new instance of the GoogleProvider class.
         /// </summary>
         public GoogleProvider()
-            : base(Provider.Google)
+            : this(SystemUtil.GetEnvironmentVariableValue(KeyEnvVar) ?? throw new ArgumentException("Missing Gemini API key."))
         {
-            string? apiKey = SystemUtil.GetEnvironmentVariableValue(KeyEnvVar);
-            this.client = CreateClient(apiKey);
         }
 
         /// <summary>
         /// Initializes a new instance of the GoogleProvider class.
         /// </summary>
         /// <param name="apiKey">Gemini API key.</param>
-        public GoogleProvider(string apiKey)
-            : base(Provider.Google)
+        public GoogleProvider(string apiKey) : this(apiKey, null)
+        {
+        }
+
+        internal GoogleProvider(string apiKey, string? cacheDirectory)
+            : base(
+                Provider.Google,
+                ModelCatalogCache.Registry(
+                    Provider.Google,
+                    new Uri("https://generativelanguage.googleapis.com/"),
+                    apiKey,
+                    () => ModelRegistry.Google.AllModels,
+                    cacheDirectory))
         {
             this.client = CreateClient(apiKey);
+
+            try
+            {
+                this.InitializeModels(this.RefreshModelsAsync);
+            }
+            catch
+            {
+                this.client.Dispose();
+                throw;
+            }
         }
 
         /// <summary>
@@ -48,6 +67,7 @@ namespace Simulacrum.AI.Providers
         /// <returns>Task representing async operation.</returns>
         public Task RefreshModelsAsync(CancellationToken cancellationToken)
         {
+            this.RefreshModelCatalog(() => ModelCatalogCache.RegistryCatalog(ModelRegistry.Google.AllModels), cancellationToken);
             return Task.CompletedTask;
         }
 

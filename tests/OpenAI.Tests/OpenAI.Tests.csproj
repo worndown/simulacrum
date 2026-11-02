@@ -10,6 +10,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Core.Tests\Utilities\ModelCacheTestDirectory.cs" Link="ModelCacheTestDirectory.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="..\Core.Tests\TestEnvironment.cs" Link="TestEnvironment.cs" />
     <Compile Include="..\Core.Tests\Utilities\HttpTestSupport.cs" Link="HttpTestSupport.cs" />
   </ItemGroup>

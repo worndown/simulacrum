@@ -37,6 +37,8 @@ ChatResponse response = await client.GetResponseAsync(
 Console.WriteLine(response.Text);
 ```
 
+Provider creation initializes `SupportedModels` automatically. Model catalogs are cached under `LocalApplicationData/Simulacrum.AI/Models`, with separate files for each provider, endpoint, and credential scope. First creation waits for model enumeration when no usable cache exists; later instances can load the catalog offline. Call `RefreshModelsAsync` when you want an updated cloud catalog. Local LLaMA caches are automatically invalidated when model files, sidecars, or configuration change. Cache writes are best effort: storage failures do not prevent use of a successfully enumerated catalog.
+
 For persisted conversations, register the optional storage package:
 
 ```csharp

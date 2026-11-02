@@ -21,14 +21,8 @@ namespace Simulacrum.AI.Providers
         /// Initializes a new instance of the AzureProvider class.
         /// </summary>
         public AzureProvider()
-            : base(Provider.Azure)
+            : this(SystemUtil.GetEnvironmentVariableValue(AzureKeyEnvVar) ?? throw new ArgumentException("Missing Azure OpenAI API key."), ReadEndpoint())
         {
-
-                string? apiKey = SystemUtil.GetEnvironmentVariableValue(AzureKeyEnvVar);
-                string? endpoint = SystemUtil.GetEnvironmentVariableValue(AzureEndpointEnvVar);
-                this.client = this.CreateClient(
-                    apiKey,
-                    endpoint is null ? null : new Uri(endpoint));
         }
 
         /// <summary>
@@ -36,11 +30,26 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         /// <param name="apiKey">API key.</param>
         /// <param name="endpoint">Azure endpoint URI.</param>
-        public AzureProvider(string apiKey, Uri? endpoint)
-            : base(Provider.Azure)
+        public AzureProvider(string apiKey, Uri? endpoint) : this(apiKey, endpoint, null)
+        {
+        }
+
+        internal AzureProvider(string apiKey, Uri? endpoint, string? cacheDirectory)
+            : base(Provider.Azure, ModelCatalogCache.Registry(Provider.Azure, EffectiveEndpoint(endpoint), apiKey,
+                () => ModelRegistry.AzureOpenAI.AllModels, cacheDirectory))
         {
             this.client = this.CreateClient(apiKey, endpoint);
+            this.InitializeModels(this.RefreshModelsAsync);
         }
+
+        private static Uri? ReadEndpoint()
+        {
+            string? endpoint = SystemUtil.GetEnvironmentVariableValue(AzureEndpointEnvVar);
+            return endpoint is null ? null : new Uri(endpoint);
+        }
+
+        private static Uri EffectiveEndpoint(Uri? endpoint)
+            => new(ModelCatalogCache.NormalizeEndpoint(endpoint ?? throw new ArgumentException("Missing Azure OpenAI endpoint.")), "openai/v1/");
 
         /// <summary>
         /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
@@ -56,6 +65,7 @@ namespace Simulacrum.AI.Providers
         /// <returns>Task representing async operation.</returns>
         public Task RefreshModelsAsync(CancellationToken cancellationToken)
         {
+            this.RefreshModelCatalog(() => ModelCatalogCache.RegistryCatalog(ModelRegistry.AzureOpenAI.AllModels), cancellationToken);
             return Task.CompletedTask;
         }
 
@@ -93,9 +103,7 @@ namespace Simulacrum.AI.Providers
                 throw new ArgumentException("Missing Azure OpenAI endpoint");
             }
 
-            endpoint = new Uri(Path.Combine(endpoint.AbsoluteUri, "openai/v1/"));
-
-            this.SupportedModels = ModelRegistry.AzureOpenAI.AllModels;
+            endpoint = EffectiveEndpoint(endpoint);
 
             OpenAIClientOptions options = new OpenAIClientOptions
             {

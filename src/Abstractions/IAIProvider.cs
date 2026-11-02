@@ -13,12 +13,12 @@ namespace Simulacrum.AI
         Provider Type { get; }
 
         /// <summary>
-        /// Gets list of supported models.
+        /// Gets the model catalog initialized during provider creation from cached data or model enumeration.
         /// </summary>
         IReadOnlyList<IModelInfo> SupportedModels { get; }
 
         /// <summary>
-        /// Refreshes list of models asynchronously.
+        /// Enumerates models and updates the cached catalog asynchronously.
         /// </summary>
         /// <param name="cancellationToken">The token to monitor for cancellation.</param>
         /// <returns>Task representing async operation.</returns>

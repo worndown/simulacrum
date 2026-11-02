@@ -52,6 +52,10 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\AI\AI.csproj" />
     <ProjectReference Include="..\..\src\Core\Core.csproj" />
+    <ProjectReference Include="..\..\src\Providers\Anthropic\Anthropic.csproj" />
+    <ProjectReference Include="..\..\src\Providers\Azure\Azure.csproj" />
+    <ProjectReference Include="..\..\src\Providers\DeepSeek\DeepSeek.csproj" />
+    <ProjectReference Include="..\..\src\Providers\Google\Google.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,174 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Simulacrum.AI.Utilities;
+
+/// <summary>Provider-scoped storage; decoding never depends on a constructed provider.</summary>
+internal sealed class ModelCatalogCache
+{
+    internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly Provider provider;
+    private readonly Func<JsonElement, IReadOnlyList<IModelInfo>> decode;
+
+    internal ModelCatalogCache(
+        Provider provider,
+        string scope,
+        Func<JsonElement, IReadOnlyList<IModelInfo>> decode,
+        string? cacheDirectory = null)
+    {
+        this.provider = provider;
+        this.decode = decode;
+        string root = cacheDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return;
+        }
+
+        if (cacheDirectory is null)
+        {
+            root = Path.Combine(root, "Simulacrum.AI", "Models");
+        }
+
+        string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(scope)));
+        this.FilePath = Path.Combine(Path.GetFullPath(root), $"{provider.ToString().ToLowerInvariant()}-{hash}.models.json");
+    }
+
+    internal string? FilePath { get; }
+
+    internal static Uri NormalizeEndpoint(Uri endpoint)
+    {
+        return new UriBuilder(endpoint)
+        {
+            Path = endpoint.AbsolutePath.TrimEnd('/') + "/"
+        }.Uri;
+    }
+
+    internal static ModelCatalogCache Cloud(
+        Provider provider,
+        Uri endpoint,
+        string? credentials,
+        Func<JsonElement, IReadOnlyList<IModelInfo>> decode,
+        string? cacheDirectory = null)
+    {
+        return new ModelCatalogCache(
+            provider,
+            JsonSerializer.Serialize(
+                new[]
+                {
+                    endpoint.AbsoluteUri,
+                    credentials
+                }),
+            decode,
+            cacheDirectory);
+    }
+
+    internal static ModelCatalogCache Registry(
+        Provider provider,
+        Uri endpoint,
+        string? credentials,
+        Func<IReadOnlyList<IModelInfo>> getModels,
+        string? cacheDirectory = null)
+    {
+        return Cloud(
+            provider,
+            endpoint,
+            credentials,
+            payload =>
+            {
+                string[] ids = payload.Deserialize<string[]>(JsonOptions) ?? throw new JsonException("Missing registry model IDs.");
+                IReadOnlyList<IModelInfo> models = getModels();
+                if (!ids.SequenceEqual(models.Select(model => model.Id), StringComparer.Ordinal))
+                {
+                    throw new JsonException("The registered model catalog has changed.");
+                }
+
+                return models;
+            },
+            cacheDirectory);
+    }
+
+    internal static ModelCatalog RegistryCatalog(IReadOnlyList<IModelInfo> models)
+    {
+        return new(models, JsonSerializer.SerializeToElement(models.Select(model => model.Id).ToArray(), JsonOptions));
+    }
+
+    internal bool TryLoad(out IReadOnlyList<IModelInfo> models)
+    {
+        models = [];
+        if (this.FilePath is null) return false;
+        try
+        {
+            using FileStream stream = File.OpenRead(this.FilePath);
+            Envelope envelope = JsonSerializer.Deserialize<Envelope>(stream, JsonOptions) ?? throw new JsonException("Missing model cache envelope.");
+            if (envelope.Version != 1 ||
+                envelope.Provider != this.provider ||
+                envelope.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+            {
+                throw new JsonException("Incompatible model cache.");
+            }
+
+            models = this.decode(envelope.Payload);
+            if (models.Any(m => m is null || m.Provider != this.provider))
+            {
+                throw new JsonException("The cached models belong to a different provider.");
+            }
+
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or KeyNotFoundException or InvalidOperationException)
+        {
+            Trace.TraceWarning("Cannot load {0} model cache: {1}", this.provider, ex.Message);
+            return false;
+        }
+    }
+
+    internal void Store(JsonElement payload)
+    {
+        if (this.FilePath is null) return;
+        string temporary = this.FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(this.FilePath)!);
+            using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, new Envelope(1, this.provider, payload), JsonOptions);
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(temporary, this.FilePath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("Cannot write {0} model cache: {1}", this.provider, ex.Message);
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning("Cannot remove temporary {0} model cache: {1}", this.provider, ex.Message);
+            }
+        }
+    }
+
+    private sealed record Envelope(
+        [property: JsonRequired] int Version,
+        [property: JsonRequired] Provider Provider,
+        [property: JsonRequired] JsonElement Payload);
+}
+
+internal sealed record ModelCatalog(IReadOnlyList<IModelInfo> Models, JsonElement Payload);

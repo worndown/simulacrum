@@ -25,23 +25,34 @@ namespace Simulacrum.AI.Providers
         /// Initializes a new instance of the AnthropicProvider class.
         /// </summary>
         public DeepSeekProvider()
-            : base(Provider.DeepSeek)
+            : this(SystemUtil.GetEnvironmentVariableValue(ApiKeyEnvVar), null, ReadBaseUrl())
         {
-            string? apiKey = SystemUtil.GetEnvironmentVariableValue(DeepSeekProvider.ApiKeyEnvVar);
-            string? baseUrl = SystemUtil.GetEnvironmentVariableValue(DeepSeekProvider.BaseUrlEnvVar) ?? DeepSeekOpenAIEndpoint;
-            this.client = this.CreateClient(apiKey, new Uri(baseUrl));
         }
 
         /// <summary>
-        /// Initializes a new instance of the AnthropicProvider class.
+        /// Initializes a new instance of the DeepSeekProvider class.
         /// </summary>
         /// <param name="apiKey">API key.</param>
         /// <param name="authToken">Auth token.</param>
         /// <param name="baseUrl">Base URL.</param>
         public DeepSeekProvider(string? apiKey, string? authToken, Uri? baseUrl)
-            : base(Provider.DeepSeek)
+            : this(apiKey, authToken, baseUrl, null)
         {
-            this.client = this.CreateClient(apiKey, baseUrl ?? new Uri(DeepSeekOpenAIEndpoint));
+        }
+
+        internal DeepSeekProvider(string? apiKey, string? authToken, Uri? baseUrl, string? cacheDirectory)
+            : base(Provider.DeepSeek, ModelCatalogCache.Registry(Provider.DeepSeek,
+                ModelCatalogCache.NormalizeEndpoint(baseUrl ?? new Uri(DeepSeekOpenAIEndpoint)), apiKey,
+                () => ModelRegistry.DeepSeek.AllModels, cacheDirectory))
+        {
+            this.client = this.CreateClient(apiKey, ModelCatalogCache.NormalizeEndpoint(baseUrl ?? new Uri(DeepSeekOpenAIEndpoint)));
+            this.InitializeModels(this.RefreshModelsAsync);
+        }
+
+        private static Uri? ReadBaseUrl()
+        {
+            string? url = SystemUtil.GetEnvironmentVariableValue(BaseUrlEnvVar);
+            return url is null ? null : new Uri(url);
         }
 
         /// <summary>
@@ -59,6 +70,7 @@ namespace Simulacrum.AI.Providers
         /// <returns>Task representing async operation.</returns>
         public Task RefreshModelsAsync(CancellationToken cancellationToken)
         {
+            this.RefreshModelCatalog(() => ModelCatalogCache.RegistryCatalog(ModelRegistry.DeepSeek.AllModels), cancellationToken);
             return Task.CompletedTask;
         }
 
@@ -95,8 +107,6 @@ namespace Simulacrum.AI.Providers
             {
                 throw new ArgumentException("Missing DeepSeek endpoint");
             }
-
-            this.SupportedModels = ModelRegistry.DeepSeek.AllModels;
 
             return new OpenAIClient(
                 new ApiKeyCredential(apiKey),

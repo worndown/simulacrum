@@ -42,7 +42,7 @@ public sealed class DiscoveryTests
     {
         using GgufTestFiles files = new();
         files.Model(fileType: fileType);
-        using LLamaProvider provider = new(files.DirectoryPath);
+        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
         Assert.AreEqual("Test Model : " + label, provider.SupportedModels.Single().Name);
     }
 
@@ -51,7 +51,7 @@ public sealed class DiscoveryTests
     {
         using GgufTestFiles files = new();
         files.Model("no-options.gguf", name: null, fileType: null, template: null);
-        using LLamaProvider provider = new(files.DirectoryPath);
+        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
         IModelInfo model = provider.SupportedModels.Single();
         Assert.AreEqual("no-options : GUESSED", model.Name);
         Assert.AreEqual(LLamaSupportState.Unknown, Report(model).Text.ModelSupport);
@@ -69,7 +69,7 @@ public sealed class DiscoveryTests
             String("general.type", "projector"));
         files.Write("projector-flags.gguf", String("general.architecture", "llama"), Int("llama.context_length", 4096),
             Bool("clip.has_vision_encoder", false));
-        using LLamaProvider provider = new(files.DirectoryPath);
+        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
         Assert.HasCount(1, provider.SupportedModels);
         Assert.AreEqual("model", provider.SupportedModels[0].Id);
     }
@@ -82,7 +82,7 @@ public sealed class DiscoveryTests
         files.Model("zero-context.gguf", contextLength: 0);
         files.Write("no-arch.gguf", Int("llama.context_length", 4096));
         File.WriteAllBytes(Path.Combine(files.DirectoryPath, "truncated.gguf"), [0x47, 0x47]);
-        using LLamaProvider provider = new(files.DirectoryPath);
+        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
         Assert.AreEqual("model", provider.SupportedModels.Single().Id);
     }
 
@@ -92,7 +92,7 @@ public sealed class DiscoveryTests
         using GgufTestFiles files = new();
         files.Model();
         string projector = files.Projector(audio: true);
-        using LLamaProvider provider = new(files.DirectoryPath);
+        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
         IModelInfo model = provider.SupportedModels.Single();
         Assert.AreEqual(projector, Options(model).ProjectorPath);
         LLamaCapabilityReport report = Report(model);
@@ -117,7 +117,7 @@ public sealed class DiscoveryTests
         files.Projector();
         if (multipleModels) files.Model("another.gguf");
         else files.Projector("another-projector.gguf");
-        using LLamaProvider provider = new(files.DirectoryPath);
+        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
         foreach (IModelInfo model in provider.SupportedModels)
         {
             Assert.IsNull(Options(model).ProjectorPath);
@@ -132,7 +132,7 @@ public sealed class DiscoveryTests
         files.Model("one/model.gguf");
         string projector = files.Projector("two/projector.gguf");
         files.Model("two/model.gguf");
-        using LLamaProvider provider = new(files.DirectoryPath);
+        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
         IModelInfo one = Find(provider, Path.Combine(files.DirectoryPath, "one/model.gguf"));
         IModelInfo two = Find(provider, Path.Combine(files.DirectoryPath, "two/model.gguf"));
         Assert.IsNull(Options(one).ProjectorPath);
@@ -152,7 +152,7 @@ public sealed class DiscoveryTests
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["nested/./model.gguf"] = new() { ToolProfile = "none" } }
-        });
+        }, cacheDirectory: files.CacheDirectory);
         LLamaModelOptions inheritedOptions = Options(inherited.SupportedModels.Single());
         Assert.AreEqual(sidecarProjector, inheritedOptions.ProjectorPath);
         Assert.IsTrue(inheritedOptions.EnableVision!.Value);
@@ -163,7 +163,7 @@ public sealed class DiscoveryTests
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions>
             { [modelPath] = new() { ProjectorPath = "override.gguf", EnableVision = false } }
-        });
+        }, cacheDirectory: files.CacheDirectory);
         IModelInfo model = overridden.SupportedModels.Single();
         Assert.AreEqual(overrideProjector, Options(model).ProjectorPath);
         Assert.IsFalse(Options(model).EnableVision!.Value);
@@ -184,7 +184,7 @@ public sealed class DiscoveryTests
         {
             ModelsDirectoryPath = models.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ProjectorPath = projector } }
-        });
+        }, cacheDirectory: models.CacheDirectory);
         Assert.AreEqual(projector, Options(provider.SupportedModels.Single()).ProjectorPath);
         Assert.AreEqual(LLamaSupportState.Supported, Report(provider.SupportedModels.Single()).Image.ModelSupport);
     }
@@ -200,7 +200,7 @@ public sealed class DiscoveryTests
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions>
             { ["one/same.gguf"] = new() { ToolProfile = "none" }, ["two/same.gguf"] = new() { ToolProfile = "generic-json" } }
-        });
+        }, cacheDirectory: files.CacheDirectory);
         Assert.HasCount(2, provider.SupportedModels);
         Assert.IsTrue(provider.SupportedModels.All(m => m.Id == "same"));
         Assert.AreEqual("none", Options(Find(provider, Path.Combine(files.DirectoryPath, "one/same.gguf"))).ToolProfile);
@@ -219,7 +219,7 @@ public sealed class DiscoveryTests
         using GgufTestFiles files = new();
         string sidecar = files.Model() + ".simulacrum.json";
         File.WriteAllText(sidecar, json);
-        InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaProvider(files.DirectoryPath));
+        InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaProvider(files.DirectoryPath, cacheDirectory: files.CacheDirectory));
         Assert.Contains(sidecar, error.Message);
     }
 
@@ -238,7 +238,7 @@ public sealed class DiscoveryTests
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ToolProfile = profile } }
-        }));
+        }, cacheDirectory: files.CacheDirectory));
         Assert.Contains("toolProfile", error.Message);
         Assert.Contains("implemented", error.Message);
     }
@@ -248,7 +248,7 @@ public sealed class DiscoveryTests
     {
         using GgufTestFiles files = new();
         files.Model(template: "tools <tool_call>", architecture: "qwen35");
-        using LLamaProvider provider = new(files.DirectoryPath);
+        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
         LLamaCapabilityReport report = Report(provider.SupportedModels.Single());
         Assert.AreEqual(LLamaSupportState.Unknown, report.Functions.ModelSupport);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Functions.Verification);
@@ -269,7 +269,7 @@ public sealed class DiscoveryTests
             {
                 ModelsDirectoryPath = files.DirectoryPath,
                 ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = options }
-            }));
+            }, cacheDirectory: files.CacheDirectory));
             Assert.Contains("model.gguf", error.Message);
             Assert.IsTrue(error.Message.Contains("projectorPath") || error.Message.Contains("enableVision"));
         }
@@ -284,12 +284,12 @@ public sealed class DiscoveryTests
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new(), [modelPath] = new() }
-        }));
+        }, cacheDirectory: files.CacheDirectory));
         Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["missing.gguf"] = new() }
-        }));
+        }, cacheDirectory: files.CacheDirectory));
     }
 
     [TestMethod]
@@ -298,7 +298,7 @@ public sealed class DiscoveryTests
         using GgufTestFiles files = new();
         files.Model();
         Dictionary<string, LLamaModelOptions> overrides = new() { ["model.gguf"] = new() { ToolProfile = "generic-json" } };
-        using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath, ModelOverrides = overrides });
+        using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath, ModelOverrides = overrides }, cacheDirectory: files.CacheDirectory);
         IModelInfo model = provider.SupportedModels.Single();
         overrides["model.gguf"] = new() { ToolProfile = "none" };
         Assert.AreEqual("generic-json", Options(model).ToolProfile);
@@ -316,7 +316,7 @@ public sealed class DiscoveryTests
         using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
             (model, context, layers) => new LLamaChatClient(
                 LlamaModelCapabilities.VerifyText(model, new(new Dictionary<string, string> { ["general.architecture"] = "llama" },
-                    8192, false, true, false, true)), context, _ => new ScriptedBackend()));
+                    8192, false, true, false, true)), context, _ => new ScriptedBackend()), cacheDirectory: files.CacheDirectory);
         IReadOnlyList<IModelInfo> oldCatalog = provider.SupportedModels;
         IModelInfo original = Find(provider, Path.Combine(files.DirectoryPath, "one/same.gguf"));
         IModelInfo other = Find(provider, Path.Combine(files.DirectoryPath, "two/same.gguf"));
@@ -371,9 +371,9 @@ public sealed class DiscoveryTests
         using GgufTestFiles files = new();
         string modelPath = files.Model();
         Assert.ThrowsExactly<ArgumentException>(() => new LLamaProvider(new LLamaProviderOptions
-        { ModelsDirectoryPath = files.DirectoryPath, Input = new() { MaxAttachmentBytes = 0 } }));
+        { ModelsDirectoryPath = files.DirectoryPath, Input = new() { MaxAttachmentBytes = 0 } }, cacheDirectory: files.CacheDirectory));
         File.WriteAllText(modelPath + ".simulacrum.json", new string(' ', 65_537));
-        Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaProvider(files.DirectoryPath));
+        Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaProvider(files.DirectoryPath, cacheDirectory: files.CacheDirectory));
     }
 
     private static IModelInfo Find(IAIProvider provider, string path) =>

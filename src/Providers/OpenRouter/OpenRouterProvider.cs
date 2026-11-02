@@ -8,11 +8,9 @@ namespace Simulacrum.AI.Providers
 {
     internal class OpenRouterProvider : AIProvider, IAIProvider
     {
-        private static readonly Uri BaseUri = new("https://openrouter.ai/api/v1/");
         private const string ModelsEndpoint = "models";
-
         public const string ApiKeyEnvVar = "OPENROUTER_API_KEY";
-
+        private static readonly Uri BaseUri = new("https://openrouter.ai/api/v1/");
         private readonly string apiKey;
         private readonly RestClient client;
 
@@ -24,19 +22,24 @@ namespace Simulacrum.AI.Providers
         {
         }
 
-        public OpenRouterProvider(string apiKey)
-            : base(Provider.OpenRouter)
+        public OpenRouterProvider(string apiKey) 
+            : this(apiKey, null)
         {
-            this.apiKey = apiKey;
-            this.client = new RestClient(BaseUri, apiKey);
         }
 
-        internal OpenRouterProvider(string apiKey, HttpClient httpClient)
-            : base(Provider.OpenRouter)
+        public OpenRouterProvider(string apiKey, HttpClient? httpClient, string? cacheDirectory = null)
+            : base(Provider.OpenRouter, CreateModelCache(apiKey, cacheDirectory))
         {
-            ArgumentNullException.ThrowIfNull(httpClient);
             this.apiKey = apiKey;
             this.client = new RestClient(BaseUri, apiKey, httpClient);
+            try
+            {
+                this.InitializeModels(this.RefreshModelsAsync);
+            }
+            catch
+            {
+                this.client.Dispose(); throw;
+            }
         }
 
         /// <summary>
@@ -52,13 +55,59 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         /// <param name="cancellationToken">The token to monitor for cancellation.</param>
         /// <returns>Task representing async operation.</returns>
-        public async Task RefreshModelsAsync(CancellationToken cancellationToken = default)
+        public Task RefreshModelsAsync(CancellationToken cancellationToken = default)
         {
-            List<OpenRouterModel> models = await this.GetModelList(cancellationToken).ConfigureAwait(false);
+            return this.RefreshModelCatalogAsync(this.EnumerateModelsAsync, cancellationToken);
+        }
 
-            // Discard batch models
-            models.RemoveAll(m => m.Id.EndsWith(":batch", StringComparison.Ordinal));
+        internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
+        {
+            return ModelCatalogCache.Cloud(
+                Provider.OpenRouter,
+                BaseUri,
+                apiKey,
+                payload =>
+                {
+                    string[] responses = payload.GetProperty("responses").Deserialize<string[]>(ModelCatalogCache.JsonOptions)
+                                         ?? throw new JsonException("Missing cached OpenRouter responses.");
+                    if (responses.Length == 0)
+                    {
+                        throw new JsonException("Missing OpenRouter model pages.");
+                    }
 
+                    List<OpenRouterModel> models = [];
+                    for (int i = 0; i < responses.Length; i++)
+                    {
+                        OpenRouterModelsResponse page =
+                            JsonSerializer.Deserialize<OpenRouterModelsResponse>(responses[i], ModelCatalogCache.JsonOptions)
+                            ?? throw new JsonException("Missing OpenRouter model page.");
+                        ValidatePage(page);
+                        if ((i < responses.Length - 1) != !string.IsNullOrWhiteSpace(page.Links?.Next))
+                        {
+                            throw new JsonException("Incomplete cached OpenRouter pagination.");
+                        }
+
+                        models.AddRange(page.Data!);
+                    }
+
+                    return ConvertModels(models, CancellationToken.None);
+                },
+                cacheDirectory);
+        }
+
+        private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
+        {
+            List<string> responses = [];
+            List<OpenRouterModel> models = await this.GetModelList(cancellationToken, responses).ConfigureAwait(false);
+            return new ModelCatalog(
+                ConvertModels(models, cancellationToken),
+                JsonSerializer.SerializeToElement(new { responses }, ModelCatalogCache.JsonOptions));
+        }
+
+        private static IReadOnlyList<IModelInfo> ConvertModels(List<OpenRouterModel> models, CancellationToken cancellationToken)
+        {
+            // Discard batch models without changing the cached response JSON.
+            models.RemoveAll(model => model.Id.EndsWith(":batch", StringComparison.Ordinal));
             IModelInfo[] supportedModels = new IModelInfo[models.Count];
             for (int i = 0; i < models.Count; i++)
             {
@@ -67,7 +116,7 @@ namespace Simulacrum.AI.Providers
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            this.SupportedModels = supportedModels;
+            return supportedModels;
         }
 
         /// <summary>
@@ -92,7 +141,7 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         /// <param name="cancellationToken">Token used to cancel requests and deserialization.</param>
         /// <returns>Models in API response order, before conversion to IModelInfo.</returns>
-        internal async Task<List<OpenRouterModel>> GetModelList(CancellationToken cancellationToken = default)
+        internal async Task<List<OpenRouterModel>> GetModelList(CancellationToken cancellationToken = default, List<string>? responses = null)
         {
             List<OpenRouterModel> models = [];
             HashSet<Uri> visitedPages = [];
@@ -106,18 +155,25 @@ namespace Simulacrum.AI.Providers
                     throw new JsonException("OpenRouter returned a repeated model pagination URL.");
                 }
 
-                OpenRouterModelsResponse response = await this.client.SendAsync<OpenRouterModelsResponse>(
+                JsonResponse<OpenRouterModelsResponse> raw = await this.client.SendWithJsonAsync<OpenRouterModelsResponse>(
                     HttpMethod.Get, endpoint, cancellationToken: cancellationToken).ConfigureAwait(false);
-                if (response.Data is null || response.Data.Any(model => model is null))
-                {
-                    throw new JsonException("OpenRouter model responses must contain a non-null data array of model objects.");
-                }
-
-                models.AddRange(response.Data);
+                OpenRouterModelsResponse response = raw.Value;
+                ValidatePage(response);
+                responses?.Add(raw.Json);
+                models.AddRange(response.Data!);
                 endpoint = response.Links?.Next;
             }
 
             return models;
+        }
+
+        private static void ValidatePage(OpenRouterModelsResponse response)
+        {
+            if (response.Data is null ||
+                response.Data.Any(model => model is null || string.IsNullOrWhiteSpace(model.Id)))
+            {
+                throw new JsonException("OpenRouter model responses must contain a non-null data array of models with non-empty IDs.");
+            }
         }
 
         private static ModelInfo ConvertModel(OpenRouterModel model)

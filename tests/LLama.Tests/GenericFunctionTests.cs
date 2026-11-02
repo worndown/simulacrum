@@ -200,7 +200,7 @@ public sealed class GenericFunctionTests
         using GgufTestFiles files = new();
         files.Model();
         using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath,
-            ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ToolProfile = "generic-json" } } });
+            ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ToolProfile = "generic-json" } } }, cacheDirectory: files.CacheDirectory);
         IModelInfo discovery = provider.SupportedModels.Single();
         Assert.AreEqual(Features.Functions, discovery.Features);
         IModelInfo effective = LlamaModelCapabilities.VerifyText(discovery, new(new Dictionary<string, string>(), 4096, false, true, false, true));

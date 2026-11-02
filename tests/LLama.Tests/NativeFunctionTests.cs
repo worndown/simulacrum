@@ -33,7 +33,7 @@ public sealed class NativeFunctionTests
         Assert.AreEqual(profile, LlamaToolProfile.Get(model)!.Id);
         using GgufTestFiles files = new();
         files.Model(template: File.ReadAllText(Fixture(profile + ".jinja")), architecture: LlamaConverter.GetArchitecture(model));
-        using LLamaProvider provider = new(files.DirectoryPath);
+        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
         IModelInfo inferred = provider.SupportedModels.Single();
         Assert.IsTrue(inferred.Features.HasFlag(Features.Functions));
         LLamaCapabilityReport report = LlamaModelCapabilities.GetReport(inferred);

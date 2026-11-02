@@ -27,35 +27,45 @@ namespace Simulacrum.AI.Providers
         /// Initializes a new instance of the OpenAIProvider class.
         /// </summary>
         public OpenAIProvider()
-            : base(Provider.OpenAI)
+            : this(SystemUtil.GetEnvironmentVariableValue(KeyEnvVar) ?? throw new ArgumentException("Missing OpenAI API key."), ReadEndpoint())
         {
-                string? apiKey = SystemUtil.GetEnvironmentVariableValue(KeyEnvVar);
-                string? endpoint = SystemUtil.GetEnvironmentVariableValue(EndpointEnvVar);
-                this.client = this.CreateClient(
-                    apiKey,
-                    endpoint is null ? null : new Uri(endpoint));
-                this.restClient = new RestClient(BaseUri, apiKey!);
         }
 
-        /// <summary>
-        /// Initializes a new instance of the OpenAIProvider class.
-        /// </summary>
-        /// <param name="apiKey">API key.</param>
-        /// <param name="endpoint">Azure endpoint URI.</param>
+        /// <summary>Creates a provider using explicit credentials and an optional API endpoint.</summary>
         public OpenAIProvider(string apiKey, Uri? endpoint)
-            : base(Provider.OpenAI)
+            : this(apiKey, endpoint, null)
         {
-            this.client = this.CreateClient(apiKey, endpoint);
-            this.restClient = new RestClient(BaseUri, apiKey);
         }
 
-        internal OpenAIProvider(string apiKey, Uri? endpoint, HttpClient httpClient)
-            : base(Provider.OpenAI)
+        internal OpenAIProvider(string apiKey, Uri? endpoint, HttpClient? httpClient, string? cacheDirectory = null)
+            : base(Provider.OpenAI, CreateModelCache(apiKey, endpoint, cacheDirectory))
         {
-            ArgumentNullException.ThrowIfNull(httpClient);
-            this.client = this.CreateClient(apiKey, endpoint);
-            this.restClient = new RestClient(BaseUri, apiKey, httpClient);
+            Uri effectiveEndpoint = EffectiveEndpoint(endpoint);
+            this.client = this.CreateClient(apiKey, effectiveEndpoint);
+            this.restClient = new RestClient(effectiveEndpoint, apiKey, httpClient);
+            try { this.InitializeModels(this.RefreshModelsAsync); }
+            catch { this.restClient.Dispose(); throw; }
         }
+
+        private static Uri? ReadEndpoint()
+        {
+            string? endpoint = SystemUtil.GetEnvironmentVariableValue(EndpointEnvVar);
+            return endpoint is null ? null : new Uri(endpoint);
+        }
+
+        private static Uri EffectiveEndpoint(Uri? endpoint)
+            => ModelCatalogCache.NormalizeEndpoint(endpoint ?? BaseUri);
+
+        internal static ModelCatalogCache CreateModelCache(string apiKey, Uri? endpoint, string? cacheDirectory = null)
+            => ModelCatalogCache.Cloud(Provider.OpenAI, EffectiveEndpoint(endpoint), apiKey, payload =>
+            {
+                string[] responses = payload.GetProperty("responses").Deserialize<string[]>(ModelCatalogCache.JsonOptions)
+                    ?? throw new JsonException("Missing cached OpenAI response.");
+                if (responses.Length != 1) throw new JsonException("Expected one OpenAI model response.");
+                OpenAIModelsResponse response = JsonSerializer.Deserialize<OpenAIModelsResponse>(responses[0], ModelCatalogCache.JsonOptions)
+                    ?? throw new JsonException("Missing OpenAI model response.");
+                return ConvertModels(response, CancellationToken.None);
+            }, cacheDirectory);
 
         /// <summary>
         /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
@@ -70,10 +80,19 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         /// <param name="cancellationToken">The token to monitor for cancellation.</param>
         /// <returns>Task representing async operation.</returns>
-        public async Task RefreshModelsAsync(CancellationToken cancellationToken)
+        public Task RefreshModelsAsync(CancellationToken cancellationToken)
+            => this.RefreshModelCatalogAsync(this.EnumerateModelsAsync, cancellationToken);
+
+        private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
         {
-            OpenAIModelsResponse response = await this.restClient.SendAsync<OpenAIModelsResponse>(
+            JsonResponse<OpenAIModelsResponse> response = await this.restClient.SendWithJsonAsync<OpenAIModelsResponse>(
                 HttpMethod.Get, "models", cancellationToken: cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<IModelInfo> models = ConvertModels(response.Value, cancellationToken);
+            return new(models, JsonSerializer.SerializeToElement(new { responses = new[] { response.Json } }, ModelCatalogCache.JsonOptions));
+        }
+
+        private static IReadOnlyList<IModelInfo> ConvertModels(OpenAIModelsResponse response, CancellationToken cancellationToken)
+        {
             if (response.Data is null)
             {
                 throw new JsonException("OpenAI model responses must contain a non-null data array of model objects.");
@@ -98,7 +117,7 @@ namespace Simulacrum.AI.Providers
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            this.SupportedModels = supportedModels.ToArray();
+            return supportedModels.ToArray();
         }
 
         /// <summary>
@@ -143,9 +162,6 @@ namespace Simulacrum.AI.Providers
             {
                 throw new ArgumentException("Missing OpenAI API key.");
             }
-
-            // TODO: move model list to here.
-            this.SupportedModels = ModelRegistry.OpenAI.AllModels;
 
             OpenAIClientOptions options = new OpenAIClientOptions
             {

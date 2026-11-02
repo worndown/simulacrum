@@ -4,7 +4,9 @@ using System.Text.Json;
 
 namespace Simulacrum.AI.Utilities;
 
-/// <summary>Sends authenticated REST requests and deserializes JSON responses.</summary>
+/// <summary>
+/// Sends authenticated REST requests and deserializes JSON responses.
+/// </summary>
 internal sealed class RestClient : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -36,7 +38,30 @@ internal sealed class RestClient : IDisposable
         this.ownsHttpClient = httpClient is null;
     }
 
+    public void Dispose()
+    {
+        if (this.disposed)
+        {
+            return;
+        }
+
+        this.disposed = true;
+        if (this.ownsHttpClient)
+        {
+            this.httpClient.Dispose();
+        }
+    }
+
     public async Task<TResponse> SendAsync<TResponse>(
+        HttpMethod method,
+        string endpoint,
+        object? body = null,
+        CancellationToken cancellationToken = default)
+    {
+        return (await this.SendWithJsonAsync<TResponse>(method, endpoint, body, cancellationToken).ConfigureAwait(false)).Value;
+    }
+
+    internal async Task<JsonResponse<TResponse>> SendWithJsonAsync<TResponse>(
         HttpMethod method,
         string endpoint,
         object? body = null,
@@ -61,7 +86,10 @@ internal sealed class RestClient : IDisposable
         response.EnsureSuccessStatusCode();
 
         using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        TResponse? result = await JsonSerializer.DeserializeAsync<TResponse>(stream, JsonOptions, cancellationToken).ConfigureAwait(false);
+        using MemoryStream buffer = new();
+        await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        buffer.Position = 0;
+        TResponse? result = await JsonSerializer.DeserializeAsync<TResponse>(buffer, JsonOptions, cancellationToken).ConfigureAwait(false);
         if (result is null || result is JsonElement { ValueKind: JsonValueKind.Null } ||
             result is JsonDocument { RootElement.ValueKind: JsonValueKind.Null })
         {
@@ -73,7 +101,7 @@ internal sealed class RestClient : IDisposable
             throw new JsonException("The server returned a JSON-null response.");
         }
 
-        return result;
+        return new(result, System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, checked((int)buffer.Length)));
     }
 
     internal Uri ResolveEndpoint(string endpoint)
@@ -91,17 +119,7 @@ internal sealed class RestClient : IDisposable
         return uri;
     }
 
-    public void Dispose()
-    {
-        if (this.disposed)
-        {
-            return;
-        }
-
-        this.disposed = true;
-        if (this.ownsHttpClient)
-        {
-            this.httpClient.Dispose();
-        }
-    }
+    
 }
+
+internal sealed record JsonResponse<TResponse>(TResponse Value, string Json);

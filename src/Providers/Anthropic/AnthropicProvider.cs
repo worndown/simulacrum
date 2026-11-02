@@ -19,12 +19,9 @@ namespace Simulacrum.AI.Providers
         /// Initializes a new instance of the AnthropicProvider class.
         /// </summary>
         public AnthropicProvider()
-            : base(Provider.Anthropic)
+            : this(SystemUtil.GetEnvironmentVariableValue(ApiKeyEnvVar),
+                SystemUtil.GetEnvironmentVariableValue(AuthTokenEnvVar), ReadBaseUrl())
         {
-            string? apiKey = SystemUtil.GetEnvironmentVariableValue(ApiKeyEnvVar);
-            string? authToken = SystemUtil.GetEnvironmentVariableValue(AuthTokenEnvVar);
-            string? baseUrl = SystemUtil.GetEnvironmentVariableValue(BaseUrlEnvVar);
-            this.client = this.CreateAnthropicClient(apiKey, authToken, baseUrl is null ? null : new Uri(baseUrl));
         }
 
         /// <summary>
@@ -34,9 +31,24 @@ namespace Simulacrum.AI.Providers
         /// <param name="authToken">Auth token.</param>
         /// <param name="baseUrl">Base URL.</param>
         public AnthropicProvider(string? apiKey, string? authToken, Uri? baseUrl)
-            : base(Provider.Anthropic)
+            : this(apiKey, authToken, baseUrl, null)
+        {
+        }
+
+        internal AnthropicProvider(string? apiKey, string? authToken, Uri? baseUrl, string? cacheDirectory)
+            : base(Provider.Anthropic, ModelCatalogCache.Registry(Provider.Anthropic,
+                ModelCatalogCache.NormalizeEndpoint(baseUrl ?? new Uri("https://api.anthropic.com/")),
+                string.IsNullOrEmpty(apiKey) ? "token:" + authToken : "key:" + apiKey,
+                () => ModelRegistry.Anthropic.AllModels, cacheDirectory))
         {
             this.client = this.CreateAnthropicClient(apiKey, authToken, baseUrl);
+            this.InitializeModels(this.RefreshModelsAsync);
+        }
+
+        private static Uri? ReadBaseUrl()
+        {
+            string? url = SystemUtil.GetEnvironmentVariableValue(BaseUrlEnvVar);
+            return url is null ? null : new Uri(url);
         }
 
         /// <summary>
@@ -54,6 +66,7 @@ namespace Simulacrum.AI.Providers
         /// <returns>Task representing async operation.</returns>
         public Task RefreshModelsAsync(CancellationToken cancellationToken)
         {
+            this.RefreshModelCatalog(() => ModelCatalogCache.RegistryCatalog(ModelRegistry.Anthropic.AllModels), cancellationToken);
             return Task.CompletedTask;
         }
 
@@ -81,8 +94,6 @@ namespace Simulacrum.AI.Providers
         /// <returns>Anthropic client.</returns>
         private AnthropicClient CreateAnthropicClient(string? apiKey, string? authToken, Uri? baseUrl)
         {
-            this.SupportedModels = ModelRegistry.Anthropic.AllModels;
-
             if (string.IsNullOrEmpty(apiKey) && string.IsNullOrEmpty(authToken))
             {
                 throw new ArgumentException("Missing Anthropic credentials.");

@@ -10,6 +10,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     private readonly object catalogGate = new();
     private readonly Func<IModelInfo, int, int, LLamaChatClient> createClient;
     private readonly LLamaProviderOptions options;
+    private readonly LlamaCatalogCache modelCatalogCache;
 
     public LLamaProvider()
         : this(new LLamaProviderOptions())
@@ -24,19 +25,34 @@ internal class LLamaProvider : AIProvider, IAIProvider
     {
     }
 
+    internal LLamaProvider(string modelsDirectoryPath, string cacheDirectory)
+        : this(new LLamaProviderOptions { ModelsDirectoryPath = modelsDirectoryPath }, cacheDirectory)
+    {
+    }
+
     public LLamaProvider(LLamaProviderOptions options)
         : this(options, (model, context, layers) => new(model, context, layers))
     {
     }
 
-    internal LLamaProvider(LLamaProviderOptions options, Func<IModelInfo, int, int, LLamaChatClient> createClient)
-        : base(Provider.LLama)
+    internal LLamaProvider(LLamaProviderOptions options, Func<IModelInfo, int, int, LLamaChatClient> createClient,
+        string? cacheDirectory = null)
+        : this(LlamaCatalogCache.Create(options, cacheDirectory), createClient)
     {
-        ArgumentNullException.ThrowIfNull(options);
-        this.createClient = createClient ?? throw new ArgumentNullException(nameof(createClient));
-        this.options = options;
+    }
 
-        this.RefreshModelsAsync(CancellationToken.None);
+    internal LLamaProvider(LLamaProviderOptions options, string cacheDirectory)
+        : this(options, (model, context, layers) => new(model, context, layers), cacheDirectory)
+    {
+    }
+
+    private LLamaProvider(LlamaCatalogCache cache, Func<IModelInfo, int, int, LLamaChatClient> createClient)
+        : base(Provider.LLama, cache.Cache)
+    {
+        this.createClient = createClient ?? throw new ArgumentNullException(nameof(createClient));
+        this.options = cache.Options;
+        this.modelCatalogCache = cache;
+        this.InitializeModels(this.RefreshModelsAsync);
     }
 
     public void Dispose()
@@ -45,30 +61,24 @@ internal class LLamaProvider : AIProvider, IAIProvider
 
     public Task RefreshModelsAsync(CancellationToken cancellationToken)
     {
-        string? directory = this.options.ModelsDirectoryPath ?? SystemUtil.GetEnvironmentVariableValue(ModelsPathEnvVar);
-        if (string.IsNullOrWhiteSpace(directory))
-            throw new ArgumentException($"The {ModelsPathEnvVar} environment variable or ModelsDirectoryPath must identify a valid directory.", nameof(options));
+        this.RefreshModelCatalog(() => this.EnumerateModels(cancellationToken), cancellationToken);
+        return Task.CompletedTask;
+    }
 
-        directory = Path.GetFullPath(directory);
+    private ModelCatalog EnumerateModels(CancellationToken cancellationToken)
+    {
+        string directory = this.options.ModelsDirectoryPath!;
         if (!Directory.Exists(directory))
             throw new DirectoryNotFoundException($"The LLaMA models directory '{directory}' does not exist.");
-
-
-        IReadOnlyDictionary<string, LLamaModelOptions> overrides = LlamaConfiguration.SnapshotOverrides(this.options, directory);
-        string[] paths = Directory.EnumerateFiles(directory, "*.gguf", new EnumerationOptions
-        {
-            RecurseSubdirectories = true,
-            MatchCasing = MatchCasing.CaseInsensitive,
-            MatchType = MatchType.Simple,
-            ReturnSpecialDirectories = false
-        }).Select(Path.GetFullPath).Order(LlamaConfiguration.PathComparer).ToArray();
-            
+        IReadOnlyDictionary<string, LLamaModelOptions> overrides = this.options.ModelOverrides;
+        string[] paths = this.modelCatalogCache.ModelPaths();
         if (paths.Length == 0)
             throw new InvalidOperationException("No local LLaMA models found in the specified directory.");
 
         List<GgufModelFile> files = [];
         foreach (string path in paths)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try { files.Add(new(path, GgufMetadataReader.Read(path))); }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             {
@@ -85,14 +95,16 @@ internal class LLamaProvider : AIProvider, IAIProvider
         }
 
         List<IModelInfo> catalog = [];
+        List<LlamaCatalogCache.CachedModel> cachedModels = [];
         foreach (GgufModelFile model in models)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             LlamaModelConfiguration configuration = LlamaConfiguration.Resolve(model, directory, overrides.GetValueOrDefault(model.Path), files);
             catalog.Add(LlamaModelCapabilities.Discover(model, configuration, this.options.Input with { }));
+            cachedModels.Add(new(model, configuration));
         }
 
-        this.SupportedModels = catalog.AsReadOnly();
-        return Task.CompletedTask;
+        return new(catalog.AsReadOnly(), this.modelCatalogCache.Payload(cachedModels));
     }
 
     public IChatClient GetChatClient(IModelInfo modelInfo) => this.GetChatClient(modelInfo, modelInfo.ContextLength);

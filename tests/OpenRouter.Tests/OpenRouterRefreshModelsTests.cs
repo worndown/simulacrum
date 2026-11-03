@@ -15,17 +15,19 @@ public sealed class OpenRouterRefreshModelsTests
     private const string OriginalPage = """{"data":[{"id":"original/model","context_length":8192}]}""";
 
     [TestMethod]
-    public void FullFixtureConvertsMetadataAndExcludesBatchModels()
+    public void FullFixtureConvertsMetadataAndExcludesModelAliases()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OpenRouterFixture.Read(), """{"data":[]}""");
         using HttpClient httpClient = new(handler);
         using ModelCacheTestDirectory cache = new();
         using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
 
-        Assert.HasCount(82, provider.SupportedModels);
+        Assert.HasCount(71, provider.SupportedModels);
         Assert.HasCount(2, handler.Requests);
         Assert.IsTrue(provider.SupportedModels.All(model => model is ModelInfo && model.Provider == Provider.OpenRouter));
         Assert.IsTrue(provider.SupportedModels.All(model => !model.Id.EndsWith(":batch", StringComparison.Ordinal)));
+        Assert.IsTrue(provider.SupportedModels.All(model => !model.Id.EndsWith(":free", StringComparison.Ordinal)));
+        Assert.IsTrue(provider.SupportedModels.All(model => !model.Id.StartsWith("~", StringComparison.Ordinal)));
         Assert.IsTrue(provider.SupportedModels.All(model => model.Properties is null));
 
         IModelInfo first = provider.SupportedModels[0];
@@ -41,7 +43,8 @@ public sealed class OpenRouterRefreshModelsTests
         Assert.AreEqual(0.5f, first.Pricing.Output);
         Assert.AreEqual(0.003f, first.Pricing.InputCacheRead);
         Assert.IsTrue(first.Reasoning.CanDisable);
-        Assert.AreEqual(ReasoningEffort.High, first.Reasoning.DefaultEffort);
+        Assert.IsTrue(first.Reasoning.MaxReasoning);
+        Assert.IsTrue(first.Reasoning.MinimalReasoning);
 
         IModelInfo differingContext = provider.SupportedModels.Single(model => model.Id == "nvidia/nemotron-3.5-super-vl");
         Assert.AreEqual(1048576, differingContext.ContextLength);
@@ -174,7 +177,8 @@ public sealed class OpenRouterRefreshModelsTests
 
         Assert.IsTrue(model.Reasoning.IsSupported);
         Assert.IsTrue(model.Reasoning.CanDisable);
-        Assert.AreEqual(expectedDefault, model.Reasoning.DefaultEffort);
+        Assert.IsTrue(model.Reasoning.MaxReasoning);
+        Assert.IsTrue(model.Reasoning.MinimalReasoning);
         CollectionAssert.AreEqual(new[]
         {
             ReasoningEffort.ExtraHigh, ReasoningEffort.High, ReasoningEffort.Medium, ReasoningEffort.Low, ReasoningEffort.None
@@ -193,7 +197,8 @@ public sealed class OpenRouterRefreshModelsTests
         Assert.IsTrue(model.Reasoning.IsSupported);
         Assert.IsFalse(model.Reasoning.CanDisable);
         Assert.IsNull(model.Reasoning.SupportedEfforts);
-        Assert.AreEqual(ReasoningEffort.Medium, model.Reasoning.DefaultEffort);
+        Assert.IsFalse(model.Reasoning.MaxReasoning);
+        Assert.IsFalse(model.Reasoning.MinimalReasoning);
     }
 
     [TestMethod]
@@ -215,13 +220,14 @@ public sealed class OpenRouterRefreshModelsTests
         using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
 
         IReadOnlyList<IModelInfo> firstCatalog = provider.SupportedModels;
-        CollectionAssert.AreEqual(new[] { "first/model", "~provider/latest", "provider/model:free", "first/model" },
+        CollectionAssert.AreEqual(
+            new[] { "first/model", "first/model" },
             firstCatalog.Select(model => model.Id).ToArray());
 
         await provider.RefreshModelsAsync(CancellationToken.None);
         Assert.HasCount(1, provider.SupportedModels);
         Assert.AreEqual("original/model", provider.SupportedModels[0].Id);
-        Assert.HasCount(4, firstCatalog);
+        Assert.HasCount(2, firstCatalog);
 
         await provider.RefreshModelsAsync(CancellationToken.None);
         Assert.IsEmpty(provider.SupportedModels);

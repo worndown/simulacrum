@@ -52,7 +52,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
-            this.ValidateReasoningOptions(options?.Reasoning);
+            this.ValidateOptions(options);
 
             ChatFinishReason? finishReason = null;
             CreateResponseOptions responseOptions = OpenAIResponsesConverter.ToResponseCreationOptions(messages, options, this.ModelInfo);
@@ -135,7 +135,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             ChatOptions? options = null,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            this.ValidateReasoningOptions(options?.Reasoning);
+            this.ValidateOptions(options);
 
             CreateResponseOptions responseOptions = OpenAIResponsesConverter.ToResponseCreationOptions(messages, options, this.ModelInfo, true);
 

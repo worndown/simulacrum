@@ -39,14 +39,13 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             }
 
             // All current Anthropic models support adaptive reasoning
+            // TODO: handle 'max' reasoning override
             ReasoningEffort? reasoningEffort = options?.Reasoning?.Effort;
             if (reasoningEffort is not null)
             {
                 if (reasoningEffort == ReasoningEffort.None)
                 {
-                    thinkingConfig = modelInfo.Reasoning.CanDisable
-                        ? new ThinkingConfigParam(new ThinkingConfigDisabled())
-                        : new ThinkingConfigParam(new ThinkingConfigBetweenTools());
+                    thinkingConfig = new ThinkingConfigParam(new ThinkingConfigDisabled());
                 }
                 else
                 {

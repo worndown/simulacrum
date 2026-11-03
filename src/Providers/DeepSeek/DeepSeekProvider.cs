@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.OpenAI.Completions;
+using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
@@ -74,6 +75,8 @@ namespace Simulacrum.AI.Providers
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
             this.EnsureModelProvider(modelInfo);
+
+            // TODO: DeepSeek supports responses API now, but there's some issues with thinking
             return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo);
         }
     }

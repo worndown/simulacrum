@@ -8,30 +8,86 @@ namespace Simulacrum.AI
     public sealed class ReasoningCapabilities
     {
         /// <summary>
-        /// Shared instance for models that do not support reasoning.
-        /// </summary>
-        public static readonly ReasoningCapabilities None = new() { IsSupported = false };
-
-        /// <summary>
-        /// Gets a value indicating whether the model supports reasoning.
+        /// Whether the model supports reasoning.
         /// </summary>
         public bool IsSupported { get; init; }
 
         /// <summary>
-        /// Gets a value indicating whether reasoning can be fully disabled (mapped to "none" / off).
+        /// Whether reasoning can be fully disabled (mapped to "none" / off).
         /// When false, the lowest available effort (e.g., Minimal) is used instead of disabling.
         /// </summary>
         public bool CanDisable { get; init; }
 
         /// <summary>
-        /// Gets the effort levels the model supports.
-        /// Used for clamping: if the user picks an unsupported level, fall back to <see cref="DefaultEffort"/>.
+        /// Whether model supports the 'minimal' reasoning effort.
+        /// </summary>
+        public bool MinimalReasoning { get; init; }
+
+        /// <summary>
+        /// Whether model supports the 'max' reasoning effort.
+        /// </summary>
+        public bool MaxReasoning { get; init; }
+
+        /// <summary>
+        /// The effort levels the model supports.
         /// </summary>
         public ReasoningEffort[]? SupportedEfforts { get; init; }
 
-        /// <summary>
-        /// Gets the fallback effort when the requested level is not in <see cref="SupportedEfforts"/>.
-        /// </summary>
-        public ReasoningEffort DefaultEffort { get; init; } = ReasoningEffort.Medium;
+        #region Presets
+
+        public static readonly ReasoningCapabilities None = new()
+        {
+            IsSupported = false
+        };
+
+        public static readonly ReasoningCapabilities MandatoryPro = new()
+        {
+            IsSupported = true,
+            MinimalReasoning = false,
+            MaxReasoning = false,
+            SupportedEfforts = [ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh]
+        };
+
+        public static readonly ReasoningCapabilities Optional = new()
+        {
+            IsSupported = true,
+            MinimalReasoning = false,
+            MaxReasoning = false,
+            SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh]
+        };
+
+        public static readonly ReasoningCapabilities MandatoryMax = new()
+        {
+            IsSupported = true,
+            MinimalReasoning = false,
+            MaxReasoning = true,
+            SupportedEfforts = [ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh]
+        };
+
+        public static readonly ReasoningCapabilities OptionalMax = new()
+        {
+            IsSupported = true,
+            MinimalReasoning = false,
+            MaxReasoning = true,
+            SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh]
+        };
+
+        public static readonly ReasoningCapabilities Gemini4 = new()
+        {
+            IsSupported = true,
+            MinimalReasoning = false,
+            MaxReasoning = false,
+            SupportedEfforts = [ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High]
+        };
+
+        public static readonly ReasoningCapabilities DeepSeek4 = new()
+        {
+            IsSupported = true,
+            MinimalReasoning = false,
+            MaxReasoning = true,
+            SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.High]
+        };
+
+        #endregion
     }
 }

@@ -19,16 +19,4 @@
     <ProjectReference Include="..\..\src\AI\AI.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Update="Microsoft.NET.Test.Sdk">
-      <VersionOverride>18.8.1</VersionOverride>
-    </PackageReference>
-    <PackageReference Update="MSTest.TestAdapter">
-      <VersionOverride>4.3.2</VersionOverride>
-    </PackageReference>
-    <PackageReference Update="MSTest.TestFramework">
-      <VersionOverride>4.3.2</VersionOverride>
-    </PackageReference>
-  </ItemGroup>
-
 </Project>

@@ -152,8 +152,10 @@ namespace Simulacrum.AI.Providers
 
         private static IReadOnlyList<IModelInfo> ConvertModels(List<OpenRouterModel> models, CancellationToken cancellationToken)
         {
-            // Discard batch models without changing the cached response JSON.
+            // Discard model aliases (batch, free and links) without changing the cached response JSON.
             models.RemoveAll(model => model.Id.EndsWith(":batch", StringComparison.Ordinal));
+            models.RemoveAll(model => model.Id.EndsWith(":free", StringComparison.Ordinal));
+            models.RemoveAll(model => model.Id.StartsWith("~", StringComparison.Ordinal));
             IModelInfo[] supportedModels = new IModelInfo[models.Count];
             for (int i = 0; i < models.Count; i++)
             {
@@ -254,7 +256,8 @@ namespace Simulacrum.AI.Providers
                     .OfType<ReasoningEffort>()
                     .Distinct()
                     .ToArray(),
-                DefaultEffort = ParseReasoningEffort(model.Reasoning?.DefaultEffort) ?? ReasoningEffort.Medium
+                MaxReasoning = model.Reasoning?.SupportedEfforts?.Contains("max") ?? false,
+                MinimalReasoning = model.Reasoning?.SupportedEfforts?.Contains("minimal") ?? false
             };
         }
 

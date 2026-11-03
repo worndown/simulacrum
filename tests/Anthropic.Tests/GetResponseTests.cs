@@ -23,11 +23,11 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_BasicPrompt_OptionsDefault(ReasoningEffort reasoningEffort)
         {
-            await this.Test_Prompt_OptionsDefault(ModelRegistry.Anthropic.ClaudeSonnet55, reasoningEffort);
+            await this.Test_Prompt_OptionsDefault(ModelRegistry.Anthropic.ClaudeHaiku55, reasoningEffort);
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_BasicPrompt_OptionsInstructions(ReasoningEffort reasoningEffort)
         {
@@ -35,7 +35,7 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_BasicPrompt_OptionsSystemMessage(ReasoningEffort reasoningEffort)
         {
@@ -43,7 +43,7 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_Conversation_MultipleTurns(ReasoningEffort reasoningEffort)
         {
@@ -51,7 +51,7 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_ToolCall_Single_NoArguments(ReasoningEffort reasoningEffort)
         {
@@ -59,7 +59,7 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_ToolCall_Single_WithArguments(ReasoningEffort reasoningEffort)
         {
@@ -67,7 +67,7 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_ToolCall_MultipleTurns(ReasoningEffort reasoningEffort)
         {
@@ -82,7 +82,7 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_ToolCall_MultipleCalls_SameAssistantTurn(ReasoningEffort reasoningEffort)
         {
@@ -103,7 +103,7 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_HostedWebSearch_Annotations(ReasoningEffort reasoningEffort)
         {
@@ -115,7 +115,7 @@ namespace Anthropic.Tests
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_UsageDetails_Mapped(ReasoningEffort reasoningEffort)
         {
-            await this.Test_UsageDetails_Mapped(ModelRegistry.Anthropic.ClaudeSonnet55, reasoningEffort);
+            await this.Test_UsageDetails_Mapped(ModelRegistry.Anthropic.ClaudeHaiku55, reasoningEffort);
         }
 
         [TestMethod]
@@ -125,7 +125,7 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_ConversationHistory_AssistantRoundTrip(ReasoningEffort reasoningEffort)
         {
@@ -140,7 +140,7 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_ImageContent(ReasoningEffort reasoningEffort)
         {
@@ -148,7 +148,7 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_PdfContent(ReasoningEffort reasoningEffort)
         {
@@ -156,7 +156,7 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_DocxContent(ReasoningEffort reasoningEffort)
         {
@@ -164,7 +164,7 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
+        [DataRow(ReasoningEffort.Low)]
         [DataRow(ReasoningEffort.High)]
         public async Task GetResponse_XlsxContent(ReasoningEffort reasoningEffort)
         {

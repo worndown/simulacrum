@@ -69,7 +69,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
-            this.ValidateReasoningOptions(options?.Reasoning);
+            this.ValidateOptions(options);
 
             ChatMessage responseMessage = new ChatMessage(ChatRole.Assistant, new List<AIContent>());
             MessageCreateParams messageCreateParams = AnthropicConverter.ToMessageCreateParams(messages, this.ModelInfo, options);
@@ -201,7 +201,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             ChatOptions? options = null,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            this.ValidateReasoningOptions(options?.Reasoning);
+            this.ValidateOptions(options);
 
             MessageCreateParams parameters = AnthropicConverter.ToMessageCreateParams(messages, this.ModelInfo, options);
             Dictionary<long, AnthropicEventProcessor> blockMap = new Dictionary<long, AnthropicEventProcessor>();

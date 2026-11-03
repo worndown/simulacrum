@@ -66,7 +66,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
-            this.ValidateReasoningOptions(options?.Reasoning);
+            this.ValidateOptions(options);
 
             List<global::OpenAI.Chat.ChatMessage> inputMessages = ToOpenAIChatMessages(messages, options);
             ChatCompletionOptions completionOptions = this.ToOpenAIChatCompletionOptions(options);

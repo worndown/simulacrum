@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using global::OpenAI.Responses;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Extensions;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Clients.OpenAI.Responses
@@ -412,42 +413,75 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         /// <returns>OpenAI reasoning options, or null if not applicable.</returns>
         private static ResponseReasoningOptions? ToOpenAIReasoningOptions(ChatOptions chatOptions, IModelInfo modelInfo)
         {
-            ReasoningEffort? reasoningEffort = chatOptions.Reasoning?.Effort;
+            bool modelSupportsReasoning = modelInfo.Reasoning.IsSupported;
+            bool modelSupportsMaxReasoning = modelInfo.Reasoning.MaxReasoning;
+            bool modelSupportsMinReasoning = modelInfo.Reasoning.MinimalReasoning;
+            bool applyReasoningEffortOverride = false;
 
-            if (!modelInfo.Reasoning.IsSupported || reasoningEffort is null)
+            if (chatOptions.ReasoningEffortOverride is { } reasoningEffortOverride)
+            {
+                if (!modelSupportsReasoning)
+                {
+                    throw new InvalidOperationException($"Cannot apply reasoning effort override on a non-reasoning model '{modelInfo.Id}'.");
+                }
+
+                if ((reasoningEffortOverride == "minimal" && modelSupportsMinReasoning) ||
+                    (reasoningEffortOverride == "max" && modelSupportsMaxReasoning))
+                {
+                    applyReasoningEffortOverride = true;
+                }
+
+                if (reasoningEffortOverride != "minimal" && reasoningEffortOverride != "max")
+                {
+                    throw new InvalidOperationException($"Invalid reasoning effort override '{reasoningEffortOverride}' for model '{modelInfo.Id}'.");
+                }
+            }
+            else if (chatOptions.Reasoning is null)
             {
                 return null;
             }
 
-            ReasoningEffort effectiveBudget = reasoningEffort.Value;
-
-            // Clamp to supported budgets if the requested one isn't available.
-            // None is handled specially via CanDisable below, so only clamp non-None values here.
-            // For models that can't disable (CanDisable=false) and don't list None in SupportedEfforts,
-            // fall back to DefaultEffort.
-            if (modelInfo.Reasoning.SupportedEfforts is { } supported)
+            ReasoningEffort? reasoningEffort = chatOptions.Reasoning?.Effort;
+            ReasoningOutput? reasoningOutput = chatOptions.Reasoning?.Output;
+            if (!applyReasoningEffortOverride && reasoningEffort is null && reasoningOutput is null)
             {
-                if (effectiveBudget == ReasoningEffort.None && !modelInfo.Reasoning.CanDisable && !supported.Contains(ReasoningEffort.None))
+                return null;
+            }
+
+            if ((applyReasoningEffortOverride || (reasoningEffort is not null && reasoningEffort.Value != ReasoningEffort.None)) && !modelSupportsReasoning)
+            {
+                throw new InvalidOperationException($"Model '{modelInfo.Reasoning}' does not support reasoning.");
+            }
+
+            if (reasoningEffort is not null && !modelInfo.Reasoning.SupportedEfforts.Contains(reasoningEffort.Value))
+            {
+                throw new InvalidOperationException(
+                    $"Model '{modelInfo.Id}' does not support '{reasoningEffort.Value}' reasoning effort level.");
+            }
+
+            ResponseReasoningEffortLevel? effortLevel = reasoningEffort switch
+            {
+                ReasoningEffort.None => ResponseReasoningEffortLevel.None,
+                ReasoningEffort.Low => ResponseReasoningEffortLevel.Low,
+                ReasoningEffort.Medium => ResponseReasoningEffortLevel.Medium,
+                ReasoningEffort.High => ResponseReasoningEffortLevel.High,
+                ReasoningEffort.ExtraHigh => ResponseReasoningEffortLevel.ExtraHigh,
+                _ => null
+            };
+
+            if (applyReasoningEffortOverride)
+            {
+                if (chatOptions.ReasoningEffortOverride == "minimal")
                 {
-                    effectiveBudget = modelInfo.Reasoning.DefaultEffort;
+                    effortLevel = ResponseReasoningEffortLevel.Minimal;
                 }
-                else if (effectiveBudget != ReasoningEffort.None && !supported.Contains(effectiveBudget))
+                else if (chatOptions.ReasoningEffortOverride == "max")
                 {
-                    effectiveBudget = modelInfo.Reasoning.DefaultEffort;
+                    effortLevel = ResponseReasoningEffortLevel.Max;
                 }
             }
 
-            ResponseReasoningEffortLevel effortLevel = effectiveBudget switch
-            {
-                ReasoningEffort.None when modelInfo.Reasoning.CanDisable => ResponseReasoningEffortLevel.None,
-                ReasoningEffort.None => ResponseReasoningEffortLevel.Minimal,
-                ReasoningEffort.Low => ResponseReasoningEffortLevel.Low,
-                ReasoningEffort.Medium => ResponseReasoningEffortLevel.Medium,
-                ReasoningEffort.High or ReasoningEffort.ExtraHigh => ResponseReasoningEffortLevel.High,
-                _ => ResponseReasoningEffortLevel.Medium,
-            };
-
-            ResponseReasoningSummaryVerbosity summaryVerbosity = chatOptions.Reasoning?.Output switch
+            ResponseReasoningSummaryVerbosity summaryVerbosity = reasoningOutput switch
             {
                 ReasoningOutput.Full => ResponseReasoningSummaryVerbosity.Detailed,
                 ReasoningOutput.Summary => ResponseReasoningSummaryVerbosity.Concise,

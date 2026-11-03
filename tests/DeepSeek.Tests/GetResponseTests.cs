@@ -134,7 +134,7 @@ namespace DeepSeek.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.Medium)]
+        [DataRow(ReasoningEffort.Low)]
         public async Task GetResponse_StopSequences(ReasoningEffort reasoningEffort)
         {
             await this.Test_StopSequences(ModelRegistry.DeepSeek.DeepSeek4Flash, reasoningEffort);

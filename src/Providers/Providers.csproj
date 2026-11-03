@@ -4,9 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <RootNamespace>Simulacrum.AI.Providers</RootNamespace>
-    <AssemblyName>Simulacrum.AI.Providers.OpenAI</AssemblyName>
-    <IsPackable>false</IsPackable>
+    <AssemblyName>Simulacrum.AI.Providers</AssemblyName>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
@@ -18,17 +16,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="OpenAI" />
-    <PackageReference Include="Tiktoken" />
-  </ItemGroup>
-
-  <ItemGroup>
     <InternalsVisibleTo Include="Simulacrum.AI" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Core.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.LLama.Tests" />
     <InternalsVisibleTo Include="Simulacrum.AI.OpenAI.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.OpenRouter.Tests" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Clients\Clients.csproj" />
+    <ProjectReference Include="..\Clients\Clients.csproj" />
   </ItemGroup>
 
 </Project>

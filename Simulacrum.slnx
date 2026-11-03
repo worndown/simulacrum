@@ -1,19 +1,11 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Clients/Clients.csproj" Id="53961ade-12f1-40de-8bd9-ef9bcc21a324" />
+    <Project Path="src/Providers/Providers.csproj" Id="c91cf980-3b47-4a6f-95e4-67836ddafdf7" />
     <Project Path="src/Abstractions/Abstractions.csproj" />
     <Project Path="src/AI/AI.csproj" />
     <Project Path="src/Core/Core.csproj" />
     <Project Path="src/Tools/Tools.csproj" />
-  </Folder>
-  <Folder Name="/src/Providers/">
-    <Project Path="src/Providers/OpenRouter/OpenRouter.csproj" Id="dcdc8204-c98a-4809-8ca8-6f9be1ac4afb" />
-    <Project Path="src/Providers/Anthropic/Anthropic.csproj" />
-    <Project Path="src/Providers/Azure/Azure.csproj" />
-    <Project Path="src/Providers/DeepSeek/DeepSeek.csproj" />
-    <Project Path="src/Providers/Google/Google.csproj" />
-    <Project Path="src/Providers/LLama/LLama.csproj" Id="9addac4c-2434-4b93-b328-2b64b8b77c54" />
-    <Project Path="src/Providers/OpenAI/OpenAI.csproj" />
   </Folder>
   <Folder Name="/src/Samples/">
     <Project Path="src/Samples/Chat/Chat.csproj" Id="04d84939-7ce6-4bea-b81c-ffc46727bcb4" />

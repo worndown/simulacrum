@@ -18,17 +18,11 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Simulacrum.AI.Clients" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Providers" />
     <InternalsVisibleTo Include="Simulacrum.AI.Core.Tests" />
     <InternalsVisibleTo Include="Simulacrum.AI.OpenAI.Tests" />
     <InternalsVisibleTo Include="Simulacrum.AI.OpenRouter.Tests" />
     <InternalsVisibleTo Include="Simulacrum.AI.LLama.Tests" />
-    <InternalsVisibleTo Include="Simulacrum.AI.Providers.OpenRouter" />
-    <InternalsVisibleTo Include="Simulacrum.AI.Providers.DeepSeek" />
-    <InternalsVisibleTo Include="Simulacrum.AI.Providers.Azure" />
-    <InternalsVisibleTo Include="Simulacrum.AI.Providers.OpenAI" />
-    <InternalsVisibleTo Include="Simulacrum.AI.Providers.Anthropic" />
-    <InternalsVisibleTo Include="Simulacrum.AI.Providers.Google" />
-    <InternalsVisibleTo Include="Simulacrum.AI.Providers.LLama" />
   </ItemGroup>
 
   <ItemGroup>

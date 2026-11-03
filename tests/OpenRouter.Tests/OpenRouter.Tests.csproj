@@ -19,7 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AI\AI.csproj" />
-    <ProjectReference Include="..\..\src\Providers\OpenRouter\OpenRouter.csproj" />
+    <ProjectReference Include="..\..\src\Providers\Providers.csproj" />
     <None Update="Fixtures\models_response.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

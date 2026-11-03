@@ -17,7 +17,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Simulacrum.AI.Providers.LLama" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Providers" />
     <InternalsVisibleTo Include="Simulacrum.AI.LLama.Tests" />
   </ItemGroup>
 

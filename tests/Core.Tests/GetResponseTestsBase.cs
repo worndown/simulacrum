@@ -339,13 +339,14 @@ namespace Simulacrum.AI.Tests
         /// Verifies that responses report a length finish reason when output tokens are constrained.
         /// </summary>
         /// <param name="modelInfo">The model configuration to test.</param>
+        /// <param name="effort">Reasoning effort.</param>
         /// <returns>A task that represents the asynchronous test operation.</returns>
-        protected async Task Test_LengthFinishReason(IModelInfo modelInfo)
+        protected async Task Test_LengthFinishReason(IModelInfo modelInfo, ReasoningEffort effort)
         {
             ChatOptions options = new ChatOptions
             {
                 MaxOutputTokens = 16,
-                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None }
+                Reasoning = new ReasoningOptions { Effort = effort }
             };
 
             using IAIProvider provider = AIProviderFactory.Default.CreateProvider(this.providerType);
@@ -419,7 +420,6 @@ namespace Simulacrum.AI.Tests
         {
             ChatOptions options = new ChatOptions
             {
-                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
                 ResponseFormat = ChatResponseFormat.Json
             };
 
@@ -473,7 +473,6 @@ namespace Simulacrum.AI.Tests
 
             ChatOptions options = new ChatOptions
             {
-                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
                 ResponseFormat = ChatResponseFormat.ForJsonSchema(schema.RootElement, "animal_fact", "A simple animal fact object")
             };
 
@@ -560,10 +559,10 @@ namespace Simulacrum.AI.Tests
                 input,
                 new ChatOptions
                 {
-                    Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None }
+                    Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low }
                 }).ConfigureAwait(false);
             Assert.AreEqual(ChatFinishReason.Stop, withoutReasoning.FinishReason);
-            AssertMessageContentPresent(modelInfo, withoutReasoning.Messages[0], ReasoningEffort.None);
+            AssertMessageContentPresent(modelInfo, withoutReasoning.Messages[0], ReasoningEffort.Low);
 
             ChatResponse withReasoning = await AssertGetResponseAsync(
                 client,
@@ -618,12 +617,13 @@ namespace Simulacrum.AI.Tests
         /// Verifies that configured stop sequences truncate the generated response content.
         /// </summary>
         /// <param name="modelInfo">The model configuration to test.</param>
+        /// <param name="effort">Reasoning effort.</param>
         /// <returns>A task that represents the asynchronous test operation.</returns>
-        protected async Task Test_StopSequences(IModelInfo modelInfo)
+        protected async Task Test_StopSequences(IModelInfo modelInfo, ReasoningEffort effort)
         {
             ChatOptions options = new ChatOptions
             {
-                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
+                Reasoning = new ReasoningOptions { Effort = effort },
                 StopSequences = ["<END>"]
             };
 

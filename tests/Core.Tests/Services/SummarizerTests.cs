@@ -146,7 +146,7 @@ namespace Simulacrum.AI.Tests.Services
                 Provider.OpenAI => ModelRegistry.OpenAI.Gpt54Mini,
                 Provider.Azure => ModelRegistry.AzureOpenAI.Gpt54Mini,
                 Provider.Anthropic => ModelRegistry.Anthropic.ClaudeSonnet55,
-                Provider.Google => ModelRegistry.Google.Gemini35Flash,
+                Provider.Google => ModelRegistry.Google.Gemini38Flash,
                 Provider.DeepSeek => ModelRegistry.DeepSeek.DeepSeek4Flash,
                 _ => throw new ArgumentOutOfRangeException(nameof(providerType), providerType, null)
             };

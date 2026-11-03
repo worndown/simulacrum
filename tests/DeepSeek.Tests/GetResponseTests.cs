@@ -75,9 +75,10 @@ namespace DeepSeek.Tests
         }
 
         [TestMethod]
-        public async Task GetResponse_LengthFinishReason()
+        [DataRow(ReasoningEffort.Low)]
+        public async Task GetResponse_LengthFinishReason(ReasoningEffort reasoningEffort)
         {
-            await this.Test_LengthFinishReason(ModelRegistry.DeepSeek.DeepSeek4Flash);
+            await this.Test_LengthFinishReason(ModelRegistry.DeepSeek.DeepSeek4Flash, reasoningEffort);
         }
 
         [TestMethod]
@@ -133,9 +134,10 @@ namespace DeepSeek.Tests
         }
 
         [TestMethod]
-        public async Task GetResponse_StopSequences()
+        [DataRow(ReasoningEffort.Medium)]
+        public async Task GetResponse_StopSequences(ReasoningEffort reasoningEffort)
         {
-            await this.Test_StopSequences(ModelRegistry.DeepSeek.DeepSeek4Flash);
+            await this.Test_StopSequences(ModelRegistry.DeepSeek.DeepSeek4Flash, reasoningEffort);
         }
 
         [TestMethod]

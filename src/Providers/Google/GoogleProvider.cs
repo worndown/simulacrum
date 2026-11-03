@@ -1,5 +1,6 @@
 ﻿using Google.GenAI;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
@@ -10,8 +11,7 @@ namespace Simulacrum.AI.Providers
     internal class GoogleProvider : AIProvider, IAIProvider
     {
         private const string KeyEnvVar = "GEMINI_API_KEY";
-
-        private readonly Client client;
+        private readonly string apiKey;
 
         /// <summary>
         /// Initializes a new instance of the GoogleProvider class.
@@ -25,7 +25,8 @@ namespace Simulacrum.AI.Providers
         /// Initializes a new instance of the GoogleProvider class.
         /// </summary>
         /// <param name="apiKey">Gemini API key.</param>
-        public GoogleProvider(string apiKey) : this(apiKey, null)
+        public GoogleProvider(string apiKey)
+            : this(apiKey, null)
         {
         }
 
@@ -39,17 +40,8 @@ namespace Simulacrum.AI.Providers
                     () => ModelRegistry.Google.AllModels,
                     cacheDirectory))
         {
-            this.client = CreateClient(apiKey);
-
-            try
-            {
-                this.InitializeModels(this.RefreshModelsAsync);
-            }
-            catch
-            {
-                this.client.Dispose();
-                throw;
-            }
+            this.apiKey = apiKey;
+            this.InitializeModels(this.RefreshModelsAsync);
         }
 
         /// <summary>
@@ -57,7 +49,6 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         public void Dispose()
         {
-            this.client.Dispose();
         }
 
         /// <summary>
@@ -67,6 +58,7 @@ namespace Simulacrum.AI.Providers
         /// <returns>Task representing async operation.</returns>
         public Task RefreshModelsAsync(CancellationToken cancellationToken)
         {
+            // TODO: fetch model list from the cloud
             this.RefreshModelCatalog(() => ModelCatalogCache.RegistryCatalog(ModelRegistry.Google.AllModels), cancellationToken);
             return Task.CompletedTask;
         }
@@ -79,22 +71,7 @@ namespace Simulacrum.AI.Providers
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
             this.EnsureModelProvider(modelInfo);
-            return new GoogleChatClient(this.client, modelInfo);
-        }
-
-        /// <summary>
-        /// Creates an instance of google gen AI client.
-        /// </summary>
-        /// <param name="apiKey">API key.</param>
-        /// <returns>Google gen AI client instance.</returns>
-        private static Client CreateClient(string? apiKey)
-        {
-            if (string.IsNullOrEmpty(apiKey))
-            {
-                throw new ArgumentException("Missing Gemini API key.", nameof(apiKey));
-            }
-
-            return new Client(vertexAI: false, apiKey: apiKey);
+            return new GoogleInteractionsChatClient(this.apiKey, modelInfo);
         }
     }
 }

@@ -75,9 +75,10 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        public async Task GetResponse_LengthFinishReason()
+        [DataRow(ReasoningEffort.Low)]
+        public async Task GetResponse_LengthFinishReason(ReasoningEffort reasoningEffort)
         {
-            await this.Test_LengthFinishReason(ModelRegistry.Anthropic.ClaudeSonnet55);
+            await this.Test_LengthFinishReason(ModelRegistry.Anthropic.ClaudeSonnet55, reasoningEffort);
         }
 
         [TestMethod]
@@ -132,9 +133,10 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        public async Task GetResponse_StopSequences()
+        [DataRow(ReasoningEffort.Medium)]
+        public async Task GetResponse_StopSequences(ReasoningEffort reasoningEffort)
         {
-            await this.Test_StopSequences(ModelRegistry.Anthropic.ClaudeSonnet55);
+            await this.Test_StopSequences(ModelRegistry.Anthropic.ClaudeSonnet55, reasoningEffort);
         }
 
         [TestMethod]

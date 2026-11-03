@@ -6,24 +6,30 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI.Services;
 using Type = System.Type;
 
-namespace Simulacrum.AI.Providers
+namespace Simulacrum.AI.Clients.Google.Interactions
 {
     /// <summary>
-    /// Google client.
+    /// Google Gemini client.
     /// </summary>
-    internal class GoogleChatClient : ChatClientBase, IChatClient
+    public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     {
         private readonly Client client;
 
         /// <summary>
-        /// Initializes a new instance of the GoogleChatClient class.
+        /// Initializes a new instance of the GoogleInteractionsChatClient class.
         /// </summary>
-        /// <param name="client">Google gen AI client.</param>
+        /// <param name="apiKey">Gemini API key.</param>
         /// <param name="modelInfo">Model info.</param>
-        public GoogleChatClient(Client client, IModelInfo modelInfo)
+        /// <exception cref="ArgumentException"></exception>
+        public GoogleInteractionsChatClient(string apiKey, IModelInfo modelInfo)
             : base(modelInfo)
         {
-            this.client = client;
+            if (string.IsNullOrEmpty(apiKey))
+            {
+                throw new ArgumentException("Missing Gemini API key.", nameof(apiKey));
+            }
+
+            this.client = new Client(vertexAI: false, apiKey: apiKey);
         }
 
         /// <summary>
@@ -31,7 +37,7 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         public void Dispose()
         {
-            // The client instance is owned by google provider.
+            this.client.Dispose();
         }
 
         /// <summary>Sends chat messages and returns the response.</summary>
@@ -47,7 +53,7 @@ namespace Simulacrum.AI.Providers
             this.ValidateReasoningOptions(options?.Reasoning);
 
             // Prepare request
-            (List<Content> contents, GenerateContentConfig config) = GoogleConverter.CreateRequest(this.ModelInfo, messages, options);
+            (List<Content> contents, GenerateContentConfig config) = GoogleInteractionsConverter.CreateRequest(this.ModelInfo, messages, options);
             
             // Generate response
             GenerateContentResponse generatedResponse =
@@ -81,7 +87,7 @@ namespace Simulacrum.AI.Providers
             this.ValidateReasoningOptions(options?.Reasoning);
 
             // Prepare request
-            (List<Content> contents, GenerateContentConfig config) = GoogleConverter.CreateRequest(this.ModelInfo, messages, options);
+            (List<Content> contents, GenerateContentConfig config) = GoogleInteractionsConverter.CreateRequest(this.ModelInfo, messages, options);
 
             // Generate response
             var contentStream = this.client.Models.GenerateContentStreamAsync(
@@ -181,7 +187,7 @@ namespace Simulacrum.AI.Providers
                 googleResponse.Candidates[0] is { Content: { } candidateContent } candidate)
             {
                 // Grab the finish reason if present
-                responseDetails.FinishReason = GoogleConverter.ConvertFinishReason(candidate.FinishReason);
+                responseDetails.FinishReason = GoogleInteractionsConverter.ConvertFinishReason(candidate.FinishReason);
 
                 // Convert all the response content parts to AIContent
                 if (candidateContent.Parts is { } parts)
@@ -297,7 +303,7 @@ namespace Simulacrum.AI.Providers
                 // We will only include the final usage update (update containing finish reason).
                 if (responseDetails.FinishReason is not null && googleResponse.UsageMetadata is not null)
                 {
-                    responseDetails.UsageDetails = GoogleConverter.ConvertUsageDetails(googleResponse.UsageMetadata);
+                    responseDetails.UsageDetails = GoogleInteractionsConverter.ConvertUsageDetails(googleResponse.UsageMetadata);
                 }
             }
 

@@ -90,7 +90,7 @@ namespace Azure.Tests
 
         [TestMethod]
         [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
+        [DataRow(ReasoningEffort.Medium)]
         public async Task GetResponse_HostedWebSearch_Annotations(ReasoningEffort reasoningEffort)
         {
             await this.Test_HostedWebSearch_Annotations(ModelRegistry.AzureOpenAI.Gpt54Mini, reasoningEffort);

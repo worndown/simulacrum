@@ -64,6 +64,7 @@ namespace Simulacrum.AI.Providers
         /// <returns>Task representing async operation.</returns>
         public Task RefreshModelsAsync(CancellationToken cancellationToken)
         {
+            // TODO: fetch model list from the cloud
             this.RefreshModelCatalog(() => ModelCatalogCache.RegistryCatalog(ModelRegistry.Anthropic.AllModels), cancellationToken);
             return Task.CompletedTask;
         }

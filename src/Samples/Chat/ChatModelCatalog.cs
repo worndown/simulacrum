@@ -27,7 +27,7 @@ internal static class ChatModelCatalog
             Provider.OpenAI => ModelRegistry.OpenAI.Gpt54Mini.Id,
             Provider.Azure => ModelRegistry.AzureOpenAI.Gpt54Mini.Id,
             Provider.Anthropic => ModelRegistry.Anthropic.ClaudeSonnet55.Id,
-            Provider.Google => ModelRegistry.Google.Gemini35Flash.Id,
+            Provider.Google => ModelRegistry.Google.Gemini38Flash.Id,
             Provider.DeepSeek => ModelRegistry.DeepSeek.DeepSeek4Flash.Id,
             _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "Unknown provider.")
         };

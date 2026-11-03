@@ -75,9 +75,10 @@ namespace OpenAI.Tests
         }
 
         [TestMethod]
-        public async Task GetResponse_LengthFinishReason()
+        [DataRow(ReasoningEffort.Low)]
+        public async Task GetResponse_LengthFinishReason(ReasoningEffort reasoningEffort)
         {
-            await this.Test_LengthFinishReason(ModelRegistry.OpenAI.Gpt54Mini);
+            await this.Test_LengthFinishReason(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]
@@ -131,9 +132,10 @@ namespace OpenAI.Tests
 
         [TestMethod]
         [Ignore("OpenAI responses API does not support stop sequences.")]
-        public async Task GetResponse_StopSequences()
+        [DataRow(ReasoningEffort.Medium)]
+        public async Task GetResponse_StopSequences(ReasoningEffort reasoningEffort)
         {
-            await this.Test_StopSequences(ModelRegistry.OpenAI.Gpt54Mini);
+            await this.Test_StopSequences(ModelRegistry.OpenAI.Gpt54Mini, reasoningEffort);
         }
 
         [TestMethod]

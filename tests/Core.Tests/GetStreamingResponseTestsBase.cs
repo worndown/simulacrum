@@ -291,7 +291,7 @@ namespace Simulacrum.AI.Tests
             ChatOptions options = new ChatOptions
             {
                 MaxOutputTokens = 16,
-                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None }
+                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low }
             };
 
             using IAIProvider provider = AIProviderFactory.Default.CreateProvider(this.providerType);
@@ -354,7 +354,7 @@ namespace Simulacrum.AI.Tests
         {
             ChatOptions options = new ChatOptions
             {
-                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
+                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low },
                 ResponseFormat = ChatResponseFormat.Json
             };
 
@@ -403,7 +403,7 @@ namespace Simulacrum.AI.Tests
 
             ChatOptions options = new ChatOptions
             {
-                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
+                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low },
                 ResponseFormat = ChatResponseFormat.ForJsonSchema(schema.RootElement, "animal_fact", "A simple animal fact object")
             };
 
@@ -456,7 +456,7 @@ namespace Simulacrum.AI.Tests
                 input,
                 new ChatOptions
                 {
-                    Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None }
+                    Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low }
                 }).ConfigureAwait(false);
             Assert.AreEqual(ChatFinishReason.Stop, withoutReasoning.FinishReason);
             AssertMessageContentPresent(modelInfo, withoutReasoning.Message, ReasoningEffort.None);
@@ -508,7 +508,7 @@ namespace Simulacrum.AI.Tests
         {
             ChatOptions options = new ChatOptions
             {
-                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None }
+                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low }
             };
 
             using IAIProvider provider = AIProviderFactory.Default.CreateProvider(this.providerType);
@@ -530,7 +530,7 @@ namespace Simulacrum.AI.Tests
         {
             ChatOptions options = new ChatOptions
             {
-                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
+                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low },
                 StopSequences = ["<END>"]
             };
 

@@ -1,12 +1,12 @@
 ﻿using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Providers
+namespace Simulacrum.AI.Clients.Google.Interactions
 {
     /// <summary>
     /// Converts between Microsoft.Extensions.AI and Google.GenAI types.
     /// </summary>
-    internal static class GoogleConverter
+    internal static class GoogleInteractionsConverter
     {
         /// <summary>A thought signature that can be used to skip thought validation when sending foreign function calls.</summary>
         /// <remarks>
@@ -242,33 +242,33 @@ namespace Simulacrum.AI.Providers
         /// <returns>A configured <see cref="ThinkingConfig"/>, or null if options are null.</returns>
         private static ThinkingConfig? CreateThinkingConfig(IModelInfo modelInfo, ChatOptions? options)
         {
-            if (options is null && modelInfo.Reasoning.CanDisable)
+            if (options?.Reasoning is null)
             {
                 return null;
             }
 
             ThinkingConfig config = new ThinkingConfig();
-
-            ReasoningEffort? effort = options?.Reasoning?.Effort;
-            if (effort is not null &&
-                effort != ReasoningEffort.None &&
-                modelInfo.Reasoning is { IsSupported: true })
+            if (options.Reasoning?.Effort is { } effort)
             {
-                config.IncludeThoughts = true;
-
-                ReasoningEffort effectiveEffort = effort.Value;
-                if (modelInfo.Reasoning.SupportedEfforts is not null &&
-                    !modelInfo.Reasoning.SupportedEfforts.Contains(effectiveEffort))
+                if (!modelInfo.Reasoning.SupportedEfforts?.Contains(effort) ?? false)
                 {
-                    effectiveEffort = modelInfo.Reasoning.DefaultEffort;
+                    throw new ArgumentException($"Model '{modelInfo.Id}' doesn't support '{effort}' reasoning effort.");
                 }
 
-                config.ThinkingLevel = ToThinkingLevel(effectiveEffort);
+                if (effort == ReasoningEffort.None && modelInfo.Reasoning.CanDisable)
+                {
+                    config.IncludeThoughts = false;
+                    config.ThinkingBudget = 0;
+                }
+                else
+                {
+                    config.ThinkingLevel = ToThinkingLevel(effort);
+                }
             }
-            else if (modelInfo.Reasoning.CanDisable)
+
+            if (options.Reasoning?.Output is { } output and ReasoningOutput.None)
             {
                 config.IncludeThoughts = false;
-                config.ThinkingBudget = 0;
             }
 
             return config;

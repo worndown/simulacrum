@@ -54,19 +54,12 @@ namespace Simulacrum.AI
 
         #region Google ReasoningCapabilities instances
 
-        private static readonly ReasoningCapabilities GeminiFlash = new()
-        {
-            IsSupported = true,
-            CanDisable = true,
-            SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High],
-        };
-
-        private static readonly ReasoningCapabilities GeminiPro = new()
+        private static readonly ReasoningCapabilities Gemini4 = new()
         {
             IsSupported = true,
             CanDisable = false,
-            SupportedEfforts = [ReasoningEffort.Low, ReasoningEffort.High],
-            DefaultEffort = ReasoningEffort.High,
+            SupportedEfforts = [ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High],
+            DefaultEffort = ReasoningEffort.Medium,
         };
 
         #endregion
@@ -304,22 +297,22 @@ namespace Simulacrum.AI
         /// </summary>
         public static class Google
         {
-            public static readonly IModelInfo Gemini35Flash = new ModelInfo(Provider.Google, "gemini-3.5-flash", "Gemini 3.5 Flash", 65536, 1048576,
+            public static readonly IModelInfo Gemini38Flash = new ModelInfo(Provider.Google, "gemini-3.8-flash", "Gemini 3.8 Flash", 65536, 1048576,
                 Features.Functions,
                 Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
                 Modalities.Text,
-                reasoning: GeminiFlash);
+                reasoning: Gemini4);
 
-            public static readonly IModelInfo Gemini31Pro = new ModelInfo(Provider.Google, "gemini-3.1-pro-preview", "Gemini 3.1 Pro", 65536, 1048576,
+            public static readonly IModelInfo Gemini4Argon = new ModelInfo(Provider.Google, "gemini-4-argon", "Gemini 4 Argon", 65536, 1048576,
                 Features.Functions,
                 Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
                 Modalities.Text,
-                reasoning: GeminiPro);
+                reasoning: Gemini4);
 
             public static IReadOnlyList<IModelInfo> AllModels =>
             [
-                Gemini35Flash,
-                Gemini31Pro
+                Gemini38Flash,
+                Gemini4Argon
             ];
         }
 

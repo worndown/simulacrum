@@ -50,8 +50,9 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             }
             else
             {
-                effort = reasoning.Override == "max" ? Effort.Max :
-                    reasoning.Effort is { } requestedEffort ? ToEffort(requestedEffort) : null;
+                effort = reasoning.Override == "max" 
+                    ? Effort.Max
+                    : reasoning.Effort is { } requestedEffort ? ToEffort(requestedEffort) : null;
                 if (effort is not null || reasoning.Output is ReasoningOutput.Summary or ReasoningOutput.Full)
                 {
                     thinkingConfig = new ThinkingConfigParam(new ThinkingConfigAdaptive

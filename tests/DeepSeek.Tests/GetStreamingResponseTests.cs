@@ -43,11 +43,18 @@ namespace DeepSeek.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.None)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetStreamingResponse_Conversation_MultipleTurns(ReasoningEffort reasoningEffort)
+        [DataRow(ReasoningEffort.None, ReasoningOutput.None)]
+        [DataRow(ReasoningEffort.None, ReasoningOutput.Summary)]
+        [DataRow(ReasoningEffort.None, ReasoningOutput.Full)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.None)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.Summary)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.Full)]
+        public async Task GetStreamingResponse_Conversation_MultipleTurns(ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
         {
-            await this.Test_Conversation_MultipleTurns(ModelRegistry.DeepSeek.DeepSeek4Flash, reasoningEffort);
+            await this.Test_Conversation_MultipleTurns(
+                ModelRegistry.DeepSeek.DeepSeek4Flash,
+                reasoningEffort,
+                reasoningOutput);
         }
 
         [TestMethod]

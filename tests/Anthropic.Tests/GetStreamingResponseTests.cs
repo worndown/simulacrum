@@ -43,11 +43,18 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.Low)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetStreamingResponse_Conversation_MultipleTurns(ReasoningEffort reasoningEffort)
+        [DataRow(ReasoningEffort.Low, ReasoningOutput.None)]
+        [DataRow(ReasoningEffort.Low, ReasoningOutput.Summary)]
+        [DataRow(ReasoningEffort.Low, ReasoningOutput.Full)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.None)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.Summary)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.Full)]
+        public async Task GetStreamingResponse_Conversation_MultipleTurns(ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
         {
-            await this.Test_Conversation_MultipleTurns(ModelRegistry.Anthropic.ClaudeSonnet55, reasoningEffort);
+            await this.Test_Conversation_MultipleTurns(
+                ModelRegistry.Anthropic.ClaudeSonnet55,
+                reasoningEffort,
+                reasoningOutput);
         }
 
         [TestMethod]

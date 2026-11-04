@@ -60,7 +60,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             CancellationToken cancellationToken = default)
         {
             this.ValidateOptions(options);
-            bool suppressReasoning = options?.Reasoning?.Output == ReasoningOutput.None;
 
             ChatFinishReason? finishReason = null;
             CreateResponseOptions responseOptions = OpenAIResponsesConverter.ToResponseCreationOptions(messages, options, this.ModelInfo);
@@ -123,8 +122,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 }
             }
 
-            ReasoningOutputFilter.Apply(returnMessage.Contents, suppressReasoning);
-
             return new ChatResponse(returnMessage)
             {
                 CreatedAt = response.Value.CreatedAt,
@@ -146,7 +143,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             this.ValidateOptions(options);
-            bool suppressReasoning = options?.Reasoning?.Output == ReasoningOutput.None;
 
             CreateResponseOptions responseOptions = OpenAIResponsesConverter.ToResponseCreationOptions(messages, options, this.ModelInfo, true);
 
@@ -170,7 +166,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
                 if (update is StreamingResponseReasoningSummaryTextDeltaUpdate reasoningUpdate)
                 {
-                    if (!suppressReasoning && !string.IsNullOrEmpty(reasoningUpdate.Delta))
+                    if (!string.IsNullOrEmpty(reasoningUpdate.Delta))
                     {
                         yield return new ChatResponseUpdate(
                             ChatRole.Assistant,
@@ -183,7 +179,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                     }
                 }
 
-                if (!suppressReasoning && update is (StreamingResponseReasoningSummaryPartDoneUpdate or StreamingResponseReasoningSummaryPartAddedUpdate))
+                if (update is StreamingResponseReasoningSummaryPartDoneUpdate or StreamingResponseReasoningSummaryPartAddedUpdate)
                 {
                     // Add a new line to separate reasoning summary parts
                     yield return new ChatResponseUpdate(

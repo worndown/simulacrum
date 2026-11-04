@@ -180,31 +180,14 @@ public sealed class ReasoningConverterTests
     }
 
     [TestMethod]
-    public void SuppressionPreservesSignedRawBlocksAndNormalContents()
-    {
-        object raw = new object();
-        TextReasoningContent signed = new("secret") { ProtectedData = "signature", RawRepresentation = raw };
-        TextContent answer = new("answer");
-        List<AIContent> contents = [new TextReasoningContent("plain secret"), signed, answer];
-        ReasoningOutputFilter.Apply(contents, false);
-        Assert.AreEqual("secret", signed.Text);
-        ReasoningOutputFilter.Apply(contents, true);
-        Assert.HasCount(2, contents);
-        Assert.AreEqual(string.Empty, signed.Text);
-        Assert.AreEqual("signature", signed.ProtectedData);
-        Assert.AreSame(raw, signed.RawRepresentation);
-        Assert.AreSame(answer, contents[1]);
-    }
-
-    [TestMethod]
-    public void ResponsesReplayRetainsOriginalHiddenReasoningItem()
+    public void ResponsesReplayRetainsOriginalReasoningItem()
     {
         const string raw = """{"type":"reasoning","id":"rs1","summary":[{"type":"summary_text","text":"secret"}],"encrypted_content":"encrypted"}""";
         ReasoningResponseItem item = ModelReaderWriter.Read<ReasoningResponseItem>(BinaryData.FromString(raw))!;
         List<AIContent> contents = OpenAIResponsesConverter.ToAIContent(item);
-        ReasoningOutputFilter.Apply(contents, true);
-        Assert.AreEqual(string.Empty, ((TextReasoningContent)contents.Single()).Text);
+        Assert.AreEqual("secret", ((TextReasoningContent)contents.Single()).Text);
         Assert.AreEqual("encrypted", ((TextReasoningContent)contents.Single()).ProtectedData);
+        Assert.AreSame(item, contents.Single().RawRepresentation);
         JsonElement request = Serialize(OpenAIResponsesConverter.ToResponseCreationOptions([new(ChatRole.Assistant, contents)], null,
             ModelRegistry.OpenAI.Gpt61Sol));
         Assert.AreEqual("secret", request.GetProperty("input")[0].GetProperty("summary")[0].GetProperty("text").GetString());

@@ -89,12 +89,17 @@ namespace Simulacrum.AI.Tests
         /// </summary>
         /// <param name="modelInfo">The model configuration to test.</param>
         /// <param name="reasoningEffort">The reasoning effort to request.</param>
+        /// <param name="reasoningOutput">The reasoning output to request.</param>
         /// <returns>A task that represents the asynchronous test operation.</returns>
-        protected async Task Test_Conversation_MultipleTurns(IModelInfo modelInfo, ReasoningEffort reasoningEffort)
+        protected async Task Test_Conversation_MultipleTurns(IModelInfo modelInfo, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
         {
             ChatOptions options = new ChatOptions
             {
-                Reasoning = new ReasoningOptions { Effort = reasoningEffort }
+                Reasoning = new ReasoningOptions
+                {
+                    Effort = reasoningEffort,
+                    Output = reasoningOutput
+                }
             };
 
             using IAIProvider provider = AIProviderFactory.Default.CreateProvider(this.providerType);

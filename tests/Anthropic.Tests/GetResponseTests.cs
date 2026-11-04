@@ -43,11 +43,15 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.Low)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_Conversation_MultipleTurns(ReasoningEffort reasoningEffort)
+        [DataRow(ReasoningEffort.Low, null)]
+        [DataRow(ReasoningEffort.Low, ReasoningOutput.None)]
+        [DataRow(ReasoningEffort.Low, ReasoningOutput.Full)]
+        [DataRow(ReasoningEffort.High, null)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.None)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.Full)]
+        public async Task GetResponse_Conversation_MultipleTurns(ReasoningEffort reasoningEffort, ReasoningOutput? reasoningOutput)
         {
-            await this.Test_Conversation_MultipleTurns(ModelRegistry.Anthropic.ClaudeSonnet55, reasoningEffort);
+            await this.Test_Conversation_MultipleTurns(ModelRegistry.Anthropic.ClaudeSonnet55, reasoningEffort, reasoningOutput);
         }
 
         [TestMethod]
@@ -125,11 +129,20 @@ namespace Anthropic.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.Low)]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetResponse_ConversationHistory_AssistantRoundTrip(ReasoningEffort reasoningEffort)
+        [DataRow(ReasoningEffort.Low, null)]
+        [DataRow(ReasoningEffort.Low, ReasoningOutput.None)]
+        [DataRow(ReasoningEffort.Low, ReasoningOutput.Full)]
+        [DataRow(ReasoningEffort.High, null)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.None)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.Full)]
+        public async Task GetResponse_ConversationHistory_AssistantRoundTrip(
+            ReasoningEffort reasoningEffort,
+            ReasoningOutput? reasoningOutput)
         {
-            await this.Test_ConversationHistory_AssistantRoundTrip(ModelRegistry.Anthropic.ClaudeSonnet55, reasoningEffort);
+            await this.Test_ConversationHistory_AssistantRoundTrip(
+                ModelRegistry.Anthropic.ClaudeSonnet55,
+                reasoningEffort,
+                reasoningOutput);
         }
 
         [TestMethod]

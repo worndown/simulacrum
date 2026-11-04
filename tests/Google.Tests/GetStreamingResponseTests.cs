@@ -43,10 +43,18 @@ namespace Google.Tests
         }
 
         [TestMethod]
-        [DataRow(ReasoningEffort.High)]
-        public async Task GetStreamingResponse_Conversation_MultipleTurns(ReasoningEffort reasoningEffort)
+        [DataRow(ReasoningEffort.None, ReasoningOutput.None)]
+        [DataRow(ReasoningEffort.None, ReasoningOutput.Summary)]
+        [DataRow(ReasoningEffort.None, ReasoningOutput.Full)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.None)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.Summary)]
+        [DataRow(ReasoningEffort.High, ReasoningOutput.Full)]
+        public async Task GetStreamingResponse_Conversation_MultipleTurns(ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
         {
-            await this.Test_Conversation_MultipleTurns(ModelRegistry.Google.Gemini38Flash, reasoningEffort);
+            await this.Test_Conversation_MultipleTurns(
+                ModelRegistry.Google.Gemini38Flash,
+                reasoningEffort,
+                reasoningOutput);
         }
 
         [TestMethod]

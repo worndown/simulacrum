@@ -74,7 +74,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             CancellationToken cancellationToken = default)
         {
             this.ValidateOptions(options);
-            bool suppressReasoning = options?.Reasoning?.Output == ReasoningOutput.None;
 
             List<global::OpenAI.Chat.ChatMessage> inputMessages = ToOpenAIChatMessages(messages, options);
             ChatCompletionOptions completionOptions = this.ToOpenAIChatCompletionOptions(options);
@@ -168,7 +167,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             }
 
             // Return everything we collected
-            ReasoningOutputFilter.Apply(returnMessage.Contents, suppressReasoning);
             return new ChatResponse(returnMessage)
             {
                 CreatedAt = returnMessage.CreatedAt,
@@ -190,8 +188,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             this.ValidateOptions(options);
-            bool suppressReasoning = options?.Reasoning?.Output == ReasoningOutput.None;
-            StringBuilder? hiddenReasoning = suppressReasoning ? new StringBuilder() : null;
 
             List<global::OpenAI.Chat.ChatMessage> inputMessages = ToOpenAIChatMessages(messages, options);
             ChatCompletionOptions completionOptions = this.ToOpenAIChatCompletionOptions(options);
@@ -217,18 +213,14 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                 if (completionUpdate.Patch.TryGetValue("$.choices[0].delta.reasoning_content"u8, out string? reasoningText) &&
                     !string.IsNullOrEmpty(reasoningText))
                 {
-                    hiddenReasoning?.Append(reasoningText);
-                    if (!suppressReasoning)
+                    yield return new ChatResponseUpdate(
+                        ChatRole.Assistant,
+                        [new TextReasoningContent(reasoningText)])
                     {
-                        yield return new ChatResponseUpdate(
-                            ChatRole.Assistant,
-                            [new TextReasoningContent(reasoningText)])
-                        {
-                            ModelId = modelId,
-                            ResponseId = responseId,
-                            CreatedAt = createdAt
-                        };
-                    }
+                        ModelId = modelId,
+                        ResponseId = responseId,
+                        CreatedAt = createdAt
+                    };
                 }
 
                 // Text updates
@@ -261,9 +253,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                     case global::OpenAI.Chat.ChatFinishReason.Stop:
                         {
                             UsageContent usageContent = new UsageContent(FromOpenAIUsage(completionUpdate.Usage) ?? new UsageDetails());
-                            List<AIContent> contents = [usageContent];
-                            AddHiddenReasoning(contents, hiddenReasoning);
-                            yield return new ChatResponseUpdate(ChatRole.Assistant, contents)
+                            yield return new ChatResponseUpdate(ChatRole.Assistant, [usageContent])
                             {
                                 ModelId = modelId,
                                 CreatedAt = createdAt,
@@ -296,7 +286,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                                 contents.Add(new UsageContent(usage));
                             }
 
-                            AddHiddenReasoning(contents, hiddenReasoning);
                             yield return new ChatResponseUpdate(ChatRole.Tool, contents)
                             {
                                 ModelId = modelId,
@@ -316,7 +305,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                                 contents.Add(new UsageContent(usage));
                             }
 
-                            AddHiddenReasoning(contents, hiddenReasoning);
                             yield return new ChatResponseUpdate(ChatRole.Assistant, contents)
                             {
                                 ModelId = modelId,
@@ -337,14 +325,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                     case null:
                         break;
                 }
-            }
-        }
-
-        private static void AddHiddenReasoning(IList<AIContent> contents, StringBuilder? reasoning)
-        {
-            if (reasoning is { Length: > 0 })
-            {
-                contents.Add(new TextReasoningContent(null) { RawRepresentation = reasoning.ToString() });
             }
         }
 
@@ -913,6 +893,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                 ReasoningEffort.ExtraHigh => "xhigh",
                 _ => null
             };
+
             if (effort is not null)
             {
                 target.Patch.Set("$.reasoning_effort"u8, JsonSerializer.SerializeToUtf8Bytes(effort));

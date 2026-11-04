@@ -24,18 +24,19 @@ public sealed class ReasoningResponseTests
         """;
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task CompletionsHideOnlyVisibleReasoningAndPreserveReplay(bool hide)
+    [DataRow(ReasoningOutput.None)]
+    [DataRow(ReasoningOutput.Summary)]
+    [DataRow(ReasoningOutput.Full)]
+    public async Task CompletionsPreserveReturnedReasoningAndReplay(ReasoningOutput output)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Completion);
         using HttpClient http = new(handler);
         IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, Provider.DeepSeek);
         using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
         ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")],
-            new() { Reasoning = new() { Effort = ReasoningEffort.Low, Output = hide ? ReasoningOutput.None : ReasoningOutput.Full } });
+            new() { Reasoning = new() { Effort = ReasoningEffort.Low, Output = output } });
         Assert.AreEqual("answer", response.Messages[0].Text);
-        Assert.AreEqual(hide ? "" : "secret", response.Messages[0].ReasoningText);
+        Assert.AreEqual("secret", response.Messages[0].ReasoningText);
         AssertReplay(response.Messages[0]);
         Assert.HasCount(1, handler.Requests);
         using JsonDocument request = JsonDocument.Parse(handler.Requests[0].Body!);
@@ -43,9 +44,10 @@ public sealed class ReasoningResponseTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task StreamingCompletionsSuppressDeltasAndRetainCompleteHiddenReplay(bool hide)
+    [DataRow(ReasoningOutput.None)]
+    [DataRow(ReasoningOutput.Summary)]
+    [DataRow(ReasoningOutput.Full)]
+    public async Task StreamingCompletionsPreserveReasoningDeltasAndReplay(ReasoningOutput output)
     {
         const string sse = """
             data: {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"sec"},"finish_reason":null}]}
@@ -67,24 +69,26 @@ public sealed class ReasoningResponseTests
         using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
         List<ChatResponseUpdate> updates = [];
         await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")],
-            new() { Reasoning = new() { Output = hide ? ReasoningOutput.None : ReasoningOutput.Full } }))
+            new() { Reasoning = new() { Output = output } }))
         {
-            if (hide) Assert.IsTrue(update.Contents.OfType<TextReasoningContent>().All(content => string.IsNullOrEmpty(content.Text)));
             updates.Add(update);
         }
+        CollectionAssert.AreEqual(new[] { "sec", "ret" }, updates.SelectMany(update => update.Contents)
+            .OfType<TextReasoningContent>().Select(content => content.Text).ToArray());
         ChatResponse response = updates.ToChatResponse();
         Assert.AreEqual("answer", response.Messages[0].Text);
-        Assert.AreEqual(hide ? "" : "secret", response.Messages[0].ReasoningText);
-        if (hide) AssertReplay(response.Messages[0]);
+        Assert.AreEqual("secret", response.Messages[0].ReasoningText);
+        AssertReplay(response.Messages[0]);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
         Assert.AreEqual(10L, response.Usage!.InputTokenCount);
         Assert.HasCount(1, handler.Requests);
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task ResponsesHideVisibleSummaryAndRetainOriginalSignedItem(bool hide)
+    [DataRow(ReasoningOutput.None)]
+    [DataRow(ReasoningOutput.Summary)]
+    [DataRow(ReasoningOutput.Full)]
+    public async Task ResponsesPreserveReturnedSummaryAndOriginalSignedItem(ReasoningOutput output)
     {
         const string json = """
             {"id":"resp1","object":"response","created_at":1700000000,"status":"completed","model":"test-model",
@@ -97,9 +101,9 @@ public sealed class ReasoningResponseTests
         IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.MandatoryMax);
         using OpenAIResponsesChatClient client = new(Sdk(http).GetResponsesClient(), model);
         ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")],
-            new() { Reasoning = new() { Effort = ReasoningEffort.High, Output = hide ? ReasoningOutput.None : ReasoningOutput.Summary } });
+            new() { Reasoning = new() { Effort = ReasoningEffort.High, Output = output } });
         Assert.AreEqual("answer", response.Messages[0].Text);
-        Assert.AreEqual(hide ? "" : "secret", response.Messages[0].ReasoningText);
+        Assert.AreEqual("secret", response.Messages[0].ReasoningText);
         TextReasoningContent reasoning = response.Messages[0].Contents.OfType<TextReasoningContent>().Single();
         Assert.AreEqual("encrypted", reasoning.ProtectedData);
         Assert.IsNotNull(reasoning.RawRepresentation);
@@ -107,9 +111,10 @@ public sealed class ReasoningResponseTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task StreamingResponsesHideSummaryDeltasAndKeepSignedReplay(bool hide)
+    [DataRow(ReasoningOutput.None)]
+    [DataRow(ReasoningOutput.Summary)]
+    [DataRow(ReasoningOutput.Full)]
+    public async Task StreamingResponsesPreserveSummaryDeltasAndSignedReplay(ReasoningOutput output)
     {
         string sse = string.Concat(new[]
         {
@@ -128,21 +133,18 @@ public sealed class ReasoningResponseTests
         using OpenAIResponsesChatClient client = new(Sdk(http).GetResponsesClient(), ModelRegistry.OpenAI.Gpt61Sol);
         List<ChatResponseUpdate> updates = [];
         await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")],
-            new() { Reasoning = new() { Effort = ReasoningEffort.High, Output = hide ? ReasoningOutput.None : ReasoningOutput.Summary } }))
+            new() { Reasoning = new() { Effort = ReasoningEffort.High, Output = output } }))
         {
-            if (hide) Assert.IsTrue(update.Contents.OfType<TextReasoningContent>().All(content => string.IsNullOrEmpty(content.Text)));
             updates.Add(update);
         }
         ChatResponse response = updates.ToChatResponse();
         Assert.AreEqual("answer", response.Messages[0].Text);
-        Assert.AreEqual(hide ? "" : "secret" + Environment.NewLine, response.Messages[0].ReasoningText);
+        Assert.AreEqual("secret" + Environment.NewLine, response.Messages[0].ReasoningText);
         TextReasoningContent signed = response.Messages[0].Contents.OfType<TextReasoningContent>()
             .Single(content => content.ProtectedData == "encrypted");
+        Assert.AreEqual("secret" + Environment.NewLine, signed.Text);
         Assert.IsTrue(updates.SelectMany(update => update.Contents).OfType<TextReasoningContent>()
             .Any(content => content.ProtectedData == "encrypted" && content.RawRepresentation is not null));
-        // MEAI merges visible deltas into the signature content; hidden output must retain
-        // the complete native item as well as the signature after aggregation.
-        if (hide) Assert.IsNotNull(signed.RawRepresentation);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
         Assert.AreEqual(10L, response.Usage!.InputTokenCount);
         Assert.HasCount(1, handler.Requests);

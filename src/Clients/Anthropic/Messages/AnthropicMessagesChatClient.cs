@@ -70,7 +70,6 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             CancellationToken cancellationToken = default)
         {
             this.ValidateOptions(options);
-            bool suppressReasoning = options?.Reasoning?.Output == ReasoningOutput.None;
 
             ChatMessage responseMessage = new ChatMessage(ChatRole.Assistant, new List<AIContent>());
             MessageCreateParams messageCreateParams = AnthropicConverter.ToMessageCreateParams(messages, this.ModelInfo, options);
@@ -181,8 +180,6 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 }
             }
 
-            ReasoningOutputFilter.Apply(responseMessage.Contents, suppressReasoning);
-
             return new ChatResponse
             {
                 Messages = [responseMessage],
@@ -205,7 +202,6 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             this.ValidateOptions(options);
-            bool suppressReasoning = options?.Reasoning?.Output == ReasoningOutput.None;
 
             MessageCreateParams parameters = AnthropicConverter.ToMessageCreateParams(messages, this.ModelInfo, options);
             Dictionary<long, AnthropicEventProcessor> blockMap = new Dictionary<long, AnthropicEventProcessor>();
@@ -275,7 +271,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                             ModelId = modelId
                         };
                     }
-                    else if (processor.ThinkingBlock is not null && !suppressReasoning)
+                    else if (processor.ThinkingBlock is not null)
                     {
                         yield return new ChatResponseUpdate(ChatRole.Assistant, [new TextReasoningContent(delta)])
                         {

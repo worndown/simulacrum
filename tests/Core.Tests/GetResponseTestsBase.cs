@@ -116,12 +116,16 @@ namespace Simulacrum.AI.Tests
         /// </summary>
         /// <param name="modelInfo">The model configuration to test.</param>
         /// <param name="reasoningEffort">The reasoning effort to request.</param>
+        /// <param name="reasoningOutput">The reasoning output or null.</param>
         /// <returns>A task that represents the asynchronous test operation.</returns>
-        protected async Task Test_Conversation_MultipleTurns(IModelInfo modelInfo, ReasoningEffort reasoningEffort)
+        protected async Task Test_Conversation_MultipleTurns(
+            IModelInfo modelInfo,
+            ReasoningEffort reasoningEffort,
+            ReasoningOutput? reasoningOutput)
         {
             ChatOptions options = new ChatOptions
             {
-                Reasoning = new ReasoningOptions { Effort = reasoningEffort }
+                Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
             };
 
             using IAIProvider provider = AIProviderFactory.Default.CreateProvider(this.providerType);
@@ -580,12 +584,16 @@ namespace Simulacrum.AI.Tests
         /// </summary>
         /// <param name="modelInfo">The model configuration to test.</param>
         /// <param name="reasoningEffort">The reasoning effort to request.</param>
+        /// <param name="reasoningOutput">The reasoning output.</param>
         /// <returns>A task that represents the asynchronous test operation.</returns>
-        protected async Task Test_ConversationHistory_AssistantRoundTrip(IModelInfo modelInfo, ReasoningEffort reasoningEffort)
+        protected async Task Test_ConversationHistory_AssistantRoundTrip(
+            IModelInfo modelInfo,
+            ReasoningEffort reasoningEffort,
+            ReasoningOutput? reasoningOutput)
         {
             ChatOptions options = new ChatOptions
             {
-                Reasoning = new ReasoningOptions { Effort = reasoningEffort }
+                Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput}
             };
 
             using IAIProvider provider = AIProviderFactory.Default.CreateProvider(this.providerType);
@@ -593,7 +601,7 @@ namespace Simulacrum.AI.Tests
 
             List<ChatMessage> firstInput =
             [
-                await MessageBuilder.CreateUserMessageAsync("The secret word is 'green'. Remember it. Answer with one short sentence explaining what the secret word signify.")
+                await MessageBuilder.CreateUserMessageAsync("The special word is 'green'. Remember it. Answer with one short sentence explaining what the special word signify.")
             ];
 
             ChatResponse firstResponse = await AssertGetResponseAsync(client, firstInput, options).ConfigureAwait(false);
@@ -604,7 +612,7 @@ namespace Simulacrum.AI.Tests
             [
                 firstInput[0],
                 firstResponse.Messages[0],
-                await MessageBuilder.CreateUserMessageAsync("What is the secret word?")
+                await MessageBuilder.CreateUserMessageAsync("What is the special word?")
             ];
 
             ChatResponse secondResponse = await AssertGetResponseAsync(client, secondInput, options).ConfigureAwait(false);

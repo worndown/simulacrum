@@ -17,7 +17,7 @@ public sealed class FunctionReplayTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task ResultsCanEndHistoryWithoutCurrentDeclarationsAndUseTypedIds(bool streaming)
+    public async Task Results_CanEndHistoryWithoutDeclarationsAndUseTypedIds(bool streaming)
     {
         ScriptedBackend backend = GenericFunctionTests.Backend("""{"kind":"answer","text":"done"}""");
         using LLamaChatClient client = new(GenericFunctionTests.Model(), 4096, _ => backend);
@@ -33,7 +33,7 @@ public sealed class FunctionReplayTests
     }
 
     [TestMethod]
-    public void MultipleResultsCorrelateByIdAndRenderCallsAsOneEnvelope()
+    public void MultipleResults_CorrelateByIdAndRenderOneCallEnvelope()
     {
         ChatMessage assistant = new(ChatRole.Assistant,
             [new FunctionCallContent("a", "first", new Dictionary<string, object?>()), new FunctionCallContent("b", "second", new Dictionary<string, object?>())]);
@@ -55,7 +55,7 @@ public sealed class FunctionReplayTests
     [DataRow("text-only-tool")]
     [DataRow("call-in-user")]
     [DataRow("result-in-assistant")]
-    public void UncorrelatedOrMisplacedContentFailsBeforeGeneration(string scenario)
+    public void MisplacedOrUncorrelatedContent_FailsBeforeGeneration(string scenario)
     {
         ChatMessage[] messages = scenario switch
         {
@@ -78,7 +78,7 @@ public sealed class FunctionReplayTests
     [DataRow("array")]
     [DataRow("object")]
     [DataRow("document")]
-    public void StructuredResultsRetainTheirJsonType(string kind)
+    public void StructuredResults_PreserveJsonTypes(string kind)
     {
         using JsonDocument document = JsonDocument.Parse("""{"x":1}""");
         object? result = kind switch { "null" => null, "string" => "text", "array" => new[] { 1, 2 }, "object" => new { x = 1 }, _ => document };
@@ -90,7 +90,7 @@ public sealed class FunctionReplayTests
     }
 
     [TestMethod]
-    public void ResultContentAndHistoricalArgumentsAreSnapshottedInOrder()
+    public void ResultsAndHistoricalArguments_AreSnapshottedInOrder()
     {
         byte[] bytes = Encoding.UTF8.GetBytes("data");
         DataContent data = new(bytes, "text/plain") { Name = "original.txt" };
@@ -114,7 +114,7 @@ public sealed class FunctionReplayTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task ImageAndPdfToolResultsUseSharedPreparationAndOwnership(bool streaming)
+    public async Task ImageAndPdfResults_SharePreparationAndOwnership(bool streaming)
     {
         List<ScriptedImage> images = [];
         ScriptedPdfDocument document = new() { PageCount = 1, OnRender = (_, _) => { ScriptedImage image = new(); images.Add(image); return image; } };
@@ -143,7 +143,7 @@ public sealed class FunctionReplayTests
     }
 
     [TestMethod]
-    public void ResultsShareAttachmentLimitsAndRejectUnsupportedNestedContent()
+    public void Results_ShareLimitsAndRejectUnsupportedNestedContent()
     {
         IModelInfo model = GenericFunctionTests.Model(PdfTestSupport.Model(input: new() { MaxAttachmentBytes = 3 }));
         Assert.ThrowsExactly<SimulacrumChatException>(() => LlamaRequest.Create(model,

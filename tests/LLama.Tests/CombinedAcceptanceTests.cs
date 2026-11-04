@@ -24,7 +24,7 @@ public sealed class CombinedAcceptanceTests
     [DataRow("llama3-json", true)]
     [DataRow("gpt-oss-harmony", false)]
     [DataRow("gpt-oss-harmony", true)]
-    public async Task MediaToolConversationSurvivesSqliteReopenAndContextProcessing(string profile, bool streaming)
+    public async Task MediaToolConversation_SurvivesSqliteReopenAndContextProcessing(string profile, bool streaming)
     {
         List<ScriptedBackend> generations = [];
         List<ScriptedMediaBackend> media = [];

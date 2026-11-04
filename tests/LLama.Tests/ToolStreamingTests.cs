@@ -68,7 +68,7 @@ public sealed class ToolStreamingTests
 
     [TestMethod]
     [DynamicData(nameof(ValidCases))]
-    public void EverySplitMatchesCompleteParsingAndWithholdsCalls(string profile, string prefix, string raw, bool required)
+    public void EverySplit_MatchesCompleteParsingAndWithholdsCalls(string profile, string prefix, string raw, bool required)
     {
         IModelInfo model = Model(profile);
         LlamaToolProtocol tools = LlamaRequest.Create(model, [new(ChatRole.User, "q")], Options(required)).Tools!;
@@ -102,7 +102,7 @@ public sealed class ToolStreamingTests
 
     [TestMethod]
     [DynamicData(nameof(ValidCases))]
-    public async Task EquivalentGenerationsPreservePublicContentUsageFinishAndReplay(string profile, string prefix, string raw, bool required)
+    public async Task EquivalentGenerations_PreserveContentUsageFinishAndReplay(string profile, string prefix, string raw, bool required)
     {
         ScriptedToken[] tokens = [new(raw[..(raw.Length / 2)]), new(raw[(raw.Length / 2)..]), new("", true)];
         ScriptedBackend complete = new() { PromptFactory = (_, _) => new ScriptedPreparedPrompt { AssistantPrefix = prefix }, Tokens = tokens };
@@ -136,7 +136,7 @@ public sealed class ToolStreamingTests
     [DataRow("qwen-xml")]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public async Task NativeTextArrivesBeforeGenerationAndValidationFinish(string profile)
+    public async Task NativeText_ArrivesBeforeGenerationAndValidationFinish(string profile)
     {
         string first = profile.StartsWith("qwen", StringComparison.Ordinal) ? "<think>reason 😀" :
             profile == "gpt-oss-harmony" ? "<|start|>assistant<|channel|>analysis<|message|>reason 😀" : "answer 😀";
@@ -171,7 +171,7 @@ public sealed class ToolStreamingTests
     [DataRow("qwen-xml", true)]
     [DataRow("llama3-json", true)]
     [DataRow("gpt-oss-harmony", true)]
-    public async Task OutputLimitsAndInvisibleSamplesHaveEquivalentUsageAndFinishReasons(string profile, bool calls)
+    public async Task OutputLimitsAndInvisibleSamples_HaveEqualUsageAndFinish(string profile, bool calls)
     {
         string raw = calls ? Call(profile) : Answer(profile);
         Queue<ScriptedBackend> backends = new(Enumerable.Range(0, 2).Select(_ => new ScriptedBackend
@@ -198,7 +198,7 @@ public sealed class ToolStreamingTests
     [DataRow("qwen-xml")]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public async Task StreamedConversationCallsRemainManualAndReplayWithTheirOriginalIds(string profile)
+    public async Task StreamedCalls_RemainManualAndReplayWithOriginalIds(string profile)
     {
         int invocations = 0;
         AIFunction function = AIFunctionFactory.Create((string city) => { invocations++; return new { city, marker = "ORCHID742" }; }, "weather");
@@ -228,7 +228,7 @@ public sealed class ToolStreamingTests
     [DataRow("generic-json")]
     [DataRow("qwen-json")]
     [DataRow("qwen-xml")]
-    public async Task MultipleStreamedCallsCanBeExecutedAndContinuedTogether(string profile)
+    public async Task MultipleStreamedCalls_CanBeExecutedAndContinuedTogether(string profile)
     {
         int invoked = 0;
         AIFunction function = AIFunctionFactory.Create((string city) => { invoked++; return new { city, code = "ORCHID742" }; }, "weather");
@@ -279,7 +279,7 @@ public sealed class ToolStreamingTests
 
     [TestMethod]
     [DynamicData(nameof(InvalidCases))]
-    public async Task MalformedTerminalOutputNeverPublishesCallsOrSuccessfulCompletion(string profile, string raw)
+    public async Task MalformedOutput_WithholdsCallsAndSuccessfulCompletion(string profile, string raw)
     {
         ScriptedBackend complete = new() { PromptFactory = (_, _) => new ScriptedPreparedPrompt(), Tokens = [new(raw), new("", true)] };
         ScriptedBackend streaming = new() { PromptFactory = (_, _) => new ScriptedPreparedPrompt(), Tokens = [.. raw.Select(c => new ScriptedToken(c.ToString())), new("", true)] };

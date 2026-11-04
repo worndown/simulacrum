@@ -9,7 +9,7 @@ public sealed class NativeCombinedAcceptanceTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task ImageScannedPdfAndFunctionRoundTripContinuesConversation(bool streaming)
+    public async Task ImagePdfAndFunctionRoundTrip_ContinuesConversation(bool streaming)
     {
         Util.ConfigureLogging();
         string? root = Environment.GetEnvironmentVariable("LLAMA_VISION_FIXTURE_PATH") ?? Environment.GetEnvironmentVariable("LLAMA_MODELS_PATH");

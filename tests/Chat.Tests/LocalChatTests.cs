@@ -23,7 +23,7 @@ public sealed class LocalChatTests
     [DataRow("0")]
     [DataRow("-1")]
     [DataRow("10")]
-    public async Task ConfigureLocalModelPersistsPathAndMemoryWithoutCredentials(string layers)
+    public async Task Config_LocalModel_SavesLocalSettings(string layers)
     {
         using GgufTestFiles files = new();
         string model = files.Model();
@@ -49,7 +49,7 @@ public sealed class LocalChatTests
     }
 
     [TestMethod]
-    public async Task PickerUsesEnvironmentDirectoryAndClampsDefaultContext()
+    public async Task Picker_UsesEnvironmentAndClampsContext()
     {
         using GgufTestFiles files = new();
         files.Model("a.gguf", contextLength: 32768);
@@ -75,7 +75,7 @@ public sealed class LocalChatTests
     }
 
     [TestMethod]
-    public async Task ReconfigurationRetainsFileIdentityAndValidSavedMemory()
+    public async Task Config_LocalModel_KeepsSavedSettings()
     {
         using GgufTestFiles files = new();
         files.Model("a/model.gguf");
@@ -92,7 +92,7 @@ public sealed class LocalChatTests
     }
 
     [TestMethod]
-    public async Task AmbiguousIdIsRejectedAndRelativePathResolvesIt()
+    public async Task Config_AmbiguousId_RequiresRelativePath()
     {
         using GgufTestFiles files = new();
         files.Model("a/model.gguf");
@@ -108,7 +108,7 @@ public sealed class LocalChatTests
     }
 
     [TestMethod]
-    public async Task CommandModelNumberIsAnIdAndInteractiveNumberIsAnIndex()
+    public async Task Config_NumericModel_SelectsById()
     {
         using GgufTestFiles files = new();
         string selected = files.Model("1.gguf");
@@ -123,7 +123,7 @@ public sealed class LocalChatTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task LocalSessionLoadsSelectedFileReplaysAndStartsNewConversation(bool streaming)
+    public async Task Session_LocalModel_ReplaysAndResets(bool streaming)
     {
         using GgufTestFiles files = new();
         string path = files.Model();
@@ -156,7 +156,7 @@ public sealed class LocalChatTests
     [DataRow("missing")]
     [DataRow("context")]
     [DataRow("native")]
-    public async Task StartupFailureDoesNotReadInputOrLeakProvider(string failure)
+    public async Task Startup_Failure_SkipsInputAndDisposes(string failure)
     {
         using GgufTestFiles files = new();
         string path = files.Model();
@@ -177,7 +177,7 @@ public sealed class LocalChatTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task TurnFailureRollsBackAndNextInputCanRecover(bool streaming)
+    public async Task Session_FailedTurn_RollsBackAndRecovers(bool streaming)
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -197,7 +197,7 @@ public sealed class LocalChatTests
     [DataRow("directory")]
     [DataRow("model")]
     [DataRow("context")]
-    public async Task IncompleteConfigurationEofFailsWithoutSaving(string step)
+    public async Task Config_Eof_DoesNotSave(string step)
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -214,7 +214,7 @@ public sealed class LocalChatTests
     }
 
     [TestMethod]
-    public async Task FailedReconfigurationKeepsPreviousSettings()
+    public async Task Config_Failure_KeepsSavedSettings()
     {
         using GgufTestFiles files = new();
         files.Model(contextLength: 64);
@@ -228,7 +228,7 @@ public sealed class LocalChatTests
     }
 
     [TestMethod]
-    public async Task PickerRepromptsForBadSelectionAndMemoryValues()
+    public async Task Picker_InvalidInput_Reprompts()
     {
         using GgufTestFiles files = new();
         files.Model(contextLength: 64);
@@ -247,7 +247,7 @@ public sealed class LocalChatTests
     [DataRow("missing-directory")]
     [DataRow("projectors-only")]
     [DataRow("sidecar")]
-    public async Task BadLocalCatalogFailsWithoutSavingOrLoadingModels(string scenario)
+    public async Task Config_InvalidCatalog_DoesNotSaveOrLoad(string scenario)
     {
         using GgufTestFiles files = new();
         if (scenario == "projectors-only") files.Projector();
@@ -270,7 +270,7 @@ public sealed class LocalChatTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task CancellationReleasesClientAndProvider(bool streaming)
+    public async Task Session_Cancellation_DisposesResources(bool streaming)
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -285,7 +285,7 @@ public sealed class LocalChatTests
     }
 
     [TestMethod]
-    public async Task ProviderSwitchClearsInactiveSettingsAndCloudStreamingStillUsesReasoning()
+    public async Task ProviderSwitch_ClearsSettingsAndKeepsReasoning()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -295,7 +295,7 @@ public sealed class LocalChatTests
         await store.SaveAsync(new() { Provider = Provider.Azure, ModelId = "gpt-5.4-mini", ApiKey = "old-secret", Endpoint = "https://example.test" });
         Assert.AreEqual(0, await Run(Config(files), store, factory));
         Assert.AreEqual(string.Empty, (await store.LoadAsync())!.ApiKey);
-        Assert.AreEqual(0, await Run(["config", "--provider", "google", "--model", "gemini-3.5-flash", "--api-key", "new-secret"], store, factory));
+        Assert.AreEqual(0, await Run(["config", "--provider", "google", "--model", ChatModelCatalog.GetSuggestedModelId(Provider.Google), "--api-key", "new-secret"], store, factory));
         ChatSettings cloud = (await store.LoadAsync())!;
         Assert.IsNull(cloud.ModelsDirectoryPath);
         Assert.IsNull(cloud.ModelPath);
@@ -311,7 +311,7 @@ public sealed class LocalChatTests
     [TestMethod]
     [DataRow("--api-key")]
     [DataRow("--endpoint")]
-    public async Task LocalConfigurationRejectsCloudOptions(string option)
+    public async Task Config_LocalProvider_RejectsCloudOptions(string option)
     {
         using GgufTestFiles files = new();
         using CapturedConsole console = new();
@@ -323,7 +323,7 @@ public sealed class LocalChatTests
     [DataRow("--models-path", "unused")]
     [DataRow("--context-size", "128")]
     [DataRow("--gpu-layers", "0")]
-    public async Task CloudConfigurationRejectsLocalOptions(string option, string value)
+    public async Task Config_CloudProvider_RejectsLocalOptions(string option, string value)
     {
         using GgufTestFiles files = new();
         using CapturedConsole console = new();

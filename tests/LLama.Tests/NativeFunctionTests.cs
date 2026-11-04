@@ -29,7 +29,7 @@ public sealed class NativeFunctionTests
     [DataRow("qwen-xml")]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public void ReviewedTemplatesAreDetectedAndExplicitProfilesAreChecked(string profile)
+    public void ReviewedTemplates_AreDetectedAndExplicitProfilesChecked(string profile)
     {
         IModelInfo model = Model(profile);
         Assert.AreEqual(profile, LlamaToolProfile.Get(model)!.Id);
@@ -68,7 +68,7 @@ public sealed class NativeFunctionTests
     [DataRow("llama3-json", "llama3-json")]
     [DataRow("llama3-json", "llama31-json")]
     [DataRow("gpt-oss-harmony", "gpt-oss-harmony")]
-    public void ToolPromptsMatchIndependentPinnedJinjaRendering(string profile, string fixture)
+    public void ToolPrompts_MatchIndependentPinnedJinjaRendering(string profile, string fixture)
     {
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(Fixture("request.json")));
         JsonElement function = document.RootElement.GetProperty("function");
@@ -95,7 +95,7 @@ public sealed class NativeFunctionTests
     [DataRow("qwen-xml")]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public void NativeGrammarIsUsedOnlyForRequiredModesAndNoToolRequestsKeepTextRenderer(string profile)
+    public void RequiredModes_UseGrammarAndNoToolRequestsKeepTextRenderer(string profile)
     {
         foreach (ChatToolMode mode in new ChatToolMode[] { ChatToolMode.Auto, ChatToolMode.None, ChatToolMode.RequireAny, ChatToolMode.RequireSpecific("weather") })
         {
@@ -121,7 +121,7 @@ public sealed class NativeFunctionTests
     }
 
     [TestMethod]
-    public void JsonArgumentsMayContainProtocolLookingStringsAndDuplicateKeysAreRejected()
+    public void JsonArguments_AcceptProtocolStringsAndRejectDuplicateKeys()
     {
         foreach (string profile in new[] { "qwen-json", "llama3-json", "gpt-oss-harmony" })
         {
@@ -139,7 +139,7 @@ public sealed class NativeFunctionTests
     [DataRow("qwen-xml")]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public void NativeReplayKeepsAttachmentPartsAndRejectsResultCorrelationErrors(string profile)
+    public void NativeReplay_PreservesAttachmentsAndValidatesCorrelation(string profile)
     {
         List<ChatMessage> history = [new(ChatRole.User, "q"), new(ChatRole.Assistant, [new TextContent("Before "),
             new DataContent(Encoding.UTF8.GetBytes("one"), "text/plain") { Name = "notes.txt" },
@@ -166,7 +166,7 @@ public sealed class NativeFunctionTests
     [DataRow("qwen-xml")]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public void ZeroArgumentDeclarationsAndRequiredPrefixesReturnValidatedCalls(string profile)
+    public void ZeroArgumentCallsAndRequiredPrefixes_AreValidated(string profile)
     {
         foreach (string schema in new[] { GenericFunctionTests.EmptySchema, "true" })
         {
@@ -199,7 +199,7 @@ public sealed class NativeFunctionTests
     [DataRow("llama3-json", true)]
     [DataRow("gpt-oss-harmony", false)]
     [DataRow("gpt-oss-harmony", true)]
-    public async Task CompleteNativeCallsValidateAndReplayInBothResponseModes(string profile, bool streaming)
+    public async Task CompleteNativeCalls_ValidateAndReplayInBothModes(string profile, bool streaming)
     {
         int invocations = 0;
         AIFunction function = AIFunctionFactory.Create((string city) => { invocations++; return city; }, "weather");
@@ -227,7 +227,7 @@ public sealed class NativeFunctionTests
     [DataRow("qwen-xml")]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public void CallsMustRespectModeNameSchemaAndCompletion(string profile)
+    public void Calls_RespectModeNameSchemaAndCompletion(string profile)
     {
         LlamaToolProtocol tools = LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()] }).Tools!;
         foreach (string raw in new[] { Call(profile, name: "ghost"), Call(profile)[..^2] })
@@ -242,7 +242,7 @@ public sealed class NativeFunctionTests
     [TestMethod]
     [DataRow("qwen-json")]
     [DataRow("qwen-xml")]
-    public void QwenDialectsAreDistinctAndMultipleCallsAreValidatedTogether(string profile)
+    public void QwenDialects_AreDistinctAndValidateMultipleCallsTogether(string profile)
     {
         LlamaToolProtocol tools = LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()] }).Tools!;
         ChatMessage response = tools.Parse(Call(profile) + "\n" + Call(profile), Model(profile), "id");
@@ -256,7 +256,7 @@ public sealed class NativeFunctionTests
     [TestMethod]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public void SingleCallTemplatesRejectExplicitAndHistoricalMultipleCalls(string profile)
+    public void SingleCallTemplates_RejectExplicitAndHistoricalMultipleCalls(string profile)
     {
         Assert.ThrowsExactly<NotSupportedException>(() => LlamaRequest.Create(Model(profile), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function()], AllowMultipleToolCalls = true }));
         List<ChatMessage> history = [new(ChatRole.User, "q"), new(ChatRole.Assistant, [new FunctionCallContent("a", "weather"), new FunctionCallContent("b", "weather")]),
@@ -265,7 +265,7 @@ public sealed class NativeFunctionTests
     }
 
     [TestMethod]
-    public void ReasoningAndHandoffFramesArePreservedWithoutProtocolLeakage()
+    public void ReasoningAndHandoffFrames_ArePreservedWithoutProtocolLeaks()
     {
         foreach (string profile in new[] { "qwen-json", "qwen-xml", "gpt-oss-harmony" })
         {
@@ -287,7 +287,7 @@ public sealed class NativeFunctionTests
     }
 
     [TestMethod]
-    public void XmlValuesFollowSchemasIncludingReferencesNullableAndNestedJson()
+    public void XmlValues_FollowReferencedNullableAndNestedJsonSchemas()
     {
         const string schema = """{"type":"object","properties":{"text":{"type":"string"},"count":{"$ref":"#/$defs/count"},"enabled":{"type":"boolean"},"nothing":{"type":["string","null"]},"items":{"type":"array","items":{"type":"integer"}},"config":{"type":"object"}},"$defs":{"count":{"type":"integer"}},"required":["text","count","enabled","nothing","items","config"],"additionalProperties":false}""";
         LlamaToolProtocol tools = LlamaRequest.Create(Model("qwen-xml"), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function(schema)] }).Tools!;
@@ -304,7 +304,7 @@ public sealed class NativeFunctionTests
     }
 
     [TestMethod]
-    public void XmlRootUnionsAndEnumAlternativesGuideParameterConversion()
+    public void XmlUnionsAndEnums_GuideParameterConversion()
     {
         const string schema = """{"anyOf":[{"type":"object","properties":{"city":{"type":"string"},"value":{"anyOf":[{"type":"string","enum":["auto"]},{"type":"integer"}]}},"required":["city","value"],"additionalProperties":false}]}""";
         LlamaToolProtocol tools = LlamaRequest.Create(Model("qwen-xml"), [new(ChatRole.User, "q")], new() { Tools = [GenericFunctionTests.Function(schema)] }).Tools!;

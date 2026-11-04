@@ -8,7 +8,7 @@ namespace Simulacrum.AI.Tests;
 public sealed class ReasoningValidationTests
 {
     [TestMethod]
-    public void RegistryModelsAndPresetsSatisfyBothBases()
+    public void RegistryModelsAndPresets_AreValidForCloudAndCoreClients()
     {
         IEnumerable<IModelInfo> models = ModelRegistry.OpenAI.AllModels
             .Concat(ModelRegistry.AzureOpenAI.AllModels).Concat(ModelRegistry.Anthropic.AllModels)
@@ -37,7 +37,7 @@ public sealed class ReasoningValidationTests
     [DataRow(7)]
     [DataRow(8)]
     [DataRow(9)]
-    public void InvalidCapabilitiesAreRejectedByBothBases(int scenario)
+    public void InvalidCapabilities_AreRejectedByCloudAndCoreClients(int scenario)
     {
         ReasoningCapabilities capabilities = scenario switch
         {
@@ -58,7 +58,7 @@ public sealed class ReasoningValidationTests
     }
 
     [TestMethod]
-    public void NullAndUntrustedMetadataFailDeliberately()
+    public void NullAndUntrustedMetadata_AreRejected()
     {
         Assert.ThrowsExactly<ArgumentNullException>(() => new CloudProbe(null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => new CoreProbe(null!));
@@ -83,7 +83,7 @@ public sealed class ReasoningValidationTests
     }
 
     [TestMethod]
-    public void NonReasoningModelsAcceptOrdinaryAndInertOptions()
+    public void NonReasoningModels_AcceptOrdinaryAndInertOptions()
     {
         foreach (ReasoningEffort[]? efforts in new ReasoningEffort[]?[] { null, [], [ReasoningEffort.None] })
         {
@@ -105,7 +105,7 @@ public sealed class ReasoningValidationTests
     }
 
     [TestMethod]
-    public void MandatoryModelsRejectDisablingButAcceptDefaultAndOutputOnlyRequests()
+    public void MandatoryReasoning_RejectsDisablingButAcceptsOutputOnly()
     {
         IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.MandatoryMax);
         CheckBoth(model, null);
@@ -118,7 +118,7 @@ public sealed class ReasoningValidationTests
     }
 
     [TestMethod]
-    public void UnknownEffortsAllowDefaultsAndOnlyConfirmedControls()
+    public void UnknownEfforts_AcceptDefaultsAndConfirmedControls()
     {
         IModelInfo unknown = ReasoningTestSupport.Model(new() { IsSupported = true });
         CheckBoth(unknown, null);
@@ -139,7 +139,7 @@ public sealed class ReasoningValidationTests
     [TestMethod]
     [DataRow("max")]
     [DataRow("minimal")]
-    public void SupportedOverrideWinsWithoutMutatingOptions(string effortOverride)
+    public void SupportedOverride_TakesPrecedenceWithoutMutatingOptions(string effortOverride)
     {
         IModelInfo model = ReasoningTestSupport.Model(new()
         {
@@ -158,7 +158,7 @@ public sealed class ReasoningValidationTests
     }
 
     [TestMethod]
-    public void NativeOnlyEffortsCanRepresentEnabledReasoning()
+    public void NativeOnlyEfforts_CanEnableReasoning()
     {
         IModelInfo model = ReasoningTestSupport.Model(new() { IsSupported = true, MaxReasoning = true, SupportedEfforts = [] });
         CheckBoth(model, new() { ReasoningEffortOverride = "max" });
@@ -169,7 +169,7 @@ public sealed class ReasoningValidationTests
     [DataRow(" ")]
     [DataRow("MAX")]
     [DataRow("high")]
-    public void MalformedOverridesFailAsArguments(string value)
+    public void MalformedOverrides_ThrowArgumentExceptions(string value)
     {
         IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax);
         ChatOptions options = new() { ReasoningEffortOverride = value };
@@ -178,7 +178,7 @@ public sealed class ReasoningValidationTests
     }
 
     [TestMethod]
-    public void UndefinedOptionsAndWrongOverrideTypesAreRejected()
+    public void UndefinedOptionsAndWrongOverrideTypes_AreRejected()
     {
         IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax);
         foreach (ChatOptions options in new ChatOptions[]
@@ -196,7 +196,7 @@ public sealed class ReasoningValidationTests
     }
 
     [TestMethod]
-    public void CapabilityMutationCannotBypassValidation()
+    public void CapabilityMutation_CannotBypassValidation()
     {
         ReasoningEffort[] efforts = [ReasoningEffort.Low];
         IModelInfo model = ReasoningTestSupport.Model(new() { IsSupported = true, SupportedEfforts = efforts });

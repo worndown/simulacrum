@@ -624,7 +624,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    public async Task StopSequences(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
+    public async Task StopSequences_StopBeforeMarker(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
@@ -655,7 +655,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
-    public async Task ImageContent(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
+    public async Task ImageContent_IsUnderstood(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 

@@ -11,7 +11,7 @@ namespace OpenRouter.Tests;
 public sealed class OpenRouterModelCacheTests
 {
     [TestMethod]
-    public void AllOriginalPagesAreCachedAndConvertedOfflineInOrder()
+    public void CachedPages_AreConvertedOfflineInOriginalOrder()
     {
         const string first = """{"data":[{"id":"provider/model","context_length":8192},{"id":"provider/model:batch"}],"links":{"next":"models?offset=2"},"future":true}""";
         const string second = """{"data":[{"id":"second/model","context_length":4096}],"future":42}""";
@@ -34,7 +34,7 @@ public sealed class OpenRouterModelCacheTests
     }
 
     [TestMethod]
-    public void IncompleteCachedPaginationTriggersRefresh()
+    public void IncompleteCachedPagination_TriggersRefresh()
     {
         using ModelCacheTestDirectory cache = new();
         cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path),
@@ -47,7 +47,7 @@ public sealed class OpenRouterModelCacheTests
     }
 
     [TestMethod]
-    public async Task FailedLaterPageDoesNotReplacePreviousCache()
+    public async Task FailedLaterPage_PreservesCache()
     {
         using ModelCacheTestDirectory cache = new();
         int requests = 0;
@@ -68,7 +68,7 @@ public sealed class OpenRouterModelCacheTests
     }
 
     [TestMethod]
-    public void InvalidModelConversionDoesNotCreateFirstRunCache()
+    public void InvalidModelConversion_DoesNotCreateFirstRunCache()
     {
         using ModelCacheTestDirectory cache = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"data":[{"id":"model","context_length":0}]}""");

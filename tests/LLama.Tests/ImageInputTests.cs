@@ -14,7 +14,7 @@ public sealed class ImageInputTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task MixedPartsAndHistoricalImagesPreserveNamesOrderUsageAndPositions(bool streaming)
+    public async Task MixedAndHistoricalImages_PreserveOrderNamesUsageAndPositions(bool streaming)
     {
         ScriptedMediaBackend media = new();
         ScriptedImageProcessor processor = new() { OnDecode = (data, _) => new ScriptedImage { RgbPixels = new byte[] { data.Span[0], 0, 0 } } };
@@ -53,7 +53,7 @@ public sealed class ImageInputTests
     [DataRow(true, true, false)]
     [DataRow(false, true, true)]
     [DataRow(true, true, true)]
-    public async Task RequiredBosIsInsertedOnlyWhenAbsentAndNeverAddsEos(bool streaming, bool required, bool present)
+    public async Task RequiredBos_IsAddedOnlyWhenAbsentWithoutEos(bool streaming, bool required, bool present)
     {
         ScriptedMediaBackend media = new() { ShouldAddBos = required, Chunks = new() { FirstToken = present ? (LLamaToken)1 : (LLamaToken)2 } };
         ScriptedBackend? backend = null;
@@ -74,7 +74,7 @@ public sealed class ImageInputTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task ActualImageTokenConsumptionOverflowsBeforeEvaluation(bool streaming)
+    public async Task ImageTokenOverflow_FailsBeforeEvaluation(bool streaming)
     {
         ScriptedMediaBackend media = new() { Chunks = new() { TokenCount = 103, PositionIncrements = [1] } };
         ScriptedBackend? backend = null;
@@ -96,7 +96,7 @@ public sealed class ImageInputTests
     [DataRow(true, "tokenize")]
     [DataRow(false, "evaluate")]
     [DataRow(true, "evaluate")]
-    public async Task FailureReleasesPartialResourcesAndAllowsNextRequest(bool streaming, string stage)
+    public async Task Failure_ReleasesPartialResourcesAndAllowsRetry(bool streaming, string stage)
     {
         List<string> lifetime = [];
         void Fail() => throw new InvalidOperationException(stage);
@@ -131,7 +131,7 @@ public sealed class ImageInputTests
     [DataRow(true, "tokenize")]
     [DataRow(false, "evaluate")]
     [DataRow(true, "evaluate")]
-    public async Task CancellationReleasesResourcesBetweenNativeChunks(bool streaming, string stage)
+    public async Task Cancellation_ReleasesResourcesBetweenNativeChunks(bool streaming, string stage)
     {
         using CancellationTokenSource cancellation = new();
         ScriptedImage image = new();
@@ -165,7 +165,7 @@ public sealed class ImageInputTests
     [DataRow(true, "bytes")]
     [DataRow(false, "vision")]
     [DataRow(true, "vision")]
-    public async Task RequestLimitsAndMissingProjectorFailBeforeBackendCreation(bool streaming, string limit)
+    public async Task RequestLimitsAndMissingProjector_FailBeforeBackendCreation(bool streaming, string limit)
     {
         IModelInfo model = limit == "vision" ? LlamaTestSupport.Model() : ImageTestSupport.Model(new() { MaxImages = 1, MaxAttachmentBytes = limit == "bytes" ? 1 : 10 });
         using LLamaChatClient client = new(model, 4096, _ => throw new AssertFailedException("Backend must not be created."));
@@ -178,7 +178,7 @@ public sealed class ImageInputTests
     [DataRow(SKEncodedImageFormat.Png)]
     [DataRow(SKEncodedImageFormat.Jpeg)]
     [DataRow(SKEncodedImageFormat.Webp)]
-    public void SupportedFormatsNormalizeToOwnedRgb(SKEncodedImageFormat format)
+    public void SupportedFormats_NormalizeToOwnedRgb(SKEncodedImageFormat format)
     {
         using SKBitmap bitmap = new(16, 16);
         bitmap.Erase(new SKColor(240, 20, 10));
@@ -195,7 +195,7 @@ public sealed class ImageInputTests
     }
 
     [TestMethod]
-    public void TransparentPixelsCompositeOntoWhite()
+    public void TransparentPixels_AreCompositedOntoWhite()
     {
         using SKBitmap bitmap = new(new SKImageInfo(1, 1, SKColorType.Rgba8888, SKAlphaType.Unpremul));
         bitmap.Erase(SKColors.Transparent);
@@ -206,7 +206,7 @@ public sealed class ImageInputTests
     }
 
     [TestMethod]
-    public void InvalidTruncatedAndOversizeImagesFailClearly()
+    public void InvalidTruncatedAndOversizedImages_FailClearly()
     {
         LlamaImageProcessor processor = new(1);
         Assert.ThrowsExactly<InvalidDataException>(() => processor.Decode(new byte[] { 1, 2, 3 }, default));

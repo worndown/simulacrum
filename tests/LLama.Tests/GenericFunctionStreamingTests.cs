@@ -12,7 +12,7 @@ public sealed class GenericFunctionStreamingTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task BufferedGenericResponsesMatchNonStreamingContentUsageAndIds(bool calls)
+    public async Task BufferedResponses_MatchNonStreamingContentUsageAndIds(bool calls)
     {
         string raw = calls ? GenericFunctionTests.Envelope("{\"city\":\"café 😀 \\\"quoted\\\"\"}") : """{"kind":"answer","text":"café 😀 \"quoted\""}""";
         ScriptedBackend[] backends = Enumerable.Range(0, 2).Select(_ => new ScriptedBackend {
@@ -46,7 +46,7 @@ public sealed class GenericFunctionStreamingTests
     }
 
     [TestMethod]
-    public async Task InvalidSecondCallPublishesNoPartialCallOrProtocolText()
+    public async Task InvalidSecondCall_PublishesNoPartialCallOrProtocolText()
     {
         string raw = """{"kind":"tool_calls","calls":[{"name":"weather","arguments":{"city":"Seattle"}},{"name":"weather","arguments":{"city":1}}]}""";
         ScriptedBackend backend = new() { Tokens = [new(raw[..70]), new(raw[70..]), new("", true)] };
@@ -61,7 +61,7 @@ public sealed class GenericFunctionStreamingTests
     }
 
     [TestMethod]
-    public async Task StreamingConversationExposesManualCallAndContinuesWithItsResult()
+    public async Task StreamingConversation_ExposesManualCallAndReplaysResult()
     {
         int invoked = 0;
         AIFunction function = AIFunctionFactory.Create((string city) => { invoked++; return city; }, "weather");

@@ -9,7 +9,7 @@ public sealed class StreamingResponseExtensionsTests
     [DataRow("<think>reason</think>answer", "reason", "answer")]
     [DataRow("<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>final<|message|>answer", "reason", "answer")]
     [DataRow("", "", "")]
-    public void CompletedRawDataIsRestoredWithoutMovingResponseMetadata(string raw, string reasoning, string text)
+    public void CompletedRawData_IsRestoredWithoutMovingMetadata(string raw, string reasoning, string text)
     {
         List<ChatResponseUpdate> updates = CreateUpdates(raw, reasoning, text);
         ChatResponse response = updates.ToChatResponseWithRawRepresentation();
@@ -39,7 +39,7 @@ public sealed class StreamingResponseExtensionsTests
     }
 
     [TestMethod]
-    public void OtherProvidersRetainSdkMessageBoundariesContentAndMetadata()
+    public void OtherProviders_PreserveSdkMessageBoundariesContentAndMetadata()
     {
         FunctionCallContent call = new("call", "lookup", new Dictionary<string, object?> { ["query"] = "question" });
         FunctionResultContent result = new("call", "result");
@@ -74,7 +74,7 @@ public sealed class StreamingResponseExtensionsTests
     }
 
     [TestMethod]
-    public void UpdatesAreEnumeratedOnceAndNotModified()
+    public void Updates_AreEnumeratedOnceWithoutMutation()
     {
         const string raw = "<think>reason</think>answer";
         List<ChatResponseUpdate> updates = CreateUpdates(raw, "reason", "answer");
@@ -98,7 +98,7 @@ public sealed class StreamingResponseExtensionsTests
     }
 
     [TestMethod]
-    public void EmptyUpdatesProduceAnEmptyResponse()
+    public void EmptyUpdates_ProduceEmptyResponse()
     {
         ChatResponse response = Array.Empty<ChatResponseUpdate>().ToChatResponseWithRawRepresentation();
         Assert.IsEmpty(response.Messages);
@@ -107,7 +107,7 @@ public sealed class StreamingResponseExtensionsTests
     }
 
     [TestMethod]
-    public void NullUpdatesAreRejected()
+    public void NullUpdates_AreRejected()
     {
         ArgumentNullException exception = Assert.ThrowsExactly<ArgumentNullException>(() =>
             StreamingResponseExtensions.ToChatResponseWithRawRepresentation(null!));

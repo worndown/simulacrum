@@ -10,7 +10,7 @@ namespace Simulacrum.AI.Tests;
 public sealed class ModelCatalogCacheTests
 {
     [TestMethod]
-    public void BaseConstructorLoadsValidEmptyCatalogWithoutRefreshing()
+    public void Constructor_LoadsValidEmptyCacheWithoutRefresh()
     {
         using ModelCacheTestDirectory directory = new();
         ModelCatalogCache cache = RegistryCache(directory.Path);
@@ -28,7 +28,7 @@ public sealed class ModelCatalogCacheTests
     [DataRow("{\"version\":1,\"provider\":6,\"payload\":[]}")]
     [DataRow("{\"version\":1,\"provider\":0,\"payload\":null}")]
     [DataRow("{\"version\":1,\"payload\":[]}")]
-    public void UnusableCacheTriggersInitialization(string json)
+    public void UnusableCache_TriggersInitialization(string json)
     {
         using ModelCacheTestDirectory directory = new();
         ModelCatalogCache cache = RegistryCache(directory.Path);
@@ -39,7 +39,7 @@ public sealed class ModelCatalogCacheTests
     }
 
     [TestMethod]
-    public void RegistryChangesInvalidateSnapshots()
+    public void RegistryChanges_InvalidateCache()
     {
         using ModelCacheTestDirectory directory = new();
         IReadOnlyList<IModelInfo> models = ModelRegistry.OpenAI.AllModels;
@@ -57,7 +57,7 @@ public sealed class ModelCatalogCacheTests
     }
 
     [TestMethod]
-    public void UnavailableStorageDoesNotPreventPublishingCatalog()
+    public void UnavailableStorage_DoesNotPreventCatalogPublication()
     {
         using ModelCacheTestDirectory directory = new();
         string blocked = Path.Combine(directory.Path, "not-a-directory");
@@ -68,7 +68,7 @@ public sealed class ModelCatalogCacheTests
     }
 
     [TestMethod]
-    public void FailedReplacementPreservesPreviousFileAndCleansTemporaryFile()
+    public void FailedReplacement_PreservesFileAndRemovesTemporaryFile()
     {
         if (!OperatingSystem.IsWindows()) Assert.Inconclusive("This check requires Windows file-sharing semantics.");
         using ModelCacheTestDirectory directory = new();
@@ -82,7 +82,7 @@ public sealed class ModelCatalogCacheTests
     }
 
     [TestMethod]
-    public async Task ConcurrentWritersLeaveOneCompleteCatalog()
+    public async Task ConcurrentWriters_LeaveOneCompleteCatalog()
     {
         using ModelCacheTestDirectory directory = new();
         ModelCatalogCache cache = new(Provider.OpenAI, "shared", payload =>
@@ -97,7 +97,7 @@ public sealed class ModelCatalogCacheTests
     [DataRow(Provider.Anthropic)]
     [DataRow(Provider.DeepSeek)]
     [DataRow(Provider.Google)]
-    public void RegistryProvidersCacheAndRestoreCurrentRegistryModels(Provider type)
+    public void RegistryProviders_CacheAndRestoreCurrentModels(Provider type)
     {
         using ModelCacheTestDirectory directory = new();
         using IAIProvider first = CreateRegistryProvider(type, directory.Path);

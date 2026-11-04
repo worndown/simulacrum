@@ -15,7 +15,7 @@ public sealed class OpenRouterRefreshModelsTests
     private const string OriginalPage = """{"data":[{"id":"original/model","context_length":8192}]}""";
 
     [TestMethod]
-    public void FullFixtureConvertsMetadataAndExcludesModelAliases()
+    public void FullFixture_ConvertsMetadataAndExcludesAliases()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OpenRouterFixture.Read(), """{"data":[]}""");
         using HttpClient httpClient = new(handler);
@@ -59,7 +59,7 @@ public sealed class OpenRouterRefreshModelsTests
     }
 
     [TestMethod]
-    public void FullFixtureModelsCanConstructClientsIncludingUnknownEfforts()
+    public void FullFixtureModels_CreateClientsIncludingUnknownEfforts()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OpenRouterFixture.Read(), """{"data":[]}""");
         using HttpClient httpClient = new(handler);
@@ -77,7 +77,7 @@ public sealed class OpenRouterRefreshModelsTests
     }
 
     [TestMethod]
-    public async Task ModalitiesAndFeaturesIgnoreUnknownMetadata()
+    public async Task ModalitiesAndFeatures_IgnoreUnknownMetadata()
     {
         IModelInfo model = await ReadModelAsync("""
             {"data":[{
@@ -104,7 +104,7 @@ public sealed class OpenRouterRefreshModelsTests
     [TestMethod]
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_length\":8192}]}")]
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_length\":8192,\"top_provider\":{\"max_completion_tokens\":null},\"supported_parameters\":[\"tool_choice\"]}]}")]
-    public async Task MissingMetadataUsesAgreedDefaults(string json)
+    public async Task MissingMetadata_UsesAgreedDefaults(string json)
     {
         IModelInfo model = await ReadModelAsync(json);
 
@@ -119,7 +119,7 @@ public sealed class OpenRouterRefreshModelsTests
     }
 
     [TestMethod]
-    public async Task PricingUsesInvariantCultureAndCorrectUnits()
+    public async Task Pricing_UsesInvariantCultureAndCorrectUnits()
     {
         CultureInfo previousCulture = CultureInfo.CurrentCulture;
         try
@@ -153,7 +153,7 @@ public sealed class OpenRouterRefreshModelsTests
     [DataRow("NaN")]
     [DataRow("Infinity")]
     [DataRow("1e100")]
-    public async Task UnavailablePricesStayNullAndFreePricesStayZero(string? value)
+    public async Task UnavailablePrices_StayNullAndFreePricesStayZero(string? value)
     {
         string json = JsonSerializer.Serialize(new
         {
@@ -178,7 +178,7 @@ public sealed class OpenRouterRefreshModelsTests
     [DataRow("max", ReasoningEffort.ExtraHigh)]
     [DataRow("unknown", ReasoningEffort.Medium)]
     [DataRow(null, ReasoningEffort.Medium)]
-    public async Task ReasoningMapsLevelsAndDefaults(string? defaultEffort, ReasoningEffort expectedDefault)
+    public async Task Reasoning_MapsLevelsAndDefaults(string? defaultEffort, ReasoningEffort expectedDefault)
     {
         string json = JsonSerializer.Serialize(new
         {
@@ -208,7 +208,7 @@ public sealed class OpenRouterRefreshModelsTests
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_length\":8192,\"reasoning\":{}}]}")]
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_length\":8192,\"supported_parameters\":[\"reasoning\"]}]}")]
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_length\":8192,\"supported_parameters\":[\"reasoning_effort\"]}]}")]
-    public async Task ReasoningWithoutEffortsUsesEffortLevelStrategy(string json)
+    public async Task ReasoningWithoutEfforts_UsesEffortLevelStrategy(string json)
     {
         IModelInfo model = await ReadModelAsync(json);
 
@@ -220,7 +220,7 @@ public sealed class OpenRouterRefreshModelsTests
     }
 
     [TestMethod]
-    public async Task RefreshPreservesPageOrderAndReplacesPreviousCatalog()
+    public async Task Refresh_PreservesPageOrderAndReplacesCatalog()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             """
@@ -252,7 +252,7 @@ public sealed class OpenRouterRefreshModelsTests
     }
 
     [TestMethod]
-    public async Task LaterPageFailurePreservesPreviousCatalog()
+    public async Task LaterPageFailure_PreservesCatalog()
     {
         int requests = 0;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests switch
@@ -277,7 +277,7 @@ public sealed class OpenRouterRefreshModelsTests
     [DataRow(-1, 4096)]
     [DataRow(8192, 0)]
     [DataRow(8192, -1)]
-    public async Task InvalidTokenLimitsPreservePreviousCatalog(int contextLength, int maxTokens)
+    public async Task InvalidTokenLimits_PreserveCatalog(int contextLength, int maxTokens)
     {
         string json = JsonSerializer.Serialize(new
         {
@@ -298,7 +298,7 @@ public sealed class OpenRouterRefreshModelsTests
     }
 
     [TestMethod]
-    public async Task CancellationDuringLaterPagePreservesPreviousCatalog()
+    public async Task LaterPageCancellation_PreservesCatalog()
     {
         TaskCompletionSource laterPageStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;

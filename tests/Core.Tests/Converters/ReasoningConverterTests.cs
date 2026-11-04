@@ -20,7 +20,7 @@ namespace Simulacrum.AI.Tests.Converters;
 public sealed class ReasoningConverterTests
 {
     [TestMethod]
-    public void AbsentControlsPreserveDefaultsForEveryConverter()
+    public void AbsentControls_PreserveConverterDefaults()
     {
         foreach (ReasoningCapabilities capabilities in new[]
         {
@@ -44,7 +44,7 @@ public sealed class ReasoningConverterTests
     [TestMethod]
     [DataRow("minimal", "minimal")]
     [DataRow("max", "max")]
-    public void ResponsesOverrideWinsAndSerializesWithoutOrdinaryEffort(string effortOverride, string expected)
+    public void Responses_OverrideReplacesOrdinaryEffort(string effortOverride, string expected)
     {
         IModelInfo model = ReasoningTestSupport.Model(new()
         {
@@ -60,7 +60,7 @@ public sealed class ReasoningConverterTests
     [DataRow(ReasoningOutput.None, null)]
     [DataRow(ReasoningOutput.Summary, "concise")]
     [DataRow(ReasoningOutput.Full, "detailed")]
-    public void ResponsesOutputUsesNativeSummaryControls(ReasoningOutput output, string? expected)
+    public void Responses_OutputUsesNativeSummaryControls(ReasoningOutput output, string? expected)
     {
         ChatOptions options = new() { Reasoning = new() { Effort = ReasoningEffort.High, Output = output } };
         JsonElement reasoning = Serialize(OpenAIResponsesConverter.ToResponseCreationOptions([], options,
@@ -73,7 +73,7 @@ public sealed class ReasoningConverterTests
     [TestMethod]
     [DataRow(ReasoningEffort.Low, "low")]
     [DataRow(ReasoningEffort.High, "high")]
-    public void DeepSeekPreservesAdvertisedStandardEfforts(ReasoningEffort effort, string expected)
+    public void DeepSeek_PreservesAdvertisedStandardEfforts(ReasoningEffort effort, string expected)
     {
         using OpenAICompletionsChatClient client = new("test-key", ModelRegistry.DeepSeek.DeepSeek4Flash);
         JsonElement json = Serialize(client.ToOpenAIChatCompletionOptions(new() { Reasoning = new() { Effort = effort } }));
@@ -81,7 +81,7 @@ public sealed class ReasoningConverterTests
     }
 
     [TestMethod]
-    public void CompletionsSeparateMaxAndExtraHighAndRestrictDeepSeekDisabling()
+    public void Completions_SeparateMaxAndExtraHighAndRestrictDeepSeekDisabling()
     {
         using OpenAICompletionsChatClient deepSeek = new("test-key", ModelRegistry.DeepSeek.DeepSeek4Flash);
         JsonElement max = Serialize(deepSeek.ToOpenAIChatCompletionOptions(new()
@@ -102,7 +102,7 @@ public sealed class ReasoningConverterTests
     }
 
     [TestMethod]
-    public void AnthropicSeparatesExtraHighAndMaxAndHonorsDisplay()
+    public void Anthropic_DistinguishesExtraHighAndMaxAndHonorsDisplay()
     {
         MessageCreateParams extraHigh = AnthropicConverter.ToMessageCreateParams([], ModelRegistry.Anthropic.ClaudeSonnet55,
             new() { Reasoning = new() { Effort = ReasoningEffort.ExtraHigh } });
@@ -129,7 +129,7 @@ public sealed class ReasoningConverterTests
     }
 
     [TestMethod]
-    public void GoogleOutputOnlyAndMinimalControlsDoNotInventEffort()
+    public void Google_OutputOnlyAndMinimalControlsDoNotInventEffort()
     {
         foreach (ReasoningOutput output in Enum.GetValues<ReasoningOutput>())
         {
@@ -153,7 +153,7 @@ public sealed class ReasoningConverterTests
     }
 
     [TestMethod]
-    public void UnsupportedNativeAdapterOverridesFailBeforeHistoryEnumeration()
+    public void UnsupportedOverrides_FailBeforeHistoryEnumeration()
     {
         IModelInfo capabilities = ReasoningTestSupport.Model(new()
         {
@@ -164,7 +164,7 @@ public sealed class ReasoningConverterTests
     }
 
     [TestMethod]
-    public async Task BothRequestPathsValidateBeforeHistoryEnumerationForAllCloudClients()
+    public async Task CloudClients_ValidateBothPathsBeforeHistoryEnumeration()
     {
         using IChatClient responses = new OpenAIResponsesChatClient("test-key", ModelRegistry.OpenAI.Gpt54Mini);
         using IChatClient completions = new OpenAICompletionsChatClient("test-key", ModelRegistry.DeepSeek.DeepSeek4Flash);
@@ -180,7 +180,7 @@ public sealed class ReasoningConverterTests
     }
 
     [TestMethod]
-    public void ResponsesReplayRetainsOriginalReasoningItem()
+    public void Responses_ReplayPreservesOriginalReasoningItem()
     {
         const string raw = """{"type":"reasoning","id":"rs1","summary":[{"type":"summary_text","text":"secret"}],"encrypted_content":"encrypted"}""";
         ReasoningResponseItem item = ModelReaderWriter.Read<ReasoningResponseItem>(BinaryData.FromString(raw))!;

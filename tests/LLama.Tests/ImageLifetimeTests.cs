@@ -9,7 +9,7 @@ namespace Llama.Tests;
 public sealed class ImageLifetimeTests
 {
     [TestMethod]
-    public async Task EarlyStreamDisposalReleasesImagesChunksAndContext()
+    public async Task EarlyStreamDisposal_ReleasesImagesChunksAndContext()
     {
         ScriptedImage image = new();
         ScriptedMediaBackend media = new();
@@ -31,7 +31,7 @@ public sealed class ImageLifetimeTests
     [DataRow(true, "chunks")]
     [DataRow(false, "image")]
     [DataRow(true, "image")]
-    public async Task CleanupFailureStillReleasesEveryAcquiredResource(bool streaming, string stage)
+    public async Task CleanupFailure_StillReleasesEveryResource(bool streaming, string stage)
     {
         InvalidOperationException failure = new("cleanup");
         ScriptedImage image = new() { OnDispose = stage == "image" ? () => throw failure : null };
@@ -50,7 +50,7 @@ public sealed class ImageLifetimeTests
     }
 
     [TestMethod]
-    public void ProjectorDisposalFailureStillReleasesTextWeights()
+    public void ProjectorDisposalFailure_StillReleasesTextWeights()
     {
         ScriptedProjector weights = new();
         ScriptedProjector projector = new() { OnDispose = () => throw new InvalidOperationException("dispose") };
@@ -62,7 +62,7 @@ public sealed class ImageLifetimeTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task QueuedImagesAreSnapshottedAndProjectorAccessIsSerialized(bool streaming)
+    public async Task QueuedImages_AreSnapshottedAndProjectorAccessIsSerialized(bool streaming)
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
@@ -100,7 +100,7 @@ public sealed class ImageLifetimeTests
     }
 
     [TestMethod]
-    public async Task ReturnedImageStreamSnapshotsBeforeEnumeration()
+    public async Task ReturnedImageStream_SnapshotsBeforeEnumeration()
     {
         ScriptedMediaBackend media = new();
         ScriptedBackend? backend = null;
@@ -121,7 +121,7 @@ public sealed class ImageLifetimeTests
     }
 
     [TestMethod]
-    public void PartialSecondImageFailureDisposesInReverseAcquisitionOrder()
+    public void PartialImageFailure_DisposesInReverseAcquisitionOrder()
     {
         List<string> events = [];
         ScriptedMediaBackend media = new();
@@ -141,7 +141,7 @@ public sealed class ImageLifetimeTests
     [DataRow("template")]
     [DataRow("marker")]
     [DataRow("duplicate")]
-    public void InvalidPreparationFailsAndCleansOwnedImages(string problem)
+    public void InvalidPreparation_FailsAndCleansOwnedImages(string problem)
     {
         ScriptedImage image = new() { Width = problem == "dimensions" ? 10_000_000 : 1, RgbPixels = problem == "rgb" ? new byte[1] : new byte[3] };
         ScriptedMediaBackend media = new() { ShouldAddBos = problem == "missing-bos", Bos = null };
@@ -161,7 +161,7 @@ public sealed class ImageLifetimeTests
     }
 
     [TestMethod]
-    public void ClientDisposalWaitsForActiveMediaEvaluationThenReleasesPairInOrder()
+    public void ClientDisposal_WaitsForMediaEvaluationAndReleasesPairInOrder()
     {
         List<string> events = [];
         using ManualResetEventSlim entered = new();
@@ -191,7 +191,7 @@ public sealed class ImageLifetimeTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void ProjectorIsVerifiedAndCapabilitySnapshotsRemainImmutable(bool audio)
+    public void Projector_IsVerifiedWithoutMutatingCapabilitySnapshots(bool audio)
     {
         IModelInfo original = LlamaTestSupport.Model();
         ScriptedProjector projector = new() { SupportsAudio = audio };
@@ -215,7 +215,7 @@ public sealed class ImageLifetimeTests
     [DataRow("required")]
     [DataRow("unsupported")]
     [DataRow("load-failure")]
-    public void ProjectorLoadConfigurationAndFailuresAreActionable(string scenario)
+    public void ProjectorLoadConfigurationAndFailures_AreActionable(string scenario)
     {
         using GgufTestFiles files = new();
         string path = files.Projector();

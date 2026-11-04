@@ -13,7 +13,7 @@ namespace Llama.Tests;
 public sealed class NativeTokenizationTests
 {
     [TestMethod]
-    public void GptAssistantHistoryDoesNotNestMessageFrames()
+    public void GptAssistantHistory_DoesNotNestMessageFrames()
     {
         using LLamaWeights weights = Util.LoadVocabulary("gpt-oss-20b-bf16");
         using LlamaNativeGenerationBackend backend = new(weights, new ModelParams(""), new DefaultSamplingPipeline(), true);
@@ -27,7 +27,7 @@ public sealed class NativeTokenizationTests
     }
 
     [TestMethod]
-    public void UnicodePiecesAndEogTokensUseTheRealVocabulary()
+    public void UnicodePiecesAndEogTokens_UseRealVocabulary()
     {
         using LLamaWeights weights = Util.LoadVocabulary("Llama-3.2-3B-Instruct-bf16");
         const string text = "café 😊 中文 𓀀";

@@ -10,7 +10,7 @@ public sealed class GgufMetadataReaderTests
     [TestMethod]
     [DataRow(2u)]
     [DataRow(3u)]
-    public void ReadsOnlyRelevantMetadataAndStopsBeforeTensorDescriptors(uint version)
+    public void RelevantMetadata_IsReadBeforeTensorDescriptors(uint version)
     {
         using MemoryStream stream = new();
         WriteMetadata(stream, [String("general.architecture", "llama"), String("general.name", "模型 🦙"),
@@ -30,7 +30,7 @@ public sealed class GgufMetadataReaderTests
     }
 
     [TestMethod]
-    public void SupportsEveryScalarType()
+    public void ScalarTypes_AreAllSupported()
     {
         Action<BinaryWriter>[] writes = [w => w.Write((byte)7), w => w.Write((sbyte)-7), w => w.Write((ushort)7),
             w => w.Write((short)-7), w => w.Write(7u), w => w.Write(-7), w => w.Write(1.5f), w => w.Write(true),
@@ -47,7 +47,7 @@ public sealed class GgufMetadataReaderTests
     }
 
     [TestMethod]
-    public void SkipsLargeNumericArraysBySeekingWithoutReadingOrRetainingElements()
+    public void LargeNumericArrays_AreSkippedBySeeking()
     {
         using ReadCountingStream stream = new();
         const int count = 8_000_000;
@@ -63,7 +63,7 @@ public sealed class GgufMetadataReaderTests
     }
 
     [TestMethod]
-    public void SkipsStringArraysAndUnwantedLargeStrings()
+    public void StringArraysAndUnwantedLargeStrings_AreSkipped()
     {
         using ReadCountingStream stream = new();
         WriteMetadata(stream,
@@ -76,7 +76,7 @@ public sealed class GgufMetadataReaderTests
     }
 
     [TestMethod]
-    public void RejectsEveryTruncationOfMetadata()
+    public void TruncatedMetadata_IsRejectedAtEveryBoundary()
     {
         using MemoryStream original = new();
         WriteMetadata(original, [String("general.architecture", "llama"),
@@ -94,7 +94,7 @@ public sealed class GgufMetadataReaderTests
     [DataRow(0u)]
     [DataRow(1u)]
     [DataRow(4u)]
-    public void RejectsUnsupportedVersions(uint version)
+    public void UnsupportedVersions_AreRejected(uint version)
     {
         using MemoryStream stream = new();
         WriteMetadata(stream, [], version);
@@ -103,7 +103,7 @@ public sealed class GgufMetadataReaderTests
     }
 
     [TestMethod]
-    public void RejectsBadMagicEntryCountsAndInvalidUtf8()
+    public void BadMagicEntryCountsAndInvalidUtf8_AreRejected()
     {
         using MemoryStream stream = new();
         WriteMetadata(stream, []);
@@ -129,7 +129,7 @@ public sealed class GgufMetadataReaderTests
     [DataRow(9u)]
     [DataRow(13u)]
     [DataRow(uint.MaxValue)]
-    public void RejectsNestedArraysAndUnknownElementTypes(uint elementType)
+    public void NestedArraysAndUnknownElementTypes_AreRejected(uint elementType)
     {
         using MemoryStream stream = new();
         WriteMetadata(stream, [new("tokens", 9, w => { w.Write(elementType); w.Write(0UL); })]);
@@ -138,7 +138,7 @@ public sealed class GgufMetadataReaderTests
     }
 
     [TestMethod]
-    public void RejectsOverflowedArraySizesAndUnboundedStrings()
+    public void OverflowedArraySizesAndUnboundedStrings_AreRejected()
     {
         GgufEntry[] malformed =
         [new("tokens", 9, w => { w.Write(12u); w.Write(ulong.MaxValue); }),
@@ -158,7 +158,7 @@ public sealed class GgufMetadataReaderTests
     }
 
     [TestMethod]
-    public void RejectsDuplicateRelevantKeys()
+    public void DuplicateRelevantKeys_AreRejected()
     {
         using MemoryStream stream = new();
         WriteMetadata(stream, [String("general.name", "one"), String("general.name", "two")]);

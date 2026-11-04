@@ -8,7 +8,7 @@ namespace Llama.Tests;
 public sealed class LocalDiscoveryTests
 {
     [TestMethod]
-    public void KnownLocalModelsRemainDiscoverableWithoutInitializingNativeLibraries()
+    public void KnownModels_AreDiscoveredWithoutNativeInitialization()
     {
         bool llamaWasLoaded = NativeLibraryConfig.LLama.LibraryHasLoaded;
         bool mtmdWasLoaded = NativeLibraryConfig.Mtmd.LibraryHasLoaded;

@@ -11,7 +11,7 @@ namespace OpenRouter.Tests;
 public sealed class OpenRouterProviderTests
 {
     [TestMethod]
-    public async Task GetModelListRetrievesFixtureAndFollowsRootRelativeNextLink()
+    public async Task GetModelList_FollowsRootRelativeNextLink()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             OpenRouterFixture.Read(), """{"data":[{"id":"additional/model"}]}""");
@@ -34,7 +34,7 @@ public sealed class OpenRouterProviderTests
     }
 
     [TestMethod]
-    public async Task GetModelListUsesLinksRatherThanTotalCountAndPreservesAllEntries()
+    public async Task GetModelList_UsesLinksAndPreservesAllEntries()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             """
@@ -65,7 +65,7 @@ public sealed class OpenRouterProviderTests
     [DataRow("{\"data\":[],\"links\":{\"next\":null}}")]
     [DataRow("{\"data\":[],\"links\":{\"next\":\"\"}}")]
     [DataRow("{\"data\":[],\"links\":{\"next\":\" \"}}")]
-    public async Task ValidTerminalEmptyPageReturnsEmptyList(string json)
+    public async Task TerminalEmptyPage_ReturnsEmptyList(string json)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(json);
         using HttpClient httpClient = new(handler);
@@ -81,7 +81,7 @@ public sealed class OpenRouterProviderTests
     [DataRow("{\"data\":null}")]
     [DataRow("{\"data\":{}}")]
     [DataRow("{\"data\":[null]}")]
-    public async Task InvalidDataArrayIsRejected(string json)
+    public async Task InvalidDataArray_IsRejected(string json)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(json);
         using HttpClient httpClient = new(handler);
@@ -95,7 +95,7 @@ public sealed class OpenRouterProviderTests
     [DataRow("models")]
     [DataRow("/api/v1/models")]
     [DataRow("https://OPENROUTER.ai/api/v1/models")]
-    public async Task RepeatedPaginationUrlIsRejectedBeforeRequest(string next)
+    public async Task RepeatedPaginationUrl_IsRejectedBeforeRequest(string next)
     {
         string page = JsonSerializer.Serialize(new { data = Array.Empty<object>(), links = new { next } });
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(page);
@@ -108,7 +108,7 @@ public sealed class OpenRouterProviderTests
     }
 
     [TestMethod]
-    public async Task PaginationCycleAcrossMultiplePagesIsRejected()
+    public async Task MultiPagePaginationCycle_IsRejected()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             """{"data":[],"links":{"next":"/api/v1/models?offset=100"}}""",
@@ -123,7 +123,7 @@ public sealed class OpenRouterProviderTests
     }
 
     [TestMethod]
-    public async Task LaterPageHttpFailureFailsEntireOperation()
+    public async Task LaterPageHttpFailure_FailsEntireOperation()
     {
         int requests = 0;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
@@ -139,7 +139,7 @@ public sealed class OpenRouterProviderTests
     }
 
     [TestMethod]
-    public async Task LaterPageInvalidJsonFailsEntireOperation()
+    public async Task LaterPageInvalidJson_FailsEntireOperation()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             """{"data":[{"id":"first/model"}],"links":{"next":"models?offset=100"}}""", "{}");
@@ -152,7 +152,7 @@ public sealed class OpenRouterProviderTests
     }
 
     [TestMethod]
-    public async Task CrossOriginPaginationLinkIsRejectedBeforeSendingCredentials()
+    public async Task CrossOriginPagination_IsRejectedBeforeSendingCredentials()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             """{"data":[],"links":{"next":"https://other.invalid/models"}}""");
@@ -165,7 +165,7 @@ public sealed class OpenRouterProviderTests
     }
 
     [TestMethod]
-    public async Task PreCancelledModelRequestDoesNotReachHttpHandler()
+    public async Task PreCancelledRequest_DoesNotReachHttpHandler()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson();
         using HttpClient httpClient = new(handler);
@@ -179,7 +179,7 @@ public sealed class OpenRouterProviderTests
     }
 
     [TestMethod]
-    public async Task CancellationOnLaterPageFailsOperationAndStopsPagination()
+    public async Task LaterPageCancellation_StopsPaginationAndFailsOperation()
     {
         TaskCompletionSource secondPageStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
@@ -211,7 +211,7 @@ public sealed class OpenRouterProviderTests
     }
 
     [TestMethod]
-    public async Task ProviderDisposalIsIdempotentAndPreservesInjectedHttpClient()
+    public async Task Disposal_IsIdempotentAndPreservesInjectedHttpClient()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("{}");
         using HttpClient httpClient = new(handler);

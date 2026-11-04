@@ -69,7 +69,7 @@ public sealed class SessionAndStreamingTests
     }
 
     [TestMethod]
-    public void WriteStreamingCompletionMessages_SuppressesStreamedTextAndShowsReasoning()
+    public void StreamingOutput_OmitsTextAndShowsReasoning()
     {
         ChatMessage message = new(
             ChatRole.Assistant,
@@ -93,7 +93,7 @@ public sealed class SessionAndStreamingTests
     }
 
     [TestMethod]
-    public void WriteStreamingCompletionMessages_SuppressesStreamedTextAndShowsToolCalls()
+    public void StreamingOutput_OmitsTextAndShowsToolCalls()
     {
         ChatMessage message = new(
             ChatRole.Assistant,
@@ -117,7 +117,7 @@ public sealed class SessionAndStreamingTests
     }
 
     [TestMethod]
-    public void WriteStreamingCompletionMessages_SuppressesAlreadyStreamedReasoning()
+    public void StreamingOutput_OmitsStreamedReasoning()
     {
         ChatMessage message = new(
             ChatRole.Assistant,

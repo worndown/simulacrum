@@ -11,7 +11,7 @@ namespace Llama.Tests;
 public sealed class ModelCacheTests
 {
     [TestMethod]
-    public void WarmCreationRestoresTypedDiscoveryWithoutReadingGguf()
+    public void WarmCreation_RestoresDiscoveryWithoutReadingGguf()
     {
         using GgufTestFiles files = new();
         using ModelCacheTestDirectory cache = new();
@@ -44,7 +44,7 @@ public sealed class ModelCacheTests
     [DataRow("metadata")]
     [DataRow("added-model")]
     [DataRow("sidecar")]
-    public void ChangedLocalInputsTriggerRediscovery(string change)
+    public void ChangedLocalInputs_TriggerRediscovery(string change)
     {
         using GgufTestFiles files = new();
         string path = files.Model();
@@ -62,7 +62,7 @@ public sealed class ModelCacheTests
     }
 
     [TestMethod]
-    public void RemovedModelsFailCreationAndPreservePreviousCache()
+    public void RemovedModels_FailCreationAndPreserveCache()
     {
         using GgufTestFiles files = new();
         using ModelCacheTestDirectory cache = new();
@@ -76,7 +76,7 @@ public sealed class ModelCacheTests
     }
 
     [TestMethod]
-    public void ChangedExternalProjectorInvalidatesCache()
+    public void ChangedExternalProjector_InvalidatesCache()
     {
         using GgufTestFiles models = new();
         using GgufTestFiles projectors = new();
@@ -94,7 +94,7 @@ public sealed class ModelCacheTests
     }
 
     [TestMethod]
-    public void DifferentDirectoriesAndOptionsUseIndependentCaches()
+    public void DifferentDirectoriesAndOptions_UseIndependentCaches()
     {
         using GgufTestFiles one = new();
         using GgufTestFiles two = new();
@@ -114,7 +114,7 @@ public sealed class ModelCacheTests
     }
 
     [TestMethod]
-    public void InvalidOverridesCannotReusePreviouslyValidCache()
+    public void InvalidOverrides_CannotReuseValidCache()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -132,7 +132,7 @@ public sealed class ModelCacheTests
     }
 
     [TestMethod]
-    public void RuntimeVerifiedCapabilitiesAreNotPersisted()
+    public void RuntimeVerifiedCapabilities_AreNotPersisted()
     {
         using GgufTestFiles files = new();
         files.Model();

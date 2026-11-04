@@ -34,7 +34,7 @@ public sealed class GenericFunctionTests
     [DataRow("auto")]
     [DataRow("require-any")]
     [DataRow("require-name")]
-    public async Task ModesReturnValidatedCallsWithoutInvokingFunctions(string mode)
+    public async Task ToolModes_ReturnValidatedCallsWithoutInvocation(string mode)
     {
         int invoked = 0;
         AIFunction function = AIFunctionFactory.Create((string city) => { invoked++; return city; }, "weather");
@@ -60,7 +60,7 @@ public sealed class GenericFunctionTests
     [DataRow("null")]
     [DataRow("auto")]
     [DataRow("none")]
-    public async Task OptionalAndNoneModesExposeAnswerTextOnly(string mode)
+    public async Task OptionalAndNoneModes_ExposeOnlyAnswerText(string mode)
     {
         using LLamaChatClient client = new(Model(), 4096, _ => Backend("""{"kind":"answer","text":"café 😀"}"""));
         ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")], new() { Tools = [Function()], ToolMode = Mode(mode) });
@@ -74,7 +74,7 @@ public sealed class GenericFunctionTests
     [DataRow("none-call")]
     [DataRow("wrong-required-name")]
     [DataRow("multiple-disabled")]
-    public async Task GeneratedCallsRespectToolModeAndMultipleLimit(string scenario)
+    public async Task GeneratedCalls_RespectToolModeAndMultipleCallLimit(string scenario)
     {
         ChatOptions options = new() { Tools = [Function(), Function(EmptySchema, "other")] };
         string raw = Envelope("{\"city\":\"Seattle\"}");
@@ -92,7 +92,7 @@ public sealed class GenericFunctionTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task MultipleCallsHaveUniqueResponseScopedIds(bool explicitMultiple)
+    public async Task MultipleCalls_HaveUniqueResponseScopedIds(bool explicitMultiple)
     {
         using LLamaChatClient client = new(Model(), 4096, _ => Backend("""{"kind":"tool_calls","calls":[{"name":"ping","arguments":{}},{"name":"ping","arguments":{}}]}"""));
         ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")],
@@ -108,7 +108,7 @@ public sealed class GenericFunctionTests
     [DataRow("missing-name")]
     [DataRow("duplicate-name")]
     [DataRow("hosted-tool")]
-    public async Task InvalidDeclarationsFailBeforeBackendCreation(string scenario)
+    public async Task InvalidDeclarations_FailBeforeBackendCreation(string scenario)
     {
         int created = 0;
         ChatOptions options = scenario switch
@@ -140,14 +140,14 @@ public sealed class GenericFunctionTests
     [DataRow("{\"kind\":\"answer\",\"text\":\"ok\",\"extra\":1}")]
     [DataRow("{\"kind\":\"answer\",\"kind\":\"answer\",\"text\":\"ok\"}")]
     [DataRow("{\"kind\":\"answer\",\"text\":\"ok\"} trailing")]
-    public async Task MalformedOrInvalidOutputNeverBecomesAnExecutableCall(string raw)
+    public async Task InvalidOutput_NeverBecomesExecutableCall(string raw)
     {
         using LLamaChatClient client = new(Model(), 4096, _ => Backend(raw));
         await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => client.GetResponseAsync([new(ChatRole.User, "question")], new() { Tools = [Function()] }));
     }
 
     [TestMethod]
-    public async Task TruncatedPayloadFailsAndClientRemainsUsable()
+    public async Task TruncatedPayload_FailsWithoutBreakingClient()
     {
         Queue<ScriptedBackend> backends = new([new() { Tokens = [new("{\"kind\":\"tool_calls\",")] }, Backend("""{"kind":"answer","text":"recovered"}""")]);
         using LLamaChatClient client = new(Model(), 4096, _ => backends.Dequeue());
@@ -160,7 +160,7 @@ public sealed class GenericFunctionTests
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
-    public async Task ConversationGateCompletesAutomaticAndManualRoundTrips(bool automatic)
+    public async Task ConversationGate_CompletesAutomaticAndManualRoundTrips(bool automatic)
     {
         int invoked = 0;
         AIFunction function = AIFunctionFactory.Create((string city) => { invoked++; return new { city, temperature = 18 }; }, "weather");
@@ -196,7 +196,7 @@ public sealed class GenericFunctionTests
     }
 
     [TestMethod]
-    public void OptInAdvertisesProviderSupportWithoutClaimingModelTrainingVerification()
+    public void OptIn_AdvertisesSupportWithoutClaimingTrainingVerification()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -213,7 +213,7 @@ public sealed class GenericFunctionTests
     }
 
     [TestMethod]
-    public async Task ValidatedNumbersRetainPrecisionDuringInvocationAndReplay()
+    public async Task ValidatedNumbers_PreservePrecisionInInvocationAndReplay()
     {
         const long value = 9007199254740993;
         AIFunction function = AIFunctionFactory.Create((long count) => count, "count");

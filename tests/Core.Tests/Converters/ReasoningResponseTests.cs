@@ -27,7 +27,7 @@ public sealed class ReasoningResponseTests
     [DataRow(ReasoningOutput.None)]
     [DataRow(ReasoningOutput.Summary)]
     [DataRow(ReasoningOutput.Full)]
-    public async Task CompletionsPreserveReturnedReasoningAndReplay(ReasoningOutput output)
+    public async Task Completions_PreserveReasoningAndReplay(ReasoningOutput output)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Completion);
         using HttpClient http = new(handler);
@@ -47,7 +47,7 @@ public sealed class ReasoningResponseTests
     [DataRow(ReasoningOutput.None)]
     [DataRow(ReasoningOutput.Summary)]
     [DataRow(ReasoningOutput.Full)]
-    public async Task StreamingCompletionsPreserveReasoningDeltasAndReplay(ReasoningOutput output)
+    public async Task StreamingCompletions_PreserveReasoningDeltasAndReplay(ReasoningOutput output)
     {
         const string sse = """
             data: {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"sec"},"finish_reason":null}]}
@@ -88,7 +88,7 @@ public sealed class ReasoningResponseTests
     [DataRow(ReasoningOutput.None)]
     [DataRow(ReasoningOutput.Summary)]
     [DataRow(ReasoningOutput.Full)]
-    public async Task ResponsesPreserveReturnedSummaryAndOriginalSignedItem(ReasoningOutput output)
+    public async Task Responses_PreserveSummaryAndOriginalSignedItem(ReasoningOutput output)
     {
         const string json = """
             {"id":"resp1","object":"response","created_at":1700000000,"status":"completed","model":"test-model",
@@ -114,7 +114,7 @@ public sealed class ReasoningResponseTests
     [DataRow(ReasoningOutput.None)]
     [DataRow(ReasoningOutput.Summary)]
     [DataRow(ReasoningOutput.Full)]
-    public async Task StreamingResponsesPreserveSummaryDeltasAndSignedReplay(ReasoningOutput output)
+    public async Task StreamingResponses_PreserveSummaryDeltasAndSignedReplay(ReasoningOutput output)
     {
         string sse = string.Concat(new[]
         {

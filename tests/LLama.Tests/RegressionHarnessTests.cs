@@ -37,7 +37,7 @@ public sealed class RegressionHarnessTests
     }
 
     [TestMethod]
-    public void EveryConcreteTestClassHasExactlyOneExecutionCategory()
+    public void ConcreteTestClasses_HaveExactlyOneExecutionCategory()
     {
         Type[] classes = typeof(RegressionHarnessTests).Assembly.GetTypes()
             .Where(type => !type.IsAbstract && type.IsDefined(typeof(TestClassAttribute), inherit: true)).ToArray();
@@ -52,7 +52,7 @@ public sealed class RegressionHarnessTests
     }
 
     [TestMethod]
-    public async Task OfflineGuardRejectsHttpRequests()
+    public async Task OfflineGuard_RejectsHttpRequests()
     {
         if (!Offline) return;
         using HttpClient client = new();

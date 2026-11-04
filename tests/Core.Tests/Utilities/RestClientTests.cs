@@ -15,7 +15,7 @@ public sealed class RestClientTests
     [DataRow("models?offset=100&limit=100")]
     [DataRow("/api/v1/models?offset=100&limit=100")]
     [DataRow("https://example.invalid/api/v1/models?offset=100&limit=100")]
-    public async Task GetResolvesEndpointAndDeserializesTypedResponse(string endpoint)
+    public async Task Get_ResolvesEndpointAndDeserializesResponse(string endpoint)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"data":[{"id":"provider/model"}]}""");
         using HttpClient httpClient = new(handler) { BaseAddress = new Uri("https://unused.invalid/") };
@@ -35,7 +35,7 @@ public sealed class RestClientTests
     }
 
     [TestMethod]
-    public async Task PostSerializesJsonBodyAndReadsAnotherResponseType()
+    public async Task Post_SerializesJsonAndReadsAnotherResponseType()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"remaining":12.5,"unknown":true}""");
         using HttpClient httpClient = new(handler);
@@ -54,7 +54,7 @@ public sealed class RestClientTests
     }
 
     [TestMethod]
-    public async Task ClientsSharingHttpClientUseTheirOwnBaseUriAndAuthentication()
+    public async Task SharedHttpClient_KeepsPerClientUriAndAuthentication()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("{}", "{}");
         using HttpClient httpClient = new(handler);
@@ -76,7 +76,7 @@ public sealed class RestClientTests
     [DataRow("http://localhost:1234/v1/", "items", "http://localhost:1234/v1/items")]
     [DataRow("http://localhost:1234/v1/", "http://localhost:1234/v1/items", "http://localhost:1234/v1/items")]
     [DataRow("https://example.invalid/api/v1", "items", "https://example.invalid/api/items")]
-    public async Task RequestUsesConfiguredBaseUri(string baseUri, string endpoint, string expectedUri)
+    public async Task Request_UsesConfiguredBaseUri(string baseUri, string endpoint, string expectedUri)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("{}");
         using HttpClient httpClient = new(handler);
@@ -96,7 +96,7 @@ public sealed class RestClientTests
     [DataRow("https://user@example.invalid/api/v1/models")]
     [DataRow("")]
     [DataRow(" ")]
-    public async Task InvalidEndpointFailsBeforeSendingRequest(string endpoint)
+    public async Task InvalidEndpoint_FailsBeforeSending(string endpoint)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson();
         using HttpClient httpClient = new(handler);
@@ -111,7 +111,7 @@ public sealed class RestClientTests
     [DataRow(429)]
     [DataRow(500)]
     [DataRow(503)]
-    public async Task HttpFailurePreservesStatusAndDoesNotRetry(int statusCode)
+    public async Task HttpFailure_PreservesStatusWithoutRetry(int statusCode)
     {
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(
             ScriptedHttpHandler.JsonResponse("not JSON", (HttpStatusCode)statusCode)));
@@ -130,7 +130,7 @@ public sealed class RestClientTests
     [DataRow("{")]
     [DataRow("[]")]
     [DataRow("{\"data\":\"wrong shape\"}")]
-    public async Task InvalidJsonResponseThrows(string json)
+    public async Task InvalidJsonResponse_Throws(string json)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(json);
         using HttpClient httpClient = new(handler);
@@ -140,7 +140,7 @@ public sealed class RestClientTests
     }
 
     [TestMethod]
-    public async Task JsonNullIsAlsoRejectedForRawJsonResponseTypes()
+    public async Task JsonNull_IsRejectedForRawJsonResponses()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("null", "null");
         using HttpClient httpClient = new(handler);
@@ -150,7 +150,7 @@ public sealed class RestClientTests
     }
 
     [TestMethod]
-    public async Task PreCancelledRequestDoesNotReachHttpHandler()
+    public async Task PreCancelledRequest_DoesNotReachHandler()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson();
         using HttpClient httpClient = new(handler);
@@ -163,7 +163,7 @@ public sealed class RestClientTests
     }
 
     [TestMethod]
-    public async Task CancellationReachesPendingHttpRequest()
+    public async Task Cancellation_ReachesPendingHttpRequest()
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ScriptedHttpHandler handler = new(async (_, token) =>
@@ -190,7 +190,7 @@ public sealed class RestClientTests
     }
 
     [TestMethod]
-    public async Task CancellationDuringJsonReadingDisposesResponseStream()
+    public async Task CancelledJsonReading_DisposesResponseStream()
     {
         using BlockingReadStream stream = new();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(
@@ -216,7 +216,7 @@ public sealed class RestClientTests
     [DataRow(200, "{}")]
     [DataRow(200, "{")]
     [DataRow(500, "error")]
-    public async Task ResponseContentIsDisposedOnSuccessAndFailure(int statusCode, string json)
+    public async Task ResponseContent_IsDisposedOnSuccessAndFailure(int statusCode, string json)
     {
         using TrackingContent content = new(json);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(
@@ -239,7 +239,7 @@ public sealed class RestClientTests
     }
 
     [TestMethod]
-    public async Task DisposingClientLeavesInjectedHttpClientUsable()
+    public async Task Disposal_LeavesInjectedHttpClientUsable()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("{}");
         using HttpClient httpClient = new(handler);
@@ -253,7 +253,7 @@ public sealed class RestClientTests
     }
 
     [TestMethod]
-    public async Task DisposingClientWithOwnedHttpClientIsIdempotentAndPreventsRequests()
+    public async Task OwnedHttpClient_DisposalIsIdempotentAndPreventsRequests()
     {
         using RestClient client = new(BaseUri, "test-key");
         client.Dispose();
@@ -265,11 +265,11 @@ public sealed class RestClientTests
     [DataRow(null)]
     [DataRow("")]
     [DataRow(" ")]
-    public void MissingApiKeyIsRejected(string? apiKey)
+    public void MissingApiKey_IsRejected(string? apiKey)
         => Assert.Throws<ArgumentException>(() => new RestClient(BaseUri, apiKey!));
 
     [TestMethod]
-    public void NullBaseUriIsRejected()
+    public void NullBaseUri_IsRejected()
     {
         ArgumentNullException error = Assert.Throws<ArgumentNullException>(() => new RestClient(null!, "test-key"));
         Assert.AreEqual("baseUri", error.ParamName);
@@ -280,7 +280,7 @@ public sealed class RestClientTests
     [DataRow("ftp://example.invalid/api/v1/")]
     [DataRow("file:///api/v1/")]
     [DataRow("https://user@example.invalid/api/v1/")]
-    public void InvalidBaseUriIsRejected(string baseUri)
+    public void InvalidBaseUri_IsRejected(string baseUri)
     {
         ArgumentException error = Assert.Throws<ArgumentException>(
             () => new RestClient(new Uri(baseUri, UriKind.RelativeOrAbsolute), "test-key"));

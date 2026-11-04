@@ -8,7 +8,7 @@ namespace OpenRouter.Tests;
 public sealed class OpenRouterModelsTests
 {
     [TestMethod]
-    public void FullFixtureDeserializesIdentityArchitectureAndNullableMetadata()
+    public void FullFixture_DeserializesIdentityArchitectureAndNullableMetadata()
     {
         OpenRouterModelsResponse response = ReadFixture();
         Assert.HasCount(100, response.Data!);
@@ -45,7 +45,7 @@ public sealed class OpenRouterModelsTests
     }
 
     [TestMethod]
-    public void FullFixturePreservesExactPricesAndOverrideConditions()
+    public void FullFixture_PreservesExactPricesAndOverrideConditions()
     {
         OpenRouterModel[] models = ReadFixture().Data!;
         Assert.AreEqual("0.00000005", models[0].Pricing!.Prompt);
@@ -80,7 +80,7 @@ public sealed class OpenRouterModelsTests
     }
 
     [TestMethod]
-    public void FullFixtureDeserializesReasoningAliasesBenchmarksAndDefaults()
+    public void FullFixture_DeserializesReasoningAliasesBenchmarksAndDefaults()
     {
         OpenRouterModel[] models = ReadFixture().Data!;
         Assert.AreEqual(93, models.Count(m => m.Reasoning is not null));
@@ -118,7 +118,7 @@ public sealed class OpenRouterModelsTests
     }
 
     [TestMethod]
-    public void FullFixtureRetainsEveryObservedJsonValue()
+    public void FullFixture_PreservesEveryObservedJsonValue()
     {
         using JsonDocument original = JsonDocument.Parse(OpenRouterFixture.Read());
         JsonElement serialized = JsonSerializer.SerializeToElement(ReadFixture());
@@ -126,7 +126,7 @@ public sealed class OpenRouterModelsTests
     }
 
     [TestMethod]
-    public void UnknownFieldsCategoricalValuesAndPreviouslyNullFieldsArePreserved()
+    public void UnknownFieldsAndValues_ArePreservedIncludingFormerlyNullFields()
     {
         const string json = """
             {

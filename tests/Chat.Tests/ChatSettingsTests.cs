@@ -6,7 +6,7 @@ namespace Chat.Tests;
 public sealed class ChatSettingsTests
 {
     [TestMethod]
-    public async Task ExistingCloudJsonWithoutLocalFieldsRemainsValid()
+    public async Task SettingsStore_CloudJson_RemainsValid()
     {
         string directory = Path.Combine(Path.GetTempPath(), $"chat-tests-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
@@ -24,7 +24,7 @@ public sealed class ChatSettingsTests
     }
 
     [TestMethod]
-    public void LocalProviderParsingIsCaseInsensitive()
+    public void ModelCatalog_ParsesLLamaCaseInsensitively()
     {
         Assert.IsTrue(ChatModelCatalog.TryParseProvider("LLama", out Provider provider));
         Assert.AreEqual(Provider.LLama, provider);

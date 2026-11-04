@@ -9,7 +9,7 @@ namespace Llama.Tests
         protected abstract IChatClient Client { get; }
 
         [TestMethod]
-        public async Task ReturnsAssistantResponseForConversationHistory()
+        public async Task ConversationHistory_ReturnsAssistantResponse()
         {
             IChatClient chatClient = this.Client;
 
@@ -53,7 +53,7 @@ namespace Llama.Tests
         }
 
         [TestMethod]
-        public async Task OutputLimitCountsOneSample()
+        public async Task OutputLimit_CountsOneSample()
         {
             ChatResponse response = await this.Client.GetResponseAsync(
                 [new ChatMessage(ChatRole.User, "Write the numbers 1 through 100, one per line.")],
@@ -64,7 +64,7 @@ namespace Llama.Tests
         }
 
         [TestMethod]
-        public async Task ZeroOutputBudgetProducesEmptyResponse()
+        public async Task ZeroOutputBudget_ProducesEmptyResponse()
         {
             ChatResponse response = await this.Client.GetResponseAsync(
                 [new ChatMessage(ChatRole.System, "Answer briefly."), new ChatMessage(ChatRole.User, "Hello")],
@@ -76,7 +76,7 @@ namespace Llama.Tests
         }
 
         [TestMethod]
-        public async Task SeededRequestsAreRepeatableAndIndependent()
+        public async Task SeededRequests_AreRepeatableAndIndependent()
         {
             ChatMessage[] messages = [new(ChatRole.User, "Write a short sentence about clouds.")];
             ChatOptions options = new() { Seed = 42 };
@@ -89,7 +89,7 @@ namespace Llama.Tests
         }
 
         [TestMethod]
-        public async Task GeneratedAssistantMessageCanBeUsedInHistory()
+        public async Task GeneratedAssistantMessage_CanBeReplayedInHistory()
         {
             ChatMessage question = new(ChatRole.User, "What is two plus two?");
             ChatResponse first = await this.Client.GetResponseAsync([question], new ChatOptions { MaxOutputTokens = 256, Temperature = 0 });

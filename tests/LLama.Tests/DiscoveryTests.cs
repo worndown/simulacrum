@@ -12,7 +12,7 @@ namespace Llama.Tests;
 public sealed class DiscoveryTests
 {
     [TestMethod]
-    public void MetadataOnlyFixturesAreDiscoveredWithoutVocabularyOrTensorData()
+    public void MetadataOnlyFixtures_AreDiscoveredWithoutTensors()
     {
         using GgufTestFiles files = new();
         string path = files.Model("renamed.GGUF", architecture: "qwen35");
@@ -40,7 +40,7 @@ public sealed class DiscoveryTests
     [DataRow(32u, "BF16")]
     [DataRow(38u, "MXFP4_MOE")]
     [DataRow(1024u, "GUESSED")]
-    public void PreservesWeightFormatDisplay(uint fileType, string label)
+    public void WeightFormat_PreservesDisplay(uint fileType, string label)
     {
         using GgufTestFiles files = new();
         files.Model(fileType: fileType);
@@ -49,7 +49,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void MissingOptionalMetadataUsesFilenameAndGuessedWeightFormat()
+    public void MissingMetadata_UsesFilenameAndGuessedWeightFormat()
     {
         using GgufTestFiles files = new();
         files.Model("no-options.gguf", name: null, fileType: null, template: null);
@@ -61,7 +61,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void ProjectorsAreExcludedByMetadataEvenWithChatModelNamesAndContextMetadata()
+    public void Projectors_AreExcludedDespiteChatMetadata()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -77,7 +77,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void InvalidAndIneligibleFilesAreSkippedWithoutHidingKnownModels()
+    public void InvalidFiles_AreSkippedWithoutHidingKnownModels()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -89,7 +89,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void UniqueSiblingPairInfersVisionAndKeepsUnimplementedPathsUnavailable()
+    public void UniqueSiblingPair_InfersVisionAndKeepsUnsupportedPathsDisabled()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -112,7 +112,7 @@ public sealed class DiscoveryTests
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
-    public void AmbiguousDirectoriesDoNotAutomaticallyPair(bool multipleModels)
+    public void AmbiguousDirectories_DoNotPairAutomatically(bool multipleModels)
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -128,7 +128,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void PairingIsLocalToEachDirectory()
+    public void Pairing_RemainsLocalToEachDirectory()
     {
         using GgufTestFiles files = new();
         files.Model("one/model.gguf");
@@ -142,7 +142,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void SidecarPathsUseSidecarDirectoryAndProgrammaticPathsUseRootWithFieldwisePrecedence()
+    public void OverridePaths_ResolveFromSourceAndUseFieldwisePrecedence()
     {
         using GgufTestFiles files = new();
         string modelPath = files.Model("nested/model.gguf");
@@ -176,7 +176,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void ExplicitProjectorCanBeOutsideDiscoveryDirectory()
+    public void ExplicitProjector_CanBeOutsideDiscoveryDirectory()
     {
         using GgufTestFiles models = new();
         using GgufTestFiles projectors = new();
@@ -192,7 +192,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void IdenticalBasenamesHaveIndependentCanonicalOverrides()
+    public void IdenticalBasenames_HaveIndependentCanonicalOverrides()
     {
         using GgufTestFiles files = new();
         files.Model("one/same.gguf");
@@ -216,7 +216,7 @@ public sealed class DiscoveryTests
     [DataRow("{\"schemaVersion\":1,\"enableVision\":\"true\"}")]
     [DataRow("{\"schemaVersion\":1,\"typo\":true}")]
     [DataRow("{")]
-    public void InvalidSidecarsProduceActionableErrors(string json)
+    public void InvalidSidecars_ReportActionableErrors(string json)
     {
         using GgufTestFiles files = new();
         string sidecar = files.Model() + ".simulacrum.json";
@@ -232,7 +232,7 @@ public sealed class DiscoveryTests
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
     [DataRow("")]
-    public void UnimplementedOrUnknownNativeProfilesFailRatherThanClaimingCompatibility(string profile)
+    public void UnsupportedNativeProfiles_FailWithoutClaimingCompatibility(string profile)
     {
         using GgufTestFiles files = new();
         files.Model(template: "tools <tool_call> architecture alone is insufficient");
@@ -246,7 +246,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void TemplateKeywordsAloneDoNotInferFunctionSupport()
+    public void TemplateKeywords_DoNotInferFunctionSupport()
     {
         using GgufTestFiles files = new();
         files.Model(template: "tools <tool_call>", architecture: "qwen35");
@@ -258,7 +258,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void VisionEnableWithoutPairAndInvalidProjectorsFailClearly()
+    public void InvalidVisionConfiguration_FailsClearly()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -278,7 +278,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void DuplicateCanonicalKeysAndUnknownOverrideTargetsFail()
+    public void DuplicateKeysAndUnknownOverrideTargets_Fail()
     {
         using GgufTestFiles files = new();
         string modelPath = files.Model();
@@ -295,7 +295,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void ConfigurationAndDiscoveryDescriptorsAreImmutableSnapshots()
+    public void DiscoveryAndConfiguration_AreImmutableSnapshots()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -310,7 +310,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void ClientServicesAndCatalogRefreshUseEffectiveSnapshotsAndCanonicalPaths()
+    public void ClientAndCatalog_UseEffectiveSnapshotsAndCanonicalPaths()
     {
         using GgufTestFiles files = new();
         files.Model("one/same.gguf");
@@ -346,7 +346,7 @@ public sealed class DiscoveryTests
     [DataRow(false, false, false, true)]
     [DataRow(false, true, true, true)]
     [DataRow(false, true, false, false)]
-    public void FailedRuntimeChecksDoNotPublishVerifiedCapabilities(bool encoder, bool decoder, bool diffusion, bool template)
+    public void FailedRuntimeChecks_DoNotPublishVerifiedCapabilities(bool encoder, bool decoder, bool diffusion, bool template)
     {
         IModelInfo original = LlamaTestSupport.Model();
         Assert.ThrowsExactly<NotSupportedException>(() => LlamaModelCapabilities.VerifyText(original,
@@ -355,7 +355,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void OldProviderOverloadsRetainTheirDirectoryBehavior()
+    public void LegacyProviderOverloads_PreserveDirectoryBehavior()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -368,7 +368,7 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void OversizedSidecarsAndInvalidInputLimitsFail()
+    public void OversizedSidecarsAndInvalidInputLimits_Fail()
     {
         using GgufTestFiles files = new();
         string modelPath = files.Model();

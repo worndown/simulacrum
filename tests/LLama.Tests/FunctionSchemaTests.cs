@@ -35,7 +35,7 @@ public sealed class FunctionSchemaTests
     [DataRow("{\"type\":\"object\",\"properties\":{\"items\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"}],\"items\":false}}}", "{\"items\":[\"first\",1]}", false)]
     [DataRow("{\"type\":\"object\",\"patternProperties\":{\"^value-\":{\"type\":\"integer\"}},\"additionalProperties\":false}", "{\"value-a\":1}", true)]
     [DataRow("{\"type\":\"object\",\"patternProperties\":{\"^value-\":{\"type\":\"integer\"}},\"additionalProperties\":false}", "{\"value-a\":\"wrong\"}", false)]
-    public async Task CompleteArgumentsAreValidatedAgainstOriginalSchema(string schema, string arguments, bool valid)
+    public async Task CompleteArguments_AreValidatedAgainstOriginalSchema(string schema, string arguments, bool valid)
     {
         using LLamaChatClient client = new(GenericFunctionTests.Model(), 4096, _ => GenericFunctionTests.Backend(GenericFunctionTests.Envelope(arguments)));
         ChatOptions options = new() { Tools = [GenericFunctionTests.Function(schema)] };
@@ -54,11 +54,11 @@ public sealed class FunctionSchemaTests
     [DataRow("{\"type\":\"object\",\"properties\":{\"x\":{\"$id\":\"nested\",\"type\":\"string\"}}}")]
     [DataRow("{\"$ref\":\"#\"}")]
     [DataRow("{\"$ref\":\"#/$defs/absent\"}")]
-    public void UnsafeOrUnresolvedSchemaReferencesFailBeforeGeneration(string schema)
+    public void UnsafeOrUnresolvedSchemaReferences_FailBeforeGeneration(string schema)
         => Assert.Throws<Exception>(() => GenericFunctionTests.Request(new() { Tools = [GenericFunctionTests.Function(schema)] }));
 
     [TestMethod]
-    public void CompilerRecordsSemanticConstraintsAndBoundsRuleExpansion()
+    public void Compiler_PreservesConstraintsAndBoundsRuleExpansion()
     {
         LlamaToolProtocol tools = GenericFunctionTests.Request(new() { Tools = [GenericFunctionTests.Function("""{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Z]+$","maxLength":12},"count":{"type":"integer","minimum":1}}}""")] }).Tools!;
         CollectionAssert.AreEquivalent(new[] { "pattern", "maxLength", "minimum" }, tools.ValidationOnlyConstraints.ToArray());
@@ -67,7 +67,7 @@ public sealed class FunctionSchemaTests
     }
 
     [TestMethod]
-    public void DeclarationsAndSchemasAreIndependentOfCallerAndBackendMutation()
+    public void DeclarationsAndSchemas_AreIsolatedFromMutation()
     {
         using JsonDocument schema = JsonDocument.Parse(GenericFunctionTests.CitySchema);
         MutableDeclaration declaration = new() { FunctionName = "weather", FunctionDescription = "original", Schema = schema.RootElement };

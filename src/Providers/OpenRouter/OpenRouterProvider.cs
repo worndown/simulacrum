@@ -1,7 +1,7 @@
 ﻿using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Clients.OpenAI.Responses;
+using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
@@ -11,6 +11,7 @@ namespace Simulacrum.AI.Providers
         private const string ModelsEndpoint = "models";
         public const string ApiKeyEnvVar = "OPENROUTER_API_KEY";
         private static readonly Uri BaseUri = new("https://openrouter.ai/api/v1/");
+        private static readonly Uri BaseUriAnthropicMessages = new("https://openrouter.ai/api/");
         private readonly string apiKey;
         private readonly RestClient client;
 
@@ -59,9 +60,8 @@ namespace Simulacrum.AI.Providers
         {
             this.EnsureModelProvider(modelInfo);
 
-            // If we ever decide to use Anthropic messages API here we will have to pass "https://openrouter.ai/api/"
-            // as endpoint to `AnthropicMessagesChatClient`. Anthropic C# SDK uses "v1/messages" as relative Uri.
-            return new OpenAIResponsesChatClient(BaseUri, this.apiKey, modelInfo);
+            // Anthropic's C# SDK uses "v1/messages" as relative Uri so we can't use default base uri.
+            return new AnthropicMessagesChatClient(BaseUriAnthropicMessages, this.apiKey, modelInfo);
         }
 
         /// <summary>

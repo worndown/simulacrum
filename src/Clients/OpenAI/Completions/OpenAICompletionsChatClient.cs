@@ -784,6 +784,10 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                 case DataContent dataContent when dataContent.MediaType.StartsWith("application/pdf", StringComparison.OrdinalIgnoreCase):
                     return ChatMessageContentPart.CreateFilePart(BinaryData.FromBytes(dataContent.Data), dataContent.MediaType, dataContent.Name ?? $"{Guid.NewGuid():N}.pdf");
 
+                // Fallback for any other content types
+                case DataContent dataContent:
+                    return ChatMessageContentPart.CreateFilePart(BinaryData.FromBytes(dataContent.Data), dataContent.MediaType, dataContent.Name ?? $"{Guid.NewGuid():N}");
+
                 case HostedFileContent fileContent:
                     return ChatMessageContentPart.CreateFilePart(fileContent.FileId);
             }

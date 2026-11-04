@@ -1,7 +1,7 @@
 ﻿
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Tests
+namespace Simulacrum.AI.Integration.Tests
 {
     public static class TestPrompt
     {

@@ -3,7 +3,7 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI.Converters;
 using Simulacrum.AI.Utilities;
 
-namespace Simulacrum.AI.Tests
+namespace Simulacrum.AI.Integration.Tests
 {
     internal class TestResources
     {
@@ -71,7 +71,7 @@ namespace Simulacrum.AI.Tests
         private static Stream GetEmbeddedResourceStream(string filename)
         {
             Assembly assembly = Assembly.GetExecutingAssembly();
-            string resourcePrefix = $"{typeof(GetResponseTestsBase).Namespace}.TestData";
+            string resourcePrefix = $"{typeof(TestResources).Namespace}.TestData";
             string resourceName = $"{resourcePrefix}.{filename}";
             return assembly.GetManifestResourceStream(resourceName) ?? throw new InvalidOperationException($"Embedded test resource '{resourceName}' was not found."); ;
         }

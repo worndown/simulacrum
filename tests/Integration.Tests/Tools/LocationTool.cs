@@ -2,7 +2,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Tests
+namespace Simulacrum.AI.Integration.Tests.Tools
 {
     public class LocationTool : AIFunctionDeclaration
     {

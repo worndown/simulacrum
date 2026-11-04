@@ -1,7 +1,7 @@
 ﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Tests
+namespace Simulacrum.AI.Integration.Tests.Tools
 {
     public class WebSearchTool : AIFunctionDeclaration
     {

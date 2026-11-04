@@ -19,28 +19,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <None Remove="TestData\document.docx" />
-    <None Remove="TestData\document.pdf" />
-    <None Remove="TestData\parrot.jpg" />
-    <None Remove="TestData\spreadsheet.xlsx" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <EmbeddedResource Include="TestData\document.docx">
-      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
-    </EmbeddedResource>
-    <EmbeddedResource Include="TestData\document.pdf">
-      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
-    </EmbeddedResource>
-    <EmbeddedResource Include="TestData\parrot.jpg">
-      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
-    </EmbeddedResource>
-    <EmbeddedResource Include="TestData\spreadsheet.xlsx">
-      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
-    </EmbeddedResource>
-  </ItemGroup>
-
-  <ItemGroup>
     <Folder Include="Converters\" />
     <Folder Include="Utilities\" />
   </ItemGroup>

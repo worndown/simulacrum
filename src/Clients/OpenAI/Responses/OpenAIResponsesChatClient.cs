@@ -116,6 +116,10 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                         throw new SimulacrumChatException(this.ModelInfo, $"Hosted file search call failed with status: {fileSearchCallItem.Status}");
                     }
                 }
+                else if (item.Kind == "openrouter:web_search")
+                {
+                    // TODO: OpenRouter emits this item which contains nothing but kind
+                }
                 else
                 {
                     throw new SimulacrumChatException(this.ModelInfo, $"Unhandled response item: {item.GetType()}.");

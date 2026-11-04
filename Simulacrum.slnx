@@ -1,10 +1,10 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Clients/Clients.csproj" Id="53961ade-12f1-40de-8bd9-ef9bcc21a324" />
-    <Project Path="src/Providers/Providers.csproj" Id="c91cf980-3b47-4a6f-95e4-67836ddafdf7" />
     <Project Path="src/Abstractions/Abstractions.csproj" />
     <Project Path="src/AI/AI.csproj" />
+    <Project Path="src/Clients/Clients.csproj" Id="53961ade-12f1-40de-8bd9-ef9bcc21a324" />
     <Project Path="src/Core/Core.csproj" />
+    <Project Path="src/Providers/Providers.csproj" Id="c91cf980-3b47-4a6f-95e4-67836ddafdf7" />
     <Project Path="src/Tools/Tools.csproj" />
   </Folder>
   <Folder Name="/src/Samples/">
@@ -14,15 +14,11 @@
     <Project Path="src/Storage/Sqlite/Sqlite.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/Chat.Tests/Chat.Tests.csproj" />
     <Project Path="tests/AI.Tests/AI.Tests.csproj" Id="552ae027-5f25-43cc-ab0e-46d001f64886" />
-    <Project Path="tests/Anthropic.Tests/Anthropic.Tests.csproj" />
-    <Project Path="tests/Azure.Tests/Azure.Tests.csproj" Id="5ba5ca42-9098-4e3e-b037-5366fd2f626d" />
+    <Project Path="tests/Chat.Tests/Chat.Tests.csproj" />
     <Project Path="tests/Core.Tests/Core.Tests.csproj" />
-    <Project Path="tests/DeepSeek.Tests/DeepSeek.Tests.csproj" />
-    <Project Path="tests/Google.Tests/Google.Tests.csproj" Id="adc3edb1-e113-4d42-ab4c-ad669ec685db" />
+    <Project Path="tests/Integration.Tests/Integration.Tests.csproj" />
     <Project Path="tests/LLama.Tests/LLama.Tests.csproj" />
-    <Project Path="tests/OpenAI.Tests/OpenAI.Tests.csproj" />
     <Project Path="tests/OpenRouter.Tests/OpenRouter.Tests.csproj" />
     <Project Path="tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj" />
   </Folder>

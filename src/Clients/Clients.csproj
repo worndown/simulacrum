@@ -20,6 +20,7 @@
     <InternalsVisibleTo Include="Simulacrum.AI.Providers" />
     <InternalsVisibleTo Include="Simulacrum.AI.Core.Tests" />
     <InternalsVisibleTo Include="Simulacrum.AI.LLama.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Integration.Tests" />
   </ItemGroup>
 
   <ItemGroup>

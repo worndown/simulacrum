@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 using Simulacrum.AI.Providers;
 using Simulacrum.AI.Tests.Utilities;
@@ -11,26 +10,6 @@ namespace OpenRouter.Tests;
 [TestCategory("Unit")]
 public sealed class OpenRouterProviderTests
 {
-    [TestMethod]
-    public async Task ManualTest()
-    {
-        OpenRouterProvider provider = new OpenRouterProvider();
-        IModelInfo? modelInfo = provider.SupportedModels.FirstOrDefault(x => x.Id == "~openai/gpt-terra-latest");
-        Assert.IsNotNull(modelInfo);
-        IChatClient client = provider.GetChatClient(modelInfo);
-
-        ChatOptions options = new ChatOptions
-        {
-            Instructions = "You're assistant who speaks like a drunk pirate.",
-            Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High }
-        };
-
-        var response = await client.GetResponseAsync(
-            new ChatMessage(ChatRole.User, "Tell me that story when your ship sank and you had to swim 5 miles to get to the shore."),
-            options);
-        Console.WriteLine(response.Messages);
-    }
-
     [TestMethod]
     public async Task GetModelListRetrievesFixtureAndFollowsRootRelativeNextLink()
     {

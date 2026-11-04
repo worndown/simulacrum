@@ -14,7 +14,7 @@ namespace Simulacrum.AI
 
         /// <summary>
         /// Whether reasoning can be fully disabled (mapped to "none" / off).
-        /// When false, the lowest available effort (e.g., Minimal) is used instead of disabling.
+        /// When false, an explicit None effort is rejected; omit effort to use the provider default.
         /// </summary>
         public bool CanDisable { get; init; }
 
@@ -29,7 +29,8 @@ namespace Simulacrum.AI
         public bool MaxReasoning { get; init; }
 
         /// <summary>
-        /// The effort levels the model supports.
+        /// The standard effort levels the model supports. Null means the provider did not
+        /// advertise a list; only provider defaults and controls confirmed by flags can be used.
         /// </summary>
         public ReasoningEffort[]? SupportedEfforts { get; init; }
 
@@ -51,6 +52,7 @@ namespace Simulacrum.AI
         public static readonly ReasoningCapabilities Optional = new()
         {
             IsSupported = true,
+            CanDisable = true,
             MinimalReasoning = false,
             MaxReasoning = false,
             SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh]
@@ -67,6 +69,7 @@ namespace Simulacrum.AI
         public static readonly ReasoningCapabilities OptionalMax = new()
         {
             IsSupported = true,
+            CanDisable = true,
             MinimalReasoning = false,
             MaxReasoning = true,
             SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh]
@@ -83,6 +86,7 @@ namespace Simulacrum.AI
         public static readonly ReasoningCapabilities DeepSeek4 = new()
         {
             IsSupported = true,
+            CanDisable = true,
             MinimalReasoning = false,
             MaxReasoning = true,
             SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.High]

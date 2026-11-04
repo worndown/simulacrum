@@ -3,7 +3,6 @@ using System.Net;
 using System.Text.Json;
 using global::OpenAI.Responses;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Extensions;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Clients.OpenAI.Responses
@@ -72,7 +71,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
             if (source.SummaryParts.Count > 0 || !string.IsNullOrEmpty(source.EncryptedContent))
             {
-                TextReasoningContent trc = new TextReasoningContent(source.GetSummaryText());
+                TextReasoningContent trc = new TextReasoningContent(source.GetSummaryText()) { RawRepresentation = source };
                 if (!string.IsNullOrEmpty(source.EncryptedContent))
                 {
                     trc.ProtectedData = source.EncryptedContent;
@@ -134,6 +133,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             IModelInfo modelInfo,
             bool? streaming = null)
         {
+            ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(modelInfo, chatOptions);
             List<ResponseItem> inputItems = ToOpenAIResponses(inputMessages);
             CreateResponseOptions result = new CreateResponseOptions(modelInfo.Id, inputItems)
             {
@@ -151,7 +151,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             result.TopP = chatOptions.TopP;
             result.MaxOutputTokenCount = chatOptions.MaxOutputTokens;
             result.TextOptions = ToOpenAITextOptions(chatOptions);
-            result.ReasoningOptions = ToOpenAIReasoningOptions(chatOptions, modelInfo);
+            result.ReasoningOptions = ToOpenAIReasoningOptions(reasoning);
 
             if (chatOptions.Tools is not null && chatOptions.Tools.Count > 0)
             {
@@ -408,87 +408,33 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         /// <summary>
         /// Converts chat options to OpenAI reasoning options based on the model's reasoning capabilities.
         /// </summary>
-        /// <param name="chatOptions">The chat options containing reasoning budget.</param>
-        /// <param name="modelInfo">The model information to determine if reasoning is supported.</param>
-        /// <returns>OpenAI reasoning options, or null if not applicable.</returns>
-        private static ResponseReasoningOptions? ToOpenAIReasoningOptions(ChatOptions chatOptions, IModelInfo modelInfo)
+        /// <param name="reasoning">The validated, effective reasoning controls.</param>
+        /// <returns>OpenAI reasoning options, or null for provider defaults.</returns>
+        private static ResponseReasoningOptions? ToOpenAIReasoningOptions(ReasoningSelection reasoning)
         {
-            bool modelSupportsReasoning = modelInfo.Reasoning.IsSupported;
-            bool modelSupportsMaxReasoning = modelInfo.Reasoning.MaxReasoning;
-            bool modelSupportsMinReasoning = modelInfo.Reasoning.MinimalReasoning;
-            bool applyReasoningEffortOverride = false;
-
-            if (chatOptions.ReasoningEffortOverride is { } reasoningEffortOverride)
+            ResponseReasoningEffortLevel? effortLevel = reasoning.Override switch
             {
-                if (!modelSupportsReasoning)
+                "minimal" => ResponseReasoningEffortLevel.Minimal,
+                "max" => ResponseReasoningEffortLevel.Max,
+                _ => reasoning.Effort switch
                 {
-                    throw new InvalidOperationException($"Cannot apply reasoning effort override on a non-reasoning model '{modelInfo.Id}'.");
+                    ReasoningEffort.None => ResponseReasoningEffortLevel.None,
+                    ReasoningEffort.Low => ResponseReasoningEffortLevel.Low,
+                    ReasoningEffort.Medium => ResponseReasoningEffortLevel.Medium,
+                    ReasoningEffort.High => ResponseReasoningEffortLevel.High,
+                    ReasoningEffort.ExtraHigh => ResponseReasoningEffortLevel.ExtraHigh,
+                    _ => (ResponseReasoningEffortLevel?)null
                 }
-
-                if ((reasoningEffortOverride == "minimal" && modelSupportsMinReasoning) ||
-                    (reasoningEffortOverride == "max" && modelSupportsMaxReasoning))
-                {
-                    applyReasoningEffortOverride = true;
-                }
-
-                if (reasoningEffortOverride != "minimal" && reasoningEffortOverride != "max")
-                {
-                    throw new InvalidOperationException($"Invalid reasoning effort override '{reasoningEffortOverride}' for model '{modelInfo.Id}'.");
-                }
-            }
-            else if (chatOptions.Reasoning is null)
-            {
-                return null;
-            }
-
-            ReasoningEffort? reasoningEffort = chatOptions.Reasoning?.Effort;
-            ReasoningOutput? reasoningOutput = chatOptions.Reasoning?.Output;
-            if (!applyReasoningEffortOverride && reasoningEffort is null && reasoningOutput is null)
-            {
-                return null;
-            }
-
-            if ((applyReasoningEffortOverride || (reasoningEffort is not null && reasoningEffort.Value != ReasoningEffort.None)) && !modelSupportsReasoning)
-            {
-                throw new InvalidOperationException($"Model '{modelInfo.Reasoning}' does not support reasoning.");
-            }
-
-            if (reasoningEffort is not null && !modelInfo.Reasoning.SupportedEfforts.Contains(reasoningEffort.Value))
-            {
-                throw new InvalidOperationException(
-                    $"Model '{modelInfo.Id}' does not support '{reasoningEffort.Value}' reasoning effort level.");
-            }
-
-            ResponseReasoningEffortLevel? effortLevel = reasoningEffort switch
-            {
-                ReasoningEffort.None => ResponseReasoningEffortLevel.None,
-                ReasoningEffort.Low => ResponseReasoningEffortLevel.Low,
-                ReasoningEffort.Medium => ResponseReasoningEffortLevel.Medium,
-                ReasoningEffort.High => ResponseReasoningEffortLevel.High,
-                ReasoningEffort.ExtraHigh => ResponseReasoningEffortLevel.ExtraHigh,
-                _ => null
             };
 
-            if (applyReasoningEffortOverride)
-            {
-                if (chatOptions.ReasoningEffortOverride == "minimal")
-                {
-                    effortLevel = ResponseReasoningEffortLevel.Minimal;
-                }
-                else if (chatOptions.ReasoningEffortOverride == "max")
-                {
-                    effortLevel = ResponseReasoningEffortLevel.Max;
-                }
-            }
-
-            ResponseReasoningSummaryVerbosity summaryVerbosity = reasoningOutput switch
+            ResponseReasoningSummaryVerbosity? summaryVerbosity = reasoning.Output switch
             {
                 ReasoningOutput.Full => ResponseReasoningSummaryVerbosity.Detailed,
                 ReasoningOutput.Summary => ResponseReasoningSummaryVerbosity.Concise,
-                _ => ResponseReasoningSummaryVerbosity.Auto
+                _ => (ResponseReasoningSummaryVerbosity?)null
             };
 
-            return new ResponseReasoningOptions
+            return effortLevel is null && summaryVerbosity is null ? null : new ResponseReasoningOptions
             {
                 ReasoningEffortLevel = effortLevel,
                 ReasoningSummaryVerbosity = summaryVerbosity

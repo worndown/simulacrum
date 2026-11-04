@@ -59,6 +59,24 @@ public sealed class OpenRouterRefreshModelsTests
     }
 
     [TestMethod]
+    public void FullFixtureModelsCanConstructClientsIncludingUnknownEfforts()
+    {
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OpenRouterFixture.Read(), """{"data":[]}""");
+        using HttpClient httpClient = new(handler);
+        using ModelCacheTestDirectory cache = new();
+        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+
+        Assert.AreEqual(14, provider.SupportedModels.Count(model => model.Reasoning.IsSupported && model.Reasoning.SupportedEfforts is null));
+        foreach (IModelInfo model in provider.SupportedModels)
+        {
+            using IChatClient client = provider.GetChatClient(model);
+            Assert.IsNotNull(client);
+        }
+        // All requests were model-list requests; constructing clients must not contact an API.
+        Assert.HasCount(2, handler.Requests);
+    }
+
+    [TestMethod]
     public async Task ModalitiesAndFeaturesIgnoreUnknownMetadata()
     {
         IModelInfo model = await ReadModelAsync("""

@@ -22,6 +22,12 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         /// <returns>A <see cref="MessageCreateParams"/> object configured for the Anthropic API.</returns>
         public static MessageCreateParams ToMessageCreateParams(IEnumerable<ChatMessage> messages, IModelInfo modelInfo, ChatOptions? options)
         {
+            ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(modelInfo, options);
+            if (reasoning.Override == "minimal")
+            {
+                throw ReasoningValidation.Unsupported(modelInfo, "minimal reasoning in the Anthropic Messages adapter");
+            }
+
             (List<MessageParam> messageParams, MessageCreateParamsSystem? system) = ToMessageParams(messages, options);
 
             ToolChoice toolChoice = ToAnthropicToolChoice(options?.ToolMode);
@@ -38,19 +44,25 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 stopSequences = options.StopSequences.ToList();
             }
 
-            // All current Anthropic models support adaptive reasoning
-            // TODO: handle 'max' reasoning override
-            ReasoningEffort? reasoningEffort = options?.Reasoning?.Effort;
-            if (reasoningEffort is not null)
+            if (reasoning.Effort == ReasoningEffort.None)
             {
-                if (reasoningEffort == ReasoningEffort.None)
+                thinkingConfig = new ThinkingConfigParam(new ThinkingConfigDisabled());
+            }
+            else
+            {
+                effort = reasoning.Override == "max" ? Effort.Max :
+                    reasoning.Effort is { } requestedEffort ? ToEffort(requestedEffort) : null;
+                if (effort is not null || reasoning.Output is ReasoningOutput.Summary or ReasoningOutput.Full)
                 {
-                    thinkingConfig = new ThinkingConfigParam(new ThinkingConfigDisabled());
-                }
-                else
-                {
-                    effort = ToEffort(reasoningEffort.Value);
-                    thinkingConfig = new ThinkingConfigParam(new ThinkingConfigAdaptive());
+                    thinkingConfig = new ThinkingConfigParam(new ThinkingConfigAdaptive
+                    {
+                        Display = reasoning.Output switch
+                        {
+                            ReasoningOutput.None => Display.Omitted,
+                            ReasoningOutput.Summary or ReasoningOutput.Full => Display.Summarized,
+                            _ => null
+                        }
+                    });
                 }
             }
 
@@ -511,8 +523,8 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 ReasoningEffort.Low => Effort.Low,
                 ReasoningEffort.Medium => Effort.Medium,
                 ReasoningEffort.High => Effort.High,
-                ReasoningEffort.ExtraHigh => Effort.Max,
-                _ => Effort.Medium
+                ReasoningEffort.ExtraHigh => Effort.Xhigh,
+                _ => throw new ArgumentOutOfRangeException(nameof(reasoningEffort))
             };
         }
     }

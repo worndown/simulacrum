@@ -1,4 +1,5 @@
 ﻿using System.ClientModel;
+using System.ClientModel.Primitives;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -19,10 +20,16 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
     /// <summary>
     /// OpenAI chat completions client.
     /// </summary>
-    public class OpenAICompletionsChatClient : ClientBase, IChatClient
+    public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
     {
         private static readonly Regex InvalidAuthorNameRegex = new Regex("[^a-zA-Z0-9_]+", RegexOptions.Compiled);
         private readonly ChatClient chatClient;
+
+        internal OpenAICompletionsChatClient(ChatClient chatClient, IModelInfo modelInfo)
+            : base(modelInfo)
+        {
+            this.chatClient = chatClient ?? throw new ArgumentNullException(nameof(chatClient));
+        }
 
         /// <summary>
         /// Initializes a new instance of the OpenAICompletionsChatClient class using default OpenAI endpoint.
@@ -67,6 +74,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             CancellationToken cancellationToken = default)
         {
             this.ValidateOptions(options);
+            bool suppressReasoning = options?.Reasoning?.Output == ReasoningOutput.None;
 
             List<global::OpenAI.Chat.ChatMessage> inputMessages = ToOpenAIChatMessages(messages, options);
             ChatCompletionOptions completionOptions = this.ToOpenAIChatCompletionOptions(options);
@@ -86,7 +94,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             // that surface it via non-standard fields in the response JSON.
             if (TryGetReasoningMessage(openAICompletion, out string? reasoningText))
             {
-                returnMessage.Contents.Add(new TextReasoningContent(reasoningText));
+                returnMessage.Contents.Add(new TextReasoningContent(reasoningText) { RawRepresentation = reasoningText });
             }
 
             // Populate its content from those in the OpenAI response content.
@@ -160,6 +168,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             }
 
             // Return everything we collected
+            ReasoningOutputFilter.Apply(returnMessage.Contents, suppressReasoning);
             return new ChatResponse(returnMessage)
             {
                 CreatedAt = returnMessage.CreatedAt,
@@ -180,6 +189,10 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             ChatOptions? options = null,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
+            this.ValidateOptions(options);
+            bool suppressReasoning = options?.Reasoning?.Output == ReasoningOutput.None;
+            StringBuilder? hiddenReasoning = suppressReasoning ? new StringBuilder() : null;
+
             List<global::OpenAI.Chat.ChatMessage> inputMessages = ToOpenAIChatMessages(messages, options);
             ChatCompletionOptions completionOptions = this.ToOpenAIChatCompletionOptions(options);
             StreamingToolCallsBuilder toolCallsBuilder = new StreamingToolCallsBuilder();
@@ -204,14 +217,18 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                 if (completionUpdate.Patch.TryGetValue("$.choices[0].delta.reasoning_content"u8, out string? reasoningText) &&
                     !string.IsNullOrEmpty(reasoningText))
                 {
-                    yield return new ChatResponseUpdate(
-                        ChatRole.Assistant,
-                        [new TextReasoningContent(reasoningText)])
+                    hiddenReasoning?.Append(reasoningText);
+                    if (!suppressReasoning)
                     {
-                        ModelId = modelId,
-                        ResponseId = responseId,
-                        CreatedAt = createdAt
-                    };
+                        yield return new ChatResponseUpdate(
+                            ChatRole.Assistant,
+                            [new TextReasoningContent(reasoningText)])
+                        {
+                            ModelId = modelId,
+                            ResponseId = responseId,
+                            CreatedAt = createdAt
+                        };
+                    }
                 }
 
                 // Text updates
@@ -244,7 +261,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                     case global::OpenAI.Chat.ChatFinishReason.Stop:
                         {
                             UsageContent usageContent = new UsageContent(FromOpenAIUsage(completionUpdate.Usage) ?? new UsageDetails());
-                            yield return new ChatResponseUpdate(ChatRole.Assistant, [usageContent])
+                            List<AIContent> contents = [usageContent];
+                            AddHiddenReasoning(contents, hiddenReasoning);
+                            yield return new ChatResponseUpdate(ChatRole.Assistant, contents)
                             {
                                 ModelId = modelId,
                                 CreatedAt = createdAt,
@@ -277,6 +296,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                                 contents.Add(new UsageContent(usage));
                             }
 
+                            AddHiddenReasoning(contents, hiddenReasoning);
                             yield return new ChatResponseUpdate(ChatRole.Tool, contents)
                             {
                                 ModelId = modelId,
@@ -296,6 +316,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                                 contents.Add(new UsageContent(usage));
                             }
 
+                            AddHiddenReasoning(contents, hiddenReasoning);
                             yield return new ChatResponseUpdate(ChatRole.Assistant, contents)
                             {
                                 ModelId = modelId,
@@ -316,6 +337,14 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                     case null:
                         break;
                 }
+            }
+        }
+
+        private static void AddHiddenReasoning(IList<AIContent> contents, StringBuilder? reasoning)
+        {
+            if (reasoning is { Length: > 0 })
+            {
+                contents.Add(new TextReasoningContent(null) { RawRepresentation = reasoning.ToString() });
             }
         }
 
@@ -363,8 +392,8 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         private ChatClient CreateChatClient(string apiKey, Uri? endpoint)
         {
             OpenAIClientOptions options = endpoint is null
-                ? new OpenAIClientOptions { NetworkTimeout = RequestTimeout, RetryPolicy = RetryPolicy }
-                : new OpenAIClientOptions { Endpoint = endpoint, NetworkTimeout = RequestTimeout, RetryPolicy = RetryPolicy };
+                ? new OpenAIClientOptions { NetworkTimeout = RequestTimeout, RetryPolicy = new ClientRetryPolicy() }
+                : new OpenAIClientOptions { Endpoint = endpoint, NetworkTimeout = RequestTimeout, RetryPolicy = new ClientRetryPolicy() };
             OpenAIClient openAIClient = new OpenAIClient(new ApiKeyCredential(apiKey), options);
             return openAIClient.GetChatClient(this.ModelInfo.Id);
         }
@@ -437,8 +466,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         /// </summary>
         /// <param name="options">The chat options to convert.</param>
         /// <returns>The configured chat completion options.</returns>
-        private ChatCompletionOptions ToOpenAIChatCompletionOptions(ChatOptions? options)
+        internal ChatCompletionOptions ToOpenAIChatCompletionOptions(ChatOptions? options)
         {
+            ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(this.ModelInfo, options);
             ChatCompletionOptions result = new ChatCompletionOptions();
             if (options is null)
             {
@@ -456,7 +486,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             }
 
             result.ResponseFormat = ToOpenAIChatResponseFormat(options);
-            SetOpenAIReasoningOptions(options, result, this.ModelInfo);
+            SetOpenAIReasoningOptions(reasoning, result, this.ModelInfo);
 
             if (options.StopSequences is not null)
             {
@@ -580,7 +610,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         /// <param name="inputs">The input chat messages to convert.</param>
         /// <param name="options">The chat options that may supply additional instructions.</param>
         /// <returns>A list of OpenAI chat messages.</returns>
-        private static List<global::OpenAI.Chat.ChatMessage> ToOpenAIChatMessages(IEnumerable<ChatMessage> inputs, ChatOptions? options)
+        internal static List<global::OpenAI.Chat.ChatMessage> ToOpenAIChatMessages(IEnumerable<ChatMessage> inputs, ChatOptions? options)
         {
             List<global::OpenAI.Chat.ChatMessage> messages = new List<global::OpenAI.Chat.ChatMessage>();
 
@@ -647,9 +677,10 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                                 break;
 
                             case TextReasoningContent reasoningContent:
+                                string? replayReasoning = reasoningContent.RawRepresentation as string ?? reasoningContent.Text;
                                 reasoning = string.IsNullOrEmpty(reasoning)
-                                    ? reasoningContent.Text
-                                    : $"{reasoning}{Environment.NewLine}{reasoningContent.Text}";
+                                    ? replayReasoning
+                                    : $"{reasoning}{Environment.NewLine}{replayReasoning}";
                                 break;
 
                             case FunctionCallContent fc:
@@ -860,35 +891,31 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         }
 
         /// <summary>
-        /// Applies DeepSeek-specific reasoning settings to OpenAI chat completion options.
+        /// Applies the validated reasoning controls to OpenAI-compatible completion options.
         /// </summary>
-        /// <param name="input">The source chat options.</param>
+        /// <param name="reasoning">The effective reasoning controls.</param>
         /// <param name="target">The target chat completion options.</param>
-        /// <param name="modelInfo">The model information used to validate reasoning support.</param>
-        private static void SetOpenAIReasoningOptions(ChatOptions input, ChatCompletionOptions target, IModelInfo modelInfo)
+        /// <param name="modelInfo">The model information.</param>
+        private static void SetOpenAIReasoningOptions(ReasoningSelection reasoning, ChatCompletionOptions target, IModelInfo modelInfo)
         {
-            // By default, DeepSeek-V4 has thinking enabled and effort set to 'high'.
-            // DeepSeek-V4 supports 'high' and 'max' reasoning levels.
-            ReasoningEffort? effort = input.Reasoning?.Effort;
-
-            if (!modelInfo.Reasoning.IsSupported || effort is null)
+            if (modelInfo.Provider == Provider.DeepSeek && reasoning.Effort == ReasoningEffort.None)
             {
+                target.Patch.Set("$.thinking"u8, "{\"type\":\"disabled\"}"u8.ToArray());
                 return;
             }
 
-            if (effort == ReasoningEffort.None)
+            string? effort = reasoning.Override ?? reasoning.Effort switch
             {
-                // Disable thinking mode
-                target.ReasoningEffortLevel = null;
-                target.Patch.Set([.. "$."u8, .. "thinking"u8.ToArray()], "{\"type\":\"disabled\"}"u8.ToArray());
-            }
-            else if (effort == ReasoningEffort.ExtraHigh)
+                ReasoningEffort.None => "none",
+                ReasoningEffort.Low => "low",
+                ReasoningEffort.Medium => "medium",
+                ReasoningEffort.High => "high",
+                ReasoningEffort.ExtraHigh => "xhigh",
+                _ => null
+            };
+            if (effort is not null)
             {
-                target.Patch.Set([.. "$."u8, .. "reasoning_effort"u8.ToArray()], "\"max\""u8.ToArray());
-            }
-            else
-            {
-                target.ReasoningEffortLevel = ChatReasoningEffortLevel.High;
+                target.Patch.Set("$.reasoning_effort"u8, JsonSerializer.SerializeToUtf8Bytes(effort));
             }
         }
 

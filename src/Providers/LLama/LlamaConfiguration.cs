@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Threading.Channels;
 using Simulacrum.AI.Clients.LLama;
 
 namespace Simulacrum.AI.Providers;
@@ -199,7 +198,7 @@ internal static class LlamaConfiguration
     }
 
     private static InvalidOperationException Error(string modelPath, string message) =>
-        new ChannelClosedException($"Invalid LLaMA configuration for '{modelPath}': {message}");
+        new InvalidOperationException($"Invalid LLaMA configuration for '{modelPath}': {message}");
 
     private sealed record Sidecar
     {

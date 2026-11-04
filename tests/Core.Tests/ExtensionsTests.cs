@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Extensions;
 
 namespace Simulacrum.AI.Tests
 {

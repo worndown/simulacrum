@@ -76,6 +76,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         /// <returns>A tuple of converted content list and generation config.</returns>
         public static (List<Content> Contents, GenerateContentConfig Config) CreateRequest(IModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options)
         {
+            ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(modelInfo, options);
             List<Content> contents = [];
             GenerateContentConfig config = new GenerateContentConfig();
 
@@ -126,7 +127,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                     config.TopK ??= topK;
                 }
 
-                config.ThinkingConfig = CreateThinkingConfig(modelInfo, options);
+                config.ThinkingConfig = CreateThinkingConfig(modelInfo, reasoning);
 
                 // Populate tools. Each kind of tool is added on its own, except for function declarations,
                 // which are grouped into a single FunctionDeclaration.
@@ -235,40 +236,41 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         }
 
         /// <summary>
-        /// Creates a <see cref="ThinkingConfig"/> based on the model and reasoning budget options.
+        /// Creates a <see cref="ThinkingConfig"/> from the validated reasoning controls.
         /// </summary>
         /// <param name="modelInfo">Model information used to determine supported thinking levels.</param>
-        /// <param name="options">Chat options containing the reasoning budget.</param>
-        /// <returns>A configured <see cref="ThinkingConfig"/>, or null if options are null.</returns>
-        private static ThinkingConfig? CreateThinkingConfig(IModelInfo modelInfo, ChatOptions? options)
+        /// <param name="reasoning">The effective reasoning controls.</param>
+        /// <returns>A configured <see cref="ThinkingConfig"/>, or null for provider defaults.</returns>
+        private static ThinkingConfig? CreateThinkingConfig(IModelInfo modelInfo, ReasoningSelection reasoning)
         {
-            if (options?.Reasoning is null)
+            if (reasoning.Override == "max")
+            {
+                throw ReasoningValidation.Unsupported(modelInfo, "max reasoning in the Google adapter");
+            }
+
+            if (reasoning == default)
             {
                 return null;
             }
 
             ThinkingConfig config = new ThinkingConfig();
-            if (options.Reasoning?.Effort is { } effort)
+            if (reasoning.Override == "minimal")
             {
-                if (!modelInfo.Reasoning.SupportedEfforts?.Contains(effort) ?? false)
-                {
-                    throw new ArgumentException($"Model '{modelInfo.Id}' doesn't support '{effort}' reasoning effort.");
-                }
-
-                if (effort == ReasoningEffort.None && modelInfo.Reasoning.CanDisable)
-                {
-                    config.IncludeThoughts = false;
-                    config.ThinkingBudget = 0;
-                }
-                else
-                {
-                    config.ThinkingLevel = ToThinkingLevel(effort);
-                }
+                config.ThinkingLevel = ThinkingLevel.Minimal;
             }
-
-            if (options.Reasoning?.Output is { } output and ReasoningOutput.None)
+            else if (reasoning.Effort == ReasoningEffort.None)
             {
                 config.IncludeThoughts = false;
+                config.ThinkingBudget = 0;
+            }
+            else if (reasoning.Effort is { } effort)
+            {
+                config.ThinkingLevel = ToThinkingLevel(effort);
+            }
+
+            if (reasoning.Output is { } output && reasoning.Effort != ReasoningEffort.None)
+            {
+                config.IncludeThoughts = output != ReasoningOutput.None;
             }
 
             return config;
@@ -283,11 +285,10 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         {
             return effort switch
             {
-                ReasoningEffort.None => ThinkingLevel.Minimal,
                 ReasoningEffort.Low => ThinkingLevel.Low,
                 ReasoningEffort.Medium => ThinkingLevel.Medium,
                 ReasoningEffort.High or ReasoningEffort.ExtraHigh => ThinkingLevel.High,
-                _ => ThinkingLevel.ThinkingLevelUnspecified
+                _ => throw new ArgumentOutOfRangeException(nameof(effort))
             };
         }
 

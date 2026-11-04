@@ -50,7 +50,8 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
-            this.ValidateReasoningOptions(options?.Reasoning);
+            this.ValidateOptions(options);
+            bool suppressReasoning = options?.Reasoning?.Output == ReasoningOutput.None;
 
             // Prepare request
             (List<Content> contents, GenerateContentConfig config) = GoogleInteractionsConverter.CreateRequest(this.ModelInfo, messages, options);
@@ -62,6 +63,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             // Convert response
             List<AIContent> aiContents = [];
             ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents);
+            ReasoningOutputFilter.Apply(aiContents, suppressReasoning);
 
             // Return response
             return new ChatResponse(new ChatMessage(ChatRole.Assistant, aiContents))
@@ -84,7 +86,8 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             ChatOptions? options = null,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
-            this.ValidateReasoningOptions(options?.Reasoning);
+            this.ValidateOptions(options);
+            bool suppressReasoning = options?.Reasoning?.Output == ReasoningOutput.None;
 
             // Prepare request
             (List<Content> contents, GenerateContentConfig config) = GoogleInteractionsConverter.CreateRequest(this.ModelInfo, messages, options);
@@ -113,6 +116,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
 
                 List<AIContent> aiContents = new List<AIContent>();
                 ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents);
+                ReasoningOutputFilter.Apply(aiContents, suppressReasoning);
                 usageDetails = responseDetails.UsageDetails;
                 finishReason ??= responseDetails.FinishReason;
 

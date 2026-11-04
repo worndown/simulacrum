@@ -11,6 +11,7 @@ public static class ChatOptionsExtensions
         /// <summary>
         /// Intended to carry 'minimal' and 'max' reasoning effort levels currently
         /// not present in the `Microsoft.Extensions.AI.ReasoningEffort` enum.
+        /// A supported override takes precedence over Reasoning.Effort. Null or empty means no override.
         /// </summary>
         public string? ReasoningEffortOverride
         {

@@ -123,14 +123,16 @@ namespace Simulacrum.AI.Tests.Services
         public void ChatClientGetService_ReturnsSummarizer_ForEachProvider(Provider providerType)
         {
             // Arrange
-            Uri? endpoint = providerType switch
+            IModelInfo model = GetModelInfo(providerType);
+            using IChatClient client = providerType switch
             {
-                Provider.Azure => new Uri("https://example.openai.azure.com"),
-                _ => null
+                Provider.OpenAI => new Clients.OpenAI.Responses.OpenAIResponsesChatClient("test-key", model),
+                Provider.Azure => new Clients.OpenAI.Responses.OpenAIResponsesChatClient(new Uri("https://example.openai.azure.com"), "test-key", model),
+                Provider.Anthropic => new Clients.Anthropic.Messages.AnthropicMessagesChatClient("test-key", model),
+                Provider.Google => new Clients.Google.Interactions.GoogleInteractionsChatClient("test-key", model),
+                Provider.DeepSeek => new Clients.OpenAI.Completions.OpenAICompletionsChatClient("test-key", model),
+                _ => throw new ArgumentOutOfRangeException(nameof(providerType))
             };
-
-            using IAIProvider provider = AIProviderFactory.Default.CreateProvider(providerType, "test-key", endpoint);
-            using IChatClient client = provider.GetChatClient(GetModelInfo(providerType));
 
             // Act
             object? service = client.GetService(typeof(ISummarizer));

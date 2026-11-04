@@ -1,4 +1,5 @@
 ﻿using System.ClientModel;
+using System.ClientModel.Primitives;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 using OpenAI;
@@ -8,9 +9,15 @@ using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Clients.OpenAI.Responses
 {
-    public class OpenAIResponsesChatClient : ClientBase, IChatClient
+    public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
     {
         private readonly ResponsesClient client;
+
+        internal OpenAIResponsesChatClient(ResponsesClient client, IModelInfo modelInfo)
+            : base(modelInfo)
+        {
+            this.client = client ?? throw new ArgumentNullException(nameof(client));
+        }
 
         /// <summary>
         /// Initializes a new instance of the OpenAIResponsesChatClient using default OpenAI endpoint.
@@ -53,6 +60,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             CancellationToken cancellationToken = default)
         {
             this.ValidateOptions(options);
+            bool suppressReasoning = options?.Reasoning?.Output == ReasoningOutput.None;
 
             ChatFinishReason? finishReason = null;
             CreateResponseOptions responseOptions = OpenAIResponsesConverter.ToResponseCreationOptions(messages, options, this.ModelInfo);
@@ -115,6 +123,8 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 }
             }
 
+            ReasoningOutputFilter.Apply(returnMessage.Contents, suppressReasoning);
+
             return new ChatResponse(returnMessage)
             {
                 CreatedAt = response.Value.CreatedAt,
@@ -136,6 +146,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             this.ValidateOptions(options);
+            bool suppressReasoning = options?.Reasoning?.Output == ReasoningOutput.None;
 
             CreateResponseOptions responseOptions = OpenAIResponsesConverter.ToResponseCreationOptions(messages, options, this.ModelInfo, true);
 
@@ -159,7 +170,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
                 if (update is StreamingResponseReasoningSummaryTextDeltaUpdate reasoningUpdate)
                 {
-                    if (!string.IsNullOrEmpty(reasoningUpdate.Delta))
+                    if (!suppressReasoning && !string.IsNullOrEmpty(reasoningUpdate.Delta))
                     {
                         yield return new ChatResponseUpdate(
                             ChatRole.Assistant,
@@ -172,7 +183,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                     }
                 }
 
-                if (update is StreamingResponseReasoningSummaryPartDoneUpdate or StreamingResponseReasoningSummaryPartAddedUpdate)
+                if (!suppressReasoning && update is (StreamingResponseReasoningSummaryPartDoneUpdate or StreamingResponseReasoningSummaryPartAddedUpdate))
                 {
                     // Add a new line to separate reasoning summary parts
                     yield return new ChatResponseUpdate(
@@ -202,6 +213,22 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
                 if (update is StreamingResponseOutputItemDoneUpdate outputItemDoneUpdate)
                 {
+                    if (outputItemDoneUpdate.Item is ReasoningResponseItem reasoningItem)
+                    {
+                        // Keep the original item for replay, without repeating summary deltas.
+                        yield return new ChatResponseUpdate(ChatRole.Assistant,
+                            [new TextReasoningContent(null)
+                            {
+                                ProtectedData = reasoningItem.EncryptedContent,
+                                RawRepresentation = reasoningItem
+                            }])
+                        {
+                            CreatedAt = createdAt,
+                            ModelId = modelId,
+                            ResponseId = responseId
+                        };
+                    }
+
                     if (outputItemDoneUpdate.Item is FunctionCallResponseItem functionCall)
                     {
                         FunctionCallContent toolCallContent = new FunctionCallContent(
@@ -323,8 +350,8 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         private static ResponsesClient CreateResponsesClient(string apiKey, Uri? endpoint)
         {
             OpenAIClientOptions options = endpoint is null
-                ? new OpenAIClientOptions { NetworkTimeout = RequestTimeout, RetryPolicy = RetryPolicy }
-                : new OpenAIClientOptions { Endpoint = endpoint, NetworkTimeout = RequestTimeout, RetryPolicy = RetryPolicy };
+                ? new OpenAIClientOptions { NetworkTimeout = RequestTimeout, RetryPolicy = new ClientRetryPolicy() }
+                : new OpenAIClientOptions { Endpoint = endpoint, NetworkTimeout = RequestTimeout, RetryPolicy = new ClientRetryPolicy() };
 
             OpenAIClient openAIClient = new OpenAIClient(new ApiKeyCredential(apiKey), options);
             return openAIClient.GetResponsesClient();

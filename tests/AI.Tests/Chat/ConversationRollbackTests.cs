@@ -40,11 +40,15 @@ namespace AI.Tests.Chat
             var conversation = new Conversation(client);
 
             await conversation.CompleteAsync(Chat.User("hi"));
-            Assert.HasCount(2, conversation.Messages);
+            CollectionAssert.AreEqual(new[] { (Microsoft.Extensions.AI.ChatRole.User, "hi"),
+                (Microsoft.Extensions.AI.ChatRole.Assistant, "first") },
+                conversation.Messages.Select(message => (message.Role, message.Text)).ToArray());
 
             await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => conversation.CompleteAsync(Chat.User("again")));
 
-            Assert.HasCount(2, conversation.Messages);
+            CollectionAssert.AreEqual(new[] { (Microsoft.Extensions.AI.ChatRole.User, "hi"),
+                (Microsoft.Extensions.AI.ChatRole.Assistant, "first") },
+                conversation.Messages.Select(message => (message.Role, message.Text)).ToArray());
         }
 
         [TestMethod]

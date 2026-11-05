@@ -6,6 +6,49 @@ namespace Simulacrum.AI.Tests;
 public sealed class StreamingResponseExtensionsTests
 {
     [TestMethod]
+    public void SignedReasoningItems_SurviveAggregationWithoutMergingSignaturesOrMutatingUpdates()
+    {
+        object firstRaw = new();
+        object secondRaw = new();
+        TextReasoningContent first = new("") { ProtectedData = "signature-one", RawRepresentation = firstRaw };
+        TextReasoningContent second = new("") { ProtectedData = "signature-two", RawRepresentation = secondRaw };
+        ChatResponseUpdate[] updates =
+        [
+            new(ChatRole.Assistant, [new TextReasoningContent("first")]) { MessageId = "m1" },
+            new(ChatRole.Assistant, [first]) { MessageId = "m1" },
+            new(ChatRole.Assistant, [new TextReasoningContent("second")]) { MessageId = "m1" },
+            new(ChatRole.Assistant, [second]) { MessageId = "m1" },
+            new(ChatRole.Assistant, "answer") { MessageId = "m1" },
+            new(ChatRole.Assistant, "other message") { MessageId = "m2" }
+        ];
+        int enumerations = 0;
+        IEnumerable<ChatResponseUpdate> Once()
+        {
+            Assert.AreEqual(1, ++enumerations);
+            foreach (ChatResponseUpdate update in updates) yield return update;
+        }
+
+        ChatResponse response = Once().ToChatResponseWithRawRepresentation();
+
+        Assert.AreEqual(1, enumerations);
+        Assert.HasCount(2, response.Messages);
+        Assert.AreEqual("firstsecond", response.Messages[0].ReasoningText);
+        Assert.AreEqual("answer", response.Messages[0].Text);
+        Assert.AreEqual("other message", response.Messages[1].Text);
+        TextReasoningContent[] signed = response.Messages[0].Contents.OfType<TextReasoningContent>()
+            .Where(content => content.ProtectedData is not null).ToArray();
+        Assert.HasCount(2, signed);
+        Assert.AreEqual("signature-one", signed[0].ProtectedData);
+        Assert.AreEqual("signature-two", signed[1].ProtectedData);
+        Assert.AreSame(firstRaw, signed[0].RawRepresentation);
+        Assert.AreSame(secondRaw, signed[1].RawRepresentation);
+        Assert.AreSame(first, updates[1].Contents.Single());
+        Assert.AreSame(second, updates[3].Contents.Single());
+        Assert.AreEqual("first", ((TextReasoningContent)updates[0].Contents.Single()).Text);
+        Assert.AreEqual("second", ((TextReasoningContent)updates[2].Contents.Single()).Text);
+    }
+
+    [TestMethod]
     [DataRow("<think>reason</think>answer", "reason", "answer")]
     [DataRow("<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>final<|message|>answer", "reason", "answer")]
     [DataRow("", "", "")]

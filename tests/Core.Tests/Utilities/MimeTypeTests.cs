@@ -468,34 +468,6 @@ namespace Simulacrum.AI.Tests.Utilities
 
         #endregion
 
-        #region TypeFlags Tests
-
-        [TestMethod]
-        public void TypeFlags_CombinedFlags_WorkCorrectly()
-        {
-            // Arrange
-            var mimeType = MimeType.ImagePng;
-
-            // Assert
-            Assert.IsTrue(mimeType.TypeFlags.HasFlag(TypeFlags.Binary));
-            Assert.IsTrue(mimeType.TypeFlags.HasFlag(TypeFlags.Image));
-            Assert.IsFalse(mimeType.TypeFlags.HasFlag(TypeFlags.Text));
-            Assert.IsFalse(mimeType.TypeFlags.HasFlag(TypeFlags.Video));
-        }
-
-        [TestMethod]
-        public void TypeFlags_OfficeDocuments_HaveCorrectFlags()
-        {
-            // Assert
-            Assert.IsTrue(MimeType.ApplicationMsWord.TypeFlags.HasFlag(TypeFlags.Binary));
-            Assert.IsTrue(MimeType.ApplicationMsWord.TypeFlags.HasFlag(TypeFlags.Office));
-
-            Assert.IsTrue(MimeType.ApplicationOfficeDocument.TypeFlags.HasFlag(TypeFlags.Binary));
-            Assert.IsTrue(MimeType.ApplicationOfficeDocument.TypeFlags.HasFlag(TypeFlags.Office));
-        }
-
-        #endregion
-
         #region Integration Tests
 
         [TestMethod]

@@ -62,8 +62,10 @@ public sealed class ModelCatalogCacheTests
         using ModelCacheTestDirectory directory = new();
         string blocked = Path.Combine(directory.Path, "not-a-directory");
         File.WriteAllText(blocked, "unchanged");
-        CachedProvider provider = new(RegistryCache(blocked));
+        IModelInfo[] models = ModelRegistry.OpenAI.AllModels.Take(2).ToArray();
+        CachedProvider provider = new(RegistryCache(blocked, models), models);
         Assert.IsTrue(provider.Refreshed);
+        CollectionAssert.AreEqual(models, provider.SupportedModels.ToArray());
         Assert.AreEqual("unchanged", File.ReadAllText(blocked));
     }
 
@@ -122,17 +124,17 @@ public sealed class ModelCatalogCacheTests
         _ => throw new ArgumentOutOfRangeException(nameof(type))
     };
 
-    private static ModelCatalogCache RegistryCache(string directory)
-        => ModelCatalogCache.Registry(Provider.OpenAI, new Uri("https://example.invalid/"), "key", () => [], directory);
+    private static ModelCatalogCache RegistryCache(string directory, IReadOnlyList<IModelInfo>? models = null)
+        => ModelCatalogCache.Registry(Provider.OpenAI, new Uri("https://example.invalid/"), "key", () => models ?? [], directory);
 
     private sealed class CachedProvider : AIProvider
     {
-        internal CachedProvider(ModelCatalogCache cache) : base(Provider.OpenAI, cache)
+        internal CachedProvider(ModelCatalogCache cache, IReadOnlyList<IModelInfo>? models = null) : base(Provider.OpenAI, cache)
         {
             this.InitializeModels(_ =>
             {
                 this.Refreshed = true;
-                this.RefreshModelCatalog(() => ModelCatalogCache.RegistryCatalog([]), CancellationToken.None);
+                this.RefreshModelCatalog(() => ModelCatalogCache.RegistryCatalog(models ?? []), CancellationToken.None);
                 return Task.CompletedTask;
             });
         }

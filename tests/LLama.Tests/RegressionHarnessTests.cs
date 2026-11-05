@@ -54,7 +54,7 @@ public sealed class RegressionHarnessTests
     [TestMethod]
     public async Task OfflineGuard_RejectsHttpRequests()
     {
-        if (!Offline) return;
+        if (!Offline) Assert.Inconclusive("This guard requires LLAMA_TEST_OFFLINE=1; run with offline.runsettings.");
         using HttpClient client = new();
         await Assert.ThrowsExactlyAsync<NotSupportedException>(() =>
             client.GetAsync("https://offline-regression.invalid/"));

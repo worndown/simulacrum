@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Json.Schema;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 using Simulacrum.AI.Clients.LLama;
@@ -48,14 +49,22 @@ public sealed class FunctionSchemaTests
     }
 
     [TestMethod]
-    [DataRow("{\"type\":\"object\",\"properties\":{\"x\":{\"$ref\":\"https://example.com/schema\"}}}")]
-    [DataRow("{\"$ref\":\"file:///private/schema.json\"}")]
-    [DataRow("{\"$defs\":{\"unused\":{\"$ref\":\"other.json\"}},\"type\":\"object\"}")]
-    [DataRow("{\"type\":\"object\",\"properties\":{\"x\":{\"$id\":\"nested\",\"type\":\"string\"}}}")]
-    [DataRow("{\"$ref\":\"#\"}")]
-    [DataRow("{\"$ref\":\"#/$defs/absent\"}")]
-    public void UnsafeOrUnresolvedSchemaReferences_FailBeforeGeneration(string schema)
-        => Assert.Throws<Exception>(() => GenericFunctionTests.Request(new() { Tools = [GenericFunctionTests.Function(schema)] }));
+    [DataRow("{\"type\":\"object\",\"properties\":{\"x\":{\"$ref\":\"https://example.com/schema\"}}}", typeof(NotSupportedException), "https://example.com/schema")]
+    [DataRow("{\"$ref\":\"file:///private/schema.json\"}", typeof(NotSupportedException), "file:///private/schema.json")]
+    [DataRow("{\"$defs\":{\"unused\":{\"$ref\":\"other.json\"}},\"type\":\"object\"}", typeof(NotSupportedException), "other.json")]
+    [DataRow("{\"type\":\"object\",\"properties\":{\"x\":{\"$id\":\"nested\",\"type\":\"string\"}}}", typeof(NotSupportedException), "Nested schema $id")]
+    [DataRow("{\"$ref\":\"#\"}", typeof(JsonSchemaException), "reference")]
+    [DataRow("{\"$ref\":\"#/$defs/absent\"}", typeof(ArgumentException), "Unresolved local schema reference '#/$defs/absent'")]
+    public void UnsafeOrUnresolvedSchemaReferences_FailBeforeGeneration(string schema, Type expectedType, string diagnostic)
+    {
+        Action create = () => GenericFunctionTests.Request(new() { Tools = [GenericFunctionTests.Function(schema)] });
+        Exception error = expectedType == typeof(ArgumentException)
+            ? Assert.ThrowsExactly<ArgumentException>(create)
+            : expectedType == typeof(JsonSchemaException)
+                ? Assert.ThrowsExactly<JsonSchemaException>(create)
+                : Assert.ThrowsExactly<NotSupportedException>(create);
+        StringAssert.Contains(error.Message, diagnostic);
+    }
 
     [TestMethod]
     public void Compiler_PreservesConstraintsAndBoundsRuleExpansion()

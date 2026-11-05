@@ -191,16 +191,29 @@ public sealed class PdfLifetimeTests
     [DataRow(true, "chunks")]
     public async Task CleanupFailure_StillReleasesOtherPagesAndContext(bool streaming, string stage)
     {
+        InvalidOperationException expected = new(stage + " cleanup");
         List<ScriptedImage> pages = [];
         ScriptedPdfDocument document = new()
         {
-            OnDispose = stage == "document" ? () => throw new InvalidOperationException("document cleanup") : null,
-            OnRender = (_, _) => { ScriptedImage image = new() { OnDispose = stage == "page" ? () => throw new InvalidOperationException("page cleanup") : null }; pages.Add(image); return image; }
+            OnDispose = stage == "document" ? () => throw expected : null,
+            OnRender = (_, _) => { ScriptedImage image = new() { OnDispose = stage == "page" ? () => throw expected : null }; pages.Add(image); return image; }
         };
-        ScriptedMediaBackend media = new() { Chunks = new() { OnDispose = stage == "chunks" ? () => throw new InvalidOperationException("chunk cleanup") : null } };
+        ScriptedMediaBackend media = new() { Chunks = new() { OnDispose = stage == "chunks" ? () => throw expected : null } };
         ScriptedBackend backend = PdfTestSupport.Backend(new ScriptedPdfProcessor { OnOpen = (_, _) => document }, media);
         using LLamaChatClient client = new(PdfTestSupport.Model(true), 4096, _ => backend);
-        await Assert.ThrowsAsync<Exception>(() => TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(PdfTestSupport.Pdf())]));
+        if (stage == "document")
+        {
+            SimulacrumChatException error = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() =>
+                TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(PdfTestSupport.Pdf())]));
+            Assert.AreSame(expected, error.InnerException);
+            StringAssert.Contains(error.Message, expected.Message);
+        }
+        else
+        {
+            InvalidOperationException actual = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+                TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(PdfTestSupport.Pdf())]));
+            Assert.AreSame(expected, actual);
+        }
         Assert.AreEqual(1, document.DisposeCalls);
         Assert.HasCount(2, pages);
         Assert.IsTrue(pages.All(image => image.DisposeCalls == 1));

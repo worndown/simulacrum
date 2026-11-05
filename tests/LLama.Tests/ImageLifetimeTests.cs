@@ -161,14 +161,15 @@ public sealed class ImageLifetimeTests
     }
 
     [TestMethod]
-    public void ClientDisposal_WaitsForMediaEvaluationAndReleasesPairInOrder()
+    public async Task ClientDisposal_WaitsForMediaEvaluationAndReleasesPairInOrder()
     {
         List<string> events = [];
-        using ManualResetEventSlim entered = new();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
         ScriptedMediaBackend media = new() { Chunks = new()
         {
-            OnEvaluate = _ => { entered.Set(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); },
+            OnEvaluate = _ => { entered.TrySetResult(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); },
             OnDispose = () => events.Add("chunks")
         } };
         ScriptedBackend? backend = null;
@@ -180,11 +181,24 @@ public sealed class ImageLifetimeTests
             new LlamaModelResources(new ScriptedProjector { OnDispose = () => events.Add("weights") },
                 new ScriptedProjector { OnDispose = () => events.Add("projector") }));
         Task generation = client.GetResponseAsync([ImageTestSupport.Message(ImageTestSupport.Image())]);
-        Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(10)));
-        Task disposal = Task.Run(client.Dispose);
-        try { Assert.IsFalse(disposal.Wait(50)); }
+        Thread disposalThread = new(() =>
+        {
+            try { client.Dispose(); disposed.TrySetResult(); }
+            catch (Exception error) { disposed.TrySetException(error); }
+        }) { IsBackground = true };
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            disposalThread.Start();
+            // Observe Dispose blocked on the active request before releasing evaluation.
+            Assert.IsTrue(SpinWait.SpinUntil(() =>
+                disposalThread.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin) || disposed.Task.IsCompleted,
+                TimeSpan.FromSeconds(10)));
+            Assert.IsFalse(disposed.Task.IsCompleted, "Dispose returned while media evaluation was blocked.");
+            Assert.HasCount(0, events);
+        }
         finally { release.Set(); }
-        Task.WaitAll(generation, disposal);
+        await Task.WhenAll(generation, disposed.Task).WaitAsync(TimeSpan.FromSeconds(10));
         CollectionAssert.AreEqual(new[] { "chunks", "image", "context", "projector", "weights" }, events);
     }
 

@@ -56,8 +56,6 @@ public sealed class SessionAndStreamingTests
             FinishReason = ChatFinishReason.Stop
         });
 
-        diagnostics.Add(new ChatMessage(ChatRole.Assistant, "Hello"));
-
         Assert.AreEqual("Hello", diagnostics.Text);
         Assert.AreEqual("thinking", diagnostics.Reasoning);
         Assert.AreEqual("gpt-5.4-mini", diagnostics.ModelId);
@@ -66,6 +64,11 @@ public sealed class SessionAndStreamingTests
         Assert.IsNotNull(diagnostics.Usage);
         Assert.AreEqual(3, diagnostics.Usage.InputTokenCount);
         Assert.AreEqual(5, diagnostics.Usage.OutputTokenCount);
+        Assert.AreEqual(new DateTimeOffset(2026, 7, 1, 0, 0, 0, TimeSpan.Zero), diagnostics.CreatedAt);
+
+        diagnostics.Add(new ChatMessage(ChatRole.Assistant, "Hello"));
+        Assert.AreEqual("Hello", diagnostics.Text);
+        Assert.AreEqual("thinking", diagnostics.Reasoning);
     }
 
     [TestMethod]
@@ -138,6 +141,24 @@ public sealed class SessionAndStreamingTests
         Assert.IsFalse(output.Contains("[reasoning] thinking", StringComparison.Ordinal));
         StringAssert.Contains(output, "[tool call] lookup");
         Assert.IsFalse(output.Contains("[assistant]", StringComparison.Ordinal));
+    }
+
+
+    [TestMethod]
+    public void StreamingDiagnostics_FallsBackToCompletedMessageWhenUpdatesHaveNoText()
+    {
+        StreamingTurnDiagnostics diagnostics = new();
+        diagnostics.Add(new ChatResponseUpdate(ChatRole.Assistant,
+            [new UsageContent(new UsageDetails { InputTokenCount = 3, OutputTokenCount = 5 })]));
+        Assert.AreEqual(string.Empty, diagnostics.Text);
+        Assert.AreEqual(string.Empty, diagnostics.Reasoning);
+
+        diagnostics.Add(new ChatMessage(ChatRole.Assistant,
+            [new TextContent("complete answer"), new TextReasoningContent("complete reasoning")]));
+        Assert.AreEqual("complete answer", diagnostics.Text);
+        Assert.AreEqual("complete reasoning", diagnostics.Reasoning);
+        Assert.AreEqual(3, diagnostics.Usage!.InputTokenCount);
+        Assert.AreEqual(5, diagnostics.Usage.OutputTokenCount);
     }
 
     private static string CaptureConsoleOutput(Action action)

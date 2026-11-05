@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat;
 
@@ -11,20 +13,33 @@ namespace AI.Tests.Chat
         [TestMethod]
         public async Task CompleteAsync_AutoInvoke_RunsToolThenReturnsFinalText()
         {
-            var client = new FakeChatClient()
+            List<string> invoked = [];
+            AIFunction echo = AIFunctionFactory.Create((string value) =>
+            {
+                invoked.Add(value);
+                return "echoed:" + value;
+            }, "echo");
+            FakeChatClient client = new FakeChatClient()
                 .RespondWith(Chat.AssistantCalls(Chat.CallTool("echo", "c1", EchoArgs)))
-                .RespondWith(Chat.AssistantText("done"));
-            var conversation = new Conversation(client);
+                .RespondWith(history =>
+                {
+                    FunctionResultContent result = history[^1].Contents.OfType<FunctionResultContent>().Single();
+                    Assert.AreEqual("c1", result.CallId);
+                    Assert.AreEqual("\"echoed:x\"", JsonSerializer.Serialize(result.Result));
+                    return Chat.AssistantText("done");
+                });
+            Conversation conversation = new(client);
 
-            var responses = await conversation.CompleteAsync(Chat.User("hi"), Tools.With(Tools.Echo()));
+            IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(Chat.User("hi"), Tools.With(echo));
 
-            // One ChatResponse per model call.
+            CollectionAssert.AreEqual(new[] { "x" }, invoked);
             Assert.HasCount(2, responses);
-
-            // user, assistant(call), tool(result), assistant(done)
-            Assert.HasCount(4, conversation.Messages);
-            Assert.AreEqual(ChatRole.Tool, conversation.Messages[2].Role);
-            Assert.IsTrue(conversation.Messages[2].Contents.OfType<FunctionResultContent>().Any());
+            Assert.AreEqual(2, client.CallCount);
+            CollectionAssert.AreEqual(new[] { ChatRole.User, ChatRole.Assistant, ChatRole.Tool, ChatRole.Assistant },
+                conversation.Messages.Select(message => message.Role).ToArray());
+            FunctionResultContent saved = conversation.Messages[2].Contents.OfType<FunctionResultContent>().Single();
+            Assert.AreEqual("c1", saved.CallId);
+            Assert.AreEqual("\"echoed:x\"", JsonSerializer.Serialize(saved.Result));
             Assert.AreEqual("done", conversation.Messages[3].Text);
         }
 
@@ -62,42 +77,76 @@ namespace AI.Tests.Chat
         [TestMethod]
         public async Task CompleteAsync_MaxToolRoundtripsReached_StopsWithLastAssistantIntact()
         {
-            // Model keeps requesting tools; cap invocations at 2.
-            var client = new FakeChatClient()
-                .RespondWith(Chat.AssistantCalls(Chat.CallTool("echo", "c1", EchoArgs)))
-                .RespondWith(Chat.AssistantCalls(Chat.CallTool("echo", "c2", EchoArgs)))
-                .RespondWith(Chat.AssistantCalls(Chat.CallTool("echo", "c3", EchoArgs)));
-            var conversation = new Conversation(client) { MaxToolRoundtrips = 2 };
+            List<string> invoked = [];
+            AIFunction echo = AIFunctionFactory.Create((string value) => { invoked.Add(value); return value; }, "echo");
+            FakeChatClient client = new FakeChatClient()
+                .RespondWith(Chat.AssistantCalls(Chat.CallTool("echo", "c1", new Dictionary<string, object?> { ["value"] = "one" })))
+                .RespondWith(Chat.AssistantCalls(Chat.CallTool("echo", "c2", new Dictionary<string, object?> { ["value"] = "two" })))
+                .RespondWith(Chat.AssistantCalls(Chat.CallTool("echo", "c3", new Dictionary<string, object?> { ["value"] = "three" })));
+            Conversation conversation = new(client) { MaxToolRoundtrips = 2 };
 
-            var responses = await conversation.CompleteAsync(Chat.User("hi"), Tools.With(Tools.Echo()));
+            IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(Chat.User("hi"), Tools.With(echo));
 
-            // 3 model calls (2 tool rounds + the final call that still has tool calls).
+            CollectionAssert.AreEqual(new[] { "one", "two" }, invoked);
             Assert.HasCount(3, responses);
             Assert.AreEqual(3, client.CallCount);
-
-            // user, asst(c1), tool, asst(c2), tool, asst(c3)
             Assert.HasCount(6, conversation.Messages);
-            var last = conversation.Messages[^1];
-            Assert.AreEqual(ChatRole.Assistant, last.Role);
-            Assert.IsTrue(last.Contents.OfType<FunctionCallContent>().Any(), "Last assistant message (with tool calls) must remain intact.");
+            Assert.AreEqual(ChatRole.Assistant, conversation.Messages[^1].Role);
+            FunctionCallContent last = conversation.Messages[^1].Contents.OfType<FunctionCallContent>().Single();
+            Assert.AreEqual("c3", last.CallId);
+            Assert.AreEqual("echo", last.Name);
+            Assert.AreEqual("three", last.Arguments!["value"]);
+            FunctionResultContent[] results = conversation.Messages.SelectMany(message => message.Contents)
+                .OfType<FunctionResultContent>().ToArray();
+            CollectionAssert.AreEqual(new[] { "c1", "c2" }, results.Select(result => result.CallId).ToArray());
+            CollectionAssert.AreEqual(new[] { "\"one\"", "\"two\"" },
+                results.Select(result => JsonSerializer.Serialize(result.Result)).ToArray());
         }
 
         [TestMethod]
         public async Task CompleteAsync_MultipleToolCallsInOneResponse_InvokedSerially()
         {
-            var client = new FakeChatClient()
+            ConcurrentQueue<string> events = new();
+            TaskCompletionSource firstStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            AIFunction echo = AIFunctionFactory.Create(async (string value, CancellationToken cancellationToken) =>
+            {
+                events.Enqueue("start:" + value);
+                if (value == "first")
+                {
+                    firstStarted.TrySetResult();
+                    await releaseFirst.Task.WaitAsync(cancellationToken);
+                }
+                events.Enqueue("end:" + value);
+                return value;
+            }, "echo");
+            FakeChatClient client = new FakeChatClient()
                 .RespondWith(Chat.AssistantCalls(
-                    Chat.CallTool("echo", "c1", EchoArgs),
-                    Chat.CallTool("echo", "c2", EchoArgs)))
+                    Chat.CallTool("echo", "c1", new Dictionary<string, object?> { ["value"] = "first" }),
+                    Chat.CallTool("echo", "c2", new Dictionary<string, object?> { ["value"] = "second" })))
                 .RespondWith(Chat.AssistantText("done"));
-            var conversation = new Conversation(client);
+            Conversation conversation = new(client);
 
-            await conversation.CompleteAsync(Chat.User("hi"), Tools.With(Tools.Echo()));
+            Task<IReadOnlyList<ChatResponse>> pending = conversation.CompleteAsync(Chat.User("hi"), Tools.With(echo));
+            try
+            {
+                await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                CollectionAssert.AreEqual(new[] { "start:first" }, events.ToArray());
+                Assert.AreEqual(1, client.CallCount);
+            }
+            finally { releaseFirst.TrySetResult(); }
+            await pending.WaitAsync(TimeSpan.FromSeconds(5));
 
-            // user, assistant(2 calls), tool(c1), tool(c2), assistant(done)
+            CollectionAssert.AreEqual(new[] { "start:first", "end:first", "start:second", "end:second" }, events.ToArray());
             Assert.HasCount(5, conversation.Messages);
-            Assert.AreEqual(ChatRole.Tool, conversation.Messages[2].Role);
-            Assert.AreEqual(ChatRole.Tool, conversation.Messages[3].Role);
+            FunctionResultContent[] results = conversation.Messages.SelectMany(message => message.Contents)
+                .OfType<FunctionResultContent>().ToArray();
+            CollectionAssert.AreEqual(new[] { "c1", "c2" }, results.Select(result => result.CallId).ToArray());
+            CollectionAssert.AreEqual(new[] { "\"first\"", "\"second\"" },
+                results.Select(result => JsonSerializer.Serialize(result.Result)).ToArray());
+            CollectionAssert.AreEqual(results, client.Calls[1].SelectMany(message => message.Contents)
+                .OfType<FunctionResultContent>().ToArray());
+            Assert.AreEqual("done", conversation.Messages[^1].Text);
         }
     }
 }

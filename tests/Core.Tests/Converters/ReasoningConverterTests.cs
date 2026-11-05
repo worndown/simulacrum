@@ -190,7 +190,11 @@ public sealed class ReasoningConverterTests
         Assert.AreSame(item, contents.Single().RawRepresentation);
         JsonElement request = Serialize(OpenAIResponsesConverter.ToResponseCreationOptions([new(ChatRole.Assistant, contents)], null,
             ModelRegistry.OpenAI.Gpt61Sol));
-        Assert.AreEqual("secret", request.GetProperty("input")[0].GetProperty("summary")[0].GetProperty("text").GetString());
+        JsonElement replayed = request.GetProperty("input")[0];
+        Assert.AreEqual("reasoning", replayed.GetProperty("type").GetString());
+        Assert.AreEqual("rs1", replayed.GetProperty("id").GetString());
+        Assert.AreEqual("encrypted", replayed.GetProperty("encrypted_content").GetString());
+        Assert.AreEqual("secret", replayed.GetProperty("summary")[0].GetProperty("text").GetString());
     }
 
     private static JsonElement Serialize<T>(T value)

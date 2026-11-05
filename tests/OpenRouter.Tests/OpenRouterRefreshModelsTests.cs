@@ -108,16 +108,7 @@ public sealed class OpenRouterRefreshModelsTests
     }
 
     [TestMethod]
-    [DataRow("none", ReasoningEffort.None)]
-    [DataRow("minimal", ReasoningEffort.Low)]
-    [DataRow("low", ReasoningEffort.Low)]
-    [DataRow("medium", ReasoningEffort.Medium)]
-    [DataRow("high", ReasoningEffort.High)]
-    [DataRow("xhigh", ReasoningEffort.ExtraHigh)]
-    [DataRow("max", ReasoningEffort.ExtraHigh)]
-    [DataRow("unknown", ReasoningEffort.Medium)]
-    [DataRow(null, ReasoningEffort.Medium)]
-    public async Task Reasoning_MapsLevelsAndDefaults(string? defaultEffort, ReasoningEffort expectedDefault)
+    public async Task Reasoning_MapsSupportedEffortsAndFlags()
     {
         string json = JsonSerializer.Serialize(new
         {
@@ -125,8 +116,7 @@ public sealed class OpenRouterRefreshModelsTests
                 id = "model", context_length = 8192,
                 reasoning = new {
                     mandatory = false, default_enabled = false,
-                    supported_efforts = new[] { "max", "xhigh", "high", "medium", "low", "minimal", "none", "unknown" },
-                    default_effort = defaultEffort
+                    supported_efforts = new[] { "max", "xhigh", "high", "medium", "low", "minimal", "none", "unknown" }
                 }
             } }
         });

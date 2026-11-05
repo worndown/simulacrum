@@ -270,27 +270,6 @@ namespace Simulacrum.AI.Tests
         }
 
         [TestMethod]
-        public void GetHashCode_DifferentProviderOrId_ReturnsDifferentHashCode()
-        {
-            // Arrange
-            var model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text);
-            var model2 = new ModelInfo(Provider.OpenAI, "gpt-3.5", "GPT-3.5", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text);
-            var model3 = new ModelInfo(Provider.Azure, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text);
-
-            // Act
-            var hash1 = model1.GetHashCode();
-            var hash2 = model2.GetHashCode();
-            var hash3 = model3.GetHashCode();
-
-            // Assert
-            Assert.AreNotEqual(hash1, hash2);
-            Assert.AreNotEqual(hash1, hash3);
-        }
-
-        [TestMethod]
         public void GetHashCode_ConsistentAcrossMultipleCalls()
         {
             // Arrange

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Querying;
@@ -69,12 +71,18 @@ public sealed class StoreCrudTests : SqliteStoreTestBase
         Assert.AreEqual(messageId.ToString(), reloadedAssistant.MessageId);
         Assert.AreEqual(2, reloadedAssistant.Contents.Count);
         Assert.IsInstanceOfType<TextContent>(reloadedAssistant.Contents[0]);
+        Assert.AreEqual("calling a tool", ((TextContent)reloadedAssistant.Contents[0]).Text);
         FunctionCallContent call = (FunctionCallContent)reloadedAssistant.Contents[1];
         Assert.AreEqual("search", call.Name);
         Assert.AreEqual("call-1", call.CallId);
+        Assert.IsNotNull(call.Arguments);
+        Assert.HasCount(1, call.Arguments);
+        Assert.AreEqual("{\"q\":\"cats\"}", JsonSerializer.Serialize(call.Arguments));
 
         FunctionResultContent result = (FunctionResultContent)loaded.Messages[2].Contents[0];
+        Assert.AreEqual(ChatRole.Tool, loaded.Messages[2].Role);
         Assert.AreEqual("call-1", result.CallId);
+        Assert.AreEqual("\"result text\"", JsonSerializer.Serialize(result.Result));
     }
 
     [TestMethod]
@@ -103,7 +111,7 @@ public sealed class StoreCrudTests : SqliteStoreTestBase
     public async Task UpdateFlagsAsync_SetsOnlyProvidedFlags()
     {
         SqliteConversationStore store = await this.CreateStoreAsync();
-        Conversation conversation = this.NewConversation(isFavorite: false, isArchived: false);
+        Conversation conversation = this.NewConversation(isFavorite: false, isArchived: true);
         await store.CreateAsync(conversation);
 
         ConversationMetadata meta = (await store.GetConversationMetadataAsync(conversation.Id))!;
@@ -111,20 +119,37 @@ public sealed class StoreCrudTests : SqliteStoreTestBase
 
         ConversationMetadata updated = (await store.GetConversationMetadataAsync(conversation.Id))!;
         Assert.IsTrue(updated.IsFavorite);
-        Assert.IsFalse(updated.IsArchived);
+        Assert.IsTrue(updated.IsArchived);
+
+        await store.UpdateFlagsAsync(conversation.Id, isFavorite: null, isArchived: false, updated.UpdatedAt);
+        ConversationMetadata final = (await store.GetConversationMetadataAsync(conversation.Id))!;
+        Assert.IsTrue(final.IsFavorite);
+        Assert.IsFalse(final.IsArchived);
     }
 
     [TestMethod]
     public async Task DeleteAsync_RemovesConversationAndMessages()
     {
-        SqliteConversationStore store = await this.CreateStoreAsync();
+        string path = this.NewDbPath();
+        using SqliteConversationStore store = await this.CreateStoreAsync(path);
         Conversation conversation = this.NewConversation(messages: [Build.User("doomed")]);
         await store.CreateAsync(conversation);
         ConversationMetadata meta = (await store.GetConversationMetadataAsync(conversation.Id))!;
+        using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+        await connection.OpenAsync();
+        using SqliteCommand count = connection.CreateCommand();
+        count.CommandText = "SELECT COUNT(*) FROM Messages";
+        Assert.AreEqual(1L, count.ExecuteScalar());
+        count.CommandText = "SELECT COUNT(*) FROM ContentParts";
+        Assert.AreEqual(1L, count.ExecuteScalar());
 
         await store.DeleteAsync(conversation.Id, meta.UpdatedAt);
 
         Assert.IsNull(await store.GetConversationAsync(conversation.Id));
+        count.CommandText = "SELECT COUNT(*) FROM Messages";
+        Assert.AreEqual(0L, count.ExecuteScalar(), "Deleting the conversation left orphaned messages.");
+        count.CommandText = "SELECT COUNT(*) FROM ContentParts";
+        Assert.AreEqual(0L, count.ExecuteScalar(), "Deleting the conversation left orphaned content.");
     }
 
     [TestMethod]
@@ -139,11 +164,16 @@ public sealed class StoreCrudTests : SqliteStoreTestBase
         id = conversation.Id;
         first.Dispose();
 
-        SqliteConversationStore reopened = await this.CreateStoreAsync(path);
+        using SqliteConversationStore reopened = await this.CreateStoreAsync(path);
         ConversationData? loaded = await reopened.GetConversationAsync(id);
 
         Assert.IsNotNull(loaded);
         Assert.AreEqual("Durable", loaded.Name);
+        Assert.AreEqual(id, loaded.Id);
+        Assert.AreEqual(conversation.CreatedAt, loaded.CreatedAt);
+        Assert.AreEqual(conversation.UpdatedAt, loaded.UpdatedAt);
         Assert.AreEqual(1, loaded.Messages.Count);
+        Assert.AreEqual(ChatRole.User, loaded.Messages[0].Role);
+        Assert.AreEqual("persist me", loaded.Messages[0].Text);
     }
 }

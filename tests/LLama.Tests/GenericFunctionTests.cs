@@ -104,11 +104,11 @@ public sealed class GenericFunctionTests
     }
 
     [TestMethod]
-    [DataRow("no-tools")]
-    [DataRow("missing-name")]
-    [DataRow("duplicate-name")]
-    [DataRow("hosted-tool")]
-    public async Task InvalidDeclarations_FailBeforeBackendCreation(string scenario)
+    [DataRow("no-tools", "Required tool 'any'")]
+    [DataRow("missing-name", "Required tool 'absent'")]
+    [DataRow("duplicate-name", "unique: 'weather'")]
+    [DataRow("hosted-tool", "AIFunctionDeclaration and AIFunction")]
+    public async Task InvalidDeclarations_FailBeforeBackendCreation(string scenario, string diagnostic)
     {
         int created = 0;
         ChatOptions options = scenario switch
@@ -119,7 +119,10 @@ public sealed class GenericFunctionTests
             _ => new() { Tools = [new HostedWebSearchTool()] }
         };
         using LLamaChatClient client = new(Model(), 4096, _ => { created++; return new ScriptedBackend(); });
-        await Assert.ThrowsAsync<Exception>(() => client.GetResponseAsync([new(ChatRole.User, "question")], options));
+        Exception error = scenario == "hosted-tool"
+            ? await Assert.ThrowsExactlyAsync<NotSupportedException>(() => client.GetResponseAsync([new(ChatRole.User, "question")], options))
+            : await Assert.ThrowsExactlyAsync<ArgumentException>(() => client.GetResponseAsync([new(ChatRole.User, "question")], options));
+        StringAssert.Contains(error.Message, diagnostic);
         Assert.AreEqual(0, created);
     }
 

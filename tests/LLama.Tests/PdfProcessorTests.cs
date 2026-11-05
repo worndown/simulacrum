@@ -1,4 +1,5 @@
 using Simulacrum.AI.Clients.LLama;
+using UglyToad.PdfPig.Core;
 
 namespace Llama.Tests;
 
@@ -75,9 +76,13 @@ public sealed class PdfProcessorTests
     public void InvalidPdfs_FailAndCancellationIsObserved()
     {
         LlamaPdfProcessor processor = new(16_000_000);
-        Assert.Throws<Exception>(() => processor.Open(new byte[] { 1, 2, 3 }, default));
+        PdfDocumentFormatException missingHeader = Assert.ThrowsExactly<PdfDocumentFormatException>(() =>
+            processor.Open(new byte[] { 1, 2, 3 }, default));
+        StringAssert.Contains(missingHeader.Message, "version header");
         byte[] valid = PdfTestSupport.Fixture();
-        Assert.Throws<Exception>(() => processor.Open(valid.AsMemory(0, 100), default));
+        PdfDocumentFormatException truncated = Assert.ThrowsExactly<PdfDocumentFormatException>(() =>
+            processor.Open(valid.AsMemory(0, 100), default));
+        StringAssert.Contains(truncated.Message, "xref");
         using ILlamaPdfDocument pdf = processor.Open(valid, default);
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();

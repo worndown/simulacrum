@@ -44,27 +44,38 @@ public sealed class StoreUsageTests : SqliteStoreTestBase
         IReadOnlyList<UsageRecord> stored = await store.GetUsageAsync(new UsageQuery { ConversationId = usage.ConversationId });
         Assert.AreEqual(1, stored.Count);
         Assert.AreNotEqual(Guid.Empty, stored[0].Id);
-        Assert.AreNotEqual(default, stored[0].Timestamp);
+        Assert.AreEqual(this.Time.GetUtcNow(), stored[0].Timestamp);
         Assert.AreEqual(5, stored[0].InputTokens);
     }
 
     [TestMethod]
     public async Task GetUsageAsync_FiltersByCriteria()
     {
-        SqliteConversationStore store = await this.CreateStoreAsync();
+        using SqliteConversationStore store = await this.CreateStoreAsync();
         Guid conversationA = Guid.NewGuid();
         Guid conversationB = Guid.NewGuid();
         Guid turn = Guid.NewGuid();
+        UsageRecord first = this.NewUsage(conversationA, turn, provider: "OpenAI", modelId: "gpt-x") with { Id = Guid.NewGuid() };
+        UsageRecord second = this.NewUsage(conversationA, provider: "Anthropic", modelId: "claude") with { Id = Guid.NewGuid() };
+        UsageRecord third = this.NewUsage(conversationB, provider: "OpenAI", modelId: "gpt-x") with { Id = Guid.NewGuid() };
+        await store.RecordUsageAsync(first);
+        await store.RecordUsageAsync(second);
+        await store.RecordUsageAsync(third);
 
-        await store.RecordUsageAsync(this.NewUsage(conversationA, turn, provider: "OpenAI", modelId: "gpt-x"));
-        await store.RecordUsageAsync(this.NewUsage(conversationA, Guid.NewGuid(), provider: "Anthropic", modelId: "claude"));
-        await store.RecordUsageAsync(this.NewUsage(conversationB, Guid.NewGuid(), provider: "OpenAI", modelId: "gpt-x"));
+        await AssertIds(new() { ConversationId = conversationA }, first, second);
+        await AssertIds(new() { Provider = "OpenAI" }, first, third);
+        await AssertIds(new() { ModelId = "claude" }, second);
+        await AssertIds(new() { TurnId = turn }, first);
+        await AssertIds(new(), first, second, third);
+        await AssertIds(new() { ConversationId = conversationA, Provider = "OpenAI" }, first);
+        await AssertIds(new() { ConversationId = conversationB, ModelId = "claude" });
 
-        Assert.AreEqual(2, (await store.GetUsageAsync(new UsageQuery { ConversationId = conversationA })).Count);
-        Assert.AreEqual(2, (await store.GetUsageAsync(new UsageQuery { Provider = "OpenAI" })).Count);
-        Assert.AreEqual(1, (await store.GetUsageAsync(new UsageQuery { ModelId = "claude" })).Count);
-        Assert.AreEqual(1, (await store.GetUsageAsync(new UsageQuery { TurnId = turn })).Count);
-        Assert.AreEqual(3, (await store.GetUsageAsync(new UsageQuery())).Count);
+        async Task AssertIds(UsageQuery query, params UsageRecord[] expected)
+        {
+            IReadOnlyList<UsageRecord> actual = await store.GetUsageAsync(query);
+            CollectionAssert.AreEquivalent(expected.Select(record => record.Id).ToArray(),
+                actual.Select(record => record.Id).ToArray());
+        }
     }
 
     [TestMethod]
@@ -109,10 +120,18 @@ public sealed class StoreUsageTests : SqliteStoreTestBase
         Conversation b = this.NewConversation(name: "b");
         await store.CreateAsync(a);
         await store.CreateAsync(b);
+        Conversation kept = this.NewConversation(name: "kept", messages: [Build.User("keep this message")]);
+        await store.CreateAsync(kept);
 
         await store.DeleteMultipleAsync([a.Id, b.Id]);
 
         Assert.IsNull(await store.GetConversationAsync(a.Id));
         Assert.IsNull(await store.GetConversationAsync(b.Id));
+        ConversationData? surviving = await store.GetConversationAsync(kept.Id);
+        Assert.IsNotNull(surviving);
+        Assert.AreEqual("kept", surviving.Name);
+        Assert.AreEqual("keep this message", surviving.Messages.Single().Text);
+        CollectionAssert.AreEqual(new[] { kept.Id },
+            (await store.GetConversationsAsync(new())).Select(conversation => conversation.Id).ToArray());
     }
 }

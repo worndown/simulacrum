@@ -137,17 +137,27 @@ public sealed class ReasoningResponseTests
         {
             updates.Add(update);
         }
-        ChatResponse response = updates.ToChatResponse();
+        ChatResponse response = updates.ToChatResponseWithRawRepresentation();
         Assert.AreEqual("answer", response.Messages[0].Text);
         Assert.AreEqual("secret" + Environment.NewLine, response.Messages[0].ReasoningText);
         TextReasoningContent signed = response.Messages[0].Contents.OfType<TextReasoningContent>()
             .Single(content => content.ProtectedData == "encrypted");
-        Assert.AreEqual("secret" + Environment.NewLine, signed.Text);
+        Assert.AreEqual(string.Empty, signed.Text);
+        Assert.AreSame(updates.SelectMany(update => update.Contents).OfType<TextReasoningContent>()
+            .Single(content => content.RawRepresentation is not null), signed);
         Assert.IsTrue(updates.SelectMany(update => update.Contents).OfType<TextReasoningContent>()
             .Any(content => content.ProtectedData == "encrypted" && content.RawRepresentation is not null));
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
         Assert.AreEqual(10L, response.Usage!.InputTokenCount);
         Assert.HasCount(1, handler.Requests);
+        var replayOptions = OpenAIResponsesConverter.ToResponseCreationOptions(
+            response.Messages.Append(new ChatMessage(ChatRole.User, "follow up")), null, ModelRegistry.OpenAI.Gpt61Sol);
+        using JsonDocument replay = JsonDocument.Parse(ModelReaderWriter.Write(replayOptions).ToString());
+        JsonElement reasoningItem = replay.RootElement.GetProperty("input").EnumerateArray()
+            .Single(item => item.GetProperty("type").GetString() == "reasoning");
+        Assert.AreEqual("rs1", reasoningItem.GetProperty("id").GetString());
+        Assert.AreEqual("encrypted", reasoningItem.GetProperty("encrypted_content").GetString());
+        Assert.AreEqual("secret", reasoningItem.GetProperty("summary")[0].GetProperty("text").GetString());
     }
 
     private static OpenAIClient Sdk(HttpClient http)

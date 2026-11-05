@@ -173,8 +173,7 @@ namespace Simulacrum.AI.Tests.Converters
 
             // Assert
             string[] lines = results[0].Content.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-            Assert.IsTrue(lines[1].Contains("\"\""));
-            Assert.IsTrue(lines[1].Contains("He said"));
+            Assert.AreEqual("Test,\"He said \"\"Hello\"\"\"", lines[1]);
         }
 
         [TestMethod]
@@ -233,8 +232,7 @@ namespace Simulacrum.AI.Tests.Converters
 
             // Assert
             string[] lines = results[0].Content.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-            Assert.IsTrue(lines[0].Contains("A1"));
-            Assert.IsTrue(lines[0].Contains(",,")); // Gap between A and D
+            CollectionAssert.AreEqual(new[] { "A1,,,D1" }, lines);
         }
 
         #endregion
@@ -299,9 +297,7 @@ namespace Simulacrum.AI.Tests.Converters
 
             // Assert
             string content = results[0].Content;
-            // Should contain date formatted as "yyyy-MM-dd HH:mm:ss"
-            Assert.IsTrue(content.Contains("-"));
-            Assert.IsTrue(content.Contains(":"));
+            Assert.AreEqual("2024-01-15 10:30:00" + Environment.NewLine, content);
         }
 
         [TestMethod]
@@ -339,7 +335,7 @@ namespace Simulacrum.AI.Tests.Converters
         }
 
         [TestMethod]
-        public void Convert_LargeWorkbook_HandlesPerformantly()
+        public void Convert_LargeWorkbook_PreservesEveryRow()
         {
             // Arrange
             string xlsxPath = Path.Combine(this.tempDirectory!, "large.xlsx");
@@ -357,7 +353,8 @@ namespace Simulacrum.AI.Tests.Converters
             // Assert
             Assert.AreEqual(1, results.Count);
             string[] lines = results[0].Content.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-            Assert.AreEqual(100, lines.Length);
+            CollectionAssert.AreEqual(
+                largeData.Select(row => string.Join(",", row)).ToArray(), lines);
         }
 
         [TestMethod]
@@ -381,21 +378,6 @@ namespace Simulacrum.AI.Tests.Converters
             Assert.IsTrue(content.Contains("€£¥"));
             Assert.IsTrue(content.Contains("中文"));
             Assert.IsTrue(content.Contains("日本語"));
-        }
-
-        [TestMethod]
-        public void Convert_WorkbookWithoutSharedStrings_HandlesCorrectly()
-        {
-            // Arrange
-            string xlsxPath = Path.Combine(this.tempDirectory!, "no_shared.xlsx");
-            this.CreateWorkbookWithoutSharedStrings(xlsxPath);
-
-            // Act
-            List<ConverterSheet> results = XlsxToCsvConverter.Convert(xlsxPath);
-
-            // Assert
-            Assert.AreEqual(1, results.Count);
-            Assert.IsNotNull(results[0].Content);
         }
 
         #endregion
@@ -732,38 +714,6 @@ namespace Simulacrum.AI.Tests.Converters
                 CellReference = "A1",
                 DataType = CellValues.InlineString,
                 InlineString = new InlineString(new Text("InlineText"))
-            });
-
-            sheetData.Append(row);
-            workbookPart.Workbook.Save();
-        }
-
-        private void CreateWorkbookWithoutSharedStrings(string path)
-        {
-            using SpreadsheetDocument doc = SpreadsheetDocument.Create(path, SpreadsheetDocumentType.Workbook);
-            WorkbookPart workbookPart = doc.AddWorkbookPart();
-            workbookPart.Workbook = new Workbook();
-            Sheets sheets = workbookPart.Workbook.AppendChild(new Sheets());
-
-            WorksheetPart worksheetPart = workbookPart.AddNewPart<WorksheetPart>();
-            worksheetPart.Worksheet = new Worksheet(new SheetData());
-
-            OxSheet sheet = new OxSheet()
-            {
-                Id = workbookPart.GetIdOfPart(worksheetPart),
-                SheetId = 1,
-                Name = "Sheet1"
-            };
-            sheets.Append(sheet);
-
-            SheetData sheetData = worksheetPart.Worksheet.GetFirstChild<SheetData>()!;
-            Row row = new Row { RowIndex = 1 };
-
-            row.Append(new Cell
-            {
-                CellReference = "A1",
-                DataType = CellValues.Number,
-                CellValue = new CellValue("42")
             });
 
             sheetData.Append(row);

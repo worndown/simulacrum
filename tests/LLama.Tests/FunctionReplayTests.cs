@@ -46,16 +46,16 @@ public sealed class FunctionReplayTests
     }
 
     [TestMethod]
-    [DataRow("orphan")]
-    [DataRow("wrong-id")]
-    [DataRow("duplicate-result")]
-    [DataRow("duplicate-call")]
-    [DataRow("missing-result")]
-    [DataRow("interrupted")]
-    [DataRow("text-only-tool")]
-    [DataRow("call-in-user")]
-    [DataRow("result-in-assistant")]
-    public void MisplacedOrUncorrelatedContent_FailsBeforeGeneration(string scenario)
+    [DataRow("orphan", "Function result 'call-1' has no pending prior call")]
+    [DataRow("wrong-id", "Function result 'other' has no pending prior call")]
+    [DataRow("duplicate-result", "already supplied")]
+    [DataRow("duplicate-call", "unique, nonblank IDs and names: 'call-1'")]
+    [DataRow("missing-result", "Missing function results for call IDs: call-1")]
+    [DataRow("interrupted", "Missing function results for call IDs: call-1")]
+    [DataRow("text-only-tool", "correlated FunctionResultContent")]
+    [DataRow("call-in-user", "FunctionCallContent in a user message")]
+    [DataRow("result-in-assistant", "FunctionResultContent in a assistant message")]
+    public void MisplacedOrUncorrelatedContent_FailsBeforeGeneration(string scenario, string diagnostic)
     {
         ChatMessage[] messages = scenario switch
         {
@@ -69,7 +69,12 @@ public sealed class FunctionReplayTests
             "call-in-user" => [new(ChatRole.User, Call().Contents)],
             _ => [new(ChatRole.Assistant, Result(1).Contents), new(ChatRole.User, "next")]
         };
-        Assert.Throws<Exception>(() => LlamaRequest.Create(GenericFunctionTests.Model(), messages));
+        Action create = () => LlamaRequest.Create(GenericFunctionTests.Model(), messages);
+        Exception error = scenario is "call-in-user" or "result-in-assistant"
+            ? Assert.ThrowsExactly<NotSupportedException>(create)
+            : Assert.ThrowsExactly<ArgumentException>(create);
+        StringAssert.Contains(error.Message, diagnostic);
+        if (error is ArgumentException argument) Assert.AreEqual("messages", argument.ParamName);
     }
 
     [TestMethod]

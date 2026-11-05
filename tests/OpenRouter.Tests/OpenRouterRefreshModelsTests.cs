@@ -35,13 +35,9 @@ public sealed class OpenRouterRefreshModelsTests
         Assert.AreEqual("Particle AI: Particle-1", first.Name);
         Assert.AreEqual(1048576, first.ContextLength);
         Assert.AreEqual(131072, first.MaxTokens);
-        Assert.AreEqual("Other", first.Tokenizer);
         Assert.AreEqual(Modalities.Text | Modalities.Image, first.InputModality);
         Assert.AreEqual(Modalities.Text, first.OutputModality);
         Assert.AreEqual(Features.Functions, first.Features);
-        Assert.AreEqual(0.05f, first.Pricing!.Input);
-        Assert.AreEqual(0.5f, first.Pricing.Output);
-        Assert.AreEqual(0.003f, first.Pricing.InputCacheRead);
         Assert.IsTrue(first.Reasoning.CanDisable);
         Assert.IsTrue(first.Reasoning.MaxReasoning);
         Assert.IsTrue(first.Reasoning.MinimalReasoning);
@@ -51,10 +47,6 @@ public sealed class OpenRouterRefreshModelsTests
         Assert.AreEqual(235929, differingContext.MaxTokens);
 
         IModelInfo priced = provider.SupportedModels.Single(model => model.Id == "openai/gpt-6.1-terra-pro");
-        Assert.AreEqual(1f, priced.Pricing!.Input);
-        Assert.AreEqual(5f, priced.Pricing.Output);
-        Assert.AreEqual(1.25f, priced.Pricing.InputCacheWrite);
-        Assert.AreEqual(0.01f, priced.Pricing.WebSearch);
         Assert.IsFalse(priced.Reasoning.CanDisable);
     }
 
@@ -93,7 +85,6 @@ public sealed class OpenRouterRefreshModelsTests
             }]}
             """);
 
-        Assert.AreEqual("FutureTokenizer", model.Tokenizer);
         Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf | Modalities.File,
             model.InputModality);
         Assert.AreEqual(Modalities.Audio | Modalities.Image, model.OutputModality);
@@ -110,62 +101,10 @@ public sealed class OpenRouterRefreshModelsTests
 
         Assert.AreEqual(8192, model.MaxTokens);
         Assert.AreEqual(8192, model.ContextLength);
-        Assert.AreEqual(string.Empty, model.Tokenizer);
         Assert.AreEqual((Modalities)0, model.InputModality);
         Assert.AreEqual((Modalities)0, model.OutputModality);
         Assert.AreEqual(Features.None, model.Features);
-        Assert.IsNull(model.Pricing);
         Assert.AreSame(ReasoningCapabilities.None, model.Reasoning);
-    }
-
-    [TestMethod]
-    public async Task Pricing_UsesInvariantCultureAndCorrectUnits()
-    {
-        CultureInfo previousCulture = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
-            IModelInfo model = await ReadModelAsync("""
-                {"data":[{"id":"model","context_length":8192,"pricing":{
-                  "prompt":"5e-8", "completion":"0.0000005",
-                  "input_cache_read":"3e-9", "input_cache_write":"0.00000125",
-                  "web_search":"0.01", "image":"9", "input_cache_write_1h":"9",
-                  "overrides":[{"prompt":"9","completion":"9"}]
-                }}]}
-                """);
-
-            Assert.AreEqual(0.05f, model.Pricing!.Input);
-            Assert.AreEqual(0.5f, model.Pricing.Output);
-            Assert.AreEqual(0.003f, model.Pricing.InputCacheRead);
-            Assert.AreEqual(1.25f, model.Pricing.InputCacheWrite);
-            Assert.AreEqual(0.01f, model.Pricing.WebSearch);
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = previousCulture;
-        }
-    }
-
-    [TestMethod]
-    [DataRow(null)]
-    [DataRow("")]
-    [DataRow("invalid")]
-    [DataRow("NaN")]
-    [DataRow("Infinity")]
-    [DataRow("1e100")]
-    public async Task UnavailablePrices_StayNullAndFreePricesStayZero(string? value)
-    {
-        string json = JsonSerializer.Serialize(new
-        {
-            data = new[] { new { id = "model", context_length = 8192, pricing = new { prompt = value, completion = "0" } } }
-        });
-        IModelInfo model = await ReadModelAsync(json);
-
-        Assert.IsNull(model.Pricing!.Input);
-        Assert.AreEqual(0f, model.Pricing.Output);
-        Assert.IsNull(model.Pricing.InputCacheRead);
-        Assert.IsNull(model.Pricing.InputCacheWrite);
-        Assert.IsNull(model.Pricing.WebSearch);
     }
 
     [TestMethod]

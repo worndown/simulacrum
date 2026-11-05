@@ -55,6 +55,14 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 TotalTokenCount = usageMetadata.TotalTokenCount,
             };
 
+            // In a rare situations when thinking exceeded the max output tokens before a single candidate token was generated,
+            // We might end up with null CandidatesTokenCount, which is somewhat inconsistent given other counts are set.
+            // Detecting and setting output token count explicitly to 0 in this case.
+            if (details.InputTokenCount is not null && details.OutputTokenCount is null)
+            {
+                details.OutputTokenCount = 0;
+            }
+
             AddIfPresent(nameof(usageMetadata.ToolUsePromptTokenCount), usageMetadata.ToolUsePromptTokenCount);
             return details;
 

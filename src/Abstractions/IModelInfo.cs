@@ -31,16 +31,6 @@
         public int ContextLength { get; }
 
         /// <summary>
-        /// Tokenizer used by the model.
-        /// </summary>
-        public string Tokenizer { get; }
-
-        /// <summary>
-        /// Pricing information.
-        /// </summary>
-        public IPricing? Pricing { get; }
-
-        /// <summary>
         /// Supported features.
         /// </summary>
         public Features Features { get; }

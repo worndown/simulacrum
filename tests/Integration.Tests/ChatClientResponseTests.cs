@@ -160,7 +160,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_Single_WithArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
@@ -189,7 +189,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_Single_NoArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
@@ -218,7 +218,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_MultipleTurns(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         const int maxTurns = 5;
@@ -345,7 +345,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_MultipleCalls_SameAssistantTurn(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         LocationTool locationTool = new LocationTool();
@@ -421,13 +421,12 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// Verifies that JSON response formatting returns valid JSON object content.
     /// </summary>
     /// <remarks>
-    /// Anthropic does not support JSON
+    /// Messages API only supports JSON schema. Can't use OpenRouter provider here.
     /// </remarks>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini")]
     [DataRow(Provider.Google, "gemini-3.8-flash")]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash")]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b")]
     public async Task ResponseFormat_Json(Provider provider, string modelId)
     {
         
@@ -520,7 +519,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task HostedWebSearch_Annotations(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         ChatOptions options = new ChatOptions
@@ -542,11 +541,11 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// Verifies that usage details are mapped onto the response for the specified reasoning effort.
     /// </summary>
     [TestMethod]
-    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task UsageDetails_Mapped(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         ChatOptions options = new ChatOptions
@@ -651,6 +650,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task StopSequences_StopBeforeMarker(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
@@ -676,9 +676,9 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// Verifies that image input content is accepted and described in the response.
     /// </summary>
     [TestMethod]
-    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ImageContent_IsUnderstood(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
@@ -717,9 +717,9 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// Verifies that DOCX input content is accepted and described in the response.
     /// </summary>
     [TestMethod]
-    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task DocxContent_IsUnderstood(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -737,9 +737,9 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// Verifies that XLSX input content is accepted and described in the response.
     /// </summary>
     [TestMethod]
-    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task XlsxContent_IsUnderstood(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {

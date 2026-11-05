@@ -2,6 +2,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
+using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
@@ -60,7 +61,9 @@ namespace Simulacrum.AI.Providers
         {
             this.EnsureModelProvider(modelInfo);
 
-            // Anthropic's C# SDK uses "v1/messages" as relative Uri so we can't use default base uri.
+            // OpenRouter exposes OpenAI responses endpoint for every model, but the reasoning output is broken there.
+            // At this point, Anthropic's messages API looks the best option that works for all models. Note, that
+            // Anthropic's C# SDK uses "v1/messages" as relative Uri so we can't use default OpenRouter's base uri.
             return new AnthropicMessagesChatClient(BaseUriAnthropicMessages, this.apiKey, modelInfo);
         }
 
@@ -178,7 +181,6 @@ namespace Simulacrum.AI.Providers
 
         private static ModelInfo ConvertModel(OpenRouterModel model)
         {
-            // TODO: model info should contain which API model supports so we can create correct client
             return new ModelInfo(
                 Provider.OpenRouter,
                 model.Id,
@@ -188,11 +190,7 @@ namespace Simulacrum.AI.Providers
                 model.SupportedParameters?.Contains("tools") == true ? Features.Functions : Features.None,
                 ConvertModalities(model.Architecture?.InputModalities),
                 ConvertModalities(model.Architecture?.OutputModalities),
-                reasoning: ConvertReasoning(model),
-                pricing: ConvertPricing(model.Pricing))
-            {
-                Tokenizer = model.Architecture?.Tokenizer ?? string.Empty
-            };
+                reasoning: ConvertReasoning(model));
         }
 
         private static Modalities ConvertModalities(string[]? modalities)
@@ -213,18 +211,6 @@ namespace Simulacrum.AI.Providers
             }
 
             return result;
-        }
-
-        private static Pricing? ConvertPricing(OpenRouterPricing? pricing)
-        {
-            return pricing is null ? null : new Pricing
-            {
-                Input = ParsePrice(pricing.Prompt),
-                Output = ParsePrice(pricing.Completion),
-                InputCacheRead = ParsePrice(pricing.InputCacheRead),
-                InputCacheWrite = ParsePrice(pricing.InputCacheWrite),
-                WebSearch = ParsePrice(pricing.WebSearch, scale: 1)
-            };
         }
 
         private static float? ParsePrice(string? value, double scale = 1_000_000)

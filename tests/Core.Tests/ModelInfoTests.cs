@@ -38,25 +38,6 @@ namespace Simulacrum.AI.Tests
             Assert.AreEqual(Modalities.Text | Modalities.Image, modelInfo.InputModality);
             Assert.AreEqual(Modalities.Text, modelInfo.OutputModality);
             Assert.IsNotNull(modelInfo.Properties);
-            Assert.IsNull(modelInfo.Pricing);
-        }
-
-        [TestMethod]
-        public void Constructor_WithPricing_ExposesPricingThroughInterface()
-        {
-            Pricing pricing = new() { Input = 1.5f, Output = 6f };
-            IModelInfo modelInfo = new ModelInfo(
-                Provider.OpenRouter,
-                "provider/model",
-                "Model",
-                4096,
-                8192,
-                Features.None,
-                Modalities.Text,
-                Modalities.Text,
-                pricing: pricing);
-
-            Assert.AreSame(pricing, modelInfo.Pricing);
         }
 
         [TestMethod]
@@ -628,10 +609,6 @@ namespace Simulacrum.AI.Tests
             public int MaxTokens { get; }
 
             public int ContextLength { get; }
-
-            public string Tokenizer { get; } = string.Empty;
-
-            public IPricing? Pricing { get; } = null;
 
             public Features Features { get; }
 

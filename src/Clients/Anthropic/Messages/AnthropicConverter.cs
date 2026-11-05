@@ -113,7 +113,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 if (options.ResponseFormat == ChatResponseFormat.Json)
                 {
                     // TODO: Anthropic messages protocol doesn't support non-schematized Json output
-                    throw new SimulacrumChatException(modelInfo, "Only JSON schema response format is supported.");
+                    throw new SimulacrumChatException(modelInfo, "Only JSON schema response format is supported by Messages API.");
                 }
 
                 if (options.ResponseFormat is ChatResponseFormatJson { Schema: not null } jsonSchema)

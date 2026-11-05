@@ -241,8 +241,6 @@ public sealed class ReasoningValidationTests
         public int ContextLength { get; init; } = 1000;
         public ReasoningCapabilities Reasoning { get; init; } = ReasoningCapabilities.None;
         public Provider Provider => Provider.OpenAI;
-        public string Tokenizer => "";
-        public IPricing? Pricing => null;
         public Features Features => Features.None;
         public Modalities InputModality => Modalities.Text;
         public Modalities OutputModality => Modalities.Text;

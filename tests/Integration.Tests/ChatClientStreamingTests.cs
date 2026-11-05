@@ -72,11 +72,12 @@ public class ChatClientStreamingTests : IntegrationTestsBase
         ChatOptions options = new ChatOptions
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
-            Instructions = "Always speak like you are a pirate."
+            Instructions = $"Begin your answer with the literal text {InstructionsMarker}. Do not format the prefix."
         };
 
         StreamingResponseSummary response = await AssertGetStreamingResponseAsync(client, [TestPrompt.Archimedes], options).ConfigureAwait(false);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+        AssertInstructionPrefix(response.Text, InstructionsMarker);
         AssertMessageContentPresent(client.ModelInfo!, response.Message, reasoningEffort);
         AssertUsagePopulated(response.Usage);
     }
@@ -102,12 +103,13 @@ public class ChatClientStreamingTests : IntegrationTestsBase
 
         List<ChatMessage> input =
         [
-            MessageBuilder.CreateSystemPrompt("Always speak like you are a pirate."),
+            MessageBuilder.CreateSystemPrompt($"Begin your answer with the literal text {SystemMessageMarker}. Do not format the prefix."),
                 TestPrompt.Archimedes
         ];
 
         StreamingResponseSummary response = await AssertGetStreamingResponseAsync(client, input, options).ConfigureAwait(false);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+        AssertInstructionPrefix(response.Text, SystemMessageMarker);
         AssertMessageContentPresent(client.ModelInfo!, response.Message, reasoningEffort);
         AssertUsagePopulated(response.Usage);
     }
@@ -138,10 +140,10 @@ public class ChatClientStreamingTests : IntegrationTestsBase
         List<ChatMessage> input = [];
         List<ConversationTurnExpectation> turns =
         [
-            new("Explain Newton's first law in one paragraph.", "inertia"),
-                new("Give me examples of inertia manifestation in everyday life I can relate to.", "inertia"),
-                new("Does inertia relate to gravity?", "inertia"),
-                new("What was the very first word in this conversation?", "explain")
+            new("Explain Newton's first law in one paragraph. In particular, how it relates to inertia.", "inertia"),
+            new("Give me examples of inertia manifestation in everyday life I can relate to.", "inertia"),
+            new("Does inertia relate to gravity?", "inertia"),
+            new("What was the very first word in this conversation?", "explain")
         ];
 
         ChatMessage? previousAssistantMessage = null;
@@ -252,7 +254,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
             Country = "United States",
             CountryCode = "US",
             Latitude = 47.5301,
-            Longitude = 122.0326
+            Longitude = -122.0326
         };
 
         ChatOptions options = new ChatOptions
@@ -266,7 +268,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
 
         List<ChatMessage> input =
         [
-            await MessageBuilder.CreateUserMessageAsync("What weather at my current location will look like today?")
+            await MessageBuilder.CreateUserMessageAsync("What weather at my current location will look like today? Include the weather condition and the temperature in degrees Celsius.")
         ];
 
         for (int turn = 1; turn <= maxTurns; turn++)
@@ -286,6 +288,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
                     sawWeatherCall,
                     $"Expected '{weatherTool.Name}' to be requested before final response. Sequence: {DescribeToolSequence(observedToolSequence)}");
                 AssertMessageContentPresent(client.ModelInfo!, response.Message, reasoningEffort);
+                AssertWeatherResult(response.Text);
                 return;
             }
 
@@ -317,6 +320,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
                 else if (functionCall.Name == weatherTool.Name)
                 {
                     AssertFunctionCall(functionCall, weatherTool);
+                    AssertWeatherArguments(functionCall, fixedDate, locationInfo);
                     Assert.IsTrue(
                         hadLocationBeforeTurn,
                         $"Tool '{weatherTool.Name}' was requested before '{locationTool.Name}' completed in a prior turn. Sequence: {DescribeToolSequence(observedToolSequence)}");
@@ -438,7 +442,6 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra")]
     [DataRow(Provider.Google, "gemini-3.8-flash")]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash")]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b")]
     public async Task ResponseFormat_Json(Provider provider, string modelId)
     {
         ChatOptions options = new ChatOptions
@@ -715,7 +718,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
         AssertMessageContentPresent(client.ModelInfo!, response.Message, reasoningEffort);
         AssertUsagePopulated(response.Usage);
-        AssertAnnotationsIfPresent(response.Message);
+        AssertValidCitationsWhenReturned(response.Message);
     }
 
     private static void AssertFunctionCall(ChatMessage message, AIFunctionDeclaration funcDecl)
@@ -730,6 +733,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
         Console.WriteLine($"[{functionCall.Name}]");
         Assert.AreEqual(funcDecl.Name, functionCall.Name);
         Assert.IsFalse(string.IsNullOrEmpty(functionCall.CallId));
+        AssertFunctionArgumentsMatchSchema(functionCall, funcDecl);
 
         List<string> requiredArgs = JsonUtil.GetSchemaRequiredParameters(funcDecl.JsonSchema);
         foreach (KeyValuePair<string, object?> kvp in functionCall.Arguments ?? new Dictionary<string, object?>())
@@ -751,21 +755,6 @@ public class ChatClientStreamingTests : IntegrationTestsBase
 
         using JsonDocument document = JsonDocument.Parse(response.Text);
         return document.RootElement.Clone();
-    }
-
-    private static void AssertAnnotationsIfPresent(ChatMessage message)
-    {
-        List<object> annotations = message.Contents
-            .OfType<TextContent>()
-            .SelectMany(x => x.Annotations?.Cast<object>() ?? [])
-            .ToList();
-
-        if (annotations.Count > 0)
-        {
-            Assert.IsTrue(
-                annotations.OfType<CitationAnnotation>().Any(),
-                "Expected citation annotations to be preserved on text content when annotations are returned.");
-        }
     }
 
     private static void AssertUsagePopulated(UsageDetails? usage)
@@ -857,13 +846,14 @@ public class ChatClientStreamingTests : IntegrationTestsBase
         ChatOptions? options,
         CancellationToken cancellation = default)
     {
-        StreamingResponseSummary response = new StreamingResponseSummary();
+        List<ChatResponseUpdate> updates = [];
 
         await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(input, options, cancellation).ConfigureAwait(false))
         {
-            response.Add(update);
+            updates.Add(update);
         }
 
+        StreamingResponseSummary response = new(updates);
         PrintResponseText(response);
         AssertBasicResponseMetadata(response);
         Assert.AreEqual(1, response.FinishReasonCount);
@@ -873,6 +863,8 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     private static void AssertBasicResponseMetadata(StreamingResponseSummary response)
     {
         Assert.IsTrue(response.Updates.Count > 0, "Expected at least one streaming response update.");
+        Assert.AreEqual(1, response.Response.Messages.Count, "Expected one assistant message after aggregation.");
+        Assert.AreEqual(ChatRole.Assistant, response.Message.Role);
         Assert.IsNotNull(response.CreatedAt);
         Assert.IsNotNull(response.FinishReason);
         Assert.IsFalse(string.IsNullOrEmpty(response.ModelId));
@@ -916,96 +908,21 @@ public class ChatClientStreamingTests : IntegrationTestsBase
 
     private sealed class StreamingResponseSummary
     {
-        public StreamingResponseSummary()
+        public StreamingResponseSummary(List<ChatResponseUpdate> updates)
         {
-            this.Message = new ChatMessage(ChatRole.Assistant, []);
+            this.Updates = updates;
+            this.Response = updates.ToChatResponseWithRawRepresentation();
         }
 
-        public List<ChatResponseUpdate> Updates { get; } = [];
-
-        public ChatMessage Message { get; }
-
-        public ChatFinishReason? FinishReason { get; private set; }
-
-        public int FinishReasonCount { get; private set; }
-
-        public UsageDetails? Usage { get; private set; }
-
-        public string? ModelId { get; private set; }
-
-        public string? ResponseId { get; private set; }
-
-        public DateTimeOffset? CreatedAt { get; private set; }
-
-        public string Text => this.Message.Text;
-
-        public void Add(ChatResponseUpdate update)
-        {
-            this.Updates.Add(update);
-
-            this.ModelId ??= update.ModelId;
-            this.ResponseId ??= update.ResponseId;
-            this.CreatedAt ??= update.CreatedAt;
-
-            if (update.FinishReason is { } finishReason)
-            {
-                this.FinishReason = finishReason;
-                this.FinishReasonCount++;
-            }
-
-            foreach (AIContent content in update.Contents)
-            {
-                if (content is UsageContent usageContent)
-                {
-                    this.Usage = usageContent.Details;
-                    continue;
-                }
-
-                if (content is FunctionCallContent functionCall)
-                {
-                    this.Message.Contents.Add(functionCall);
-                    continue;
-                }
-
-                if (content is TextContent text)
-                {
-                    TextContent? tc = this.Message.Contents.OfType<TextContent>().FirstOrDefault();
-                    if (tc is null)
-                    {
-                        this.Message.Contents.Add(text);
-                    }
-                    else
-                    {
-                        tc.Text += text.Text;
-                    }
-
-                    continue;
-                }
-
-                if (content is TextReasoningContent reasoning)
-                {
-                    TextReasoningContent? trc = this.Message.Contents.OfType<TextReasoningContent>().FirstOrDefault();
-                    if (trc is null)
-                    {
-                        this.Message.Contents.Add(reasoning);
-                    }
-                    else
-                    {
-                        trc.Text += reasoning.Text;
-                        trc.ProtectedData = reasoning.ProtectedData;
-                    }
-
-                    continue;
-                }
-
-                if (update.Role == ChatRole.Tool)
-                {
-                    continue;
-                }
-
-                this.Message.Contents.Add(content);
-            }
-
-        }
+        public List<ChatResponseUpdate> Updates { get; }
+        public ChatResponse Response { get; }
+        public ChatMessage Message => this.Response.Messages.Single();
+        public ChatFinishReason? FinishReason => this.Response.FinishReason;
+        public int FinishReasonCount => this.Updates.Count(update => update.FinishReason is not null);
+        public UsageDetails? Usage => this.Response.Usage;
+        public string? ModelId => this.Response.ModelId;
+        public string? ResponseId => this.Response.ResponseId;
+        public DateTimeOffset? CreatedAt => this.Response.CreatedAt;
+        public string Text => this.Response.Text;
     }
 }

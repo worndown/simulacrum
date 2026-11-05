@@ -15,6 +15,12 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
     {
         private readonly AnthropicClient client;
 
+        internal AnthropicMessagesChatClient(AnthropicClient client, IModelInfo modelInfo)
+            : base(modelInfo)
+        {
+            this.client = client ?? throw new ArgumentNullException(nameof(client));
+        }
+
         /// <summary>
         /// Initializes a new instance of the AnthropicMessagesChatClient class using default Anthropic endpoint.
         /// </summary>
@@ -249,7 +255,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
 
                     yield return new ChatResponseUpdate
                     {
-                        Role = functionCalls.Count > 0 ? ChatRole.Assistant : ChatRole.Tool,
+                        Role = ChatRole.Assistant,
                         Contents = contents,
                         FinishReason = finishReason,
                         CreatedAt = createdAt,

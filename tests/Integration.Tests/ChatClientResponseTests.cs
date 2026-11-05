@@ -72,11 +72,12 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         ChatOptions options = new ChatOptions
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
-            Instructions = "Always speak like an old and grumpy pirate."
+            Instructions = $"Begin your answer with the literal text {InstructionsMarker}. Do not format the prefix."
         };
 
         ChatResponse response = await AssertGetResponseAsync(client, [TestPrompt.Archimedes], options).ConfigureAwait(false);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+        AssertInstructionPrefix(response.Text, InstructionsMarker);
         AssertMessageContentPresent(client.ModelInfo!, response.Messages[0], reasoningEffort);
         AssertUsagePopulated(response.Usage);
     }
@@ -101,12 +102,13 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         };
 
         List<ChatMessage> input = [
-            MessageBuilder.CreateSystemPrompt("Always speak like you are a posh Englishman."),
+            MessageBuilder.CreateSystemPrompt($"Begin your answer with the literal text {SystemMessageMarker}. Do not format the prefix."),
             TestPrompt.Archimedes
         ];
 
         ChatResponse response = await AssertGetResponseAsync(client, input, options).ConfigureAwait(false);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+        AssertInstructionPrefix(response.Text, SystemMessageMarker);
         AssertMessageContentPresent(client.ModelInfo!, response.Messages[0], reasoningEffort);
         AssertUsagePopulated(response.Usage);
     }
@@ -248,7 +250,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
             Country = "United States",
             CountryCode = "US",
             Latitude = 47.5301,
-            Longitude = 122.0326
+            Longitude = -122.0326
         };
 
         ChatOptions options = new ChatOptions
@@ -265,7 +267,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         // 2) LLM will call the weather tool passing in location and datetime.
         // 3) LLM will produce final response after receiving weather tool result.
         List<ChatMessage> input = [
-            await MessageBuilder.CreateUserMessageAsync("What weather at my current location will look like today?")
+            await MessageBuilder.CreateUserMessageAsync("What weather at my current location will look like today? Include the weather condition and the temperature in degrees Celsius.")
         ];
 
         for (int turn = 1; turn <= maxTurns; turn++)
@@ -285,6 +287,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
                     sawWeatherCall,
                     $"Expected '{weatherTool.Name}' to be requested before final response. Sequence: {DescribeToolSequence(observedToolSequence)}");
                 AssertMessageContentPresent(client.ModelInfo!, response.Messages[0], reasoningEffort);
+                AssertWeatherResult(response.Text);
                 return;
             }
 
@@ -317,6 +320,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
                 else if (functionCall.Name == weatherTool.Name)
                 {
                     AssertFunctionCall(functionCall, weatherTool);
+                    AssertWeatherArguments(functionCall, fixedDate, locationInfo);
                     Assert.IsTrue(
                         hadLocationBeforeTurn,
                         $"Tool '{weatherTool.Name}' was requested before '{locationTool.Name}' completed in a prior turn. Sequence: {DescribeToolSequence(observedToolSequence)}");
@@ -547,7 +551,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         ChatResponse response = await AssertGetResponseAsync(client, [TestPrompt.WebSearch], options).ConfigureAwait(false);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
         AssertMessageContentPresent(client.ModelInfo!, response.Messages[0], reasoningEffort);
-        AssertAnnotationsIfPresent(response.Messages[0]);
+        AssertValidCitationsWhenReturned(response.Messages[0]);
     }
 
     /// <summary>
@@ -828,6 +832,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         Console.WriteLine($"[{functionCall.Name}]");
         Assert.AreEqual(funcDecl.Name, functionCall.Name);
         Assert.IsFalse(string.IsNullOrEmpty(functionCall.CallId));
+        AssertFunctionArgumentsMatchSchema(functionCall, funcDecl);
 
         List<string> requiredArgs = JsonUtil.GetSchemaRequiredParameters(funcDecl.JsonSchema);
         foreach (KeyValuePair<string, object?> kvp in functionCall.Arguments ?? new Dictionary<string, object?>())
@@ -854,25 +859,6 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
 
         using JsonDocument document = JsonDocument.Parse(response.Text);
         return document.RootElement.Clone();
-    }
-
-    /// <summary>
-    /// Verifies that citation annotations are preserved when text annotations are present.
-    /// </summary>
-    /// <param name="message">The message to inspect.</param>
-    private static void AssertAnnotationsIfPresent(ChatMessage message)
-    {
-        List<object> annotations = message.Contents
-            .OfType<TextContent>()
-            .SelectMany(x => x.Annotations?.Cast<object>() ?? [])
-            .ToList();
-
-        if (annotations.Count > 0)
-        {
-            Assert.IsTrue(
-                annotations.OfType<CitationAnnotation>().Any(),
-                "Expected citation annotations to be preserved on text content when annotations are returned.");
-        }
     }
 
     /// <summary>
@@ -1006,6 +992,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         Assert.IsNotNull(response.Usage?.InputTokenCount);
         Assert.IsNotNull(response.Usage?.OutputTokenCount);
         Assert.AreEqual(1, response.Messages.Count);
+        Assert.AreEqual(ChatRole.Assistant, response.Messages[0].Role);
 
         foreach (AIContent content in response.Messages[0].Contents.Where(x => x is not TextContent && x is not TextReasoningContent))
         {

@@ -99,7 +99,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                     };
 
                     returnMessage.Contents.Add(toolCallContent);
-                    returnMessage.Role = ChatRole.Tool;
                     finishReason = ChatFinishReason.ToolCalls;
                 }
                 else if (item is WebSearchCallResponseItem webSearchCallItem)
@@ -213,6 +212,29 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
                 if (update is StreamingResponseOutputItemDoneUpdate outputItemDoneUpdate)
                 {
+                    if (outputItemDoneUpdate.Item is MessageResponseItem messageItem)
+                    {
+                        // Text has already arrived as deltas. Publish the completed
+                        // annotations separately so aggregation preserves citations.
+                        List<AIContent> annotatedContents = [];
+                        foreach (TextContent text in OpenAIResponsesConverter.ToAIContent(messageItem).OfType<TextContent>())
+                        {
+                            if (text.Annotations is not { Count: > 0 }) continue;
+                            text.Text = string.Empty;
+                            annotatedContents.Add(text);
+                        }
+
+                        if (annotatedContents.Count > 0)
+                        {
+                            yield return new ChatResponseUpdate(ChatRole.Assistant, annotatedContents)
+                            {
+                                CreatedAt = createdAt,
+                                ModelId = modelId,
+                                ResponseId = responseId
+                            };
+                        }
+                    }
+
                     if (outputItemDoneUpdate.Item is ReasoningResponseItem reasoningItem)
                     {
                         // Keep the original item for replay, without repeating summary deltas.
@@ -274,7 +296,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
                 if (update is StreamingResponseCompletedUpdate responseCompletedUpdate)
                 {
-                    ChatRole chatRole = ChatRole.Assistant;
                     ChatFinishReason? finishReason = null;
                     List<AIContent> contents = new List<AIContent>();
 
@@ -282,7 +303,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                     {
                         contents.AddRange(functionCalls);
                         finishReason = ChatFinishReason.ToolCalls;
-                        chatRole = ChatRole.Tool;
                     }
 
                     contents.Add(
@@ -293,7 +313,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
                     yield return new ChatResponseUpdate
                     {
-                        Role = chatRole,
+                        Role = ChatRole.Assistant,
                         FinishReason = finishReason ?? OpenAIResponsesConverter.ToChatFinishReason(responseCompletedUpdate.Response.Status),
                         Contents = contents,
                         CreatedAt = createdAt,

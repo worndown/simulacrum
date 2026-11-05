@@ -6,6 +6,33 @@ namespace Simulacrum.AI.Tests;
 public sealed class StreamingResponseExtensionsTests
 {
     [TestMethod]
+    public void CitationsArrivingAfterText_SurviveAggregationWithoutDuplicatingOrMutatingText()
+    {
+        CitationAnnotation citation = new() { Url = new("https://example.com/news"), Title = "News" };
+        TextContent first = new("North ");
+        TextContent second = new("Bend news.");
+        TextContent annotated = new("") { Annotations = [citation] };
+        ChatResponseUpdate[] updates =
+        [
+            new(ChatRole.Assistant, [first]),
+            new(ChatRole.Assistant, [second]),
+            new(ChatRole.Assistant, [annotated])
+        ];
+
+        ChatResponse response = updates.ToChatResponseWithRawRepresentation();
+
+        Assert.HasCount(1, response.Messages);
+        Assert.AreEqual("North Bend news.", response.Text);
+        Assert.AreSame(citation, response.Messages[0].Contents.OfType<TextContent>()
+            .SelectMany(content => content.Annotations ?? []).Single());
+        Assert.AreEqual("North ", first.Text);
+        Assert.AreEqual("Bend news.", second.Text);
+        Assert.AreEqual(string.Empty, annotated.Text);
+        Assert.IsNull(first.Annotations);
+        Assert.IsNull(second.Annotations);
+    }
+
+    [TestMethod]
     public void SignedReasoningItems_SurviveAggregationWithoutMergingSignaturesOrMutatingUpdates()
     {
         object firstRaw = new();

@@ -286,7 +286,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                                 contents.Add(new UsageContent(usage));
                             }
 
-                            yield return new ChatResponseUpdate(ChatRole.Tool, contents)
+                            yield return new ChatResponseUpdate(ChatRole.Assistant, contents)
                             {
                                 ModelId = modelId,
                                 CreatedAt = createdAt,

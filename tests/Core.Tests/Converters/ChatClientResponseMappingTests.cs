@@ -1,0 +1,272 @@
+using System.ClientModel;
+using System.ClientModel.Primitives;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.AI;
+using OpenAI;
+using Simulacrum.AI.Clients.OpenAI.Completions;
+using Simulacrum.AI.Clients.OpenAI.Responses;
+using Simulacrum.AI.Clients.Anthropic.Messages;
+using Simulacrum.AI.Tests.Utilities;
+
+#pragma warning disable OPENAI001
+
+namespace Simulacrum.AI.Tests.Converters;
+
+[TestClass]
+[TestCategory("Unit")]
+public sealed class ChatClientResponseMappingTests
+{
+    private const string CitedMessage = """
+        {"type":"message","id":"msg1","role":"assistant","status":"completed",
+         "content":[{"type":"output_text","text":"North Bend news.",
+         "annotations":[{"type":"url_citation","url":"https://example.com/news","title":"North Bend news","start_index":0,"end_index":16}]}]}
+        """;
+    private const string AnswerMessage = """
+        {"type":"message","id":"msg2","role":"assistant","status":"completed",
+         "content":[{"type":"output_text","text":"Cloudy, 16 C.","annotations":[]}]}
+        """;
+    private const string FirstReasoning = """
+        {"type":"reasoning","id":"rs1","summary":[{"type":"summary_text","text":"first"}],"encrypted_content":"signature-one"}
+        """;
+    private const string SecondReasoning = """
+        {"type":"reasoning","id":"rs2","summary":[{"type":"summary_text","text":"second"}],"encrypted_content":"signature-two"}
+        """;
+    private const string FunctionCall = """
+        {"type":"function_call","id":"fc1","call_id":"call1","name":"lookup","arguments":"{\"query\":\"North Bend\"}"}
+        """;
+    private const string CompletionAnswer = """
+        {"id":"chat2","object":"chat.completion","created":1700000000,"model":"test-model",
+         "choices":[{"index":0,"message":{"role":"assistant","content":"Cloudy, 16 C."},"finish_reason":"stop"}],
+         "usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}
+        """;
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Responses_PreserveKnownCitationsWithoutDuplicatingText(bool streaming)
+    {
+        string json = ResponseEnvelope($"[{CitedMessage}]");
+        string sse = Sse(
+            CreatedEvent,
+            """{"type":"response.output_text.delta","sequence_number":1,"item_id":"msg1","output_index":0,"content_index":0,"delta":"North "}""",
+            """{"type":"response.output_text.delta","sequence_number":2,"item_id":"msg1","output_index":0,"content_index":0,"delta":"Bend news."}""",
+            $$"""{"type":"response.output_item.done","sequence_number":3,"output_index":0,"item":{{CitedMessage}}}""",
+            $$"""{"type":"response.completed","sequence_number":4,"response":{{json}}}""");
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(
+            streaming ? EventStream(sse) : ScriptedHttpHandler.JsonResponse(json)));
+        using HttpClient http = new(handler);
+        using OpenAIResponsesChatClient client = new(Sdk(http).GetResponsesClient(), ModelRegistry.OpenAI.Gpt61Sol);
+
+        ChatResponse response = streaming
+            ? (await CollectUpdatesAsync(client)).ToChatResponseWithRawRepresentation()
+            : await client.GetResponseAsync([new(ChatRole.User, "Search for North Bend news.")]);
+
+        Assert.HasCount(1, response.Messages);
+        Assert.AreEqual(ChatRole.Assistant, response.Messages[0].Role);
+        Assert.AreEqual("North Bend news.", response.Text);
+        CitationAnnotation citation = response.Messages[0].Contents.OfType<TextContent>()
+            .SelectMany(content => content.Annotations ?? []).OfType<CitationAnnotation>().Single();
+        Assert.AreEqual(new Uri("https://example.com/news"), citation.Url);
+        Assert.AreEqual("North Bend news", citation.Title);
+        Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Responses_FunctionCallsAndSignedReasoningSurviveReplay(bool streaming)
+    {
+        string initial = ResponseEnvelope($"[{FirstReasoning},{SecondReasoning},{FunctionCall}]");
+        string sse = Sse(
+            CreatedEvent,
+            """{"type":"response.reasoning_summary_text.delta","sequence_number":1,"item_id":"rs1","output_index":0,"summary_index":0,"delta":"first"}""",
+            $$"""{"type":"response.output_item.done","sequence_number":2,"output_index":0,"item":{{FirstReasoning}}}""",
+            """{"type":"response.reasoning_summary_text.delta","sequence_number":3,"item_id":"rs2","output_index":1,"summary_index":0,"delta":"second"}""",
+            $$"""{"type":"response.output_item.done","sequence_number":4,"output_index":1,"item":{{SecondReasoning}}}""",
+            $$"""{"type":"response.output_item.done","sequence_number":5,"output_index":2,"item":{{FunctionCall}}}""",
+            $$"""{"type":"response.completed","sequence_number":6,"response":{{initial}}}""");
+        int requests = 0;
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
+            ? streaming ? EventStream(sse) : ScriptedHttpHandler.JsonResponse(initial)
+            : ScriptedHttpHandler.JsonResponse(ResponseEnvelope($"[{AnswerMessage}]"))));
+        using HttpClient http = new(handler);
+        using OpenAIResponsesChatClient client = new(Sdk(http).GetResponsesClient(), ModelRegistry.OpenAI.Gpt61Sol);
+        ChatResponse response = streaming
+            ? (await CollectUpdatesAsync(client)).ToChatResponseWithRawRepresentation()
+            : await client.GetResponseAsync([new(ChatRole.User, "Look up the weather.")]);
+
+        Assert.HasCount(1, response.Messages);
+        ChatMessage assistant = response.Messages[0];
+        Assert.AreEqual(ChatRole.Assistant, assistant.Role);
+        Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
+        FunctionCallContent call = assistant.Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("call1", call.CallId);
+        Assert.AreEqual("lookup", call.Name);
+        Assert.AreEqual("North Bend", call.Arguments!["query"]);
+        TextReasoningContent[] signed = assistant.Contents.OfType<TextReasoningContent>()
+            .Where(content => content.ProtectedData is not null).ToArray();
+        CollectionAssert.AreEqual(new[] { "signature-one", "signature-two" },
+            signed.Select(content => content.ProtectedData).ToArray());
+        Assert.IsTrue(signed.All(content => content.RawRepresentation is not null));
+
+        ChatResponse final = await client.GetResponseAsync([
+            new(ChatRole.User, "Look up the weather."), assistant,
+            new(ChatRole.Tool, [new FunctionResultContent(call.CallId, "Cloudy, 16 C.")])]);
+        Assert.AreEqual("Cloudy, 16 C.", final.Text);
+        Assert.HasCount(2, handler.Requests);
+        using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
+        JsonElement[] input = request.RootElement.GetProperty("input").EnumerateArray().ToArray();
+        JsonElement[] reasoning = input.Where(item => item.GetProperty("type").GetString() == "reasoning").ToArray();
+        CollectionAssert.AreEqual(new[] { "rs1", "rs2" }, reasoning.Select(item => item.GetProperty("id").GetString()).ToArray());
+        CollectionAssert.AreEqual(new[] { "signature-one", "signature-two" },
+            reasoning.Select(item => item.GetProperty("encrypted_content").GetString()).ToArray());
+        CollectionAssert.AreEqual(new[] { "first", "second" },
+            reasoning.Select(item => item.GetProperty("summary")[0].GetProperty("text").GetString()).ToArray());
+        JsonElement replayedCall = input.Single(item => item.GetProperty("type").GetString() == "function_call");
+        Assert.AreEqual("call1", replayedCall.GetProperty("call_id").GetString());
+        Assert.AreEqual("lookup", replayedCall.GetProperty("name").GetString());
+        using JsonDocument arguments = JsonDocument.Parse(replayedCall.GetProperty("arguments").GetString()!);
+        Assert.AreEqual("North Bend", arguments.RootElement.GetProperty("query").GetString());
+        JsonElement result = input.Single(item => item.GetProperty("type").GetString() == "function_call_output");
+        Assert.AreEqual("call1", result.GetProperty("call_id").GetString());
+        Assert.AreEqual("Cloudy, 16 C.", result.GetProperty("output").GetString());
+    }
+
+    [TestMethod]
+    public async Task StreamingCompletions_ReassembleFunctionArgumentsAndReplayAssistantAndToolResult()
+    {
+        string sse = Sse(
+            """{"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"checking","tool_calls":[{"index":0,"id":"call1","type":"function","function":{"name":"lookup","arguments":"{\"query\":\"North"}}]},"finish_reason":null}]}""",
+            """{"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":" Bend\"}"}}]},"finish_reason":null}]}""",
+            """{"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}""",
+            "[DONE]");
+        int requests = 0;
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
+            ? EventStream(sse) : ScriptedHttpHandler.JsonResponse(CompletionAnswer)));
+        using HttpClient http = new(handler);
+        IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, Provider.DeepSeek);
+        using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
+        ChatResponse response = (await CollectUpdatesAsync(client)).ToChatResponseWithRawRepresentation();
+
+        Assert.HasCount(1, response.Messages);
+        ChatMessage assistant = response.Messages[0];
+        Assert.AreEqual(ChatRole.Assistant, assistant.Role);
+        Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
+        Assert.AreEqual("checking", assistant.ReasoningText);
+        FunctionCallContent call = assistant.Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("call1", call.CallId);
+        Assert.AreEqual("lookup", call.Name);
+        Assert.AreEqual("North Bend", call.Arguments!["query"]);
+
+        ChatResponse final = await client.GetResponseAsync([
+            new(ChatRole.User, "Look up the weather."), assistant,
+            new(ChatRole.Tool, [new FunctionResultContent(call.CallId, "Cloudy, 16 C.")])]);
+        Assert.AreEqual("Cloudy, 16 C.", final.Text);
+        Assert.HasCount(2, handler.Requests);
+        using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
+        JsonElement[] messages = request.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+        JsonElement replayedAssistant = messages.Single(message => message.GetProperty("role").GetString() == "assistant");
+        Assert.AreEqual("checking", replayedAssistant.GetProperty("reasoning_content").GetString());
+        JsonElement replayedCall = replayedAssistant.GetProperty("tool_calls")[0];
+        Assert.AreEqual("call1", replayedCall.GetProperty("id").GetString());
+        Assert.AreEqual("lookup", replayedCall.GetProperty("function").GetProperty("name").GetString());
+        using JsonDocument arguments = JsonDocument.Parse(replayedCall.GetProperty("function").GetProperty("arguments").GetString()!);
+        Assert.AreEqual("North Bend", arguments.RootElement.GetProperty("query").GetString());
+        JsonElement result = messages.Single(message => message.GetProperty("role").GetString() == "tool");
+        Assert.AreEqual("call1", result.GetProperty("tool_call_id").GetString());
+        Assert.AreEqual("Cloudy, 16 C.", result.GetProperty("content").GetString());
+    }
+
+    [TestMethod]
+    public async Task StreamingAnthropic_ReplaysOnlyOriginalSignedThinkingBlocks()
+    {
+        string sse = Sse(
+            """{"type":"message_start","message":{"id":"msg1","type":"message","role":"assistant","model":"test-model","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":0}}}""",
+            """{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":" first "}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"signature-one"}}""",
+            """{"type":"content_block_stop","index":0}""",
+            """{"type":"content_block_start","index":1,"content_block":{"type":"thinking","thinking":"","signature":""}}""",
+            """{"type":"content_block_delta","index":1,"delta":{"type":"thinking_delta","thinking":"second"}}""",
+            """{"type":"content_block_delta","index":1,"delta":{"type":"signature_delta","signature":"signature-two"}}""",
+            """{"type":"content_block_stop","index":1}""",
+            """{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"call1","name":"lookup","input":{}}}""",
+            """{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"North Bend\"}"}}""",
+            """{"type":"content_block_stop","index":2}""",
+            """{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"input_tokens":10,"output_tokens":2}}""",
+            """{"type":"message_stop"}""");
+        const string answer = """
+            {"id":"msg2","type":"message","role":"assistant","model":"test-model",
+             "content":[{"type":"text","text":"Cloudy, 16 C."}],"stop_reason":"end_turn","stop_sequence":null,
+             "usage":{"input_tokens":10,"output_tokens":2}}
+            """;
+        int requests = 0;
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
+            ? EventStream(sse) : ScriptedHttpHandler.JsonResponse(answer)));
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = new(new global::Anthropic.AnthropicClient
+        {
+            ApiKey = "test-key", HttpClient = http, MaxRetries = 0
+        }, ModelRegistry.Anthropic.ClaudeHaiku55);
+        ChatResponse response = (await CollectUpdatesAsync(client)).ToChatResponseWithRawRepresentation();
+
+        Assert.HasCount(1, response.Messages);
+        ChatMessage assistant = response.Messages[0];
+        Assert.AreEqual(ChatRole.Assistant, assistant.Role);
+        Assert.AreEqual(" first second", assistant.ReasoningText);
+        Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
+        FunctionCallContent call = assistant.Contents.OfType<FunctionCallContent>().Single();
+        ChatResponse final = await client.GetResponseAsync([
+            new(ChatRole.User, "Look up the weather."), assistant,
+            new(ChatRole.Tool, [new FunctionResultContent(call.CallId, "Cloudy, 16 C.")])]);
+        Assert.AreEqual("Cloudy, 16 C.", final.Text);
+
+        Assert.HasCount(2, handler.Requests);
+        using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
+        JsonElement replayedAssistant = request.RootElement.GetProperty("messages").EnumerateArray()
+            .Single(message => message.GetProperty("role").GetString() == "assistant");
+        JsonElement[] thinking = replayedAssistant.GetProperty("content").EnumerateArray()
+            .Where(block => block.GetProperty("type").GetString() == "thinking").ToArray();
+        Assert.HasCount(2, thinking, "Unsigned display deltas must not become additional thinking blocks during replay.");
+        CollectionAssert.AreEqual(new[] { " first ", "second" },
+            thinking.Select(block => block.GetProperty("thinking").GetString()).ToArray());
+        CollectionAssert.AreEqual(new[] { "signature-one", "signature-two" },
+            thinking.Select(block => block.GetProperty("signature").GetString()).ToArray());
+    }
+
+    private const string CreatedEvent = """
+        {"type":"response.created","sequence_number":0,"response":{"id":"resp1","object":"response","created_at":1700000000,"status":"in_progress","model":"test-model","output":[]}}
+        """;
+
+    private static string ResponseEnvelope(string output) => """
+        {"id":"resp1","object":"response","created_at":1700000000,"status":"completed","model":"test-model","output":OUTPUT,
+         "usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":1}}}
+        """.Replace("OUTPUT", output, StringComparison.Ordinal);
+
+    private static string Sse(params string[] events) => string.Concat(events.Select(json =>
+    {
+        if (json == "[DONE]") return "data: [DONE]\n\n";
+        using JsonDocument document = JsonDocument.Parse(json);
+        string eventHeader = document.RootElement.TryGetProperty("type", out JsonElement type)
+            ? $"event: {type.GetString()}\n" : string.Empty;
+        return $"{eventHeader}data: {JsonSerializer.Serialize(document.RootElement)}\n\n";
+    }));
+
+    private static HttpResponseMessage EventStream(string sse) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(sse, Encoding.UTF8, "text/event-stream")
+    };
+
+    private static OpenAIClient Sdk(HttpClient http)
+        => new(new ApiKeyCredential("test-key"), new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(http) });
+
+    private static async Task<List<ChatResponseUpdate>> CollectUpdatesAsync(IChatClient client)
+    {
+        List<ChatResponseUpdate> updates = [];
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "Look up the weather.")]))
+            updates.Add(update);
+        return updates;
+    }
+}

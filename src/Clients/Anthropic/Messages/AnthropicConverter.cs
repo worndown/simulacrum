@@ -182,6 +182,8 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 }
 
                 List<ContentBlockParam> contentBlocks = [];
+                bool hasRawThinking = message.Contents.OfType<TextReasoningContent>()
+                    .Any(content => content.RawRepresentation is ContentBlockParam);
 
                 foreach (AIContent aiContent in message.Contents)
                 {
@@ -214,6 +216,10 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                             break;
 
                         case TextReasoningContent trc when !string.IsNullOrEmpty(trc.Text):
+                            // Streaming deltas are retained for display. The raw signed
+                            // blocks contain the complete thinking text needed for replay.
+                            if (hasRawThinking && string.IsNullOrEmpty(trc.ProtectedData)) break;
+
                             block = new ContentBlockParam(new ThinkingBlockParam
                             {
                                 Thinking = trc.Text,

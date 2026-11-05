@@ -199,8 +199,8 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         if (!string.IsNullOrEmpty(part.Text))
                         {
                             content = part.Thought is true ?
-                              new TextReasoningContent(part.Text) :
-                              new TextContent(part.Text);
+                              new TextReasoningContent(part.Text.Trim()) :
+                              new TextContent(part.Text.Trim());
                         }
                         else if (part.InlineData is { } inlineData)
                         {

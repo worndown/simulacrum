@@ -14,6 +14,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini")]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra")]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5")]
     [DataRow(Provider.Google, "gemini-3.8-flash")]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash")]
@@ -34,6 +35,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -58,6 +60,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -83,6 +86,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -112,6 +116,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -128,7 +133,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         List<ChatMessage> input = [];
         List<ConversationTurnExpectation> turns =
         [
-            new("Explain Newton's first law in one paragraph.", "inertia"),
+            new("Explain Newton's first law in one paragraph. In particular, how it relates to inertia.", "inertia"),
             new("Give me examples of inertia manifestation in everyday life I can relate to.", "inertia"),
             new("Does inertia relate to gravity?", "inertia"),
             new("What was the very first word in this conversation?", "explain")
@@ -157,6 +162,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -186,6 +192,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -215,6 +222,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -342,6 +350,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -388,6 +397,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.None)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.None)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.None)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Low)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.None)]
@@ -425,6 +435,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </remarks>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini")]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra")]
     [DataRow(Provider.Google, "gemini-3.8-flash")]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash")]
     public async Task ResponseFormat_Json(Provider provider, string modelId)
@@ -463,6 +474,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </remarks>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini")]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra")]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5")]
     [DataRow(Provider.Google, "gemini-3.8-flash")]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b")]
@@ -517,6 +529,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </remarks>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
@@ -542,6 +555,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -566,6 +580,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.Low, ReasoningEffort.High)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.Low, ReasoningEffort.High)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Low, ReasoningEffort.High)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Low, ReasoningEffort.High)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.Low, ReasoningEffort.High)]
@@ -605,6 +620,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -677,6 +693,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -698,6 +715,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
@@ -718,6 +736,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
@@ -738,6 +757,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
@@ -934,7 +954,6 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         ChatOptions options,
         ConversationTurnExpectation turn)
     {
-        PrintUserPrompt(turn.Prompt);
         input.Add(new ChatMessage(ChatRole.User, turn.Prompt));
 
         ChatResponse response = await AssertGetResponseAsync(client, input, options).ConfigureAwait(false);

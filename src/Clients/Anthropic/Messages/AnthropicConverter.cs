@@ -505,10 +505,11 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 }
             }
 
-            return new TextContent(textBlock.Text)
+            string text = textBlock.Text.Trim();
+            return new TextContent(text)
             {
                 Annotations = annotations,
-                RawRepresentation = new ContentBlockParam(new TextBlockParam { Text = textBlock.Text })
+                RawRepresentation = new ContentBlockParam(new TextBlockParam { Text = text })
             };
         }
 

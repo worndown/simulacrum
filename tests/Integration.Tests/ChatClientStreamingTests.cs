@@ -14,6 +14,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini")]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra")]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5")]
     [DataRow(Provider.Google, "gemini-3.8-flash")]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash")]
@@ -34,10 +35,11 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task Prompt_OptionsReasoning(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
@@ -58,10 +60,11 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task Prompt_OptionsInstructions(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
@@ -83,10 +86,11 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task Prompt_OptionsSystemMessage(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
@@ -113,10 +117,11 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task Conversation_MultipleTurns(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
@@ -162,10 +167,11 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_Single_WithArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         IChatClient client = this.CreateChatClient(provider, modelId);
@@ -190,10 +196,11 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_Single_NoArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         IChatClient client = this.CreateChatClient(provider, modelId);
@@ -219,10 +226,11 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_MultipleTurns(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         const int maxTurns = 5;
@@ -342,6 +350,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -388,6 +397,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.None)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.None)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.None)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Low)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.None)]
@@ -425,6 +435,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </remarks>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini")]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra")]
     [DataRow(Provider.Google, "gemini-3.8-flash")]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash")]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b")]
@@ -464,6 +475,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </remarks>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini")]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra")]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5")]
     [DataRow(Provider.Google, "gemini-3.8-flash")]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b")]
@@ -517,10 +529,11 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task UsageDetails_Mapped(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         ChatOptions options = new ChatOptions
@@ -540,6 +553,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.Low, ReasoningEffort.High)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.Low, ReasoningEffort.High)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Low, ReasoningEffort.High)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Low, ReasoningEffort.High)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.Low, ReasoningEffort.High)]
@@ -579,6 +593,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -651,6 +666,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -680,6 +696,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]

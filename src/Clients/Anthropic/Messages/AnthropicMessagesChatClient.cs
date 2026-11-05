@@ -79,18 +79,22 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             {
                 if (contentBlock.TryPickText(out TextBlock? textBlock))
                 {
-                    responseMessage.Contents.Add(AnthropicConverter.ToTextContent(textBlock));
+                    if (IsRelevantTextBlock(textBlock))
+                    {
+                        responseMessage.Contents.Add(AnthropicConverter.ToTextContent(textBlock));
+                    }
                 }
                 else if (contentBlock.TryPickThinking(out ThinkingBlock? thinkingBlock))
                 {
+                    string thinking = thinkingBlock.Thinking.Trim();
                     responseMessage.Contents.Add(
-                        new TextReasoningContent(thinkingBlock.Thinking)
+                        new TextReasoningContent(thinking)
                         {
                             ProtectedData = thinkingBlock.Signature,
                             RawRepresentation = new ContentBlockParam(
                                 new ThinkingBlockParam
                                 {
-                                    Thinking = thinkingBlock.Thinking,
+                                    Thinking = thinking,
                                     Signature = thinkingBlock.Signature,
 
                                 })
@@ -366,5 +370,21 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         }
 
         #endregion
+
+        /// <summary>
+        /// Determines if this is a relevant text block we want to preserve.
+        /// OpenRouter tends to return empty blocks for some reason.
+        /// </summary>
+        /// <param name="block">Text block to check.</param>
+        /// <returns>true if block should be preserved; false to ignore the block.</returns>
+        private static bool IsRelevantTextBlock(TextBlock block)
+        {
+            if (!string.IsNullOrWhiteSpace(block.Text))
+            {
+                return true;
+            }
+
+            return (block.Citations?.Count ?? 0) > 0;
+        }
     }
 }

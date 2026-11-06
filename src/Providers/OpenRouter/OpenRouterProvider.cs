@@ -2,11 +2,13 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
-using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
 {
+    /// <summary>
+    /// OpenRouter provider with cloud model discovery and persistent model metadata caching.
+    /// </summary>
     internal class OpenRouterProvider : AIProvider, IAIProvider
     {
         private const string ModelsEndpoint = "models";
@@ -24,11 +26,22 @@ namespace Simulacrum.AI.Providers
         {
         }
 
+        /// <summary>
+        /// Initializes an OpenRouter provider with the specified API key.
+        /// </summary>
+        /// <param name="apiKey">OpenRouter API key.</param>
         public OpenRouterProvider(string apiKey) 
             : this(apiKey, null)
         {
         }
 
+        /// <summary>
+        /// Initializes an OpenRouter provider with an optional HTTP client and model cache directory.
+        /// </summary>
+        /// <param name="apiKey">OpenRouter API key.</param>
+        /// <param name="httpClient">HTTP client to use, or <see langword="null"/> to create one.</param>
+        /// <param name="cacheDirectory">Cache directory, or <see langword="null"/> to use the default application data directory.</param>
+        /// <remarks>The caller retains ownership of a supplied HTTP client.</remarks>
         public OpenRouterProvider(string apiKey, HttpClient? httpClient, string? cacheDirectory = null)
             : base(Provider.OpenRouter, CreateModelCache(apiKey, cacheDirectory))
         {
@@ -77,6 +90,12 @@ namespace Simulacrum.AI.Providers
             return this.RefreshModelCatalogAsync(this.EnumerateModelsAsync, cancellationToken);
         }
 
+        /// <summary>
+        /// Creates a cache scoped to the OpenRouter endpoint and API key that stores raw model response pages.
+        /// </summary>
+        /// <param name="apiKey">OpenRouter API key used to scope the cache.</param>
+        /// <param name="cacheDirectory">Cache directory, or <see langword="null"/> to use the default application data directory.</param>
+        /// <returns>A cache that validates persisted pages and converts them into a supported model catalog.</returns>
         internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
         {
             return ModelCatalogCache.Cloud(
@@ -116,8 +135,8 @@ namespace Simulacrum.AI.Providers
         /// Retrieves all pages of raw OpenRouter model metadata.
         /// </summary>
         /// <param name="cancellationToken">Token used to cancel requests and deserialization.</param>
-        /// <param name="responses">Received raw output JSON response.</param>
-        /// <returns>Models in API response order, before conversion to IModelInfo.</returns>
+        /// <param name="responses">Optional list to which each raw JSON response page is appended in API response order.</param>
+        /// <returns>A task whose result contains models in API response order, before conversion to <see cref="IModelInfo"/>.</returns>
         internal async Task<List<OpenRouterModel>> GetModelList(CancellationToken cancellationToken = default, List<string>? responses = null)
         {
             List<OpenRouterModel> models = [];
@@ -144,6 +163,11 @@ namespace Simulacrum.AI.Providers
             return models;
         }
 
+        /// <summary>
+        /// Retrieves model metadata and builds the supported catalog and its raw response cache payload.
+        /// </summary>
+        /// <param name="cancellationToken">The token to monitor for cancellation.</param>
+        /// <returns>A task whose result contains converted models and their raw JSON response pages.</returns>
         private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
         {
             List<string> responses = [];
@@ -153,6 +177,12 @@ namespace Simulacrum.AI.Providers
                 JsonSerializer.SerializeToElement(new { responses }, ModelCatalogCache.JsonOptions));
         }
 
+        /// <summary>
+        /// Removes unsupported model aliases and converts the remaining metadata in source order.
+        /// </summary>
+        /// <param name="models">Models to convert; unsupported aliases are removed from this list.</param>
+        /// <param name="cancellationToken">The token to monitor for cancellation.</param>
+        /// <returns>Converted models in the remaining source order.</returns>
         private static IReadOnlyList<IModelInfo> ConvertModels(List<OpenRouterModel> models, CancellationToken cancellationToken)
         {
             // Discard model aliases (batch, free and links) without changing the cached response JSON.
@@ -170,6 +200,11 @@ namespace Simulacrum.AI.Providers
             return supportedModels;
         }
 
+        /// <summary>
+        /// Validates that a response page contains model data with nonempty model identifiers.
+        /// </summary>
+        /// <param name="response">Model response page to validate.</param>
+        /// <exception cref="JsonException">The data array is missing or contains a null model or an empty model identifier.</exception>
         private static void ValidatePage(OpenRouterModelsResponse response)
         {
             if (response.Data is null ||
@@ -179,6 +214,11 @@ namespace Simulacrum.AI.Providers
             }
         }
 
+        /// <summary>
+        /// Converts OpenRouter model metadata to model information.
+        /// </summary>
+        /// <param name="model">OpenRouter metadata for the model to convert.</param>
+        /// <returns>Model information containing token limits, features, modalities, and reasoning capabilities.</returns>
         private static ModelInfo ConvertModel(OpenRouterModel model)
         {
             return new ModelInfo(
@@ -193,6 +233,11 @@ namespace Simulacrum.AI.Providers
                 reasoning: ConvertReasoning(model));
         }
 
+        /// <summary>
+        /// Maps advertised modality names to modality flags.
+        /// </summary>
+        /// <param name="modalities">Advertised modality names, or <see langword="null"/> when no modalities are supplied.</param>
+        /// <returns>Combined modality flags, with unknown names ignored.</returns>
         private static Modalities ConvertModalities(string[]? modalities)
         {
             Modalities result = 0;
@@ -213,17 +258,11 @@ namespace Simulacrum.AI.Providers
             return result;
         }
 
-        private static float? ParsePrice(string? value, double scale = 1_000_000)
-        {
-            if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double price))
-            {
-                return null;
-            }
-
-            float result = (float)(price * scale);
-            return float.IsFinite(result) ? result : null;
-        }
-
+        /// <summary>
+        /// Maps advertised reasoning metadata and supported parameters to reasoning capabilities.
+        /// </summary>
+        /// <param name="model">OpenRouter model metadata containing reasoning support details.</param>
+        /// <returns>Reasoning capability flags and standard efforts, or no reasoning support when none is advertised.</returns>
         private static ReasoningCapabilities ConvertReasoning(OpenRouterModel model)
         {
             if (model.Reasoning is null &&
@@ -247,6 +286,11 @@ namespace Simulacrum.AI.Providers
             };
         }
 
+        /// <summary>
+        /// Maps an OpenRouter reasoning effort name to a standard reasoning effort.
+        /// </summary>
+        /// <param name="effort">Advertised reasoning effort name.</param>
+        /// <returns>The corresponding standard effort, or <see langword="null"/> for an unknown or missing name.</returns>
         private static ReasoningEffort? ParseReasoningEffort(string? effort)
         {
             return effort switch

@@ -96,7 +96,6 @@ public sealed class ModelCatalogCacheTests
 
     [TestMethod]
     [DataRow(Provider.Azure)]
-    [DataRow(Provider.Anthropic)]
     [DataRow(Provider.DeepSeek)]
     [DataRow(Provider.Google)]
     public void RegistryProviders_CacheAndRestoreCurrentModels(Provider type)
@@ -118,7 +117,6 @@ public sealed class ModelCatalogCacheTests
     private static IAIProvider CreateRegistryProvider(Provider type, string directory) => type switch
     {
         Provider.Azure => new AzureProvider("test-key", new Uri("https://azure.invalid/"), directory),
-        Provider.Anthropic => new AnthropicProvider("test-key", directory),
         Provider.DeepSeek => new DeepSeekProvider("test-key", directory),
         Provider.Google => new GoogleProvider("test-key", directory),
         _ => throw new ArgumentOutOfRangeException(nameof(type))

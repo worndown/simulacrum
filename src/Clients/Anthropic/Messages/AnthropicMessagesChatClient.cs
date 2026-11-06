@@ -77,9 +77,9 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         {
             this.ValidateOptions(options);
 
-            ChatMessage responseMessage = new ChatMessage(ChatRole.Assistant, new List<AIContent>());
-            MessageCreateParams messageCreateParams = AnthropicConverter.ToMessageCreateParams(messages, this.ModelInfo, options);
-            Message message = await this.client.Messages.Create(messageCreateParams, cancellationToken).ConfigureAwait(false);
+            ChatMessage chatMessage = new ChatMessage(ChatRole.Assistant, new List<AIContent>());
+            MessageCreateParams parameters = AnthropicConverter.ToMessageCreateParams(messages, this.ModelInfo, options);
+            Message message = await this.client.Messages.Create(parameters, cancellationToken).ConfigureAwait(false);
 
             foreach (ContentBlock contentBlock in message.Content)
             {
@@ -87,13 +87,13 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 {
                     if (IsRelevantTextBlock(textBlock))
                     {
-                        responseMessage.Contents.Add(AnthropicConverter.ToTextContent(textBlock));
+                        chatMessage.Contents.Add(AnthropicConverter.ToTextContent(textBlock));
                     }
                 }
                 else if (contentBlock.TryPickThinking(out ThinkingBlock? thinkingBlock))
                 {
                     string thinking = thinkingBlock.Thinking.Trim();
-                    responseMessage.Contents.Add(
+                    chatMessage.Contents.Add(
                         new TextReasoningContent(thinking)
                         {
                             ProtectedData = thinkingBlock.Signature,
@@ -109,7 +109,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 else if (contentBlock.TryPickRedactedThinking(out RedactedThinkingBlock? redactedThinkingBlock))
                 {
                     // Redacted thinking blocks are encrypted by Anthropic, and we can't see what's inside.
-                    responseMessage.Contents.Add(
+                    chatMessage.Contents.Add(
                         new TextReasoningContent(null)
                         {
                             ProtectedData = redactedThinkingBlock.Data,
@@ -134,7 +134,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                         })
                     };
 
-                    responseMessage.Contents.Add(fcc);
+                    chatMessage.Contents.Add(fcc);
                 }
                 else if (contentBlock.TryPickServerToolUse(out ServerToolUseBlock? _))
                 {
@@ -177,7 +177,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                                 Content = new WebSearchToolResultBlockParamContent(blocks)
                             });
 
-                        responseMessage.Contents.Add(aiContent);
+                        chatMessage.Contents.Add(aiContent);
                     }
                     else
                     {
@@ -192,7 +192,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
 
             return new ChatResponse
             {
-                Messages = [responseMessage],
+                Messages = [chatMessage],
                 CreatedAt = DateTimeOffset.UtcNow,
                 FinishReason = AnthropicConverter.ToChatFinishReason(message.StopReason),
                 Usage = AnthropicConverter.ToUsageDetails(message.Usage),
@@ -326,6 +326,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                                         Signature = signature
                                     })
                             };
+
                             yield return new ChatResponseUpdate(ChatRole.Assistant, [trc])
                             {
                                 CreatedAt = createdAt,

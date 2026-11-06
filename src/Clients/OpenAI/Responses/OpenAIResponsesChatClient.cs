@@ -154,7 +154,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             string? responseId = null;
             List<AIContent> functionCalls = new List<AIContent>();
 
-            AsyncCollectionResult<StreamingResponseUpdate> responseUpdates = this.client.CreateResponseStreamingAsync(responseOptions, cancellationToken);
+            AsyncStreamingResult<StreamingResponseUpdate> responseUpdates = await this.client.CreateResponseStreamingAsync(responseOptions, cancellationToken);
 
             await foreach (StreamingResponseUpdate update in responseUpdates)
             {

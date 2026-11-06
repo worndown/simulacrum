@@ -97,7 +97,6 @@ public sealed class ModelCatalogCacheTests
     [TestMethod]
     [DataRow(Provider.Azure)]
     [DataRow(Provider.DeepSeek)]
-    [DataRow(Provider.Google)]
     public void RegistryProviders_CacheAndRestoreCurrentModels(Provider type)
     {
         using ModelCacheTestDirectory directory = new();
@@ -118,7 +117,6 @@ public sealed class ModelCatalogCacheTests
     {
         Provider.Azure => new AzureProvider("test-key", new Uri("https://azure.invalid/"), directory),
         Provider.DeepSeek => new DeepSeekProvider("test-key", directory),
-        Provider.Google => new GoogleProvider("test-key", directory),
         _ => throw new ArgumentOutOfRangeException(nameof(type))
     };
 

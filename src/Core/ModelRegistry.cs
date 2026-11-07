@@ -265,13 +265,13 @@ namespace Simulacrum.AI
         /// </summary>
         public static class DeepSeek
         {
-            public static readonly IModelInfo DeepSeek4Flash = new ModelInfo(Provider.DeepSeek, "deepseek-v4-flash", "DeepSeek-V4-Flash", 384000, 1000000,
+            public static readonly IModelInfo DeepSeek4Flash = new ModelInfo(Provider.DeepSeek, "deepseek-flash", "DeepSeek-V4.1-Flash", 393216, 1048576,
                 Features.Functions,
-                Modalities.Text,
+                Modalities.Text | Modalities.Image,
                 Modalities.Text,
                 reasoning: ReasoningCapabilities.DeepSeek4);
 
-            public static readonly IModelInfo DeepSeek4Pro = new ModelInfo(Provider.DeepSeek, "deepseek-v4-pro", "DeepSeek-V4-Pro", 384000, 1000000,
+            public static readonly IModelInfo DeepSeek4Pro = new ModelInfo(Provider.DeepSeek, "deepseek-v4-pro", "DeepSeek-V4-Pro", 393216, 1048576,
                 Features.Functions,
                 Modalities.Text,
                 Modalities.Text,

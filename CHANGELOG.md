@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Enabled DeepSeek cloud model discovery through authenticated GET requests with `RestClient`, raw response caching, and offline catalog restoration. Legacy registry caches refresh on next initialization.
+- Updated the built-in DeepSeek Flash model to `deepseek-flash` / DeepSeek-V4.1-Flash with image input, and both DeepSeek models to the API's exact 1,048,576-token context and 393,216-token output limits.
+
 ## [1.3.6] - 2026-10-31
 
 - Fix PDF prompt truncation in LLama provider caused by extracted NUL characters.

@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <PackageReference Include="Moq" />
+    <None Update="Fixtures\deepseek_models_response.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

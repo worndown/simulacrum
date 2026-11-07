@@ -17,7 +17,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra")]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5")]
     [DataRow(Provider.Google, "gemini-3.8-flash")]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash")]
+    [DataRow(Provider.DeepSeek, "deepseek-flash")]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b")]
     public async Task Ping_NullOptions(Provider provider, string modelId)
     {
@@ -38,7 +38,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
     public async Task Prompt_OptionsReasoning(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -63,7 +63,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
     public async Task Prompt_OptionsInstructions(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -90,7 +90,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
     public async Task Prompt_OptionsSystemMessage(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -121,7 +121,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
     public async Task Conversation_MultipleTurns(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -167,7 +167,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_Single_WithArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -197,7 +197,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_Single_NoArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -227,7 +227,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_MultipleTurns(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -357,7 +357,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_MultipleCalls_SameAssistantTurn(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -404,7 +404,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.None)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.None)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Low)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.None)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.None)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.None)]
     public async Task FinishReason_Length(Provider provider, string modelId, ReasoningEffort reasoningEffort)
     {
@@ -441,7 +441,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.Azure, "gpt-5.4-mini")]
     [DataRow(Provider.OpenAI, "gpt-6.1-terra")]
     [DataRow(Provider.Google, "gemini-3.8-flash")]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash")]
+    [DataRow(Provider.DeepSeek, "deepseek-flash")]
     public async Task ResponseFormat_Json(Provider provider, string modelId)
     {
         
@@ -562,7 +562,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Medium, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task UsageDetails_Mapped(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -587,7 +587,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.Low, ReasoningEffort.High)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Low, ReasoningEffort.High)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Low, ReasoningEffort.High)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.Low, ReasoningEffort.High)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.Low, ReasoningEffort.High)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Low, ReasoningEffort.ExtraHigh)]
     public async Task ReasoningEffort_ModeBehavior(Provider provider, string modelId, ReasoningEffort firstEffort, ReasoningEffort secondEffort)
     {
@@ -627,7 +627,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
     public async Task ConversationHistory_AssistantRoundTrip(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -669,7 +669,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [TestMethod]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task StopSequences_StopBeforeMarker(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -700,7 +700,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Medium, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Medium, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-v4-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ImageContent_IsUnderstood(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {

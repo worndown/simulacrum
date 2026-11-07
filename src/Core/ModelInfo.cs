@@ -8,7 +8,7 @@
         /// <summary>
         /// Initializes a new instance of the ModelInfo class.
         /// </summary>
-        /// <param name="provider">Model provider.</param>
+        /// <param name="publisher">Model developer; use <see cref="ModelPublishers.Unknown"/> when unknown.</param>
         /// <param name="id">Model id.</param>
         /// <param name="name">Model display name.</param>
         /// <param name="maxTokens">Max tokens.</param>
@@ -19,7 +19,7 @@
         /// <param name="properties">Additional properties.</param>
         /// <param name="reasoning">Reasoning capabilities.</param>
         public ModelInfo(
-            Provider provider,
+            string publisher,
             string id,
             string name,
             int maxTokens,
@@ -30,10 +30,12 @@
             IReadOnlyDictionary<string, object>? properties = null,
             ReasoningCapabilities? reasoning = null)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(publisher);
+            ArgumentException.ThrowIfNullOrWhiteSpace(id);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxTokens, nameof(maxTokens));
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextLength, nameof(contextLength));
 
-            this.Provider = provider;
+            this.Publisher = publisher.Trim().ToLowerInvariant();
             this.Id = id;
             this.Name = name;
             this.MaxTokens = maxTokens;
@@ -124,9 +126,9 @@
         public override string ToString() => this.Name;
 
         /// <summary>
-        /// Gets name of provider model belongs to.
+        /// Gets the developer of the model.
         /// </summary>
-        public Provider Provider { get; }
+        public string Publisher { get; }
 
         /// <summary>
         /// Gets model id.

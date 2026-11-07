@@ -6,9 +6,9 @@
     public interface IModelInfo : IEquatable<IModelInfo>
     {
         /// <summary>
-        /// Model's provider.
+        /// The developer of the model, independent of the service hosting it.
         /// </summary>
-        public Provider Provider { get; }
+        public string Publisher { get; }
 
         /// <summary>
         /// Display model name.
@@ -16,7 +16,7 @@
         public string Name { get; }
 
         /// <summary>
-        /// Model id.
+        /// Model or deployment identifier sent unchanged to the hosting service.
         /// </summary>
         public string Id { get; }
 

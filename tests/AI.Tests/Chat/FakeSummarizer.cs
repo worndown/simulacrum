@@ -12,6 +12,8 @@ namespace AI.Tests.Chat
 
         public string Title { get; set; } = "Generated Title";
 
+        public ChatClientMetadata? ClientMetadata { get; set; }
+
         public Exception? FailWith { get; set; }
 
         public Task? DelayCompletion { get; set; }
@@ -36,7 +38,7 @@ namespace AI.Tests.Chat
             }
 
             var usage = new UsageDetails { InputTokenCount = 7, OutputTokenCount = 4 };
-            return new SummaryResponse<string>(this.Title, usage, new FakeModelInfo());
+            return new SummaryResponse<string>(this.Title, usage, new FakeModelInfo(), this.ClientMetadata);
         }
     }
 }

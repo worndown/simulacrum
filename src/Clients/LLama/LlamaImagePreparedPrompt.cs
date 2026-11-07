@@ -108,7 +108,7 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
         {
             prepared.Dispose();
             if (exception is OperationCanceledException or SimulacrumChatException) throw;
-            throw new SimulacrumChatException(request.ModelInfo, $"Image preparation failed for '{name ?? "unnamed image"}': {exception.Message}", exception);
+            throw new SimulacrumChatException(request.ModelInfo, $"Image preparation failed for '{name ?? "unnamed image"}': {exception.Message}", exception, Provider.LLama);
         }
     }
 
@@ -136,7 +136,7 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
         }
         catch (Exception exception) when (exception is not OperationCanceledException and not SimulacrumChatException)
         {
-            throw new SimulacrumChatException(this.request.ModelInfo, $"MTMD image evaluation failed: {exception.Message}", exception);
+            throw new SimulacrumChatException(this.request.ModelInfo, $"MTMD image evaluation failed: {exception.Message}", exception, Provider.LLama);
         }
     }
 

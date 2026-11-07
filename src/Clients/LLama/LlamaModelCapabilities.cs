@@ -77,7 +77,7 @@ internal static class LlamaModelCapabilities
         }
 
         return new ModelInfo(
-            Provider.LLama,
+            discovery.Publisher,
             discovery.Id,
             discovery.Name,
             checks.ContextLength,
@@ -137,7 +137,7 @@ internal static class LlamaModelCapabilities
 
         Dictionary<string, object> properties = model.Properties?.ToDictionary() ?? [];
         properties["llama.capabilities"] = report;
-        return new ModelInfo(Provider.LLama, model.Id, model.Name, model.ContextLength, model.MaxTokens,
+        return new ModelInfo(model.Publisher, model.Id, model.Name, model.ContextLength, model.MaxTokens,
             model.Features, Modalities.Text | (projector is null ? (Modalities)0 : Modalities.Image) |
                 (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
             model.OutputModality, new ReadOnlyDictionary<string, object>(properties), model.Reasoning);

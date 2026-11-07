@@ -31,7 +31,7 @@ public sealed class ReasoningResponseTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Completion);
         using HttpClient http = new(handler);
-        IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, Provider.DeepSeek);
+        IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
         using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
         ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")],
             new() { Reasoning = new() { Effort = ReasoningEffort.Low, Output = output } });
@@ -65,7 +65,7 @@ public sealed class ReasoningResponseTests
             Content = new StringContent(sse, Encoding.UTF8, "text/event-stream")
         }));
         using HttpClient http = new(handler);
-        IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, Provider.DeepSeek);
+        IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
         using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
         List<ChatResponseUpdate> updates = [];
         await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")],

@@ -76,7 +76,7 @@ namespace Simulacrum.AI.Providers
         /// <returns>Chat client instance.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            this.EnsureModelProvider(modelInfo);
+            EnsureModelPublisher(modelInfo, ModelPublishers.Google);
             return new GoogleInteractionsChatClient(this.apiKey, modelInfo);
         }
 
@@ -157,7 +157,7 @@ namespace Simulacrum.AI.Providers
                 };
 
                 return new ModelInfo(
-                    Provider.Google,
+                    ModelPublishers.Google,
                     id,
                     string.IsNullOrWhiteSpace(source.DisplayName) ? id : source.DisplayName,
                     maxOutputTokens.Value,

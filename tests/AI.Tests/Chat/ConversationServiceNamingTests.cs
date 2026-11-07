@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using Simulacrum.AI;
 using Simulacrum.AI.Chat;
 
 namespace AI.Tests.Chat
@@ -12,6 +13,37 @@ namespace AI.Tests.Chat
     [TestClass]
     public sealed class ConversationServiceNamingTests
     {
+        [TestMethod]
+        public async Task Usage_SeparatesPublishersAndHostingServicesForTurnsAndSummaries()
+        {
+            using var h = ConversationServiceHarness.Create();
+            h.Summarizer.ClientMetadata = new ChatClientMetadata("Azure");
+            Guid id = h.SeedConversation();
+            var client = new FakeChatClient { ProviderName = "OpenRouter", ModelInfo = new FakeModelInfo { Publisher = ModelPublishers.DeepSeek } }
+                .RespondWith(Chat.AssistantText("ok", Chat.Usage(3, 5), "deepseek/custom-model"));
+            await h.Service.CompleteAsync(id, client, Chat.User("hi"));
+            await h.Service.DrainNamingTasksAsync();
+
+            UsageRecord turn = h.Store.UsageRecords.Single(u => u.InputTokens == 3);
+            UsageRecord summary = h.Store.UsageRecords.Single(u => u.InputTokens == 7);
+            Assert.AreEqual("OpenRouter", turn.Provider);
+            Assert.AreEqual(ModelPublishers.DeepSeek, turn.Publisher);
+            Assert.AreEqual("deepseek/custom-model", turn.ModelId);
+            Assert.AreEqual("Azure", summary.Provider);
+            Assert.AreEqual(ModelPublishers.OpenAI, summary.Publisher);
+        }
+
+        [TestMethod]
+        public async Task Usage_MissingMetadataKeepsProviderAndPublisherUnknownIndependently()
+        {
+            using var h = ConversationServiceHarness.Create();
+            Guid id = h.SeedConversation();
+            await h.Service.CompleteAsync(id, new FakeChatClient().RespondWith(Chat.AssistantText("ok", Chat.Usage(3, 5))), Chat.User("hi"));
+            await h.Service.DrainNamingTasksAsync();
+            Assert.AreEqual(ModelPublishers.Unknown, h.Store.UsageRecords.Single(u => u.InputTokens == 3).Publisher);
+            Assert.AreEqual("Unknown", h.Store.UsageRecords.Single(u => u.InputTokens == 7).Provider);
+        }
+
         [TestMethod]
         public async Task CompleteAsync_UnnamedConversation_AutoNamesFromFirstUserMessage()
         {

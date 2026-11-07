@@ -95,6 +95,7 @@ internal sealed class SampleProviderFactory : IAIProviderFactory
             owner.ContextSize = context; owner.GpuLayers = layers;
             if (owner.LoadFailure is { } failure) throw failure;
             owner.Client.Model = model;
+            owner.Client.Provider = type;
             return owner.Client;
         }
         public void Dispose() { this.DisposeCalls++; metadata?.Dispose(); }
@@ -104,6 +105,7 @@ internal sealed class SampleProviderFactory : IAIProviderFactory
 internal sealed class SampleClient : IChatClient
 {
     public IModelInfo? Model { get; set; }
+    public Provider Provider { get; set; }
     public List<(ChatMessage[] Messages, ChatOptions? Options)> Requests { get; } = [];
     public Func<int, Exception?>? Failure { get; set; }
     public int DisposeCalls { get; private set; }
@@ -129,11 +131,11 @@ internal sealed class SampleClient : IChatClient
     {
         int index = this.Requests.Count;
         this.Requests.Add((messages.ToArray(), options));
-        if (this.Model!.Provider == Provider.LLama && options?.Reasoning is not null)
+        if (this.Provider == Provider.LLama && options?.Reasoning is not null)
             throw new NotSupportedException("Local reasoning controls are unsupported.");
         if (this.Failure?.Invoke(index) is { } failure) throw failure;
         return new(new ChatMessage(ChatRole.Assistant, index switch { 0 => "Hello", 1 => "ORCHID742", _ => "fresh" })
-        { RawRepresentation = "raw-" + index }) { FinishReason = ChatFinishReason.Stop, ModelId = this.Model.Id };
+        { RawRepresentation = "raw-" + index }) { FinishReason = ChatFinishReason.Stop, ModelId = this.Model!.Id };
     }
     public object? GetService(Type serviceType, object? serviceKey = null) => serviceType == typeof(IModelInfo) ? this.Model : null;
     public void Dispose() => this.DisposeCalls++;

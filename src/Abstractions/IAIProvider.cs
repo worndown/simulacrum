@@ -59,7 +59,7 @@ namespace Simulacrum.AI
     }
 
     /// <summary>
-    /// Provider types.
+    /// Model hosting services and local execution runtimes, independent of model publishers.
     /// </summary>
     public enum Provider
     {

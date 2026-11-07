@@ -7,7 +7,7 @@ namespace AI.Tests.Chat
     /// </summary>
     internal sealed class FakeModelInfo : IModelInfo
     {
-        public Provider Provider { get; init; } = Provider.OpenAI;
+        public string Publisher { get; init; } = ModelPublishers.OpenAI;
 
         public string Name { get; init; } = "GPT-4o mini";
 
@@ -27,6 +27,6 @@ namespace AI.Tests.Chat
 
         public ReasoningCapabilities Reasoning => ReasoningCapabilities.None;
 
-        public bool Equals(IModelInfo? other) => other is not null && other.Id == this.Id;
+        public bool Equals(IModelInfo? other) => ModelInfoEqualityComparer.Instance.Equals(this, other);
     }
 }

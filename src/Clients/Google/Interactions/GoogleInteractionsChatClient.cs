@@ -22,7 +22,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         /// <param name="modelInfo">Model info.</param>
         /// <exception cref="ArgumentException"></exception>
         public GoogleInteractionsChatClient(string apiKey, IModelInfo modelInfo)
-            : base(modelInfo)
+            : base(modelInfo, Provider.Google, new Uri("https://generativelanguage.googleapis.com/"))
         {
             if (string.IsNullOrEmpty(apiKey))
             {
@@ -156,11 +156,14 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 return null;
             }
 
+            if (serviceType == typeof(IModelInfo))
+            {
+                return this.ModelInfo;
+            }
+
             if (serviceType == typeof(ChatClientMetadata))
             {
-                return new ChatClientMetadata(
-                    this.ModelInfo.Provider.ToString(),
-                    defaultModelId: this.ModelInfo.Id);
+                return this.ClientMetadata;
             }
 
             if (serviceType == typeof(ISummarizer))

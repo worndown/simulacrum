@@ -121,7 +121,7 @@ namespace Simulacrum.AI.Providers
                 }
 
                 models[i] = ReasoningValidation.ValidateModel(new ModelInfo(
-                    Provider.DeepSeek,
+                    ModelPublishers.DeepSeek,
                     source.Id,
                     string.IsNullOrWhiteSpace(source.Name) ? source.Id : source.Name,
                     source.MaxOutputTokens.Value,
@@ -197,10 +197,10 @@ namespace Simulacrum.AI.Providers
         /// <returns>Chat client instance.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            this.EnsureModelProvider(modelInfo);
+            EnsureModelPublisher(modelInfo, ModelPublishers.DeepSeek);
 
             // TODO: DeepSeek supports responses API now, but there's some issues with thinking
-            return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo);
+            return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo, Provider.DeepSeek);
         }
     }
 }

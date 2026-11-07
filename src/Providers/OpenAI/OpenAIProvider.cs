@@ -125,7 +125,7 @@ namespace Simulacrum.AI.Providers
         /// <returns>Chat client instance.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            this.EnsureModelProvider(modelInfo);
+            EnsureModelPublisher(modelInfo, ModelPublishers.OpenAI);
             return new OpenAIResponsesChatClient(this.apiKey, modelInfo);
         }
 

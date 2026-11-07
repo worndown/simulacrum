@@ -14,7 +14,7 @@ public sealed class GgufMetadataReaderTests
     {
         using MemoryStream stream = new();
         WriteMetadata(stream, [String("general.architecture", "llama"), String("general.name", "模型 🦙"),
-            UInt("general.file_type", 32), Int("llama.context_length", 4096), Bool("clip.has_vision_encoder", true),
+            String("general.author", "Example Developer"), UInt("general.file_type", 32), Int("llama.context_length", 4096), Bool("clip.has_vision_encoder", true),
             String("tokenizer.chat_template", "{{ messages }}"), String("irrelevant", "ignored")], version);
         long metadataEnd = stream.Position;
         stream.Write([0xff, 0xff, 0xff]);
@@ -22,6 +22,7 @@ public sealed class GgufMetadataReaderTests
         IReadOnlyDictionary<string, string> metadata = GgufMetadataReader.Read(stream);
         Assert.AreEqual(metadataEnd, stream.Position);
         Assert.AreEqual("模型 🦙", metadata["general.name"]);
+        Assert.AreEqual("Example Developer", metadata["general.author"]);
         Assert.AreEqual("32", metadata["general.file_type"]);
         Assert.AreEqual("4096", metadata["llama.context_length"]);
         Assert.AreEqual("True", metadata["clip.has_vision_encoder"]);

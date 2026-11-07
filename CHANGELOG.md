@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Breaking: replaced `IModelInfo.Provider` and the `ModelInfo` provider constructor argument with publisher strings. Model identity is publisher plus request ID; removed `ModelRegistry.AzureOpenAI` in favor of the shared OpenAI definitions.
+- Azure routes by publisher, supporting arbitrary deployment names. Clients expose hosting metadata separately, with optional provider context on endpoint constructors and nullable provider attribution on exceptions.
+- Added publisher attribution and filtering to usage records, including summaries, with a SQLite migration that marks historical publishers as unknown. Local discovery retains GGUF author metadata and refreshes older snapshots.
+
 - Enabled DeepSeek cloud model discovery through authenticated GET requests with `RestClient`, raw response caching, and offline catalog restoration. Legacy registry caches refresh on next initialization.
 - Updated the built-in DeepSeek Flash model to `deepseek-flash` / DeepSeek-V4.1-Flash with image input, and both DeepSeek models to the API's exact 1,048,576-token context and 393,216-token output limits.
 

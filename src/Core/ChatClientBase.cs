@@ -12,10 +12,19 @@ namespace Simulacrum.AI
         /// Initializes a new instance of the ClientBase class.
         /// </summary>
         /// <param name="modelInfo">Model information.</param>
-        protected ChatClientBase(IModelInfo modelInfo)
+        protected ChatClientBase(IModelInfo modelInfo, Provider? provider = null, Uri? providerUri = null)
         {
             this.ModelInfo = ReasoningValidation.ValidateModel(modelInfo);
+            this.HostingProvider = provider;
+            this.ClientMetadata = new ChatClientMetadata(provider?.ToString() ?? providerUri?.Host ?? "Unknown",
+                providerUri, modelInfo.Id);
         }
+
+        /// <summary>The hosting service, when known, independently of the model's publisher.</summary>
+        protected Provider? HostingProvider { get; }
+
+        /// <summary>Hosting metadata for this client.</summary>
+        protected ChatClientMetadata ClientMetadata { get; }
 
         /// <summary>
         /// Model information.

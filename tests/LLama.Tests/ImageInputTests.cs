@@ -114,6 +114,7 @@ public sealed class ImageInputTests
         Queue<ScriptedBackend> queue = new([failure, success]);
         using LLamaChatClient client = new(ImageTestSupport.Model(), 4096, _ => queue.Dequeue());
         SimulacrumChatException exception = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(ImageTestSupport.Image())]));
+        Assert.AreEqual(Provider.LLama, exception.Provider);
         StringAssert.Contains(exception.Message, stage == "evaluate" ? "MTMD" : "image.png");
         Assert.AreEqual("backend", lifetime[^1]);
         if (stage != "decode") Assert.AreEqual("image", lifetime[^2]);

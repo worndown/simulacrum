@@ -114,7 +114,7 @@ internal sealed class LlamaToolProtocol
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
-            SimulacrumChatException error = new(model, $"Invalid {this.Profile.Id} function response: {exception.Message}", exception);
+            SimulacrumChatException error = new(model, $"Invalid {this.Profile.Id} function response: {exception.Message}", exception, Provider.LLama);
             error.Data[LlamaConverter.RawResponseProperty] = raw;
             throw error;
         }

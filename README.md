@@ -46,7 +46,7 @@ await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(mes
 }
 ```
 
-Choose models from `provider.SupportedModels` or use a known `ModelRegistry` definition. Provider creation initializes the catalog from a disk cache or discovery; the first cloud initialization can make network calls. Call `await provider.RefreshModelsAsync()` to update it. Azure uses the bundled registry because API-key credentials cannot discover models or deployments through a `/models` endpoint. See [provider setup, discovery, and caching](docs/packages.md#supported-providers).
+Choose models from `provider.SupportedModels`, use a known `ModelRegistry` definition, or supply a hand-written `ModelInfo`. Models are identified by publisher and request ID, independently of the hosting `Provider`. OpenAI and Azure share `ModelRegistry.OpenAI` definitions. Provider creation initializes the catalog from a disk cache or discovery; the first cloud initialization can make network calls. Call `await provider.RefreshModelsAsync()` to update it. Azure uses the bundled registry because API-key credentials cannot discover models or deployments through a `/models` endpoint. See [provider setup, discovery, and caching](docs/packages.md#supported-providers).
 
 ## Providers And Clients
 

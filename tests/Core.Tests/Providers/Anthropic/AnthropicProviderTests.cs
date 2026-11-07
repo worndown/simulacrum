@@ -31,7 +31,7 @@ public sealed class AnthropicProviderTests
         source["capabilities"]!["effort"]!["max"] = Support(max);
         source["capabilities"]!["thinking"]!["types"]!["disabled"] = Support(canDisable);
         IModelInfo model = Convert(source);
-        Assert.AreEqual(Provider.Anthropic, model.Provider);
+        Assert.AreEqual(ModelPublishers.Anthropic, model.Publisher);
         Assert.AreEqual("new-model", model.Id);
         Assert.AreEqual("Cloud model", model.Name);
         Assert.AreEqual(65536, model.MaxTokens);

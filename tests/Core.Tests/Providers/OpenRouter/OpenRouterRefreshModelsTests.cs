@@ -22,7 +22,7 @@ public sealed class OpenRouterRefreshModelsTests
 
         Assert.HasCount(71, provider.SupportedModels);
         Assert.HasCount(2, handler.Requests);
-        Assert.IsTrue(provider.SupportedModels.All(model => model is ModelInfo && model.Provider == Provider.OpenRouter));
+        Assert.IsTrue(provider.SupportedModels.All(model => model is ModelInfo && !string.IsNullOrWhiteSpace(model.Publisher)));
         Assert.IsTrue(provider.SupportedModels.All(model => !model.Id.EndsWith(":batch", StringComparison.Ordinal)));
         Assert.IsTrue(provider.SupportedModels.All(model => !model.Id.EndsWith(":free", StringComparison.Ordinal)));
         Assert.IsTrue(provider.SupportedModels.All(model => !model.Id.StartsWith("~", StringComparison.Ordinal)));

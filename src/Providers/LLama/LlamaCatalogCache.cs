@@ -10,6 +10,8 @@ namespace Simulacrum.AI.Providers;
 /// </summary>
 internal sealed class LlamaCatalogCache
 {
+    // Older snapshots discarded general.author and must be rediscovered.
+    private const int MetadataVersion = 2;
     private static readonly EnumerationOptions Enumeration = new()
     {
         RecurseSubdirectories = true,
@@ -91,14 +93,14 @@ internal sealed class LlamaCatalogCache
     {
         string[] externalPaths = models.Select(model => model.Configuration.Projector?.Path)
             .OfType<string>().Distinct(LlamaConfiguration.PathComparer).ToArray();
-        return JsonSerializer.SerializeToElement(new Snapshot(this.Manifest(externalPaths), models.ToArray()), ModelCatalogCache.JsonOptions);
+        return JsonSerializer.SerializeToElement(new Snapshot(MetadataVersion, this.Manifest(externalPaths), models.ToArray()), ModelCatalogCache.JsonOptions);
     }
 
     private IReadOnlyList<IModelInfo> Decode(JsonElement payload)
     {
         Snapshot snapshot = payload.Deserialize<Snapshot>(ModelCatalogCache.JsonOptions)
             ?? throw new JsonException("Missing local model snapshot.");
-        if (snapshot.Manifest is null || snapshot.Manifest.Any(stamp => stamp is null) || snapshot.Models is null || snapshot.Models.Any(model =>
+        if (snapshot.Version != MetadataVersion || snapshot.Manifest is null || snapshot.Manifest.Any(stamp => stamp is null) || snapshot.Models is null || snapshot.Models.Any(model =>
                 model is null || model.Model is null || model.Model.Metadata is null ||
                 string.IsNullOrWhiteSpace(model.Model.Path) || !Path.IsPathFullyQualified(model.Model.Path) ||
                 model.Configuration is null || model.Configuration.Options is null ||
@@ -120,5 +122,5 @@ internal sealed class LlamaCatalogCache
 
     internal sealed record CachedModel(GgufModelFile Model, LlamaModelConfiguration Configuration);
     internal sealed record FileStamp(string Path, bool Exists, long Length, long LastWriteUtcTicks);
-    private sealed record Snapshot(FileStamp[] Manifest, CachedModel[] Models);
+    private sealed record Snapshot(int Version, FileStamp[] Manifest, CachedModel[] Models);
 }

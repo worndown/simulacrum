@@ -120,7 +120,8 @@ namespace Simulacrum.AI.Providers
             }
 
             return new ModelInfo(
-                Provider.LLama,
+                string.IsNullOrWhiteSpace(metadata.GetValueOrDefault("general.author"))
+                    ? ModelPublishers.Unknown : metadata["general.author"],
                 id,
                 $"{name} : {label}",
                 contextLength,

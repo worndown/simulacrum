@@ -20,6 +20,9 @@ public record UsageQuery
     /// </summary>
     public string? Provider { get; init; }
 
+    /// <summary>Restrict to a single model publisher.</summary>
+    public string? Publisher { get; init; }
+
     /// <summary>
     /// Restrict to a single model identifier.
     /// </summary>

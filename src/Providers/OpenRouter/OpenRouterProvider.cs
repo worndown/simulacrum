@@ -71,12 +71,12 @@ namespace Simulacrum.AI.Providers
         /// <returns>Ready to use instance of IChatClient.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            this.EnsureModelProvider(modelInfo);
+            ArgumentNullException.ThrowIfNull(modelInfo);
 
             // OpenRouter exposes OpenAI responses endpoint for every model, but the reasoning output is broken there.
             // At this point, Anthropic's messages API looks the best option that works for all models. Note, that
             // Anthropic's C# SDK uses "v1/messages" as relative Uri so we can't use default OpenRouter's base uri.
-            return new AnthropicMessagesChatClient(BaseUriAnthropicMessages, this.apiKey, modelInfo);
+            return new AnthropicMessagesChatClient(BaseUriAnthropicMessages, this.apiKey, modelInfo, Provider.OpenRouter);
         }
 
         /// <summary>
@@ -221,7 +221,7 @@ namespace Simulacrum.AI.Providers
         private static ModelInfo ConvertModel(OpenRouterModel model)
         {
             return new ModelInfo(
-                Provider.OpenRouter,
+                model.Id.IndexOf('/') is > 0 and var separator ? model.Id[..separator] : ModelPublishers.Unknown,
                 model.Id,
                 model.Name,
                 model.TopProvider?.MaxCompletionTokens ?? model.ContextLength,

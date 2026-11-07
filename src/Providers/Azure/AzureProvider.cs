@@ -50,7 +50,7 @@ namespace Simulacrum.AI.Providers
                     Provider.Azure,
                     endpoint,
                     apiKey,
-                    () => ModelRegistry.AzureOpenAI.AllModels,
+                    () => ModelRegistry.OpenAI.AllModels,
                     cacheDirectory))
         {
             this.apiKey = apiKey;
@@ -72,7 +72,7 @@ namespace Simulacrum.AI.Providers
         /// <returns>Task representing async operation.</returns>
         public Task RefreshModelsAsync(CancellationToken cancellationToken)
         {
-            this.RefreshModelCatalog(() => ModelCatalogCache.RegistryCatalog(ModelRegistry.AzureOpenAI.AllModels), cancellationToken);
+            this.RefreshModelCatalog(() => ModelCatalogCache.RegistryCatalog(ModelRegistry.OpenAI.AllModels), cancellationToken);
             return Task.CompletedTask;
         }
 
@@ -83,33 +83,33 @@ namespace Simulacrum.AI.Providers
         /// <returns>Chat client instance.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            this.EnsureModelProvider(modelInfo);
+            ArgumentNullException.ThrowIfNull(modelInfo);
 
-            if (modelInfo.Id.StartsWith("gpt", StringComparison.OrdinalIgnoreCase))
+            if (StringComparer.OrdinalIgnoreCase.Equals(modelInfo.Publisher, ModelPublishers.OpenAI))
             {
                 return new OpenAIResponsesChatClient(
                     new Uri(this.endpoint, "openai/v1/"),
                     this.apiKey,
-                    modelInfo);
+                    modelInfo, Provider.Azure);
             }
 
-            if (modelInfo.Id.StartsWith("claude", StringComparison.OrdinalIgnoreCase))
+            if (StringComparer.OrdinalIgnoreCase.Equals(modelInfo.Publisher, ModelPublishers.Anthropic))
             {
                 return new AnthropicMessagesChatClient(
                     new Uri(this.endpoint, "anthropic/v1/"),
                     this.apiKey,
-                    modelInfo);
+                    modelInfo, Provider.Azure);
             }
 
-            if (modelInfo.Id.StartsWith("deepseek", StringComparison.OrdinalIgnoreCase))
+            if (StringComparer.OrdinalIgnoreCase.Equals(modelInfo.Publisher, ModelPublishers.DeepSeek))
             {
                 return new OpenAICompletionsChatClient(
                     new Uri(this.endpoint, "openai/v1/"),
                     this.apiKey,
-                    modelInfo);
+                    modelInfo, Provider.Azure);
             }
 
-            throw new NotSupportedException();
+            throw new NotSupportedException($"Azure has no configured chat protocol for publisher '{modelInfo.Publisher}'.");
         }
 
         private static Uri ReadEndpoint()

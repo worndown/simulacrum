@@ -94,6 +94,11 @@ dependency asks for a higher one, so this does not make consumers auto-upgrade t
 
 ## Migrations
 
+The publisher migration adds `UsageRecords.Publisher` and its query index. Existing
+usage rows retain their original data and receive `"unknown"`; historical developers
+are not inferred from provider names. Store initialization applies this migration
+automatically.
+
 `Microsoft.EntityFrameworkCore.Design` normally turns `GenerateRuntimeConfigurationFiles` on so `dotnet ef` can run the library as a startup project. This package turns that flag back off to avoid leaking a `runtimeconfig.json` into the published NuGet package.
 
 To generate a migration:

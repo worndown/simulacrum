@@ -29,7 +29,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         private readonly ChatClient chatClient;
 
         internal OpenAICompletionsChatClient(ChatClient chatClient, IModelInfo modelInfo)
-            : base(modelInfo)
+            : base(modelInfo, Provider.OpenAI)
         {
             this.chatClient = chatClient ?? throw new ArgumentNullException(nameof(chatClient));
         }
@@ -40,7 +40,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         /// <param name="apiKey">OpenAI API key.</param>
         /// <param name="modelInfo">Model information.</param>
         public OpenAICompletionsChatClient(string apiKey, IModelInfo modelInfo)
-            : base(modelInfo)
+            : base(modelInfo, Provider.OpenAI, new Uri("https://api.openai.com/v1/"))
         {
             this.chatClient = this.CreateChatClient(apiKey, endpoint: null);
         }
@@ -51,8 +51,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         /// <param name="endpoint">API base URI of a host supporting the OpenAI Chat Completions API, including any required version path.</param>
         /// <param name="apiKey">API key.</param>
         /// <param name="modelInfo">Model information.</param>
-        public OpenAICompletionsChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo)
-            : base(modelInfo)
+        /// <param name="provider">Hosting service, or null to identify the host by its endpoint.</param>
+        public OpenAICompletionsChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo, Provider? provider = null)
+            : base(modelInfo, provider, NormalizeEndpoint(endpoint))
         {
             this.chatClient = this.CreateChatClient(apiKey, NormalizeEndpoint(endpoint));
         }
@@ -82,7 +83,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             ChatCompletionOptions completionOptions = this.ToOpenAIChatCompletionOptions(options);
 
             ClientResult<ChatCompletion>? openAIResponse = await this.chatClient.CompleteChatAsync(inputMessages, completionOptions, cancellationToken).ConfigureAwait(false);
-            ChatCompletion openAICompletion = openAIResponse?.Value ?? throw new SimulacrumChatException(this.ModelInfo, "No result was returned.");
+            ChatCompletion openAICompletion = openAIResponse?.Value ?? throw new SimulacrumChatException(this.ModelInfo, "No result was returned.", null, this.HostingProvider);
 
             ChatMessage returnMessage = new ChatMessage
             {
@@ -346,11 +347,14 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                 return null;
             }
 
+            if (serviceType == typeof(IModelInfo))
+            {
+                return this.ModelInfo;
+            }
+
             if (serviceType == typeof(ChatClientMetadata))
             {
-                return new ChatClientMetadata(
-                    this.ModelInfo.Provider.ToString(),
-                    defaultModelId: this.ModelInfo.Id);
+                return this.ClientMetadata;
             }
 
             if (serviceType == typeof(ISummarizer))
@@ -469,7 +473,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             }
 
             result.ResponseFormat = ToOpenAIChatResponseFormat(options);
-            SetOpenAIReasoningOptions(reasoning, result, this.ModelInfo);
+            SetOpenAIReasoningOptions(reasoning, result, this.HostingProvider);
 
             if (options.StopSequences is not null)
             {
@@ -584,7 +588,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                     jsonSchemaIsStrict);
             }
 
-            throw new SimulacrumException(Provider.DeepSeek, $"Cannot covert chat response format: {format.GetType().Name}.");
+            throw new SimulacrumException(null, $"Cannot convert chat response format: {format.GetType().Name}.");
         }
 
         /// <summary>
@@ -882,10 +886,10 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         /// </summary>
         /// <param name="reasoning">The effective reasoning controls.</param>
         /// <param name="target">The target chat completion options.</param>
-        /// <param name="modelInfo">The model information.</param>
-        private static void SetOpenAIReasoningOptions(ReasoningSelection reasoning, ChatCompletionOptions target, IModelInfo modelInfo)
+        /// <param name="provider">The hosting service.</param>
+        private static void SetOpenAIReasoningOptions(ReasoningSelection reasoning, ChatCompletionOptions target, Provider? provider)
         {
-            if (modelInfo.Provider == Provider.DeepSeek && reasoning.Effort == ReasoningEffort.None)
+            if (provider == Provider.DeepSeek && reasoning.Effort == ReasoningEffort.None)
             {
                 target.Patch.Set("$.thinking"u8, "{\"type\":\"disabled\"}"u8.ToArray());
                 return;

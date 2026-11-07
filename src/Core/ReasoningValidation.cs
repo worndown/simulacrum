@@ -9,6 +9,7 @@ internal static class ReasoningValidation
     public static IModelInfo ValidateModel(IModelInfo modelInfo)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelInfo.Publisher, nameof(modelInfo));
         ArgumentException.ThrowIfNullOrWhiteSpace(modelInfo.Id, nameof(modelInfo));
         ArgumentException.ThrowIfNullOrWhiteSpace(modelInfo.Name, nameof(modelInfo));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(modelInfo.MaxTokens, nameof(modelInfo));
@@ -120,7 +121,7 @@ internal static class ReasoningValidation
                 string supportedValues = reasoning.SupportedEfforts is { } knownEfforts
                     ? $"Supported values are: {string.Join(", ", knownEfforts)}."
                     : "The provider did not advertise supported effort values; omit the effort to use its default.";
-                throw new SimulacrumException(modelInfo.Provider,
+                throw new SimulacrumException(null,
                     $"Model '{modelInfo.Id}' does not support reasoning effort '{requestedEffort}'.{Environment.NewLine}{supportedValues}");
             }
         }
@@ -129,7 +130,7 @@ internal static class ReasoningValidation
     }
 
     public static SimulacrumException Unsupported(IModelInfo modelInfo, string setting)
-        => new(modelInfo.Provider, $"Model '{modelInfo.Id}' does not support {setting}.");
+        => new(null, $"Model '{modelInfo.Id}' does not support {setting}.");
 }
 
 internal readonly record struct ReasoningSelection(ReasoningEffort? Effort, string? Override, ReasoningOutput? Output);

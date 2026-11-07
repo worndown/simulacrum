@@ -16,7 +16,7 @@ public sealed class NativeFunctionTests
     internal static IModelInfo Model(string profile, string? fixture = null)
     {
         string architecture = profile.StartsWith("qwen", StringComparison.Ordinal) ? "qwen35" : profile == "llama3-json" ? "llama" : "gpt-oss";
-        return new ModelInfo(Provider.LLama, "renamed-model", "Renamed Model", 4096, 4096, Features.Functions,
+        return new ModelInfo(ModelPublishers.Unknown, "renamed-model", "Renamed Model", 4096, 4096, Features.Functions,
             Modalities.Text, Modalities.Text, new Dictionary<string, object>
             {
                 ["arch"] = architecture, [LlamaToolProfile.TemplateKey] = File.ReadAllText(Fixture((fixture ?? profile) + ".jinja")),

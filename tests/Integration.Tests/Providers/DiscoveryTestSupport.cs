@@ -26,7 +26,7 @@ internal static class DiscoveryTestSupport
         Assert.IsNotEmpty(provider.SupportedModels);
         foreach (IModelInfo model in provider.SupportedModels)
         {
-            Assert.AreEqual(provider.Type, model.Provider);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(model.Publisher));
             Assert.IsFalse(string.IsNullOrWhiteSpace(model.Id));
             Assert.IsFalse(string.IsNullOrWhiteSpace(model.Name));
             Assert.IsTrue(model.ContextLength > 0);

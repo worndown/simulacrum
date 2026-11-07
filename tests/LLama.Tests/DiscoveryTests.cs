@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using System.Text.Json.Nodes;
 using Simulacrum.AI;
 using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Providers;
@@ -19,6 +20,7 @@ public sealed class DiscoveryTests
         using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new() { ModelsDirectoryPath = files.DirectoryPath });
         IModelInfo model = provider.SupportedModels.Single();
         Assert.AreEqual("renamed", model.Id);
+        Assert.AreEqual(ModelPublishers.Unknown, model.Publisher);
         Assert.AreEqual("Test Model : BF16", model.Name);
         Assert.AreEqual(4096, model.ContextLength);
         Assert.AreEqual(4096, model.MaxTokens);
@@ -30,6 +32,44 @@ public sealed class DiscoveryTests
         LLamaCapabilityReport report = Report(model);
         Assert.IsTrue(report.Text.IsSupported);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Text.Verification);
+    }
+
+    [TestMethod]
+    public void AuthorMetadata_IsPreservedByCacheAndRuntimeCapabilitySnapshots()
+    {
+        using GgufTestFiles files = new();
+        files.Write("authored.gguf", String("general.architecture", "llama"), Int("llama.context_length", 4096),
+            String("general.author", "Example Developer"), String("tokenizer.chat_template", "{{ messages }}"));
+        using (LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory))
+        {
+            Assert.AreEqual("example developer", provider.SupportedModels.Single().Publisher);
+        }
+        using LLamaProvider restored = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
+        IModelInfo model = restored.SupportedModels.Single();
+        IModelInfo effective = LlamaModelCapabilities.VerifyText(model, new(
+            new Dictionary<string, string> { ["general.architecture"] = "llama" }, 2048, false, true, false, true));
+        Assert.AreEqual(model.Publisher, effective.Publisher);
+        Assert.IsTrue(model.Equals(effective));
+    }
+
+    [TestMethod]
+    public void OlderSnapshots_RediscoverPreviouslyDiscardedAuthorMetadata()
+    {
+        using GgufTestFiles files = new();
+        files.Write("authored.gguf", String("general.architecture", "llama"), Int("llama.context_length", 4096),
+            String("general.author", "Example Developer"));
+        using (LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory))
+            Assert.AreEqual("example developer", provider.SupportedModels.Single().Publisher);
+
+        string cacheFile = Directory.GetFiles(files.CacheDirectory, "*.models.json").Single();
+        JsonNode envelope = JsonNode.Parse(File.ReadAllText(cacheFile))!;
+        JsonNode payload = envelope["payload"]!;
+        payload.AsObject().Remove("version");
+        payload["models"]![0]!["model"]!["metadata"]!.AsObject().Remove("general.author");
+        File.WriteAllText(cacheFile, envelope.ToJsonString());
+
+        using LLamaProvider restored = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
+        Assert.AreEqual("example developer", restored.SupportedModels.Single().Publisher);
     }
 
     [TestMethod]

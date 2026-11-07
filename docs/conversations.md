@@ -125,7 +125,10 @@ For conditional edits, call the token-based methods directly and use the current
 
 ## Usage Tracking And Auto Titling
 
-Every completed model call can be recorded as a `UsageRecord`.
+Every completed model call can be recorded as a `UsageRecord`. `Provider` identifies
+the hosting service and `Publisher` identifies the model developer, including for
+background summarization. `UsageQuery.Publisher` can be combined with `Provider` and
+`ModelId` filters. Missing publisher metadata is recorded as `"unknown"`.
 
 ```csharp
 using Simulacrum.AI.Chat.Querying;

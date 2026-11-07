@@ -28,7 +28,7 @@ namespace Simulacrum.AI.Tests
 
         private static ModelInfo CreateModelInfo() =>
             new(
-                Provider.OpenAI,
+                ModelPublishers.OpenAI,
                 "gpt-5",
                 "GPT-5",
                 4096,

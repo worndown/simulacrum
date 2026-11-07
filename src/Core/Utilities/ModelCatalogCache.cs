@@ -111,9 +111,9 @@ internal sealed class ModelCatalogCache
             }
 
             models = this.decode(envelope.Payload);
-            if (models.Any(m => m is null || m.Provider != this.provider))
+            if (models.Any(m => m is null || string.IsNullOrWhiteSpace(m.Publisher) || string.IsNullOrWhiteSpace(m.Id)))
             {
-                throw new JsonException("The cached models belong to a different provider.");
+                throw new JsonException("The cached models must have publisher and model identifiers.");
             }
 
             return true;

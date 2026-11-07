@@ -81,11 +81,12 @@ namespace Simulacrum.AI
             }
         }
 
-        protected void EnsureModelProvider(IModelInfo modelInfo)
+        protected static void EnsureModelPublisher(IModelInfo modelInfo, string publisher)
         {
-            if (modelInfo.Provider != this.Type)
+            ArgumentNullException.ThrowIfNull(modelInfo);
+            if (!StringComparer.OrdinalIgnoreCase.Equals(modelInfo.Publisher, publisher))
             {
-                throw new ArgumentException($"Model definition provider mismatch. Expected: '{this.Type}', received: '{modelInfo.Provider}'.", nameof(modelInfo));
+                throw new ArgumentException($"Model definition publisher mismatch. Expected: '{publisher}', received: '{modelInfo.Publisher}'.", nameof(modelInfo));
             }
         }
 

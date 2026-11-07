@@ -67,6 +67,9 @@ with the loaded client, `/history` prints the transcript, and `/exit` ends the s
 or a recursive scan of the configured directory. Discovery reads GGUF metadata without
 loading native libraries or weights and excludes projectors from the chat-model catalog.
 IDs are filenames without `.gguf`; names and quantization labels come from metadata.
+Publisher comes from `general.author` when present, otherwise `ModelPublishers.Unknown`.
+Capability verification preserves publisher and ID. Older snapshots that discarded author
+metadata are rediscovered after upgrading.
 Malformed or unsupported files are skipped. Use `Properties["path"]` to distinguish
 models with duplicate IDs. The configured directory must exist even when using a cache;
 a scan with no GGUF files throws.

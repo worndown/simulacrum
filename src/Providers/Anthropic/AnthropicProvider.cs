@@ -100,7 +100,7 @@ namespace Simulacrum.AI.Providers
         /// <returns>Chat client instance.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            this.EnsureModelProvider(modelInfo);
+            EnsureModelPublisher(modelInfo, ModelPublishers.Anthropic);
             return new AnthropicMessagesChatClient(new Uri(this.client.BaseUrl), this.apiKey, modelInfo);
         }
 
@@ -224,7 +224,7 @@ namespace Simulacrum.AI.Providers
             ReasoningCapabilities reasoning = capabilities is null ? registered!.Reasoning : ConvertReasoning(capabilities);
 
             ModelInfo model = new(
-                Provider.Anthropic,
+                ModelPublishers.Anthropic,
                 source.ID,
                 source.DisplayName,
                 checked((int)maxOutputTokens.Value),

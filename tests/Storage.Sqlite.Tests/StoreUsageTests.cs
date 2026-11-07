@@ -46,6 +46,27 @@ public sealed class StoreUsageTests : SqliteStoreTestBase
         Assert.AreNotEqual(Guid.Empty, stored[0].Id);
         Assert.AreEqual(this.Time.GetUtcNow(), stored[0].Timestamp);
         Assert.AreEqual(5, stored[0].InputTokens);
+        Assert.AreEqual("unknown", stored[0].Publisher);
+    }
+
+    [TestMethod]
+    public async Task PublisherQuery_MatchesModelsAcrossProvidersAndCombinesFilters()
+    {
+        using SqliteConversationStore store = await this.CreateStoreAsync();
+        Guid conversation = Guid.NewGuid();
+        UsageRecord openAI = this.NewUsage(conversation) with { Id = Guid.NewGuid(), Publisher = "openai" };
+        UsageRecord azure = this.NewUsage(conversation, provider: "Azure") with { Id = Guid.NewGuid(), Publisher = "openai" };
+        UsageRecord anthropic = this.NewUsage(conversation, provider: "Azure") with { Id = Guid.NewGuid(), Publisher = "anthropic" };
+        await store.RecordUsageAsync(openAI);
+        await store.RecordUsageAsync(azure);
+        await store.RecordUsageAsync(anthropic);
+
+        IReadOnlyList<UsageRecord> acrossProviders = await store.GetUsageAsync(new() { Publisher = "openai", ModelId = "gpt-x" });
+        CollectionAssert.AreEquivalent(new[] { openAI.Id, azure.Id }, acrossProviders.Select(u => u.Id).ToArray());
+        Assert.IsTrue(acrossProviders.All(u => u.Publisher == "openai"));
+        IReadOnlyList<UsageRecord> azureOnly = await store.GetUsageAsync(new() { Publisher = "openai", Provider = "Azure" });
+        Assert.AreEqual(azure.Id, azureOnly.Single().Id);
+        Assert.AreEqual(0, (await store.GetUsageAsync(new() { Publisher = "unknown" })).Count);
     }
 
     [TestMethod]

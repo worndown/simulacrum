@@ -184,7 +184,7 @@ internal sealed class LlamaRequest
                         attachmentBytes = checked(attachmentBytes + data.Data.Length);
                         if (attachmentBytes > byteLimit)
                             throw new SimulacrumChatException(modelInfo,
-                                $"Attachments exceed the configured MaxAttachmentBytes limit of {byteLimit} bytes at '{data.Name ?? "unnamed attachment"}'.");
+                                $"Attachments exceed the configured MaxAttachmentBytes limit of {byteLimit} bytes at '{data.Name ?? "unnamed attachment"}'.", null, Provider.LLama);
                         string mime = new ContentType(data.MediaType).MediaType;
                         if (mime.Equals("application/pdf", StringComparison.OrdinalIgnoreCase))
                         {
@@ -199,7 +199,7 @@ internal sealed class LlamaRequest
                             if (!image.IsSupported || image.Verification != LLamaVerificationStatus.Verified)
                                 throw new NotSupportedException($"Image attachment '{data.Name ?? "unnamed attachment"}' requires a verified vision projector. Configure projectorPath and enable vision when creating the LLaMA client.");
                             if (++imageCount > input.MaxImages)
-                                throw new SimulacrumChatException(modelInfo, $"Images exceed the configured MaxImages limit of {input.MaxImages} at '{data.Name ?? "unnamed attachment"}'.");
+                                throw new SimulacrumChatException(modelInfo, $"Images exceed the configured MaxImages limit of {input.MaxImages} at '{data.Name ?? "unnamed attachment"}'.", null, Provider.LLama);
                             parts.Add(new LlamaImagePart(data.Data.Span, data.Name, data.MediaType));
                         }
                         else parts.Add(SnapshotTextAttachment(modelInfo, data));
@@ -275,7 +275,7 @@ internal sealed class LlamaRequest
         catch (DecoderFallbackException exception)
         {
             throw new SimulacrumChatException(modelInfo,
-                $"Attachment '{data.Name ?? "unnamed attachment"}' ({data.MediaType}) contains invalid UTF-8.", exception);
+                $"Attachment '{data.Name ?? "unnamed attachment"}' ({data.MediaType}) contains invalid UTF-8.", exception, Provider.LLama);
         }
     }
 }

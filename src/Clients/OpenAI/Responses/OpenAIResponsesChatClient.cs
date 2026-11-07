@@ -20,7 +20,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         private readonly ResponsesClient client;
 
         internal OpenAIResponsesChatClient(ResponsesClient client, IModelInfo modelInfo)
-            : base(modelInfo)
+            : base(modelInfo, Provider.OpenAI)
         {
             this.client = client ?? throw new ArgumentNullException(nameof(client));
         }
@@ -31,7 +31,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         /// <param name="apiKey">OpenAI API key.</param>
         /// <param name="modelInfo">Model info.</param>
         public OpenAIResponsesChatClient(string apiKey, IModelInfo modelInfo)
-            : base(modelInfo)
+            : base(modelInfo, Provider.OpenAI, new Uri("https://api.openai.com/v1/"))
         {
             this.client = CreateResponsesClient(apiKey, endpoint: null);
         }
@@ -42,8 +42,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         /// <param name="endpoint">API base URI of a host supporting the OpenAI Responses API, including any required version path.</param>
         /// <param name="apiKey">API key.</param>
         /// <param name="modelInfo">Model info.</param>
-        public OpenAIResponsesChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo)
-            : base(modelInfo)
+        /// <param name="provider">Hosting service, or null to identify the host by its endpoint.</param>
+        public OpenAIResponsesChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo, Provider? provider = null)
+            : base(modelInfo, provider, NormalizeEndpoint(endpoint))
         {
             this.client = CreateResponsesClient(apiKey, NormalizeEndpoint(endpoint));
         }
@@ -111,14 +112,14 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 {
                     if (webSearchCallItem.Status != WebSearchCallStatus.Completed)
                     {
-                        throw new SimulacrumChatException(this.ModelInfo, $"Hosted web search call failed with status: {webSearchCallItem.Status}.");
+                        throw new SimulacrumChatException(this.ModelInfo, $"Hosted web search call failed with status: {webSearchCallItem.Status}.", null, this.HostingProvider);
                     }
                 }
                 else if (item is FileSearchCallResponseItem fileSearchCallItem)
                 {
                     if (fileSearchCallItem.Status != FileSearchCallStatus.Completed)
                     {
-                        throw new SimulacrumChatException(this.ModelInfo, $"Hosted file search call failed with status: {fileSearchCallItem.Status}");
+                        throw new SimulacrumChatException(this.ModelInfo, $"Hosted file search call failed with status: {fileSearchCallItem.Status}", null, this.HostingProvider);
                     }
                 }
                 else if (item.Kind == "openrouter:web_search")
@@ -127,7 +128,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 }
                 else
                 {
-                    throw new SimulacrumChatException(this.ModelInfo, $"Unhandled response item: {item.GetType()}.");
+                    throw new SimulacrumChatException(this.ModelInfo, $"Unhandled response item: {item.GetType()}.", null, this.HostingProvider);
                 }
             }
 
@@ -347,11 +348,14 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 return null;
             }
 
+            if (serviceType == typeof(IModelInfo))
+            {
+                return this.ModelInfo;
+            }
+
             if (serviceType == typeof(ChatClientMetadata))
             {
-                return new ChatClientMetadata(
-                    this.ModelInfo.Provider.ToString(),
-                    defaultModelId: this.ModelInfo.Id);
+                return this.ClientMetadata;
             }
 
             if (serviceType == typeof(ISummarizer))

@@ -75,7 +75,7 @@ public sealed class ReasoningConverterTests
     [DataRow(ReasoningEffort.High, "high")]
     public void DeepSeek_PreservesAdvertisedStandardEfforts(ReasoningEffort effort, string expected)
     {
-        using OpenAICompletionsChatClient client = new("test-key", ModelRegistry.DeepSeek.DeepSeek4Flash);
+        using OpenAICompletionsChatClient client = new(new Uri("https://api.deepseek.com/"), "test-key", ModelRegistry.DeepSeek.DeepSeek4Flash, Provider.DeepSeek);
         JsonElement json = Serialize(client.ToOpenAIChatCompletionOptions(new() { Reasoning = new() { Effort = effort } }));
         Assert.AreEqual(expected, json.GetProperty("reasoning_effort").GetString());
     }
@@ -83,7 +83,7 @@ public sealed class ReasoningConverterTests
     [TestMethod]
     public void Completions_SeparateMaxAndExtraHighAndRestrictDeepSeekDisabling()
     {
-        using OpenAICompletionsChatClient deepSeek = new("test-key", ModelRegistry.DeepSeek.DeepSeek4Flash);
+        using OpenAICompletionsChatClient deepSeek = new(new Uri("https://api.deepseek.com/"), "test-key", ModelRegistry.DeepSeek.DeepSeek4Flash, Provider.DeepSeek);
         JsonElement max = Serialize(deepSeek.ToOpenAIChatCompletionOptions(new()
         {
             ReasoningEffortOverride = "max", Reasoning = new() { Effort = ReasoningEffort.Medium }
@@ -99,6 +99,11 @@ public sealed class ReasoningConverterTests
         JsonElement genericOff = Serialize(generic.ToOpenAIChatCompletionOptions(new() { Reasoning = new() { Effort = ReasoningEffort.None } }));
         Assert.AreEqual("none", genericOff.GetProperty("reasoning_effort").GetString());
         Assert.IsFalse(genericOff.TryGetProperty("thinking", out _));
+
+        using OpenAICompletionsChatClient otherHost = new(new Uri("https://other.invalid/"), "test-key", ModelRegistry.DeepSeek.DeepSeek4Flash);
+        JsonElement otherOff = Serialize(otherHost.ToOpenAIChatCompletionOptions(new() { Reasoning = new() { Effort = ReasoningEffort.None } }));
+        Assert.AreEqual("none", otherOff.GetProperty("reasoning_effort").GetString());
+        Assert.IsFalse(otherOff.TryGetProperty("thinking", out _));
     }
 
     [TestMethod]
@@ -141,11 +146,11 @@ public sealed class ReasoningConverterTests
         IModelInfo minimal = ReasoningTestSupport.Model(new()
         {
             IsSupported = true, MinimalReasoning = true, SupportedEfforts = [ReasoningEffort.High]
-        }, Provider.Google);
+        }, ModelPublishers.Google);
         ThinkingConfig minimum = GoogleInteractionsConverter.CreateRequest(minimal, [],
             new() { ReasoningEffortOverride = "minimal", Reasoning = new() { Effort = ReasoningEffort.None } }).Config.ThinkingConfig!;
         Assert.AreEqual(ThinkingLevel.Minimal, minimum.ThinkingLevel);
-        IModelInfo optional = ReasoningTestSupport.Model(ReasoningCapabilities.Optional, Provider.Google);
+        IModelInfo optional = ReasoningTestSupport.Model(ReasoningCapabilities.Optional, ModelPublishers.Google);
         ThinkingConfig off = GoogleInteractionsConverter.CreateRequest(optional, [],
             new() { Reasoning = new() { Effort = ReasoningEffort.None, Output = ReasoningOutput.Full } }).Config.ThinkingConfig!;
         Assert.AreEqual(0, off.ThinkingBudget);

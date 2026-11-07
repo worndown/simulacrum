@@ -23,7 +23,7 @@ internal sealed class LlamaProjector(MtmdWeights weights) : ILlamaProjector
         {
             if (options?.EnableVision == true)
             {
-                throw new SimulacrumChatException(model, "enableVision=true requires a configured projectorPath.");
+                throw new SimulacrumChatException(model, "enableVision=true requires a configured projectorPath.", null, Provider.LLama);
             }
 
             return null;
@@ -42,7 +42,7 @@ internal sealed class LlamaProjector(MtmdWeights weights) : ILlamaProjector
         {
             projector?.Dispose();
             throw new SimulacrumChatException(model,
-                $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair. {exception.Message}", exception);
+                $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair. {exception.Message}", exception, Provider.LLama);
         }
     }
 }

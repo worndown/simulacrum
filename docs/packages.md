@@ -63,13 +63,14 @@ using Simulacrum.AI.Clients.OpenAI.Completions;
 using IChatClient client = new OpenAICompletionsChatClient(
     endpoint: new Uri("https://api.deepseek.com/"),
     apiKey: "your-deepseek-api-key",
-    modelInfo: ModelRegistry.DeepSeek.DeepSeek4Flash);
+    modelInfo: ModelRegistry.DeepSeek.DeepSeek4Flash,
+    provider: Provider.DeepSeek);
 ChatResponse response = await client.GetResponseAsync(
     [new ChatMessage(ChatRole.User, "Explain why the sky appears blue.")]);
 Console.WriteLine(response.Text);
 ```
 
-Pass an API base URI rather than the full operation URL, with any required provider-specific path. OpenAI's SDK appends `responses` or `chat/completions`; Anthropic's SDK appends `v1/messages`. For OpenRouter Messages, pass `https://openrouter.ai/api/` to reach `https://openrouter.ai/api/v1/messages`. Constructors without an explicit URI use the default OpenAI or Anthropic endpoint.
+Pass an API base URI rather than the full operation URL, with any required provider-specific path. OpenAI's SDK appends `responses` or `chat/completions`; Anthropic's SDK appends `v1/messages`. For OpenRouter Messages, pass `https://openrouter.ai/api/` to reach `https://openrouter.ai/api/v1/messages`. Constructors without an explicit URI use the default OpenAI or Anthropic endpoint. Endpoint-taking constructors accept an optional `Provider? provider` for hosting metadata and service-specific request extensions. When omitted, metadata identifies the service by the endpoint hostname; the model publisher does not select a service protocol.
 
 Despite its name, `GoogleInteractionsChatClient` currently calls Gemini `generateContent`, not Google's Interactions API, and only exposes the default Google endpoint. Local inference is implemented separately by `LLamaChatClient` using LLamaSharp.
 
@@ -107,6 +108,8 @@ IModelInfo selected = provider.SupportedModels.Single(m => m.Id == "gpt-5.4-mini
 using IChatClient client = provider.GetChatClient(selected);
 ```
 
+`Provider` identifies a hosting service or local execution runtime. `IModelInfo.Publisher` identifies the model developer and is independent of the host. `ModelPublishers` supplies well-known string constants, while custom publisher names are supported. `ModelInfo` trims and lowercases publisher names; unknown developers use `ModelPublishers.Unknown`. Model equality uses case-insensitive publisher and ordinal request ID, independent of capabilities.
+
 `IModelInfo` exposes token limits, modalities, function support (`Features.Functions`), reasoning capabilities, and provider-specific properties. Catalogs apply the following filtering and metadata rules:
 
 | Provider | Discovery and catalog rules |
@@ -116,10 +119,10 @@ using IChatClient client = provider.GetChatClient(selected);
 | Google | Lists all pages through the SDK, removes the `models/` ID prefix, and excludes preview, embedding, and models without `generateContent` support. Uses API token limits and thinking metadata, with exact registry matches supplying missing information. Models without usable token limits are omitted. |
 | DeepSeek | Calls `/models` and uses API IDs, names, positive context/output token limits, modalities, and effort metadata. Missing IDs or token limits fail discovery; no registry fallback is used. |
 | OpenRouter | Calls `/api/v1/models`, follows pagination, and maps API limits, modalities, tools, and reasoning metadata. Excludes `:batch`, `:free`, and `~` aliases. |
-| Azure | Uses `ModelRegistry.AzureOpenAI.AllModels`; no remote discovery. See [Azure configuration](#azure-configuration). |
+| Azure | Uses `ModelRegistry.OpenAI.AllModels`; no remote discovery. See [Azure configuration](#azure-configuration). |
 | Local LLama | Recursively reads GGUF metadata without loading native libraries or weights, excluding projectors and malformed/unsupported files. See [local discovery and caching](llama.md#model-discovery-and-caching). |
 
-`ModelRegistry` is a bundled set of known definitions, separate from a provider's discovered catalog. `GetChatClient` requires a matching `Provider`; cloud providers do not require the descriptor to appear in `SupportedModels`. A registry entry or cached listing does not guarantee current access or deployment availability. Chat requests still need valid credentials, network access, and support for the chosen model.
+`ModelRegistry` is an optional bundled set of popular model definitions grouped by publisher, separate from a provider's discovered catalog. Discovery retains its existing filtering and registry fallbacks for missing metadata. Services can advertise different limits or supported API features for the same model, so discovered definitions remain capability snapshots for that service. OpenAI and Azure share the same OpenAI registry objects. `GetChatClient` accepts discovered, hand-written, or registry definitions independently of catalog membership. Direct publisher services require their expected publisher; Azure selects a protocol by publisher, OpenRouter accepts arbitrary publishers, and local LLama requires file metadata. A registry entry or cached listing does not guarantee current access or deployment availability. Chat requests still need valid credentials, network access, and support for the chosen model.
 
 ### Catalog caching
 
@@ -133,7 +136,7 @@ Catalogs are stored under `Path.Combine(Environment.GetFolderPath(Environment.Sp
 
 ### Azure configuration
 
-With the API-key credentials used by Simulacrum's Azure provider, there is no `/models` endpoint it can call to discover the resource's models or deployments. Azure management-plane discovery requires separate Microsoft Entra authentication and permissions and is not implemented here. Consequently, `SupportedModels` is the bundled `ModelRegistry.AzureOpenAI.AllModels`, and `RefreshModelsAsync()` reloads that registry locally without contacting Azure.
+With the API-key credentials used by Simulacrum's Azure provider, there is no `/models` endpoint it can call to discover the resource's models or deployments. Azure management-plane discovery requires separate Microsoft Entra authentication and permissions and is not implemented here. Consequently, `SupportedModels` is the bundled `ModelRegistry.OpenAI.AllModels`, and `RefreshModelsAsync()` reloads that registry locally without contacting Azure.
 
 Set `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`, or pass them explicitly:
 
@@ -145,18 +148,20 @@ using IAIProvider provider = AIProviderFactory.Default.CreateProvider(
     Provider.Azure,
     apiKey: "your-azure-api-key",
     endpoint: new Uri("https://your-resource.openai.azure.com/"));
-using IChatClient client = provider.GetChatClient(ModelRegistry.AzureOpenAI.Gpt54Mini);
+using IChatClient client = provider.GetChatClient(ModelRegistry.OpenAI.Gpt54Mini);
 ```
 
-Supply the resource's base endpoint, without `/openai/v1/`, `/anthropic/v1/`, or a deployment path. The adapter appends the API path and chooses the client from the model ID:
+Supply the resource's base endpoint, without `/openai/v1/`, `/anthropic/v1/`, or a deployment path. The adapter appends the API path and chooses the client from the model publisher:
 
-| ID prefix (case-insensitive) | Client and appended path |
+| Publisher (case-insensitive) | Client and appended path |
 | --- | --- |
-| `gpt` | OpenAI Responses, `openai/v1/` |
-| `claude` | Anthropic Messages, `anthropic/v1/` |
+| `openai` | OpenAI Responses, `openai/v1/` |
+| `anthropic` | Anthropic Messages, `anthropic/v1/` |
 | `deepseek` | OpenAI-compatible Chat Completions, `openai/v1/` |
 
-The descriptor's `Id` is sent as the request's model/deployment name. Deploy the model under the registry ID to use its definition directly. For a different deployment name, create a `ModelInfo` with `Provider.Azure`, that name as its ID, and the underlying model's capabilities and limits. Its ID must still start with a supported family prefix; other names throw `NotSupportedException` through this provider. The registry does not validate your endpoint, deployments, region, quota, or access.
+The descriptor's `Id` is sent unchanged as the request's model/deployment name. Deploy the model under the registry ID to use its definition directly. For a different deployment name, create a `ModelInfo` with the underlying developer as its publisher, that deployment name as its ID, and the model's capabilities and limits. Deployment names can be arbitrary; Azure routing uses publisher rather than an ID prefix. Anthropic and DeepSeek registry entries can also be supplied even though Azure's bundled catalog contains OpenAI definitions. The registry does not validate your endpoint, deployments, region, quota, or access.
+
+OpenRouter discovery preserves namespaced request IDs such as `openai/gpt-5.4-mini` and derives publisher from the namespace. To supply a hand-written OpenRouter definition, use its complete request ID. IDs and aliases that differ across services remain distinct model identities.
 
 ## Message Building
 

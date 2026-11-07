@@ -25,7 +25,7 @@ public sealed class GoogleProviderTests
     {
         IModelInfo registered = ModelRegistry.Google.AllModels.Single(model => model.Id == id);
         IModelInfo model = GoogleProvider.ConvertModelInfo(Source(id))!;
-        Assert.AreEqual(Provider.Google, model.Provider);
+        Assert.AreEqual(ModelPublishers.Google, model.Publisher);
         Assert.AreEqual(id, model.Id);
         Assert.AreEqual("Cloud model", model.Name);
         Assert.AreEqual(200000, model.ContextLength);

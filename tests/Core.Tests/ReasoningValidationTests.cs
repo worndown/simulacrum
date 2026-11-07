@@ -11,7 +11,7 @@ public sealed class ReasoningValidationTests
     public void RegistryModelsAndPresets_AreValidForCloudAndCoreClients()
     {
         IEnumerable<IModelInfo> models = ModelRegistry.OpenAI.AllModels
-            .Concat(ModelRegistry.AzureOpenAI.AllModels).Concat(ModelRegistry.Anthropic.AllModels)
+            .Concat(ModelRegistry.Anthropic.AllModels)
             .Concat(ModelRegistry.Google.AllModels).Concat(ModelRegistry.DeepSeek.AllModels);
         foreach (IModelInfo model in models)
         {
@@ -240,7 +240,7 @@ public sealed class ReasoningValidationTests
         public int MaxTokens { get; init; } = 100;
         public int ContextLength { get; init; } = 1000;
         public ReasoningCapabilities Reasoning { get; init; } = ReasoningCapabilities.None;
-        public Provider Provider => Provider.OpenAI;
+        public string Publisher => ModelPublishers.OpenAI;
         public Features Features => Features.None;
         public Modalities InputModality => Modalities.Text;
         public Modalities OutputModality => Modalities.Text;
@@ -251,7 +251,7 @@ public sealed class ReasoningValidationTests
 
 internal static class ReasoningTestSupport
 {
-    public static ModelInfo Model(ReasoningCapabilities reasoning, Provider provider = Provider.OpenAI)
-        => new(provider, "test-model", "Test Model", 100, 1000, Features.None,
+    public static ModelInfo Model(ReasoningCapabilities reasoning, string publisher = ModelPublishers.OpenAI)
+        => new(publisher, "test-model", "Test Model", 100, 1000, Features.None,
             Modalities.Text, Modalities.Text, reasoning: reasoning);
 }

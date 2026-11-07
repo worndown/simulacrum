@@ -236,7 +236,7 @@ public sealed class ImageLifetimeTests
         LLamaModelOptions options = new() { ProjectorPath = scenario is "none" or "required" ? null : scenario == "missing" ? path + ".missing" : path,
             EnableVision = scenario == "disabled" ? false : scenario == "required" ? true : null };
         IModelInfo baseModel = LlamaTestSupport.Model();
-        IModelInfo model = new ModelInfo(baseModel.Provider, baseModel.Id, baseModel.Name, baseModel.MaxTokens, baseModel.ContextLength,
+        IModelInfo model = new ModelInfo(baseModel.Publisher, baseModel.Id, baseModel.Name, baseModel.MaxTokens, baseModel.ContextLength,
             baseModel.Features, baseModel.InputModality, baseModel.OutputModality,
             new Dictionary<string, object> { ["llama.options"] = options });
         ScriptedProjector projector = new() { SupportsVision = scenario != "unsupported" };
@@ -246,6 +246,7 @@ public sealed class ImageLifetimeTests
         else
         {
             SimulacrumChatException exception = Assert.ThrowsExactly<SimulacrumChatException>(() => Load());
+            Assert.AreEqual(Provider.LLama, exception.Provider);
             StringAssert.Contains(exception.Message, scenario == "required" ? "projectorPath" : "matching model/projector pair");
         }
         Assert.AreEqual(scenario is "unsupported" or "load-failure" ? 1 : 0, loads);

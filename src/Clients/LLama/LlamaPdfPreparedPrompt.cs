@@ -93,7 +93,7 @@ internal sealed class LlamaPdfPreparedPrompt : ILlamaPreparedPrompt
             prompt.Dispose();
             if (exception is OperationCanceledException or SimulacrumChatException) throw;
             throw new SimulacrumChatException(request.ModelInfo,
-                $"PDF preparation failed for '{name ?? "unnamed attachment"}'{(currentPage is { } page ? $", page {page}" : "")}: {exception.Message}", exception);
+                $"PDF preparation failed for '{name ?? "unnamed attachment"}'{(currentPage is { } page ? $", page {page}" : "")}: {exception.Message}", exception, Provider.LLama);
         }
     }
 

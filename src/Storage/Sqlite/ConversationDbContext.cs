@@ -91,12 +91,14 @@ internal sealed class ConversationDbContext : DbContext
             entity.ToTable("UsageRecords");
             entity.HasKey(u => u.Id);
             entity.Property(u => u.Id).ValueGeneratedNever();
+            entity.Property(u => u.Publisher).HasDefaultValue(ModelPublishers.Unknown);
 
             // UsageQuery filters (all optional, AND-combined).
             entity.HasIndex(u => u.Timestamp);
             entity.HasIndex(u => u.ConversationId);
             entity.HasIndex(u => u.TurnId);
             entity.HasIndex(u => u.Provider);
+            entity.HasIndex(u => u.Publisher);
             entity.HasIndex(u => u.ModelId);
         });
     }

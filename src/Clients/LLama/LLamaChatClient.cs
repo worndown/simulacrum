@@ -36,7 +36,7 @@ namespace Simulacrum.AI.Clients.LLama
         }
 
         internal LLamaChatClient(IModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILlamaGenerationBackend> createBackend, IDisposable? modelResource = null)
-            : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)))
+            : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Simulacrum.AI.Provider.LLama)
         {
             ValidateContextSize(modelInfo, contextSize);
             this.contextSize = contextSize;
@@ -151,6 +151,11 @@ namespace Simulacrum.AI.Clients.LLama
             if (serviceKey is not null)
             {
                 return null;
+            }
+
+            if (serviceType == typeof(ChatClientMetadata))
+            {
+                return this.ClientMetadata;
             }
 
             if (serviceType == typeof(IModelInfo))
@@ -312,9 +317,6 @@ namespace Simulacrum.AI.Clients.LLama
         private static LoadedModel LoadModel(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
         {
             ArgumentNullException.ThrowIfNull(modelInfo);
-
-            if (modelInfo.Provider != Provider.LLama)
-                throw new ArgumentException("The model must belong to the LLaMA provider.", nameof(modelInfo));
 
             ValidateContextSize(modelInfo, contextSize);
             ArgumentOutOfRangeException.ThrowIfLessThan(gpuLayerCount, -1);

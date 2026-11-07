@@ -1,12 +1,10 @@
-using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Providers;
 using Simulacrum.AI.Tests.Utilities;
 
-namespace OpenRouter.Tests;
+namespace Simulacrum.AI.Tests.Providers;
 
 [TestClass]
 [TestCategory("Unit")]

@@ -19,7 +19,6 @@
     <Project Path="tests/Core.Tests/Core.Tests.csproj" />
     <Project Path="tests/Integration.Tests/Integration.Tests.csproj" />
     <Project Path="tests/LLama.Tests/LLama.Tests.csproj" />
-    <Project Path="tests/OpenRouter.Tests/OpenRouter.Tests.csproj" />
     <Project Path="tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj" />
   </Folder>
 </Solution>

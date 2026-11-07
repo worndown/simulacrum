@@ -83,9 +83,10 @@ src/
   Tools/          Optional tools and web-search helpers
 tests/
   AI.Tests/             Conversation-service coverage
-  Core.Tests/           Offline/unit-style coverage
+  Core.Tests/           Offline core, client, and cloud-provider coverage
+  Integration.Tests/    Live cloud-provider coverage
+  LLama.Tests/          Offline and native local-provider coverage
   Storage.Sqlite.Tests/ Offline storage coverage
-  *.Tests/              Provider integration coverage
 ```
 
 ## Testing
@@ -98,7 +99,17 @@ dotnet test tests/AI.Tests/AI.Tests.csproj
 dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj
 ```
 
-Provider-specific suites under `tests/OpenAI.Tests`, `tests/Azure.Tests`, `tests/Anthropic.Tests`, `tests/Google.Tests`, and `tests/DeepSeek.Tests` are integration tests. They call live APIs and require matching credentials in environment variables.
+Cloud-provider unit tests live under `tests/Core.Tests/Providers/<Provider>/`. They use scripted transports and temporary caches, including OpenRouter's model metadata fixtures. Shared cache mechanics remain in `ModelCatalogCacheTests`.
+
+`tests/Integration.Tests` calls live APIs and requires matching credentials in environment variables. It includes shared chat tests and discovery tests for OpenAI, Anthropic, Google, DeepSeek, and OpenRouter. Discovery tests explicitly refresh an isolated catalog, check provider-specific cloud metadata and filtering, and restore the cache offline. Azure currently uses registry models and has no cloud discovery test.
+
+Run only live discovery tests with:
+
+```bash
+dotnet test tests/Integration.Tests/Integration.Tests.csproj --filter "FullyQualifiedName~DiscoveryTests"
+```
+
+Discovery tests report an inconclusive result when their provider's API key is missing.
 
 The [LLama test guide](../tests/LLama.Tests/README.md) contains offline/native test
 commands, fixture setup and provenance, and fresh-package acceptance instructions.

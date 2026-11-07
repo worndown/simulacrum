@@ -4,10 +4,11 @@ using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Extensions;
+using Simulacrum.AI.Providers;
 using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Tests.Providers;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -376,7 +377,7 @@ public sealed class DeepSeekProviderTests
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
     }
 
-    private static string Fixture() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "deepseek_models_response.json"));
+    private static string Fixture() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "DeepSeek", "models_response.json"));
 
     private static JsonElement SerializeOptions(OpenAICompletionsChatClient client, ChatOptions options)
     {

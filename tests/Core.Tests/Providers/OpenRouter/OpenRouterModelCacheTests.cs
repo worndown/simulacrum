@@ -4,7 +4,7 @@ using Simulacrum.AI;
 using Simulacrum.AI.Providers;
 using Simulacrum.AI.Tests.Utilities;
 
-namespace OpenRouter.Tests;
+namespace Simulacrum.AI.Tests.Providers;
 
 [TestClass]
 [TestCategory("Unit")]

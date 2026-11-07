@@ -19,7 +19,6 @@
     <InternalsVisibleTo Include="Simulacrum.AI" />
     <InternalsVisibleTo Include="Simulacrum.AI.Core.Tests" />
     <InternalsVisibleTo Include="Simulacrum.AI.LLama.Tests" />
-    <InternalsVisibleTo Include="Simulacrum.AI.OpenRouter.Tests" />
     <InternalsVisibleTo Include="Simulacrum.AI.Integration.Tests" />
   </ItemGroup>
 

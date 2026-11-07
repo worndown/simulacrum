@@ -1,8 +1,9 @@
 using System.Text.Json;
+using Simulacrum.AI.Providers;
 using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Tests.Providers;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -13,7 +14,7 @@ public sealed class DeepSeekModelCacheTests
     [TestMethod]
     public void RawResponse_RetainsMetadataAndUnknownFieldsAndRestoresOffline()
     {
-        string raw = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "deepseek_models_response.json"))
+        string raw = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "DeepSeek", "models_response.json"))
             .Replace("\"object\":\"list\"", "\"object\":\"list\",\"future\":{\"value\":42}", StringComparison.Ordinal);
         using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(raw);

@@ -28,6 +28,7 @@
   <ItemGroup>
     <Compile Include="..\Core.Tests\TestEnvironment.cs" Link="TestEnvironment.cs" />
     <Compile Include="..\Core.Tests\Utilities\ModelCacheTestDirectory.cs" Link="ModelCacheTestDirectory.cs" />
+    <Compile Include="..\Core.Tests\Utilities\HttpTestSupport.cs" Link="HttpTestSupport.cs" />
   </ItemGroup>
 
   <ItemGroup>

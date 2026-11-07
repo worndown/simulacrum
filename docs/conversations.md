@@ -6,7 +6,29 @@ Simulacrum.AI exposes a conversation layer on top of `IChatClient`.
 - `IConversationStore` persists conversations, messages, flags, and usage records.
 - `ISummarizer` is optional and enables automatic conversation titling.
 
-If you want a ready-made store, use `Simulacrum.AI.Storage.Sqlite`. If you already have your own persistence layer, register your own `IConversationStore` and call `AddConversations()`.
+The caller supplies an `IChatClient` for each turn, so the same conversation flow works
+with any configured provider. See [provider setup and model selection](packages.md#supported-providers).
+
+## In-memory conversations
+
+Use `Conversation` to retain history without a store or dependency injection:
+
+```csharp
+using Microsoft.Extensions.AI;
+using Simulacrum.AI.Chat;
+
+Conversation conversation = new(client); // IChatClient created as in the quick start
+await conversation.CompleteAsync(new(ChatRole.User, "Plan a three-day trip to Kyoto."));
+IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(
+    new(ChatRole.User, "Make day two rainy-day friendly."));
+Console.WriteLine(responses.Last().Text);
+```
+
+Calls on a single `Conversation` must be serialized. `CompleteAsync` invokes supplied
+`AIFunction` tools automatically by default; set `AutoInvokeTools = false` for manual
+invocation. Streaming always returns tool calls for manual handling.
+
+For persistence, use `Simulacrum.AI.Storage.Sqlite`, or register your own `IConversationStore` and call `AddConversations()`.
 
 ## Registering Services
 
@@ -36,7 +58,7 @@ services.AddConversations();
 await using ServiceProvider app = services.BuildServiceProvider();
 ```
 
-`AddConversations()` registers `IConversationService` (scoped), `TimeProvider`, and the default outbound-context builder. It does not register an `IConversationStore`.
+`AddConversations()` registers `IConversationService` (scoped), `TimeProvider`, and the default outbound-context builder. Supply logging via `AddLogging()` (or your application's host), an `IConversationStore`, and the client used for each turn; the registration does not choose a client or register an `ISummarizer`.
 
 ## Creating And Continuing Conversations
 
@@ -62,7 +84,7 @@ IReadOnlyList<ChatResponse> responses = await conversations.CompleteAsync(
     await MessageBuilder.CreateUserMessageAsync("Make day two rainy-day friendly."));
 ```
 
-Streaming uses the same store-backed flow and persists once the stream completes:
+Streaming uses the same store-backed flow and persists once the stream completes successfully. Consume the full stream to save the turn; failed, cancelled, or abandoned streams do not save partial messages:
 
 ```csharp
 await foreach (ChatResponseUpdate update in conversations.CompleteStreamingAsync(
@@ -92,7 +114,7 @@ IReadOnlyList<ConversationMetadata> hits = await store.SearchAsync(
     new ConversationQuery());
 ```
 
-Common mutations have retry helpers that return `MutationResult` instead of throwing:
+Common mutations retry once on concurrent edits and return `MutationResult.Ok`, `NotFound`, or `Conflict`. Other errors and cancellation still propagate:
 
 ```csharp
 MutationResult result = await store.TryRenameAsync(id, "Kyoto itinerary");
@@ -112,10 +134,10 @@ IReadOnlyList<UsageRecord> usage = await store.GetUsageAsync(
     new UsageQuery { ConversationId = id });
 ```
 
-When an `ISummarizer` is registered, the first turn of an unnamed conversation can trigger background titling. The service raises `ConversationRenamed` when that title lands.
+When an `ISummarizer` (`Simulacrum.AI.Services`) is registered, the first turn of an unnamed conversation can trigger background titling. The service raises `ConversationRenamed` from a background thread when that title lands.
 
 ## Context Shaping
 
-By default, previous-turn reasoning is stripped from the context sent back to the model. The persisted transcript stays full-fidelity, but the outbound prompt avoids re-sending stale reasoning artifacts.
+The default builder registered by `AddConversations()` strips previous-turn reasoning from the context sent back to the model. The persisted transcript retains its typed content; the outbound prompt avoids re-sending stale reasoning artifacts. SQLite does not persist provider runtime state in `RawRepresentation`.
 
-To change that behavior, register your own `IChatContextBuilder` before calling `AddConversations()`.
+To change that behavior, register your own `IChatContextBuilder` (`Simulacrum.AI.Chat.Context`) before calling `AddConversations()`. A standalone `Conversation` uses its `ContextBuilder` property when one is supplied.

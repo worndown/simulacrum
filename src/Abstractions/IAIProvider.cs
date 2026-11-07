@@ -3,8 +3,12 @@
 namespace Simulacrum.AI
 {
     /// <summary>
-    /// AI provider interface.
+    /// Discovers supported models and creates chat clients configured for this provider's models.
     /// </summary>
+    /// <remarks>
+    /// Cloud discovery uses the provider's default base URI through its SDK or the internal REST client.
+    /// Azure uses the bundled model registry and a configured resource endpoint; local LLaMA scans GGUF files.
+    /// </remarks>
     public interface IAIProvider : IDisposable
     {
         /// <summary>
@@ -25,7 +29,7 @@ namespace Simulacrum.AI
         Task RefreshModelsAsync(CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// Creates a chat client for the specified model.
+        /// Creates a chat client for a model hosted by this provider, using the provider's endpoint and chat protocol.
         /// </summary>
         /// <param name="modelInfo">Model information.</param>
         /// <returns>Ready to use instance of IChatClient.</returns>

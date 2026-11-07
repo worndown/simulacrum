@@ -61,7 +61,7 @@ namespace Simulacrum.AI.Providers
             this.client = client ?? new AnthropicClient
             {
                 ApiKey = this.apiKey,
-                BaseUrl = ResolveEndpoint(null).AbsoluteUri,
+                BaseUrl = BaseUri.AbsoluteUri,
                 MaxRetries = 3
             };
             try
@@ -109,7 +109,7 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         /// <param name="apiKey">Anthropic API key used to scope the cache.</param>
         /// <param name="cacheDirectory">Cache directory, or <see langword="null"/> to use the default application data directory.</param>
-        /// <param name="baseUrl">Endpoint URL, or <see langword="null"/> to resolve the configured or default endpoint.</param>
+        /// <param name="baseUrl">Injected SDK client's endpoint URL, or <see langword="null"/> to use the default Anthropic endpoint.</param>
         /// <returns>A cache that restores supported models from persisted SDK metadata.</returns>
         internal static ModelCatalogCache CreateModelCache(string? apiKey, string? cacheDirectory = null, string? baseUrl = null)
         {
@@ -118,7 +118,8 @@ namespace Simulacrum.AI.Providers
                 throw new ArgumentException("Missing Anthropic API key.");
             }
 
-            return ModelCatalogCache.Cloud(Provider.Anthropic, ResolveEndpoint(baseUrl), apiKey, payload =>
+            Uri endpoint = baseUrl is null ? BaseUri : ModelCatalogCache.NormalizeEndpoint(new Uri(baseUrl));
+            return ModelCatalogCache.Cloud(Provider.Anthropic, endpoint, apiKey, payload =>
             {
                 try
                 {
@@ -131,17 +132,6 @@ namespace Simulacrum.AI.Providers
                     throw new JsonException("Invalid cached Anthropic model metadata.", ex);
                 }
             }, cacheDirectory);
-        }
-
-        /// <summary>
-        /// Resolves and normalizes the Anthropic endpoint URL.
-        /// </summary>
-        /// <param name="baseUrl">Explicit endpoint URL, or <see langword="null"/> to use <c>ANTHROPIC_BASE_URL</c> or the default API endpoint.</param>
-        /// <returns>The resolved endpoint URI with a trailing slash.</returns>
-        private static Uri ResolveEndpoint(string? baseUrl)
-        {
-            return ModelCatalogCache.NormalizeEndpoint(new Uri(
-                baseUrl ?? Environment.GetEnvironmentVariable("ANTHROPIC_BASE_URL") ?? BaseUri.AbsoluteUri));
         }
 
         /// <summary>

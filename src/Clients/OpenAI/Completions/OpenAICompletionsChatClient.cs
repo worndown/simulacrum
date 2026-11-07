@@ -18,8 +18,11 @@ using ChatResponseFormat = OpenAI.Chat.ChatResponseFormat;
 namespace Simulacrum.AI.Clients.OpenAI.Completions
 {
     /// <summary>
-    /// OpenAI chat completions client.
+    /// Chat client for the OpenAI Chat Completions API, implemented using the OpenAI SDK.
     /// </summary>
+    /// <remarks>
+    /// Accepts an explicit base URI for any host that supports this protocol.
+    /// </remarks>
     public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
     {
         private static readonly Regex InvalidAuthorNameRegex = new Regex("[^a-zA-Z0-9_]+", RegexOptions.Compiled);
@@ -45,7 +48,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         /// <summary>
         /// Initializes a new instance of the OpenAICompletionsChatClient class using specified endpoint.
         /// </summary>
-        /// <param name="endpoint">Endpoint URI.</param>
+        /// <param name="endpoint">API base URI of a host supporting the OpenAI Chat Completions API, including any required version path.</param>
         /// <param name="apiKey">API key.</param>
         /// <param name="modelInfo">Model information.</param>
         public OpenAICompletionsChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo)

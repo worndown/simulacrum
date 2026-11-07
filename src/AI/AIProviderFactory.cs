@@ -76,7 +76,7 @@ namespace Simulacrum.AI
         /// </summary>
         /// <param name="provider">Provider type.</param>
         /// <param name="apiKey">API key.</param>
-        /// <param name="endpoint">Endpoint URI.</param>
+        /// <param name="endpoint">Azure resource base URI; required for Azure and ignored by other providers.</param>
         /// <returns>AI provider instance.</returns>
         public IAIProvider CreateProvider(Provider provider, string apiKey, Uri? endpoint = null)
         {

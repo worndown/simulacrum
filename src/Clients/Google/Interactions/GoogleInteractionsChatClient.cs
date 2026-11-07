@@ -9,7 +9,7 @@ using Type = System.Type;
 namespace Simulacrum.AI.Clients.Google.Interactions
 {
     /// <summary>
-    /// Google Gemini client.
+    /// Chat client for Gemini's generateContent API, implemented using the Google GenAI SDK.
     /// </summary>
     public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     {

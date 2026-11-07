@@ -9,8 +9,11 @@ using Type = System.Type;
 namespace Simulacrum.AI.Clients.Anthropic.Messages
 {
     /// <summary>
-    /// Anthropic messages chat client.
+    /// Chat client for the Anthropic Messages API, implemented using the Anthropic SDK.
     /// </summary>
+    /// <remarks>
+    /// Accepts an explicit base URI for any host that supports this protocol.
+    /// </remarks>
     public sealed class AnthropicMessagesChatClient : ChatClientBase, IChatClient
     {
         private readonly AnthropicClient client;
@@ -27,20 +30,14 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         /// <param name="apiKey">Anthropic API key.</param>
         /// <param name="modelInfo">Model info.</param>
         public AnthropicMessagesChatClient(string apiKey, IModelInfo modelInfo)
-            : base(modelInfo)
+            : this(new Uri("https://api.anthropic.com/"), apiKey, modelInfo)
         {
-            this.client = new AnthropicClient
-            {
-                ApiKey = apiKey,
-                Timeout = RequestTimeout,
-                MaxRetries = 3
-            };
         }
 
         /// <summary>
         /// Initializes a new instance of the AnthropicMessagesChatClient class using specified endpoint.
         /// </summary>
-        /// <param name="endpoint">The endpoint URI.</param>
+        /// <param name="endpoint">Base URI of a host supporting the Anthropic Messages API. The SDK appends <c>v1/messages</c>.</param>
         /// <param name="apiKey">API key.</param>
         /// <param name="modelInfo">Model info.</param>
         public AnthropicMessagesChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo)

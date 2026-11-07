@@ -9,6 +9,12 @@ using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Clients.OpenAI.Responses
 {
+    /// <summary>
+    /// Chat client for the OpenAI Responses API, implemented using the OpenAI SDK.
+    /// </summary>
+    /// <remarks>
+    /// Accepts an explicit base URI for any host that supports this protocol.
+    /// </remarks>
     public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
     {
         private readonly ResponsesClient client;
@@ -33,7 +39,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         /// <summary>
         /// Initializes a new instance of the OpenAIResponsesChatClient using specified endpoint.
         /// </summary>
-        /// <param name="endpoint">The endpoint to use.</param>
+        /// <param name="endpoint">API base URI of a host supporting the OpenAI Responses API, including any required version path.</param>
         /// <param name="apiKey">API key.</param>
         /// <param name="modelInfo">Model info.</param>
         public OpenAIResponsesChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo)

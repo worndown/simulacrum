@@ -41,7 +41,7 @@ namespace Simulacrum.AI.Providers
         /// Initializes an Anthropic provider with the specified model cache directory.
         /// </summary>
         /// <param name="apiKey">Anthropic API key.</param>
-        /// <param name="cacheDirectory">Cache directory, or <see langword="null"/> to use the default application data directory.</param>
+        /// <param name="cacheDirectory">Cache directory, or null to use the default application data directory.</param>
         internal AnthropicProvider(string? apiKey, string? cacheDirectory)
             : this(apiKey, cacheDirectory, null)
         {
@@ -51,8 +51,8 @@ namespace Simulacrum.AI.Providers
         /// Initializes an Anthropic provider with an optional SDK client and model cache directory.
         /// </summary>
         /// <param name="apiKey">Anthropic API key.</param>
-        /// <param name="cacheDirectory">Cache directory, or <see langword="null"/> to use the default application data directory.</param>
-        /// <param name="client">SDK client to use, or <see langword="null"/> to create one.</param>
+        /// <param name="cacheDirectory">Cache directory, or null to use the default application data directory.</param>
+        /// <param name="client">SDK client to use, or null to create one.</param>
         /// <remarks>The provider owns the SDK client and disposes it on initialization failure or provider disposal.</remarks>
         internal AnthropicProvider(string? apiKey, string? cacheDirectory, AnthropicClient? client)
             : base(Provider.Anthropic, CreateModelCache(apiKey, cacheDirectory, client?.BaseUrl))
@@ -108,8 +108,8 @@ namespace Simulacrum.AI.Providers
         /// Creates a cache scoped to the endpoint and API key that stores and converts SDK model metadata.
         /// </summary>
         /// <param name="apiKey">Anthropic API key used to scope the cache.</param>
-        /// <param name="cacheDirectory">Cache directory, or <see langword="null"/> to use the default application data directory.</param>
-        /// <param name="baseUrl">Injected SDK client's endpoint URL, or <see langword="null"/> to use the default Anthropic endpoint.</param>
+        /// <param name="cacheDirectory">Cache directory, or null to use the default application data directory.</param>
+        /// <param name="baseUrl">Injected SDK client's endpoint URL, or null to use the default Anthropic endpoint.</param>
         /// <returns>A cache that restores supported models from persisted SDK metadata.</returns>
         internal static ModelCatalogCache CreateModelCache(string? apiKey, string? cacheDirectory = null, string? baseUrl = null)
         {
@@ -204,7 +204,7 @@ namespace Simulacrum.AI.Providers
         /// Converts SDK model metadata, using an exact registry match to fill missing capabilities or token limits.
         /// </summary>
         /// <param name="source">SDK metadata for the model to convert.</param>
-        /// <returns>Validated model information, or <see langword="null"/> when the metadata and registry cannot supply the required information.</returns>
+        /// <returns>Validated model information, or null when the metadata and registry cannot supply the required information.</returns>
         internal static ModelInfo? ConvertModelInfo(AnthropicModelInfo source)
         {
             ArgumentNullException.ThrowIfNull(source);

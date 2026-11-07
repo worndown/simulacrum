@@ -8,7 +8,7 @@
         /// <summary>
         /// Initializes a new instance of the ModelInfo class.
         /// </summary>
-        /// <param name="publisher">Model developer; use <see cref="ModelPublishers.Unknown"/> when unknown.</param>
+        /// <param name="publisher">Model developer.</param>
         /// <param name="id">Model id.</param>
         /// <param name="name">Model display name.</param>
         /// <param name="maxTokens">Max tokens.</param>
@@ -51,9 +51,7 @@
         /// Indicates whether the current object is equal to another object of the same type.
         /// </summary>
         /// <param name="other">An object to compare with this object.</param>
-        /// <returns>
-        /// <see langword="true" /> if the current object is equal to the <paramref name="other" /> parameter; otherwise, <see langword="false" />.
-        /// </returns>
+        /// <returns>true if the current object is equal to the other parameter; otherwise, false.</returns>
         public bool Equals(IModelInfo? other)
         {
             return ModelInfoEqualityComparer.Instance.Equals(this, other);
@@ -63,9 +61,7 @@
         /// Indicates whether the current object is equal to another ModelInfo object.
         /// </summary>
         /// <param name="other">A ModelInfo to compare with this object.</param>
-        /// <returns>
-        /// <see langword="true" /> if the current object is equal to the <paramref name="other" /> parameter; otherwise, <see langword="false" />.
-        /// </returns>
+        /// <returns>true if the current object is equal to the other parameter; otherwise, false.</returns>
         public bool Equals(ModelInfo? other)
         {
             return ModelInfoEqualityComparer.Instance.Equals(this, other);
@@ -76,9 +72,7 @@
         /// </summary>
         /// <param name="left">The first model to compare.</param>
         /// <param name="right">The second model to compare.</param>
-        /// <returns>
-        /// <see langword="true" /> if both instances are equal; otherwise, <see langword="false" />.
-        /// </returns>
+        /// <returns>true if both instances are equal; otherwise, false.</returns>
         public static bool operator ==(ModelInfo? left, ModelInfo? right)
         {
             if (ReferenceEquals(left, right))
@@ -99,18 +93,14 @@
         /// </summary>
         /// <param name="left">The first model to compare.</param>
         /// <param name="right">The second model to compare.</param>
-        /// <returns>
-        /// <see langword="true" /> if both instances are not equal; otherwise, <see langword="false" />.
-        /// </returns>
+        /// <returns>true if both instances are not equal; otherwise, false.</returns>
         public static bool operator !=(ModelInfo? left, ModelInfo? right) => !(left == right);
 
         /// <summary>
         /// Determines whether the specified object is equal to the current object.
         /// </summary>
         /// <param name="obj">The object to compare with the current object.</param>
-        /// <returns>
-        /// <see langword="true" /> if the specified object is equal to the current object; otherwise, <see langword="false" />.
-        /// </returns>
+        /// <returns>true if the specified object is equal to the current object; otherwise, false.</returns>
         public override bool Equals(object? obj) => this.Equals(obj as IModelInfo);
 
         /// <summary>

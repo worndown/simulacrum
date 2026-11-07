@@ -1,6 +1,8 @@
 namespace Simulacrum.AI;
 
-/// <summary>Well-known model developers. Custom publisher names are also supported.</summary>
+/// <summary>
+/// Well-known model developers. Custom publisher names are also supported.
+/// </summary>
 public static class ModelPublishers
 {
     public const string OpenAI = "openai";

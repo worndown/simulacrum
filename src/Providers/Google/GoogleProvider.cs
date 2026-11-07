@@ -88,7 +88,9 @@ namespace Simulacrum.AI.Providers
                 JsonSerializer.SerializeToElement(models, ModelCatalogCache.JsonOptions));
         }
 
-        /// <summary>Retrieves every page of SDK model metadata in API response order.</summary>
+        /// <summary>
+        /// Retrieves every page of SDK model metadata in API response order.
+        /// </summary>
         private async Task<List<Model>> GetModelListAsync(CancellationToken cancellationToken)
         {
             List<Model> models = [];
@@ -119,7 +121,9 @@ namespace Simulacrum.AI.Providers
             return models.AsReadOnly();
         }
 
-        /// <summary>Converts supported SDK metadata, filling missing capabilities from an exact registry match.</summary>
+        /// <summary>
+        /// Converts supported SDK metadata, filling missing capabilities from an exact registry match.
+        /// </summary>
         internal static ModelInfo? ConvertModelInfo(Model source)
         {
             try

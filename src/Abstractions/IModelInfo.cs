@@ -6,7 +6,7 @@
     public interface IModelInfo : IEquatable<IModelInfo>
     {
         /// <summary>
-        /// The developer of the model, independent of the service hosting it.
+        /// The developer of the model.
         /// </summary>
         public string Publisher { get; }
 

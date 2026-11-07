@@ -30,7 +30,9 @@ namespace Simulacrum.AI.Providers
         {
         }
 
-        /// <summary>Initializes a provider with optional model cache storage and HTTP transport.</summary>
+        /// <summary>
+        /// Initializes a provider with optional model cache storage and HTTP transport.
+        /// </summary>
         /// <remarks>The caller retains ownership of a supplied HTTP client.</remarks>
         internal DeepSeekProvider(string? apiKey, string? cacheDirectory, HttpClient? httpClient = null)
             : base(Provider.DeepSeek, CreateModelCache(apiKey, cacheDirectory))

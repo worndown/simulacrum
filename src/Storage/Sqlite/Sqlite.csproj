@@ -69,4 +69,10 @@
     <InternalsVisibleTo Include="Storage.Sqlite.Tests" />
   </ItemGroup>
 
+  <Target Name="ExcludeDependencyContentFromPackage" BeforeTargets="_GetPackageFiles">
+    <ItemGroup>
+      <Content Update="@(Content)" Pack="false" />
+    </ItemGroup>
+  </Target>
+
 </Project>

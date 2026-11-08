@@ -6,8 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$assemblies = @('Simulacrum.AI', 'Simulacrum.AI.Abstractions', 'Simulacrum.AI.Core', 'Simulacrum.AI.Tools') +
-    @('Anthropic', 'Azure', 'DeepSeek', 'Google', 'LLama', 'OpenAI').ForEach({ "Simulacrum.AI.Providers.$_" })
+$assemblies = @('Simulacrum.AI', 'Simulacrum.AI.Abstractions', 'Simulacrum.AI.Core', 'Simulacrum.AI.Tools', 'Simulacrum.AI.Providers', 'Simulacrum.AI.Clients')
 $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $PackagePath))
 try {
     $entries = @($zip.Entries.FullName)

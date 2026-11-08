@@ -33,7 +33,7 @@
       local 'dotnet pack' without that global flag falls back to AI's own default version, so always pack
       via the workflow (or pass /p:SimulacrumAiVersion=x.y.z).
     -->
-    <SimulacrumAiVersion Condition="'$(SimulacrumAiVersion)' == ''">1.3.3</SimulacrumAiVersion>
+    <SimulacrumAiVersion Condition="'$(SimulacrumAiVersion)' == ''">1.4.0</SimulacrumAiVersion>
 
     <!--
       The EF Core Design package turns GenerateRuntimeConfigurationFiles on so 'dotnet ef' can run this

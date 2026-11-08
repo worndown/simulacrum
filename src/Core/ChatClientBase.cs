@@ -1,20 +1,34 @@
-﻿using System.Text;
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI
 {
-    /// <summary>
-    /// Base class for chat clients.
-    /// </summary>
     public abstract class ChatClientBase
     {
-        protected ChatClientBase(IModelInfo modelInfo)
+        protected static readonly TimeSpan RequestTimeout = TimeSpan.FromMinutes(10);
+
+        /// <summary>
+        /// Initializes a new instance of the ClientBase class.
+        /// </summary>
+        /// <param name="modelInfo">Model information.</param>
+        protected ChatClientBase(IModelInfo modelInfo, Provider? provider = null, Uri? providerUri = null)
         {
-            this.ModelInfo = modelInfo;
+            this.ModelInfo = ReasoningValidation.ValidateModel(modelInfo);
+            this.HostingProvider = provider;
+            this.ClientMetadata = new ChatClientMetadata(provider?.ToString() ?? providerUri?.Host ?? "Unknown",
+                providerUri, modelInfo.Id);
         }
 
+        /// <summary>The hosting service, when known, independently of the model's publisher.</summary>
+        protected Provider? HostingProvider { get; }
+
+        /// <summary>Hosting metadata for this client.</summary>
+        protected ChatClientMetadata ClientMetadata { get; }
+
+        /// <summary>
+        /// Model information.
+        /// </summary>
         public IModelInfo ModelInfo { get; }
 
         /// <summary>
@@ -78,34 +92,30 @@ namespace Simulacrum.AI
             return JsonSerializer.Serialize(response);
         }
 
+        protected static Uri NormalizeEndpoint(Uri endpoint)
+        {
+            return new UriBuilder(endpoint)
+            {
+                Path = endpoint.AbsolutePath.TrimEnd('/') + "/"
+            }.Uri;
+        }
+
+        /// <summary>
+        /// Validates the model's per-request reasoning controls.
+        /// </summary>
+        /// <param name="options">The request options, or null to use provider defaults.</param>
+        protected void ValidateOptions(ChatOptions? options)
+        {
+            ReasoningValidation.ResolveOptions(this.ModelInfo, options);
+        }
+
         /// <summary>
         /// Validates reasoning options and throws if invalid options were provided.
         /// </summary>
         /// <param name="reasoning">Reasoning options to validate.</param>
         protected void ValidateReasoningOptions(ReasoningOptions? reasoning)
         {
-            if (reasoning is null)
-            {
-                return;
-            }
-
-            if (this.ModelInfo.Reasoning.SupportedEfforts is not null)
-            {
-                if (reasoning.Effort is null)
-                {
-                    throw new ArgumentException("Reasoning effort must be specified.");
-                }
-
-                ReasoningEffort effort = reasoning.Effort.Value;
-                if (!this.ModelInfo.Reasoning.SupportedEfforts.Contains(effort))
-                {
-                    StringBuilder sb = new StringBuilder(256);
-                    string supportedEfforts = string.Join(", ", this.ModelInfo.Reasoning.SupportedEfforts);
-                    sb.AppendLine($"Model {this.ModelInfo.Id} does not support reasoning effort {effort}.");
-                    sb.Append($"Supported values are: {supportedEfforts}.");
-                    throw new SimulacrumException(this.ModelInfo.Provider, sb.ToString());
-                }
-            }
+            this.ValidateOptions(reasoning is null ? null : new ChatOptions { Reasoning = reasoning });
         }
     }
 }

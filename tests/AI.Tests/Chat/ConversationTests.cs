@@ -26,14 +26,19 @@ namespace AI.Tests.Chat
         [TestMethod]
         public async Task CompleteAsync_PassesConversationHistoryIncludingUserMessageToClient()
         {
-            var client = new FakeChatClient().RespondWith(Chat.AssistantText("ok"));
-            var conversation = new Conversation(client);
+            FakeChatClient client = new FakeChatClient()
+                .RespondWith(Chat.AssistantText("first answer"))
+                .RespondWith(Chat.AssistantText("second answer"));
+            Conversation conversation = new(client);
 
-            await conversation.CompleteAsync(Chat.User("hi"));
+            await conversation.CompleteAsync(Chat.User("first question"));
+            await conversation.CompleteAsync(Chat.User("follow up"));
 
-            Assert.AreEqual(1, client.CallCount);
-            Assert.AreEqual("hi", client.Calls[0][^1].Text);
-            Assert.AreEqual(ChatRole.User, client.Calls[0][^1].Role);
+            Assert.AreEqual(2, client.CallCount);
+            CollectionAssert.AreEqual(new[] { ChatRole.User, ChatRole.Assistant, ChatRole.User },
+                client.Calls[1].Select(message => message.Role).ToArray());
+            CollectionAssert.AreEqual(new[] { "first question", "first answer", "follow up" },
+                client.Calls[1].Select(message => message.Text).ToArray());
         }
 
         [TestMethod]

@@ -1,6 +1,6 @@
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -9,7 +9,7 @@ namespace Llama.Tests;
 public sealed class ImageLifetimeTests
 {
     [TestMethod]
-    public async Task EarlyStreamDisposalReleasesImagesChunksAndContext()
+    public async Task EarlyStreamDisposal_ReleasesImagesChunksAndContext()
     {
         ScriptedImage image = new();
         ScriptedMediaBackend media = new();
@@ -31,7 +31,7 @@ public sealed class ImageLifetimeTests
     [DataRow(true, "chunks")]
     [DataRow(false, "image")]
     [DataRow(true, "image")]
-    public async Task CleanupFailureStillReleasesEveryAcquiredResource(bool streaming, string stage)
+    public async Task CleanupFailure_StillReleasesEveryResource(bool streaming, string stage)
     {
         InvalidOperationException failure = new("cleanup");
         ScriptedImage image = new() { OnDispose = stage == "image" ? () => throw failure : null };
@@ -50,7 +50,7 @@ public sealed class ImageLifetimeTests
     }
 
     [TestMethod]
-    public void ProjectorDisposalFailureStillReleasesTextWeights()
+    public void ProjectorDisposalFailure_StillReleasesTextWeights()
     {
         ScriptedProjector weights = new();
         ScriptedProjector projector = new() { OnDispose = () => throw new InvalidOperationException("dispose") };
@@ -62,7 +62,7 @@ public sealed class ImageLifetimeTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task QueuedImagesAreSnapshottedAndProjectorAccessIsSerialized(bool streaming)
+    public async Task QueuedImages_AreSnapshottedAndProjectorAccessIsSerialized(bool streaming)
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
@@ -100,7 +100,7 @@ public sealed class ImageLifetimeTests
     }
 
     [TestMethod]
-    public async Task ReturnedImageStreamSnapshotsBeforeEnumeration()
+    public async Task ReturnedImageStream_SnapshotsBeforeEnumeration()
     {
         ScriptedMediaBackend media = new();
         ScriptedBackend? backend = null;
@@ -121,7 +121,7 @@ public sealed class ImageLifetimeTests
     }
 
     [TestMethod]
-    public void PartialSecondImageFailureDisposesInReverseAcquisitionOrder()
+    public void PartialImageFailure_DisposesInReverseAcquisitionOrder()
     {
         List<string> events = [];
         ScriptedMediaBackend media = new();
@@ -141,7 +141,7 @@ public sealed class ImageLifetimeTests
     [DataRow("template")]
     [DataRow("marker")]
     [DataRow("duplicate")]
-    public void InvalidPreparationFailsAndCleansOwnedImages(string problem)
+    public void InvalidPreparation_FailsAndCleansOwnedImages(string problem)
     {
         ScriptedImage image = new() { Width = problem == "dimensions" ? 10_000_000 : 1, RgbPixels = problem == "rgb" ? new byte[1] : new byte[3] };
         ScriptedMediaBackend media = new() { ShouldAddBos = problem == "missing-bos", Bos = null };
@@ -161,14 +161,15 @@ public sealed class ImageLifetimeTests
     }
 
     [TestMethod]
-    public void ClientDisposalWaitsForActiveMediaEvaluationThenReleasesPairInOrder()
+    public async Task ClientDisposal_WaitsForMediaEvaluationAndReleasesPairInOrder()
     {
         List<string> events = [];
-        using ManualResetEventSlim entered = new();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
         ScriptedMediaBackend media = new() { Chunks = new()
         {
-            OnEvaluate = _ => { entered.Set(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); },
+            OnEvaluate = _ => { entered.TrySetResult(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); },
             OnDispose = () => events.Add("chunks")
         } };
         ScriptedBackend? backend = null;
@@ -180,18 +181,31 @@ public sealed class ImageLifetimeTests
             new LlamaModelResources(new ScriptedProjector { OnDispose = () => events.Add("weights") },
                 new ScriptedProjector { OnDispose = () => events.Add("projector") }));
         Task generation = client.GetResponseAsync([ImageTestSupport.Message(ImageTestSupport.Image())]);
-        Assert.IsTrue(entered.Wait(TimeSpan.FromSeconds(10)));
-        Task disposal = Task.Run(client.Dispose);
-        try { Assert.IsFalse(disposal.Wait(50)); }
+        Thread disposalThread = new(() =>
+        {
+            try { client.Dispose(); disposed.TrySetResult(); }
+            catch (Exception error) { disposed.TrySetException(error); }
+        }) { IsBackground = true };
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            disposalThread.Start();
+            // Observe Dispose blocked on the active request before releasing evaluation.
+            Assert.IsTrue(SpinWait.SpinUntil(() =>
+                disposalThread.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin) || disposed.Task.IsCompleted,
+                TimeSpan.FromSeconds(10)));
+            Assert.IsFalse(disposed.Task.IsCompleted, "Dispose returned while media evaluation was blocked.");
+            Assert.HasCount(0, events);
+        }
         finally { release.Set(); }
-        Task.WaitAll(generation, disposal);
+        await Task.WhenAll(generation, disposed.Task).WaitAsync(TimeSpan.FromSeconds(10));
         CollectionAssert.AreEqual(new[] { "chunks", "image", "context", "projector", "weights" }, events);
     }
 
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void ProjectorIsVerifiedAndCapabilitySnapshotsRemainImmutable(bool audio)
+    public void Projector_IsVerifiedWithoutMutatingCapabilitySnapshots(bool audio)
     {
         IModelInfo original = LlamaTestSupport.Model();
         ScriptedProjector projector = new() { SupportsAudio = audio };
@@ -215,16 +229,16 @@ public sealed class ImageLifetimeTests
     [DataRow("required")]
     [DataRow("unsupported")]
     [DataRow("load-failure")]
-    public void ProjectorLoadConfigurationAndFailuresAreActionable(string scenario)
+    public void ProjectorLoadConfigurationAndFailures_AreActionable(string scenario)
     {
         using GgufTestFiles files = new();
         string path = files.Projector();
         LLamaModelOptions options = new() { ProjectorPath = scenario is "none" or "required" ? null : scenario == "missing" ? path + ".missing" : path,
             EnableVision = scenario == "disabled" ? false : scenario == "required" ? true : null };
         IModelInfo baseModel = LlamaTestSupport.Model();
-        IModelInfo model = new ModelInfo(baseModel.Provider, baseModel.Id, baseModel.Name, baseModel.MaxTokens, baseModel.ContextLength,
-            baseModel.Features, baseModel.InputModality, baseModel.OutputModality, baseModel.HostedTools,
-            new Dictionary<string, object> { [LlamaModelCapabilities.OptionsKey] = options });
+        IModelInfo model = new ModelInfo(baseModel.Publisher, baseModel.Id, baseModel.Name, baseModel.MaxTokens, baseModel.ContextLength,
+            baseModel.Features, baseModel.InputModality, baseModel.OutputModality,
+            new Dictionary<string, object> { ["llama.options"] = options });
         ScriptedProjector projector = new() { SupportsVision = scenario != "unsupported" };
         int loads = 0;
         ILlamaProjector? Load() => LlamaProjector.Load(model, _ => { loads++; if (scenario == "load-failure") throw new InvalidDataException("incompatible"); return projector; });
@@ -232,6 +246,7 @@ public sealed class ImageLifetimeTests
         else
         {
             SimulacrumChatException exception = Assert.ThrowsExactly<SimulacrumChatException>(() => Load());
+            Assert.AreEqual(Provider.LLama, exception.Provider);
             StringAssert.Contains(exception.Message, scenario == "required" ? "projectorPath" : "matching model/projector pair");
         }
         Assert.AreEqual(scenario is "unsupported" or "load-failure" ? 1 : 0, loads);

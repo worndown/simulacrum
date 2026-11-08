@@ -4,7 +4,7 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Context;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Storage.Sqlite;
 
 namespace Llama.Tests;
@@ -24,7 +24,7 @@ public sealed class CombinedAcceptanceTests
     [DataRow("llama3-json", true)]
     [DataRow("gpt-oss-harmony", false)]
     [DataRow("gpt-oss-harmony", true)]
-    public async Task MediaToolConversationSurvivesSqliteReopenAndContextProcessing(string profile, bool streaming)
+    public async Task MediaToolConversation_SurvivesSqliteReopenAndContextProcessing(string profile, bool streaming)
     {
         List<ScriptedBackend> generations = [];
         List<ScriptedMediaBackend> media = [];

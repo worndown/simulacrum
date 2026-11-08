@@ -1,0 +1,129 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Simulacrum.AI.Utilities;
+
+/// <summary>
+/// Sends authenticated REST requests and deserializes JSON responses.
+/// </summary>
+internal sealed class RestClient : IDisposable
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private readonly Uri baseUri;
+    private readonly string apiKey;
+    private readonly HttpClient httpClient;
+    private readonly bool ownsHttpClient;
+    private bool disposed;
+
+    public RestClient(Uri baseUri, string apiKey, HttpClient? httpClient = null)
+    {
+        ArgumentNullException.ThrowIfNull(baseUri);
+        if (!baseUri.IsAbsoluteUri ||
+            (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps) ||
+            baseUri.UserInfo.Length != 0)
+        {
+            throw new ArgumentException("The base URI must be an absolute HTTP or HTTPS URI without user information.", nameof(baseUri));
+        }
+
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            throw new ArgumentException("Missing API key.", nameof(apiKey));
+        }
+
+        this.baseUri = baseUri;
+        this.apiKey = apiKey;
+        this.httpClient = httpClient ?? new HttpClient();
+        this.ownsHttpClient = httpClient is null;
+    }
+
+    public void Dispose()
+    {
+        if (this.disposed)
+        {
+            return;
+        }
+
+        this.disposed = true;
+        if (this.ownsHttpClient)
+        {
+            this.httpClient.Dispose();
+        }
+    }
+
+    public async Task<TResponse> SendAsync<TResponse>(
+        HttpMethod method,
+        string endpoint,
+        object? body = null,
+        CancellationToken cancellationToken = default)
+    {
+        return (await this.SendWithJsonAsync<TResponse>(method, endpoint, body, cancellationToken).ConfigureAwait(false)).Value;
+    }
+
+    internal async Task<JsonResponse<TResponse>> SendWithJsonAsync<TResponse>(
+        HttpMethod method,
+        string endpoint,
+        object? body = null,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(this.disposed, this);
+        ArgumentNullException.ThrowIfNull(method);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        using HttpRequestMessage request = new(method, this.ResolveEndpoint(endpoint));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", this.apiKey);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body, body.GetType(), options: JsonOptions);
+        }
+
+        using HttpResponseMessage response = await this.httpClient.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+
+        await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using MemoryStream buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        buffer.Position = 0;
+        TResponse? result = await JsonSerializer.DeserializeAsync<TResponse>(buffer, JsonOptions, cancellationToken).ConfigureAwait(false);
+        if (result is null ||
+            result is JsonElement { ValueKind: JsonValueKind.Null } ||
+            result is JsonDocument { RootElement.ValueKind: JsonValueKind.Null })
+        {
+            if (result is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+
+            throw new JsonException("The server returned a JSON-null response.");
+        }
+
+        return new JsonResponse<TResponse>(
+            result,
+            System.Text.Encoding.UTF8.GetString(
+                buffer.GetBuffer(),
+                0,
+                checked((int)buffer.Length)));
+    }
+
+    internal Uri ResolveEndpoint(string endpoint)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
+        if (!Uri.TryCreate(this.baseUri, endpoint, out Uri? uri) ||
+            uri.Scheme != this.baseUri.Scheme ||
+            uri.Host != this.baseUri.Host ||
+            uri.Port != this.baseUri.Port ||
+            uri.UserInfo.Length != 0)
+        {
+            throw new ArgumentException("The endpoint must resolve to the base URI origin without user information.", nameof(endpoint));
+        }
+
+        return uri;
+    }
+}
+
+internal sealed record JsonResponse<TResponse>(TResponse Value, string Json);

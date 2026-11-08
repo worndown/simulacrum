@@ -4,7 +4,7 @@
 
 | Package | Purpose |
 | --- | --- |
-| `Simulacrum.AI` | Unified package that bundles the abstractions, core helpers, provider adapters, and tools assemblies |
+| `Simulacrum.AI` | Unified `IChatClient` API, model catalogs, message helpers, tools, and conversation services; bundles the abstractions, core, clients, providers, and tools assemblies |
 | `Simulacrum.AI.Storage.Sqlite` | Optional SQLite + EF Core persistence for `IConversationStore` and `IConversationService` |
 
 Install from NuGet:
@@ -30,39 +30,161 @@ Most features are cross-platform. The notable exception is image conversion for 
 
 For local LLama backend and media requirements, see the [LLama reference](llama.md#setup).
 
+## Providers And Clients
+
+### Providers
+
+A provider's main responsibility is discovering its supported models and exposing them through `IAIProvider.SupportedModels`. Cloud providers use their provider SDK or the internal `RestClient` to retrieve the catalog from the default, provider-specific base URI. Discovery does not use a caller-supplied chat client URI.
+
+Azure and local LLama are exceptions: Azure exposes the bundled registry and requires a resource endpoint for chat, while LLama discovers GGUF metadata in a configured local directory. Neither performs remote model discovery.
+
+`IAIProvider.GetChatClient(model)` also selects the chat protocol and configures credentials and the endpoint for a model hosted by that provider. For example, DeepSeek creates `OpenAICompletionsChatClient`, and OpenRouter creates `AnthropicMessagesChatClient`. The model's `Provider` identifies the host, while the client class identifies the protocol.
+
+### Clients
+
+Chat clients implement request/response and streaming protocols behind `Microsoft.Extensions.AI.IChatClient`. The library implements four cloud chat API families:
+
+| Client | API and SDK | Explicit base URI |
+| --- | --- | --- |
+| `OpenAIResponsesChatClient` | OpenAI Responses API through the OpenAI SDK | Yes |
+| `OpenAICompletionsChatClient` | OpenAI Chat Completions API through the OpenAI SDK | Yes |
+| `AnthropicMessagesChatClient` | Anthropic Messages API through the Anthropic SDK | Yes |
+| `GoogleInteractionsChatClient` | Gemini `generateContent` and streaming through the Google GenAI SDK | No |
+
+The first three are widely implemented API compatibility protocols. A compatible host can be used by passing its base URI, credentials, and model information directly to the corresponding client, without creating a provider. Compatibility depends on the host supporting that protocol and the requested features, including reasoning, tools, and streaming.
+
+For example, construct a Chat Completions client for DeepSeek directly:
+
+```csharp
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+using Simulacrum.AI.Clients.OpenAI.Completions;
+
+using IChatClient client = new OpenAICompletionsChatClient(
+    endpoint: new Uri("https://api.deepseek.com/"),
+    apiKey: "your-deepseek-api-key",
+    modelInfo: ModelRegistry.DeepSeek.DeepSeek4Flash,
+    provider: Provider.DeepSeek);
+ChatResponse response = await client.GetResponseAsync(
+    [new ChatMessage(ChatRole.User, "Explain why the sky appears blue.")]);
+Console.WriteLine(response.Text);
+```
+
+Pass an API base URI rather than the full operation URL, with any required provider-specific path. OpenAI's SDK appends `responses` or `chat/completions`; Anthropic's SDK appends `v1/messages`. For OpenRouter Messages, pass `https://openrouter.ai/api/` to reach `https://openrouter.ai/api/v1/messages`. Constructors without an explicit URI use the default OpenAI or Anthropic endpoint. Endpoint-taking constructors accept an optional `Provider? provider` for hosting metadata and service-specific request extensions. When omitted, metadata identifies the service by the endpoint hostname; the model publisher does not select a service protocol.
+
+Despite its name, `GoogleInteractionsChatClient` currently calls Gemini `generateContent`, not Google's Interactions API, and only exposes the default Google endpoint. Local inference is implemented separately by `LLamaChatClient` using LLamaSharp.
+
+New hosts that support an existing protocol can reuse its client immediately. Adding provider support separately supplies model discovery, metadata conversion, and the convenience of provider-configured client creation. Direct construction does not discover models; supply an `IModelInfo` whose ID, capabilities, and limits describe the target host's model.
+
 ## Supported Providers
 
-| Provider | Environment variables | Notes |
+| Provider enum | Environment variables | Chat API |
 | --- | --- | --- |
-| OpenAI | `OPENAI_API_KEY`, optional `OPENAI_ENDPOINT` | Supports an OpenAI-compatible endpoint override. |
-| Azure OpenAI | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` | Endpoint is required. |
-| Anthropic | `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, optional `ANTHROPIC_BASE_URL` | Supports either API key or auth token. |
-| Google Gemini | `GEMINI_API_KEY` | Uses the Google GenAI SDK. |
-| DeepSeek | `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL` | Defaults to `https://api.deepseek.com`. |
-| Local LLama | `LLAMA_MODELS_PATH`, or typed `LLamaProviderOptions` | Metadata-only GGUF discovery; configurable vision projector, PDF preprocessing, and supported tool protocols. |
+| `Provider.OpenAI` | `OPENAI_API_KEY` | OpenAI Responses at `https://api.openai.com/v1/`. |
+| `Provider.Azure` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` | GPT Responses, Claude Messages, or DeepSeek Chat Completions; requires a resource endpoint. |
+| `Provider.Anthropic` | `ANTHROPIC_API_KEY` | Anthropic Messages at `https://api.anthropic.com/`. |
+| `Provider.Google` | `GEMINI_API_KEY` | Gemini `generateContent` through the Google GenAI SDK. |
+| `Provider.DeepSeek` | `DEEPSEEK_API_KEY` | Chat Completions at `https://api.deepseek.com/`. |
+| `Provider.OpenRouter` | `OPENROUTER_API_KEY` | Anthropic-compatible Messages at `https://openrouter.ai/api/v1/messages`. |
+| `Provider.LLama` | `LLAMA_MODELS_PATH`, or typed `LLamaProviderOptions` | Local GGUF inference through LLamaSharp; see the [LLama reference](llama.md). |
 
-Model definitions live in `ModelRegistry`. For the exact provider and model catalog shipped by the current codebase, inspect `src/Core/ModelRegistry.cs`.
+`AIProviderFactory.Default.CreateProvider(provider)` reads the variables above. To supply credentials directly, use `CreateProvider(provider, apiKey)`, adding `endpoint: ...` for Azure. The factory's `endpoint` argument is required for Azure and ignored by other providers, which use their default base URIs. To call a different compatible cloud host, construct a [client directly](#clients). The factory does not support `OPENAI_ENDPOINT`, `DEEPSEEK_BASE_URL`, or auth-token-only Anthropic configuration.
 
-Local LLama models are discovered from your directory. The [LLama reference](llama.md)
-covers configuration, capabilities, attachments, function calling, and examples.
+### Model discovery
+
+`SupportedModels` is ready when provider creation returns. Without a usable cache, creation synchronously waits for discovery and propagates initialization failures. This can involve network calls for cloud providers; initialize them outside latency-sensitive request paths.
+
+```csharp
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+
+using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.OpenAI);
+foreach (IModelInfo model in provider.SupportedModels)
+{
+    Console.WriteLine($"{model.Id}: {model.Name}, context={model.ContextLength}, input={model.InputModality}");
+}
+
+IModelInfo selected = provider.SupportedModels.Single(m => m.Id == "gpt-5.4-mini");
+using IChatClient client = provider.GetChatClient(selected);
+```
+
+`Provider` identifies a hosting service or local execution runtime. `IModelInfo.Publisher` identifies the model developer and is independent of the host. `ModelPublishers` supplies well-known string constants, while custom publisher names are supported. `ModelInfo` trims and lowercases publisher names; unknown developers use `ModelPublishers.Unknown`. Model equality uses case-insensitive publisher and ordinal request ID, independent of capabilities.
+
+`IModelInfo` exposes token limits, modalities, function support (`Features.Functions`), reasoning capabilities, and provider-specific properties. Catalogs apply the following filtering and metadata rules:
+
+| Provider | Discovery and catalog rules |
+| --- | --- |
+| OpenAI | Calls `/v1/models` and keeps exact IDs present in `ModelRegistry.OpenAI`; the registry supplies capabilities missing from the API. Unknown IDs are omitted. |
+| Anthropic | Lists all pages of active models through the SDK. When capabilities are supplied, requires thinking with adaptive support. Exact registry matches fill missing capabilities or token limits; models without enough metadata are omitted. |
+| Google | Lists all pages through the SDK, removes the `models/` ID prefix, and excludes preview, embedding, and models without `generateContent` support. Uses API token limits and thinking metadata, with exact registry matches supplying missing information. Models without usable token limits are omitted. |
+| DeepSeek | Calls `/models` and uses API IDs, names, positive context/output token limits, modalities, and effort metadata. Missing IDs or token limits fail discovery; no registry fallback is used. |
+| OpenRouter | Calls `/api/v1/models`, follows pagination, and maps API limits, modalities, tools, and reasoning metadata. Excludes `:batch`, `:free`, and `~` aliases. |
+| Azure | Uses `ModelRegistry.OpenAI.AllModels`; no remote discovery. See [Azure configuration](#azure-configuration). |
+| Local LLama | Recursively reads GGUF metadata without loading native libraries or weights, excluding projectors and malformed/unsupported files. See [local discovery and caching](llama.md#model-discovery-and-caching). |
+
+`ModelRegistry` is an optional bundled set of popular model definitions grouped by publisher, separate from a provider's discovered catalog. Discovery retains its existing filtering and registry fallbacks for missing metadata. Services can advertise different limits or supported API features for the same model, so discovered definitions remain capability snapshots for that service. OpenAI and Azure share the same OpenAI registry objects. `GetChatClient` accepts discovered, hand-written, or registry definitions independently of catalog membership. Direct publisher services require their expected publisher; Azure selects a protocol by publisher, OpenRouter accepts arbitrary publishers, and local LLama requires file metadata. A registry entry or cached listing does not guarantee current access or deployment availability. Chat requests still need valid credentials, network access, and support for the chosen model.
+
+### Catalog caching
+
+Catalogs are stored under `Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Simulacrum.AI", "Models")` (`%LOCALAPPDATA%\Simulacrum.AI\Models` on Windows). Files use `<provider>-<scope-hash>.models.json`; cloud scopes include the endpoint and credentials, so changing either selects a separate cache. Credentials are hashed into the scope, not written as credential fields in the cache.
+
+- A valid cache, including an empty catalog, skips discovery at creation. Cloud caches have no time-based expiry or automatic background refresh, so later instances can restore the catalog offline with the same configuration.
+- `await provider.RefreshModelsAsync(cancellationToken)` explicitly enumerates again and replaces the catalog on success. A failed or cancelled refresh leaves the previous catalog and cache intact and propagates the error. Re-read `SupportedModels` after refreshing; previously returned lists are snapshots.
+- Missing, unreadable, corrupt, or incompatible cache files trigger discovery. Writes use a temporary file and replacement; storage failures are best effort and do not prevent publishing a successfully enumerated catalog. Cache storage configuration is currently internal, with no public factory option for a custom path or TTL.
+- OpenAI, DeepSeek, and OpenRouter retain original response JSON; Anthropic and Google retain SDK model metadata. Cache loading reapplies the current conversion rules. Azure caches registry IDs and resolves them against the current bundled definitions; a changed ID list invalidates that cache.
+- Local LLama caches are scoped to the model directory and typed configuration. File/sidecar/projector changes invalidate snapshots when a new provider is created; refreshing an existing provider rescans. See the [LLama guide](llama.md#model-discovery-and-caching).
+
+### Azure configuration
+
+With the API-key credentials used by Simulacrum's Azure provider, there is no `/models` endpoint it can call to discover the resource's models or deployments. Azure management-plane discovery requires separate Microsoft Entra authentication and permissions and is not implemented here. Consequently, `SupportedModels` is the bundled `ModelRegistry.OpenAI.AllModels`, and `RefreshModelsAsync()` reloads that registry locally without contacting Azure.
+
+Set `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`, or pass them explicitly:
+
+```csharp
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+
+using IAIProvider provider = AIProviderFactory.Default.CreateProvider(
+    Provider.Azure,
+    apiKey: "your-azure-api-key",
+    endpoint: new Uri("https://your-resource.openai.azure.com/"));
+using IChatClient client = provider.GetChatClient(ModelRegistry.OpenAI.Gpt54Mini);
+```
+
+Supply the resource's base endpoint, without `/openai/v1/`, `/anthropic/v1/`, or a deployment path. The adapter appends the API path and chooses the client from the model publisher:
+
+| Publisher (case-insensitive) | Client and appended path |
+| --- | --- |
+| `openai` | OpenAI Responses, `openai/v1/` |
+| `anthropic` | Anthropic Messages, `anthropic/v1/` |
+| `deepseek` | OpenAI-compatible Chat Completions, `openai/v1/` |
+
+The descriptor's `Id` is sent unchanged as the request's model/deployment name. Deploy the model under the registry ID to use its definition directly. For a different deployment name, create a `ModelInfo` with the underlying developer as its publisher, that deployment name as its ID, and the model's capabilities and limits. Deployment names can be arbitrary; Azure routing uses publisher rather than an ID prefix. Anthropic and DeepSeek registry entries can also be supplied even though Azure's bundled catalog contains OpenAI definitions. The registry does not validate your endpoint, deployments, region, quota, or access.
+
+OpenRouter discovery preserves namespaced request IDs such as `openai/gpt-5.4-mini` and derives publisher from the namespace. To supply a hand-written OpenRouter definition, use its complete request ID. IDs and aliases that differ across services remain distinct model identities.
 
 ## Message Building
 
 `MessageBuilder` helps construct `ChatMessage` instances from plain text and attached content.
 
-- Local files are converted into the right `DataContent` shape.
-- Remote URLs are fetched and attached as referenced content.
-- `.docx` files are converted to text before upload.
-- `.xlsx` files are converted into per-sheet CSV payloads.
+- Local files are encoded as named `DataContent` parts.
+- Remote URLs are fetched and attached as `DataContent` with citation URLs.
+- Local `.docx` files are converted to text.
+- Local `.xlsx` files are converted into per-sheet CSV payloads (embedded images are not extracted).
 - Common image formats are supported, with the Windows-only fallback noted above.
 
 Example:
 
 ```csharp
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+
 ChatMessage localFilePrompt = await MessageBuilder.CreateUserMessageAsync(
     "What does this spreadsheet show?",
     [MessageBuilder.CreateFileUri("report.xlsx")]);
 ```
+
+Choose a model that accepts the attachment's modality; message construction does not make unsupported inputs available to a provider.
 
 ## Tools And MCP
 
@@ -78,14 +200,18 @@ src/
   Abstractions/   Shared interfaces and capability types
   AI/             Packaged entry point, conversation services, and DI registration
   Core/           Model registry, message helpers, converters, utilities
-  Providers/      Provider-specific chat clients and adapters
+  Clients/        Chat protocol implementations and local LLama inference
+  Providers/      Provider creation, discovery, and catalog adapters
+  Samples/        Interactive Chat console and LLama package acceptance
   Storage/        Optional persistence packages
   Tools/          Optional tools and web-search helpers
 tests/
   AI.Tests/             Conversation-service coverage
-  Core.Tests/           Offline/unit-style coverage
+  Chat.Tests/           Chat console configuration and session coverage
+  Core.Tests/           Offline core, client, and cloud-provider coverage
+  Integration.Tests/    Live cloud-provider coverage
+  LLama.Tests/          Offline and native local-provider coverage
   Storage.Sqlite.Tests/ Offline storage coverage
-  *.Tests/              Provider integration coverage
 ```
 
 ## Testing
@@ -95,10 +221,21 @@ Offline test suites:
 ```bash
 dotnet test tests/Core.Tests/Core.Tests.csproj
 dotnet test tests/AI.Tests/AI.Tests.csproj
+dotnet test tests/Chat.Tests/Chat.Tests.csproj
 dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj
 ```
 
-Provider-specific suites under `tests/OpenAI.Tests`, `tests/Azure.Tests`, `tests/Anthropic.Tests`, `tests/Google.Tests`, and `tests/DeepSeek.Tests` are integration tests. They call live APIs and require matching credentials in environment variables.
+Cloud-provider unit tests live under `tests/Core.Tests/Providers/<Provider>/`. They use scripted transports and temporary caches. Shared cache mechanics and Azure registry caching are covered by `ModelCatalogCacheTests`.
+
+`tests/Integration.Tests` calls live APIs and requires matching credentials in environment variables. It includes shared chat tests and discovery tests for OpenAI, Anthropic, Google, DeepSeek, and OpenRouter. Discovery tests explicitly refresh an isolated catalog, check provider-specific cloud metadata and filtering, and restore the cache offline. Azure currently uses registry models and has no cloud discovery test.
+
+Run only live discovery tests with:
+
+```bash
+dotnet test tests/Integration.Tests/Integration.Tests.csproj --filter "FullyQualifiedName~DiscoveryTests"
+```
+
+Discovery tests report an inconclusive result when their provider's API key is missing.
 
 The [LLama test guide](../tests/LLama.Tests/README.md) contains offline/native test
 commands, fixture setup and provenance, and fresh-package acceptance instructions.

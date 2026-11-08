@@ -225,6 +225,7 @@ namespace Simulacrum.AI.Chat
             CancellationToken cancellationToken)
         {
             (string provider, string? defaultModel) = GetClientInfo(client);
+            string publisher = (client.GetService(typeof(IModelInfo)) as IModelInfo)?.Publisher ?? ModelPublishers.Unknown;
 
             foreach (ChatResponse response in responses)
             {
@@ -237,6 +238,7 @@ namespace Simulacrum.AI.Chat
                         TurnId = turnId,
                         MessageId = ExtractAssistantMessageId(response),
                         Provider = provider,
+                        Publisher = publisher,
                         ModelId = model,
                         ModelName = model,
                         Timestamp = this.timeProvider.GetUtcNow(),
@@ -328,7 +330,8 @@ namespace Simulacrum.AI.Chat
                         ConversationId = conversationId,
                         TurnId = Guid.NewGuid(), // title generation is tracked on its own turn
                         MessageId = null,
-                        Provider = model.Provider.ToString(),
+                        Provider = summary.ClientMetadata?.ProviderName ?? "Unknown",
+                        Publisher = model.Publisher,
                         ModelId = model.Id,
                         ModelName = model.Name,
                         Timestamp = this.timeProvider.GetUtcNow(),

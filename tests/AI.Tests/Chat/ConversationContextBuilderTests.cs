@@ -55,7 +55,7 @@ namespace AI.Tests.Chat
             var client = new FakeChatClient()
                 .RespondWith(new ChatResponse(new ChatMessage(ChatRole.Assistant, new List<AIContent>
                 {
-                    new TextReasoningContent("mid-turn thinking"),
+                    new TextReasoningContent("mid-turn thinking") { ProtectedData = "signature" },
                     Chat.CallTool("echo", "c1", EchoArgs),
                 })))
                 .RespondWith(Chat.AssistantText("done"));
@@ -65,9 +65,19 @@ namespace AI.Tests.Chat
 
             Assert.AreEqual(2, client.CallCount);
             var secondCall = client.Calls[1];
-            Assert.IsTrue(
-                secondCall.SelectMany(m => m.Contents).OfType<TextReasoningContent>().Any(),
-                "Current-turn reasoning must be sent verbatim during the in-flight tool loop.");
+            CollectionAssert.AreEqual(new[] { ChatRole.User, ChatRole.Assistant, ChatRole.Tool },
+                secondCall.Select(message => message.Role).ToArray());
+            Assert.AreEqual("hi", secondCall[0].Text);
+            TextReasoningContent reasoning = secondCall[1].Contents.OfType<TextReasoningContent>().Single();
+            Assert.AreEqual("mid-turn thinking", reasoning.Text);
+            Assert.AreEqual("signature", reasoning.ProtectedData);
+            FunctionCallContent call = secondCall[1].Contents.OfType<FunctionCallContent>().Single();
+            Assert.AreEqual("echo", call.Name);
+            Assert.AreEqual("c1", call.CallId);
+            Assert.AreEqual("x", call.Arguments!["value"]);
+            FunctionResultContent result = secondCall[2].Contents.OfType<FunctionResultContent>().Single();
+            Assert.AreEqual("c1", result.CallId);
+            Assert.AreEqual("\"x\"", System.Text.Json.JsonSerializer.Serialize(result.Result));
         }
 
         [TestMethod]
@@ -75,7 +85,7 @@ namespace AI.Tests.Chat
         {
             var priorAssistant = new ChatMessage(ChatRole.Assistant, new List<AIContent>
             {
-                new TextReasoningContent("prior thinking"),
+                new TextReasoningContent("prior thinking") { ProtectedData = "prior signature" },
                 new TextContent("prior answer"),
             });
             var history = new[] { new ChatMessage(ChatRole.User, "earlier q"), priorAssistant };
@@ -88,7 +98,13 @@ namespace AI.Tests.Chat
 
             // Default behavior (builder is null): nothing stripped.
             var sent = client.Calls.Single();
-            Assert.IsTrue(sent.SelectMany(m => m.Contents).OfType<TextReasoningContent>().Any());
+            CollectionAssert.AreEqual(new[] { ChatRole.User, ChatRole.Assistant, ChatRole.User },
+                sent.Select(message => message.Role).ToArray());
+            CollectionAssert.AreEqual(new[] { "earlier q", "prior answer", "new q" },
+                sent.Select(message => message.Text).ToArray());
+            TextReasoningContent reasoning = sent[1].Contents.OfType<TextReasoningContent>().Single();
+            Assert.AreEqual("prior thinking", reasoning.Text);
+            Assert.AreEqual("prior signature", reasoning.ProtectedData);
         }
     }
 }

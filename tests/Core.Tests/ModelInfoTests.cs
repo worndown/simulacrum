@@ -8,7 +8,7 @@ namespace Simulacrum.AI.Tests
     {
         private ModelInfo CreateDefaultModelInfo() =>
             new(
-                Provider.OpenAI,
+                ModelPublishers.OpenAI,
                 "gpt-5",
                 "GPT-5",
                 4096,
@@ -16,7 +16,6 @@ namespace Simulacrum.AI.Tests
                 Features.None,
                 Modalities.Text | Modalities.Image,
                 Modalities.Text,
-                HostedTools.WebSearch | HostedTools.FileSearch,
                 new Dictionary<string, object> { { "version", "1.0" } }
             );
 
@@ -30,7 +29,7 @@ namespace Simulacrum.AI.Tests
 
             // Assert
             Assert.IsNotNull(modelInfo);
-            Assert.AreEqual(Provider.OpenAI, modelInfo.Provider);
+            Assert.AreEqual(ModelPublishers.OpenAI, modelInfo.Publisher);
             Assert.AreEqual("gpt-5", modelInfo.Id);
             Assert.AreEqual("GPT-5", modelInfo.Name);
             Assert.AreEqual(4096, modelInfo.MaxTokens);
@@ -46,7 +45,7 @@ namespace Simulacrum.AI.Tests
         {
             // Arrange & Act
             var modelInfo = new ModelInfo(
-                Provider.Anthropic,
+                ModelPublishers.Anthropic,
                 "claude-3",
                 "Claude 3",
                 2048,
@@ -54,7 +53,6 @@ namespace Simulacrum.AI.Tests
                 Features.Functions,
                 Modalities.Text,
                 Modalities.Text,
-                HostedTools.WebSearch | HostedTools.WebFetch,
                 null
             );
 
@@ -69,15 +67,14 @@ namespace Simulacrum.AI.Tests
             // Arrange & Act
             _ = Assert.Throws<ArgumentOutOfRangeException>(
                 () => new ModelInfo(
-                    Provider.OpenAI,
+                    ModelPublishers.OpenAI,
                     "gpt-5",
                     "GPT-5",
                     0,
                     8192,
                     Features.None,
                     Modalities.Text,
-                    Modalities.Text,
-                    HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration));
+                    Modalities.Text));
         }
 
         [TestMethod]
@@ -86,15 +83,14 @@ namespace Simulacrum.AI.Tests
             // Arrange & Act
             _ = Assert.Throws<ArgumentOutOfRangeException>(
                 () => new ModelInfo(
-                    Provider.OpenAI,
+                    ModelPublishers.OpenAI,
                     "gpt-4",
                     "GPT-4",
                     -100,
                     8192,
                     Features.None,
                     Modalities.Text,
-                    Modalities.Text,
-                    HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration));
+                    Modalities.Text));
         }
 
         [TestMethod]
@@ -103,15 +99,14 @@ namespace Simulacrum.AI.Tests
             // Arrange & Act
             _ = Assert.Throws<ArgumentOutOfRangeException>(
                 () => new ModelInfo(
-                    Provider.OpenAI,
+                    ModelPublishers.OpenAI,
                     "gpt-4",
                     "GPT-4",
                     4096,
                     0,
                     Features.None,
                     Modalities.Text,
-                    Modalities.Text,
-                    HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration));
+                    Modalities.Text));
         }
 
         [TestMethod]
@@ -120,15 +115,14 @@ namespace Simulacrum.AI.Tests
             // Arrange & Act
             _ = Assert.Throws<ArgumentOutOfRangeException>(
                 () => new ModelInfo(
-                    Provider.OpenAI,
+                    ModelPublishers.OpenAI,
                     "gpt-4",
                     "GPT-4",
                     4096,
                     -100,
                     Features.None,
                     Modalities.Text,
-                    Modalities.Text,
-                    HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration));
+                    Modalities.Text));
         }
 
         #endregion
@@ -136,13 +130,13 @@ namespace Simulacrum.AI.Tests
         #region Equality Tests
 
         [TestMethod]
-        public void Equals_SameProviderAndId_ReturnsTrue()
+        public void Equals_SamePublisherAndId_ReturnsTrue()
         {
             // Arrange
-            var model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration);
-            var model2 = new ModelInfo(Provider.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
-                Modalities.Image, HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration);
+            var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
+            var model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
+                Modalities.Image);
 
             // Act & Assert
             Assert.IsTrue(model1.Equals(model2));
@@ -150,13 +144,13 @@ namespace Simulacrum.AI.Tests
         }
 
         [TestMethod]
-        public void Equals_DifferentProvider_ReturnsFalse()
+        public void Equals_DifferentPublisher_ReturnsFalse()
         {
             // Arrange
-            var model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration);
-            var model2 = new ModelInfo(Provider.Azure, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration);
+            var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
+            var model2 = new ModelInfo(ModelPublishers.Anthropic, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
 
             // Act & Assert
             Assert.IsFalse(model1.Equals(model2));
@@ -166,10 +160,10 @@ namespace Simulacrum.AI.Tests
         public void Equals_DifferentId_ReturnsFalse()
         {
             // Arrange
-            var model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
-            var model2 = new ModelInfo(Provider.OpenAI, "gpt-3.5", "GPT-3.5", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
+            var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
+            var model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-3.5", "GPT-3.5", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
 
             // Act & Assert
             Assert.IsFalse(model1.Equals(model2));
@@ -200,26 +194,26 @@ namespace Simulacrum.AI.Tests
         }
 
         [TestMethod]
-        public void Equals_AsIModelInfo_SameProviderAndId_ReturnsTrue()
+        public void Equals_AsIModelInfo_SamePublisherAndId_ReturnsTrue()
         {
             // Arrange
-            IModelInfo model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
-            IModelInfo model2 = new ModelInfo(Provider.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions,
-                Modalities.Image, Modalities.Image, HostedTools.WebSearch);
+            IModelInfo model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
+            IModelInfo model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions,
+                Modalities.Image, Modalities.Image);
 
             // Act & Assert
             Assert.IsTrue(model1.Equals(model2));
         }
 
         [TestMethod]
-        public void EqualsOperator_SameProviderAndId_ReturnsTrue()
+        public void EqualsOperator_SamePublisherAndId_ReturnsTrue()
         {
             // Arrange
-            var model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
-            var model2 = new ModelInfo(Provider.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions,
-                Modalities.Image, Modalities.Image, HostedTools.WebSearch);
+            var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
+            var model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions,
+                Modalities.Image, Modalities.Image);
 
             // Act & Assert
             Assert.IsTrue(model1 == model2);
@@ -227,13 +221,13 @@ namespace Simulacrum.AI.Tests
         }
 
         [TestMethod]
-        public void EqualsOperator_DifferentProviderOrId_ReturnsFalse()
+        public void EqualsOperator_DifferentPublisherOrId_ReturnsFalse()
         {
             // Arrange
-            var model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
-            var model2 = new ModelInfo(Provider.Azure, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
+            var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
+            var model2 = new ModelInfo(ModelPublishers.Anthropic, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
 
             // Act & Assert
             Assert.IsFalse(model1 == model2);
@@ -259,13 +253,24 @@ namespace Simulacrum.AI.Tests
         #region HashCode Tests
 
         [TestMethod]
-        public void GetHashCode_SameProviderAndId_ReturnsSameHashCode()
+        public void Identity_UsesCaseInsensitivePublisherAndOrdinalIdAcrossImplementations()
+        {
+            IModelInfo model = new ModelInfo("OpenAI", "model", "Model", 1024, 8192, Features.None, Modalities.Text, Modalities.Text);
+            IModelInfo external = new TestModelInfo("OPENAI", "model", "External", 2048, 4096, Features.Functions, Modalities.Image, Modalities.Text);
+            IModelInfo differentId = new ModelInfo("openai", "MODEL", "Model", 1024, 8192, Features.None, Modalities.Text, Modalities.Text);
+            Assert.IsTrue(model.Equals(external));
+            Assert.AreEqual(ModelInfoEqualityComparer.Instance.GetHashCode(model), ModelInfoEqualityComparer.Instance.GetHashCode(external));
+            Assert.IsFalse(model.Equals(differentId));
+        }
+
+        [TestMethod]
+        public void GetHashCode_SamePublisherAndId_ReturnsSameHashCode()
         {
             // Arrange
-            var model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
-            var model2 = new ModelInfo(Provider.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
-                Modalities.Image, HostedTools.None);
+            var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
+            var model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
+                Modalities.Image);
 
             // Act
             var hash1 = model1.GetHashCode();
@@ -273,27 +278,6 @@ namespace Simulacrum.AI.Tests
 
             // Assert
             Assert.AreEqual(hash1, hash2);
-        }
-
-        [TestMethod]
-        public void GetHashCode_DifferentProviderOrId_ReturnsDifferentHashCode()
-        {
-            // Arrange
-            var model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
-            var model2 = new ModelInfo(Provider.OpenAI, "gpt-3.5", "GPT-3.5", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
-            var model3 = new ModelInfo(Provider.Azure, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
-
-            // Act
-            var hash1 = model1.GetHashCode();
-            var hash2 = model2.GetHashCode();
-            var hash3 = model3.GetHashCode();
-
-            // Assert
-            Assert.AreNotEqual(hash1, hash2);
-            Assert.AreNotEqual(hash1, hash3);
         }
 
         [TestMethod]
@@ -320,12 +304,12 @@ namespace Simulacrum.AI.Tests
         public void Dictionary_CanUseAsKey()
         {
             // Arrange
-            var model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
-            var model2 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4 Different", 2048, 4096, Features.Functions, Modalities.Image,
-                Modalities.Image, HostedTools.None);
-            var model3 = new ModelInfo(Provider.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
+            var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
+            var model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4 Different", 2048, 4096, Features.Functions, Modalities.Image,
+                Modalities.Image);
+            var model3 = new ModelInfo(ModelPublishers.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
             var dict = new Dictionary<ModelInfo, string>();
 
             // Act
@@ -344,12 +328,12 @@ namespace Simulacrum.AI.Tests
         public void HashSet_TreatsEqualModelsAsSame()
         {
             // Arrange
-            var model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
-            var model2 = new ModelInfo(Provider.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
-                Modalities.Image, HostedTools.None);
-            var model3 = new ModelInfo(Provider.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
+            var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
+            var model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
+                Modalities.Image);
+            var model3 = new ModelInfo(ModelPublishers.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
             var hashSet = new HashSet<ModelInfo>();
 
             // Act
@@ -368,12 +352,12 @@ namespace Simulacrum.AI.Tests
         public void DictionaryOfIModelInfo_CanUseEqualityComparer()
         {
             // Arrange
-            IModelInfo model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
-            IModelInfo model2 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4 Different", 2048, 4096, Features.Functions,
-                Modalities.Image, Modalities.Image, HostedTools.WebSearch);
-            IModelInfo model3 = new ModelInfo(Provider.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
+            IModelInfo model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
+            IModelInfo model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4 Different", 2048, 4096, Features.Functions,
+                Modalities.Image, Modalities.Image);
+            IModelInfo model3 = new ModelInfo(ModelPublishers.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
             var dict = new Dictionary<IModelInfo, string>(ModelInfoEqualityComparer.Instance);
 
             // Act
@@ -426,21 +410,20 @@ namespace Simulacrum.AI.Tests
         }
 
         [TestMethod]
-        public void ModelInfoEqualityComparer_Equals_SameProviderAndIdAcrossImplementations_ReturnsTrue()
+        public void ModelInfoEqualityComparer_Equals_SamePublisherAndIdAcrossImplementations_ReturnsTrue()
         {
             // Arrange
-            IModelInfo model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
+            IModelInfo model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
             IModelInfo model2 = new TestModelInfo(
-                Provider.OpenAI,
+                ModelPublishers.OpenAI,
                 "gpt-4",
                 "GPT-4 Stub",
                 2048,
                 4096,
                 Features.Functions,
                 Modalities.Image,
-                Modalities.Image,
-                HostedTools.WebSearch);
+                Modalities.Image);
 
             // Act
             var result = ModelInfoEqualityComparer.Instance.Equals(model1, model2);
@@ -450,39 +433,36 @@ namespace Simulacrum.AI.Tests
         }
 
         [TestMethod]
-        public void ModelInfoEqualityComparer_Equals_DifferentProviderOrId_ReturnsFalse()
+        public void ModelInfoEqualityComparer_Equals_DifferentPublisherOrId_ReturnsFalse()
         {
             // Arrange
             IModelInfo model1 = new TestModelInfo(
-                Provider.OpenAI,
+                ModelPublishers.OpenAI,
                 "gpt-4",
                 "GPT-4",
                 4096,
                 8192,
                 Features.None,
                 Modalities.Text,
-                Modalities.Text,
-                HostedTools.None);
+                Modalities.Text);
             IModelInfo model2 = new TestModelInfo(
-                Provider.Azure,
+                ModelPublishers.Anthropic,
                 "gpt-4",
                 "GPT-4",
                 4096,
                 8192,
                 Features.None,
                 Modalities.Text,
-                Modalities.Text,
-                HostedTools.None);
+                Modalities.Text);
             IModelInfo model3 = new TestModelInfo(
-                Provider.OpenAI,
+                ModelPublishers.OpenAI,
                 "gpt-3.5",
                 "GPT-3.5",
                 4096,
                 8192,
                 Features.None,
                 Modalities.Text,
-                Modalities.Text,
-                HostedTools.None);
+                Modalities.Text);
 
             // Act & Assert
             Assert.IsFalse(ModelInfoEqualityComparer.Instance.Equals(model1, model2));
@@ -490,21 +470,20 @@ namespace Simulacrum.AI.Tests
         }
 
         [TestMethod]
-        public void ModelInfoEqualityComparer_GetHashCode_SameProviderAndId_ReturnsSameHashCode()
+        public void ModelInfoEqualityComparer_GetHashCode_SamePublisherAndId_ReturnsSameHashCode()
         {
             // Arrange
-            IModelInfo model1 = new ModelInfo(Provider.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-                Modalities.Text, HostedTools.None);
+            IModelInfo model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+                Modalities.Text);
             IModelInfo model2 = new TestModelInfo(
-                Provider.OpenAI,
+                ModelPublishers.OpenAI,
                 "gpt-4",
                 "Different Name",
                 2048,
                 4096,
                 Features.Functions,
                 Modalities.Image,
-                Modalities.Image,
-                HostedTools.WebSearch);
+                Modalities.Image);
 
             // Act
             var hash1 = ModelInfoEqualityComparer.Instance.GetHashCode(model1);
@@ -540,7 +519,7 @@ namespace Simulacrum.AI.Tests
 
             // Act
             var model = new ModelInfo(
-                Provider.OpenAI,
+                ModelPublishers.OpenAI,
                 "gpt-5",
                 "GPT-5",
                 4096,
@@ -548,7 +527,6 @@ namespace Simulacrum.AI.Tests
                 Features.None,
                 Modalities.Text,
                 Modalities.Text,
-                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration,
                 properties
             );
 
@@ -566,7 +544,7 @@ namespace Simulacrum.AI.Tests
             // Arrange
             var multiModal = Modalities.Text | Modalities.Image | Modalities.Audio;
             var model = new ModelInfo(
-                Provider.OpenAI,
+                ModelPublishers.OpenAI,
                 "gpt-5-vision",
                 "GPT-5 Vision",
                 4096,
@@ -574,7 +552,6 @@ namespace Simulacrum.AI.Tests
                 Features.None,
                 multiModal,
                 Modalities.Text | Modalities.Image,
-                HostedTools.WebSearch | HostedTools.FileSearch | HostedTools.ImageGeneration,
                 null
             );
 
@@ -590,7 +567,7 @@ namespace Simulacrum.AI.Tests
         private sealed class TestModelInfo : IModelInfo
         {
             public TestModelInfo(
-                Provider provider,
+                string publisher,
                 string id,
                 string name,
                 int maxTokens,
@@ -598,11 +575,10 @@ namespace Simulacrum.AI.Tests
                 Features features,
                 Modalities inputModality,
                 Modalities outputModality,
-                HostedTools hostedTools,
                 IReadOnlyDictionary<string, object>? properties = null,
                 ReasoningCapabilities? reasoning = null)
             {
-                this.Provider = provider;
+                this.Publisher = publisher;
                 this.Id = id;
                 this.Name = name;
                 this.MaxTokens = maxTokens;
@@ -610,12 +586,11 @@ namespace Simulacrum.AI.Tests
                 this.Features = features;
                 this.InputModality = inputModality;
                 this.OutputModality = outputModality;
-                this.HostedTools = hostedTools;
                 this.Properties = properties;
                 this.Reasoning = reasoning ?? ReasoningCapabilities.None;
             }
 
-            public Provider Provider { get; }
+            public string Publisher { get; }
 
             public string Name { get; }
 
@@ -630,8 +605,6 @@ namespace Simulacrum.AI.Tests
             public Modalities InputModality { get; }
 
             public Modalities OutputModality { get; }
-
-            public HostedTools HostedTools { get; }
 
             public IReadOnlyDictionary<string, object>? Properties { get; }
 

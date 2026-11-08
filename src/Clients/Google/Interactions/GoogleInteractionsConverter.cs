@@ -1,0 +1,501 @@
+﻿using Google.GenAI.Types;
+using Microsoft.Extensions.AI;
+
+namespace Simulacrum.AI.Clients.Google.Interactions
+{
+    /// <summary>
+    /// Converts between Microsoft.Extensions.AI and Google.GenAI types.
+    /// </summary>
+    internal static class GoogleInteractionsConverter
+    {
+        /// <summary>A thought signature that can be used to skip thought validation when sending foreign function calls.</summary>
+        /// <remarks>
+        /// See https://ai.google.dev/gemini-api/docs/thought-signatures#faqs.
+        /// This is more common in agentic scenarios, where a chat history is built up across multiple providers/models.
+        /// </remarks>
+        private static readonly byte[] SkipThoughtValidation = "skip_thought_signature_validator"u8.ToArray();
+
+        /// <summary>
+        /// Converts a Google <see cref="FinishReason"/> to a <see cref="ChatFinishReason"/>.
+        /// </summary>
+        /// <param name="finishReason">The Google finish reason, or null.</param>
+        /// <returns>The equivalent <see cref="ChatFinishReason"/>, or null.</returns>
+        public static ChatFinishReason? ConvertFinishReason(FinishReason? finishReason)
+        {
+            return finishReason switch
+            {
+                null => null,
+
+                var fr when fr == FinishReason.MaxTokens =>
+                    ChatFinishReason.Length,
+
+                var fr when fr == FinishReason.MalformedFunctionCall || fr == FinishReason.UnexpectedToolCall =>
+                    ChatFinishReason.ToolCalls,
+
+                var fr when fr == FinishReason.FinishReasonUnspecified || fr == FinishReason.Stop =>
+                    ChatFinishReason.Stop,
+
+                _ => ChatFinishReason.ContentFilter,
+            };
+        }
+
+        /// <summary>
+        /// Converts Google usage metadata to <see cref="UsageDetails"/>.
+        /// </summary>
+        /// <param name="usageMetadata">The Google usage metadata.</param>
+        /// <returns>A <see cref="UsageDetails"/> instance with mapped token counts.</returns>
+        public static UsageDetails ConvertUsageDetails(GenerateContentResponseUsageMetadata usageMetadata)
+        {
+            UsageDetails details = new UsageDetails
+            {
+                InputTokenCount = usageMetadata.PromptTokenCount,
+                CachedInputTokenCount = usageMetadata.CachedContentTokenCount,
+                OutputTokenCount = usageMetadata.CandidatesTokenCount,
+                ReasoningTokenCount = usageMetadata.ThoughtsTokenCount,
+                TotalTokenCount = usageMetadata.TotalTokenCount,
+            };
+
+            // In a rare situations when thinking exceeded the max output tokens before a single candidate token was generated,
+            // We might end up with null CandidatesTokenCount, which is somewhat inconsistent given other counts are set.
+            // Detecting and setting output token count explicitly to 0 in this case.
+            if (details.InputTokenCount is not null && details.OutputTokenCount is null)
+            {
+                details.OutputTokenCount = 0;
+            }
+
+            AddIfPresent(nameof(usageMetadata.ToolUsePromptTokenCount), usageMetadata.ToolUsePromptTokenCount);
+            return details;
+
+            void AddIfPresent(string key, int? value)
+            {
+                if (value is { } i)
+                {
+                    (details.AdditionalCounts ??= new())[key] = i;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Creates a Google GenAI request from chat messages and options.
+        /// </summary>
+        /// <param name="modelInfo">Model information used to configure thinking behavior.</param>
+        /// <param name="messages">The chat messages to convert.</param>
+        /// <param name="options">Optional chat options (temperature, tools, etc.).</param>
+        /// <returns>A tuple of converted content list and generation config.</returns>
+        public static (List<Content> Contents, GenerateContentConfig Config) CreateRequest(IModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options)
+        {
+            ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(modelInfo, options);
+            List<Content> contents = [];
+            GenerateContentConfig config = new GenerateContentConfig();
+
+            if (options is not null)
+            {
+                if (options.FrequencyPenalty is { } frequencyPenalty)
+                {
+                    config.FrequencyPenalty ??= frequencyPenalty;
+                }
+
+                if (options.Instructions is { } instructions)
+                {
+                    ((config.SystemInstruction ??= new()).Parts ??= new()).Add(new() { Text = instructions });
+                }
+
+                if (options.MaxOutputTokens is { } maxOutputTokens)
+                {
+                    config.MaxOutputTokens ??= maxOutputTokens;
+                }
+
+                if (options.PresencePenalty is { } presencePenalty)
+                {
+                    config.PresencePenalty ??= presencePenalty;
+                }
+
+                if (options.Seed is { } seed)
+                {
+                    config.Seed ??= (int)seed;
+                }
+
+                if (options.StopSequences is { } stopSequences)
+                {
+                    (config.StopSequences ??= new()).AddRange(stopSequences);
+                }
+
+                if (options.Temperature is { } temperature)
+                {
+                    config.Temperature ??= temperature;
+                }
+
+                if (options.TopP is { } topP)
+                {
+                    config.TopP ??= topP;
+                }
+
+                if (options.TopK is { } topK)
+                {
+                    config.TopK ??= topK;
+                }
+
+                config.ThinkingConfig = CreateThinkingConfig(modelInfo, reasoning);
+
+                // Populate tools. Each kind of tool is added on its own, except for function declarations,
+                // which are grouped into a single FunctionDeclaration.
+                List<FunctionDeclaration>? functionDeclarations = null;
+                if (options.Tools is { } tools)
+                {
+                    foreach (AITool tool in tools)
+                    {
+                        switch (tool)
+                        {
+                            case AIFunctionDeclaration af:
+                                functionDeclarations ??= new();
+                                functionDeclarations.Add(new()
+                                {
+                                    Name = af.Name,
+                                    Description = af.Description ?? "",
+                                    ParametersJsonSchema = af.JsonSchema,
+                                });
+                                break;
+
+                            case HostedCodeInterpreterTool:
+                                (config.Tools ??= new()).Add(new() { CodeExecution = new() });
+                                break;
+
+                            case HostedFileSearchTool:
+                                (config.Tools ??= new()).Add(new() { Retrieval = new() });
+                                break;
+
+                            case HostedWebSearchTool:
+                                (config.Tools ??= new()).Add(new() { GoogleSearch = new() });
+                                break;
+                        }
+                    }
+                }
+
+                if (functionDeclarations is { Count: > 0 })
+                {
+                    Tool functionTools = new();
+                    (functionTools.FunctionDeclarations ??= new()).AddRange(functionDeclarations);
+                    (config.Tools ??= new()).Add(functionTools);
+                }
+
+                // Transfer over the tool mode if there are any tools.
+                if (options.ToolMode is { } toolMode && config.Tools?.Count > 0)
+                {
+                    switch (toolMode)
+                    {
+                        case NoneChatToolMode:
+                            config.ToolConfig = new() { FunctionCallingConfig = new() { Mode = FunctionCallingConfigMode.None } };
+                            break;
+
+                        case AutoChatToolMode:
+                            config.ToolConfig = new() { FunctionCallingConfig = new() { Mode = FunctionCallingConfigMode.Auto } };
+                            break;
+
+                        case RequiredChatToolMode required:
+                            config.ToolConfig = new() { FunctionCallingConfig = new() { Mode = FunctionCallingConfigMode.Any } };
+                            if (required.RequiredFunctionName is not null)
+                            {
+                                ((config.ToolConfig.FunctionCallingConfig ??= new()).AllowedFunctionNames ??= new()).Add(required.RequiredFunctionName);
+                            }
+                            break;
+                    }
+                }
+
+                // Set the response format if specified.
+                if (options.ResponseFormat is ChatResponseFormatJson responseFormat)
+                {
+                    config.ResponseMimeType = "application/json";
+                    if (responseFormat.Schema is { } schema)
+                    {
+                        config.ResponseJsonSchema = schema;
+                    }
+                }
+            }
+
+            // Transfer messages to request, handling system messages specially
+            Dictionary<string, string>? callIdToFunctionNames = null;
+            foreach (ChatMessage message in messages)
+            {
+                if (message.Role == ChatRole.System)
+                {
+                    string instruction = message.Text;
+                    if (!string.IsNullOrWhiteSpace(instruction))
+                    {
+                        ((config.SystemInstruction ??= new()).Parts ??= new()).Add(new() { Text = instruction });
+                    }
+
+                    continue;
+                }
+
+                Content content = new() { Role = message.Role == ChatRole.Assistant ? "model" : "user" };
+                content.Parts ??= new();
+                AddPartsForAIContents(ref callIdToFunctionNames, message.Contents, content.Parts);
+
+                contents.Add(content);
+            }
+
+            // Make sure the request contains at least one content part (the request would always fail if empty).
+            if (!contents.SelectMany(c => c.Parts ?? Enumerable.Empty<Part>()).Any())
+            {
+                contents.Add(new() { Role = "user", Parts = new() { { new() { Text = "" } } } });
+            }
+
+            return (contents, config);
+        }
+
+        /// <summary>
+        /// Creates a <see cref="ThinkingConfig"/> from the validated reasoning controls.
+        /// </summary>
+        /// <param name="modelInfo">Model information used to determine supported thinking levels.</param>
+        /// <param name="reasoning">The effective reasoning controls.</param>
+        /// <returns>A configured <see cref="ThinkingConfig"/>, or null for provider defaults.</returns>
+        private static ThinkingConfig? CreateThinkingConfig(IModelInfo modelInfo, ReasoningSelection reasoning)
+        {
+            if (reasoning.Override == "max")
+            {
+                throw ReasoningValidation.Unsupported(modelInfo, "max reasoning in the Google adapter");
+            }
+
+            if (reasoning == default)
+            {
+                return null;
+            }
+
+            ThinkingConfig config = new ThinkingConfig();
+            if (reasoning.Override == "minimal")
+            {
+                config.ThinkingLevel = ThinkingLevel.Minimal;
+            }
+            else if (reasoning.Effort == ReasoningEffort.None)
+            {
+                config.IncludeThoughts = false;
+                config.ThinkingBudget = 0;
+            }
+            else if (reasoning.Effort is { } effort)
+            {
+                config.ThinkingLevel = ToThinkingLevel(effort);
+            }
+
+            if (reasoning.Output is { } output && reasoning.Effort != ReasoningEffort.None)
+            {
+                config.IncludeThoughts = output != ReasoningOutput.None;
+            }
+
+            return config;
+        }
+
+        /// <summary>
+        /// Converts <see cref="ReasoningEffort"/> into Google <see cref="ThinkingLevel"/> value.
+        /// </summary>
+        /// <param name="effort">Reasoning effort to convert.</param>
+        /// <returns>Corresponding thinking level.</returns>
+        private static ThinkingLevel ToThinkingLevel(ReasoningEffort effort)
+        {
+            return effort switch
+            {
+                ReasoningEffort.Low => ThinkingLevel.Low,
+                ReasoningEffort.Medium => ThinkingLevel.Medium,
+                ReasoningEffort.High or ReasoningEffort.ExtraHigh => ThinkingLevel.High,
+                _ => throw new ArgumentOutOfRangeException(nameof(effort))
+            };
+        }
+
+        /// <summary>
+        /// Converts a list of <see cref="AIContent"/> items into Google GenAI <see cref="Part"/> objects.
+        /// </summary>
+        /// <param name="callIdToFunctionNames">A dictionary mapping function call IDs to function names, created on demand.</param>
+        /// <param name="contents">The AI content items to convert.</param>
+        /// <param name="parts">The target list to add converted parts to.</param>
+        private static void AddPartsForAIContents(ref Dictionary<string, string>? callIdToFunctionNames, IList<AIContent> contents, List<Part> parts)
+        {
+            for (int i = 0; i < contents.Count; i++)
+            {
+                var content = contents[i];
+                byte[]? thoughtSignature = null;
+
+                if (content is not TextReasoningContent { ProtectedData: not null } &&
+                    i + 1 < contents.Count &&
+                    contents[i + 1] is TextReasoningContent nextReasoning &&
+                    string.IsNullOrWhiteSpace(nextReasoning.Text) &&
+                    nextReasoning.ProtectedData is { } protectedData)
+                {
+                    i++;
+                    thoughtSignature = Convert.FromBase64String(protectedData);
+                }
+
+                // Before the main switch, do any necessary state tracking. We want to do this
+                // even if the AIContent includes a Part as its RawRepresentation.
+                if (content is FunctionCallContent fcc)
+                {
+                    (callIdToFunctionNames ??= new())[fcc.CallId] = fcc.Name;
+                    callIdToFunctionNames[""] = fcc.Name; // track last function name in case calls don't have IDs
+                }
+
+                Part? part = null;
+                switch (content)
+                {
+                    case AIContent aic when aic.RawRepresentation is Part rawPart:
+                        part = rawPart;
+                        break;
+
+                    case TextContent textContent:
+                        part = new() { Text = textContent.Text };
+                        break;
+
+                    case TextReasoningContent reasoningContent:
+                        part = new()
+                        {
+                            Thought = true,
+                            Text = !string.IsNullOrWhiteSpace(reasoningContent.Text) ? reasoningContent.Text : null,
+                            ThoughtSignature = reasoningContent.ProtectedData is not null ? Convert.FromBase64String(reasoningContent.ProtectedData) : null,
+                        };
+                        break;
+
+                    case DataContent dataContent:
+                        part = new()
+                        {
+                            InlineData = new()
+                            {
+                                MimeType = dataContent.MediaType,
+                                Data = dataContent.Data.ToArray(),
+                                //DisplayName = dataContent.Name, <-- throws unsupported exception when display name is set
+                            }
+                        };
+                        break;
+
+                    case UriContent uriContent:
+                        part = new()
+                        {
+                            FileData = new()
+                            {
+                                FileUri = uriContent.Uri.AbsoluteUri,
+                                MimeType = uriContent.MediaType,
+                            }
+                        };
+                        break;
+
+                    case FunctionCallContent functionCallContent:
+                        part = new()
+                        {
+                            FunctionCall = new()
+                            {
+                                Id = functionCallContent.CallId,
+                                Name = functionCallContent.Name,
+                                Args = functionCallContent.Arguments is null ? null : functionCallContent.Arguments as Dictionary<string, object> ?? new(functionCallContent.Arguments!),
+                            },
+                            ThoughtSignature = thoughtSignature ?? SkipThoughtValidation,
+                        };
+                        break;
+
+                    case FunctionResultContent functionResultContent:
+                        FunctionResponse funcResponse = new()
+                        {
+                            Id = functionResultContent.CallId,
+                        };
+
+                        if (callIdToFunctionNames?.TryGetValue(functionResultContent.CallId, out string? functionName) is true ||
+                            callIdToFunctionNames?.TryGetValue("", out functionName) is true)
+                        {
+                            funcResponse.Name = functionName;
+                        }
+
+                        switch (functionResultContent.Result)
+                        {
+                            case null:
+                                break;
+
+                            case AIContent aic when ToFunctionResponsePart(aic) is { } singleContentBlob:
+                                funcResponse.Parts = new() { singleContentBlob };
+                                break;
+
+                            case IEnumerable<AIContent> aiContents:
+                                List<AIContent>? nonBlobContent = null;
+                                foreach (var aiContent in aiContents)
+                                {
+                                    if (ToFunctionResponsePart(aiContent) is { } contentBlob)
+                                    {
+                                        (funcResponse.Parts ??= new()).Add(contentBlob);
+                                    }
+                                    else
+                                    {
+                                        (nonBlobContent ??= new()).Add(aiContent);
+                                    }
+                                }
+
+                                if (nonBlobContent is not null)
+                                {
+                                    funcResponse.Response = new() { ["result"] = nonBlobContent };
+                                }
+                                break;
+
+                            case TextContent textContent:
+                                funcResponse.Response = new() { ["result"] = textContent.Text };
+                                break;
+
+                            default:
+                                funcResponse.Response = new() { ["result"] = functionResultContent.Result };
+                                break;
+                        }
+
+                        part = new()
+                        {
+                            FunctionResponse = funcResponse,
+                        };
+
+                        static FunctionResponsePart? ToFunctionResponsePart(AIContent content)
+                        {
+                            switch (content)
+                            {
+                                case AIContent when content.RawRepresentation is FunctionResponsePart functionResponsePart:
+                                    return functionResponsePart;
+
+                                case DataContent dc when IsSupportedMediaType(dc.MediaType):
+                                    FunctionResponseBlob dataBlob = new()
+                                    {
+                                        MimeType = dc.MediaType,
+                                        Data = dc.Data.Span.ToArray(),
+                                    };
+
+                                    if (!string.IsNullOrWhiteSpace(dc.Name))
+                                    {
+                                        dataBlob.DisplayName = dc.Name;
+                                    }
+
+                                    return new() { InlineData = dataBlob };
+
+                                case UriContent uc when IsSupportedMediaType(uc.MediaType):
+                                    return new()
+                                    {
+                                        FileData = new()
+                                        {
+                                            MimeType = uc.MediaType,
+                                            FileUri = uc.Uri.AbsoluteUri,
+                                        }
+                                    };
+
+                                default:
+                                    return null;
+                            }
+
+                            // https://docs.cloud.google.com/vertex-ai/generative-ai/docs/multimodal/function-calling#mm-fr
+                            static bool IsSupportedMediaType(string mediaType) =>
+                              // images
+                              mediaType.Equals("image/png", StringComparison.OrdinalIgnoreCase) ||
+                              mediaType.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase) ||
+                              mediaType.Equals("image/webp", StringComparison.OrdinalIgnoreCase) ||
+                              // documents
+                              mediaType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase) ||
+                              mediaType.Equals("text/plain", StringComparison.OrdinalIgnoreCase);
+                        }
+                        break;
+                }
+
+                if (part is not null)
+                {
+                    part.ThoughtSignature ??= thoughtSignature;
+                    parts.Add(part);
+                }
+            }
+        }
+    }
+}

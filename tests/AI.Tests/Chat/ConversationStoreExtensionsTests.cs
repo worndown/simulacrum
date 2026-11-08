@@ -38,23 +38,38 @@ namespace AI.Tests.Chat
         [TestMethod]
         public async Task TryDeleteAsync_HappyPath_ReturnsOk()
         {
-            var id = Guid.NewGuid();
-            var store = new FakeStore(Meta(id));
+            Guid id = Guid.NewGuid();
+            ConversationMetadata metadata = Meta(id);
+            FakeStore store = new(metadata);
 
             Assert.AreEqual(MutationResult.Ok, await store.TryDeleteAsync(id));
+
+            CollectionAssert.AreEqual(new[] { id }, store.MetadataIds);
+            CollectionAssert.AreEqual(new[] { ("delete", id, metadata.UpdatedAt) }, store.Mutations);
+            Assert.AreEqual(1, store.MutateCalls);
         }
 
         [TestMethod]
         public async Task Mutate_ConflictThenSuccess_RefetchesAndReturnsOk()
         {
-            var id = Guid.NewGuid();
-            var store = new FakeStore(Meta(id)) { ConflictsBeforeSuccess = 1 };
+            Guid id = Guid.NewGuid();
+            ConversationMetadata initial = Meta(id);
+            ConversationMetadata refreshed = initial with { UpdatedAt = initial.UpdatedAt.AddTicks(1) };
+            FakeStore store = new(initial)
+            {
+                ConflictsBeforeSuccess = 1,
+                MetadataAfterConflict = refreshed
+            };
 
-            var result = await store.TryRenameAsync(id, "New");
+            MutationResult result = await store.TryRenameAsync(id, "New");
 
             Assert.AreEqual(MutationResult.Ok, result);
-            Assert.AreEqual(2, store.MutateCalls); // proves the retry fired
-            Assert.AreEqual(2, store.MetadataReads); // token refetched before the retry
+            Assert.AreEqual("New", store.LastName);
+            Assert.AreEqual(2, store.MutateCalls);
+            Assert.AreEqual(2, store.MetadataReads);
+            CollectionAssert.AreEqual(new[] { id, id }, store.MetadataIds);
+            CollectionAssert.AreEqual(new[] { ("rename", id, initial.UpdatedAt), ("rename", id, refreshed.UpdatedAt) },
+                store.Mutations);
         }
 
         [TestMethod]

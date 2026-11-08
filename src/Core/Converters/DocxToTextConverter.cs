@@ -336,7 +336,7 @@ namespace Simulacrum.AI.Converters
             }
 
             // Escape brackets used in markdown link text
-            return s.Replace("[", "\\$$").Replace("]", "\\$$");
+            return s.Replace("\\", "\\\\").Replace("[", "\\[").Replace("]", "\\]");
         }
 
         /// <summary>
@@ -572,7 +572,7 @@ namespace Simulacrum.AI.Converters
                 // Fill missing levels with defaults
                 for (int i = 0; i < levels.Length; i++)
                 {
-                    levels[i] = new LevelInfo
+                    levels[i] ??= new LevelInfo
                     {
                         Format = NumberFormatValues.Decimal,
                         Start = 1,

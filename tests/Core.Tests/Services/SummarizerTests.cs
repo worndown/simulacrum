@@ -13,7 +13,7 @@ namespace Simulacrum.AI.Tests.Services
         public async Task GenerateConversationNameAsync_BuildsExpectedRequest_AndMapsResponse()
         {
             // Arrange
-            ModelInfo modelInfo = CreateModelInfo(Provider.OpenAI, "gpt-5");
+            ModelInfo modelInfo = CreateModelInfo(ModelPublishers.OpenAI, "gpt-5");
             ChatResponse chatResponse = new(new ChatMessage(ChatRole.Assistant, "Weekend trip planning"))
             {
                 Usage = new UsageDetails
@@ -72,7 +72,7 @@ namespace Simulacrum.AI.Tests.Services
         public async Task GenerateConversationNameAsync_WhenAssistantMessageMissing_ReturnsFallback()
         {
             // Arrange
-            ModelInfo modelInfo = CreateModelInfo(Provider.Google, "gemini-3-flash-preview");
+            ModelInfo modelInfo = CreateModelInfo(ModelPublishers.Google, "gemini-3-flash-preview");
             RecordingChatClient client = new(
                 modelInfo,
                 (_, _, _) => Task.FromResult(new ChatResponse(new ChatMessage(ChatRole.User, "Ignored"))));
@@ -95,7 +95,7 @@ namespace Simulacrum.AI.Tests.Services
         public async Task GenerateConversationNameAsync_WhenRequestCanceled_ReturnsFallback()
         {
             // Arrange
-            ModelInfo modelInfo = CreateModelInfo(Provider.Anthropic, "claude-sonnet-4-6");
+            ModelInfo modelInfo = CreateModelInfo(ModelPublishers.Anthropic, "claude-sonnet-4-6");
             RecordingChatClient client = new(
                 modelInfo,
                 (_, _, _) => Task.FromException<ChatResponse>(new OperationCanceledException()));
@@ -123,14 +123,16 @@ namespace Simulacrum.AI.Tests.Services
         public void ChatClientGetService_ReturnsSummarizer_ForEachProvider(Provider providerType)
         {
             // Arrange
-            Uri? endpoint = providerType switch
+            IModelInfo model = GetModelInfo(providerType);
+            using IChatClient client = providerType switch
             {
-                Provider.Azure => new Uri("https://example.openai.azure.com"),
-                _ => null
+                Provider.OpenAI => new Clients.OpenAI.Responses.OpenAIResponsesChatClient("test-key", model),
+                Provider.Azure => new Clients.OpenAI.Responses.OpenAIResponsesChatClient(new Uri("https://example.openai.azure.com"), "test-key", model, Provider.Azure),
+                Provider.Anthropic => new Clients.Anthropic.Messages.AnthropicMessagesChatClient("test-key", model),
+                Provider.Google => new Clients.Google.Interactions.GoogleInteractionsChatClient("test-key", model),
+                Provider.DeepSeek => new Clients.OpenAI.Completions.OpenAICompletionsChatClient(new Uri("https://api.deepseek.com/"), "test-key", model, Provider.DeepSeek),
+                _ => throw new ArgumentOutOfRangeException(nameof(providerType))
             };
-
-            using IAIProvider provider = AIProviderFactory.Default.CreateProvider(providerType, "test-key", endpoint);
-            using IChatClient client = provider.GetChatClient(GetModelInfo(providerType));
 
             // Act
             object? service = client.GetService(typeof(ISummarizer));
@@ -144,24 +146,23 @@ namespace Simulacrum.AI.Tests.Services
             providerType switch
             {
                 Provider.OpenAI => ModelRegistry.OpenAI.Gpt54Mini,
-                Provider.Azure => ModelRegistry.AzureOpenAI.Gpt54Mini,
+                Provider.Azure => ModelRegistry.OpenAI.Gpt54Mini,
                 Provider.Anthropic => ModelRegistry.Anthropic.ClaudeSonnet55,
-                Provider.Google => ModelRegistry.Google.Gemini35Flash,
+                Provider.Google => ModelRegistry.Google.Gemini38Flash,
                 Provider.DeepSeek => ModelRegistry.DeepSeek.DeepSeek4Flash,
                 _ => throw new ArgumentOutOfRangeException(nameof(providerType), providerType, null)
             };
 
-        private static ModelInfo CreateModelInfo(Provider provider, string id) =>
+        private static ModelInfo CreateModelInfo(string publisher, string id) =>
             new(
-                provider,
+                publisher,
                 id,
                 id,
                 4096,
                 8192,
                 Features.None,
                 Modalities.Text,
-                Modalities.Text,
-                HostedTools.None);
+                Modalities.Text);
 
         private sealed class RecordingChatClient : ChatClientBase, IChatClient
         {

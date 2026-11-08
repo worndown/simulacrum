@@ -1,7 +1,7 @@
 using LLama.Exceptions;
 using LLama.Native;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -10,7 +10,7 @@ namespace Llama.Tests;
 public sealed class ClientLifetimeTests
 {
     [TestMethod]
-    public async Task SuccessDisposesBackendAfterReadingPerformance()
+    public async Task Success_DisposesBackendAfterReadingPerformance()
     {
         ScriptedBackend backend = new();
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
@@ -24,7 +24,7 @@ public sealed class ClientLifetimeTests
     }
 
     [TestMethod]
-    public async Task PreCancelledRequestNeverCreatesBackend()
+    public async Task PreCancelledRequest_NeverCreatesBackend()
     {
         int created = 0;
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => { created++; return new ScriptedBackend(); });
@@ -35,7 +35,7 @@ public sealed class ClientLifetimeTests
     }
 
     [TestMethod]
-    public async Task FailureAndMidGenerationCancellationReleaseBackendAndGate()
+    public async Task FailureAndCancellation_ReleaseBackendAndGate()
     {
         using CancellationTokenSource cancellation = new();
         ScriptedBackend failure = new() { OnDecode = () => throw new LLamaDecodeError(DecodeResult.DecodeFailed) };
@@ -50,7 +50,7 @@ public sealed class ClientLifetimeTests
     }
 
     [TestMethod]
-    public async Task QueuedCancellationDoesNotStartAnotherBackend()
+    public async Task QueuedCancellation_DoesNotStartAnotherBackend()
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
@@ -78,7 +78,7 @@ public sealed class ClientLifetimeTests
     }
 
     [TestMethod]
-    public async Task RequestsAreSerializedAndCallerInputsAreSnapshotted()
+    public async Task Requests_AreSerializedAndInputsAreSnapshotted()
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
@@ -121,7 +121,7 @@ public sealed class ClientLifetimeTests
     }
 
     [TestMethod]
-    public async Task DisposalWaitsForRequestResourcesAndIsIdempotent()
+    public async Task Disposal_WaitsForResourcesAndIsIdempotent()
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource disposalStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -1,4 +1,4 @@
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -23,7 +23,7 @@ public sealed class InputProcessingBoundaryTests
     [DataRow(true, "extract", true)]
     [DataRow(false, "render", true)]
     [DataRow(true, "render", true)]
-    public async Task InjectedMediaErrorsAndCancellationReleasePartialResources(
+    public async Task MediaErrorsAndCancellation_ReleasePartialResources(
         bool streaming, string stage, bool cancel)
     {
         using CancellationTokenSource cancellation = new();
@@ -113,7 +113,7 @@ public sealed class InputProcessingBoundaryTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task MediaDisposalFailureStillReleasesRemainingResourcesAndBackend(bool streaming)
+    public async Task MediaDisposalFailure_StillReleasesResourcesAndBackend(bool streaming)
     {
         InvalidOperationException expected = new("Image resource disposal failure");
         ScriptedImage image = new() { OnDispose = () => throw expected };
@@ -154,7 +154,7 @@ public sealed class InputProcessingBoundaryTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task PreCancelledRequestNeverCallsInjectedProcessors(bool streaming)
+    public async Task PreCancelledRequest_NeverCallsMediaProcessors(bool streaming)
     {
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();

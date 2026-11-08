@@ -50,6 +50,7 @@ namespace Simulacrum.AI.Services
             options.Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low };
 
             IModelInfo modelInfo = ((ChatClientBase)this.client).ModelInfo;
+            ChatClientMetadata? clientMetadata = this.client.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata;
 
             using (CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
             {
@@ -67,7 +68,7 @@ namespace Simulacrum.AI.Services
                                 OutputTokenCount = response.Usage?.OutputTokenCount ?? 0,
                                 TotalTokenCount = response.Usage?.TotalTokenCount ?? 0
                             },
-                            modelInfo);
+                            modelInfo, clientMetadata);
                     }
                 }
                 catch (OperationCanceledException)
@@ -78,7 +79,7 @@ namespace Simulacrum.AI.Services
             return new SummaryResponse<string>(
                 $"New conversation {DateTime.Now:T}",
                 new UsageDetails { InputTokenCount = 0, OutputTokenCount = 0, TotalTokenCount = 0 },
-                modelInfo);
+                modelInfo, clientMetadata);
         }
     }
 }

@@ -27,12 +27,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Providers\Anthropic\Anthropic.csproj" PrivateAssets="all" />
-    <ProjectReference Include="..\Providers\Azure\Azure.csproj" PrivateAssets="all" />
-    <ProjectReference Include="..\Providers\DeepSeek\DeepSeek.csproj" PrivateAssets="all" />
-    <ProjectReference Include="..\Providers\Google\Google.csproj" PrivateAssets="all" />
-    <ProjectReference Include="..\Providers\LLama\LLama.csproj" PrivateAssets="all" />
-    <ProjectReference Include="..\Providers\OpenAI\OpenAI.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Providers\Providers.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Tools\Tools.csproj" PrivateAssets="all" />
   </ItemGroup>
 
@@ -67,12 +62,8 @@
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Abstractions.dll" />
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Core.dll" />
       <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Tools.dll" />
-      <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.Anthropic.dll" />
-      <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.Azure.dll" />
-      <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.DeepSeek.dll" />
-      <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.LLama.dll" />
-      <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.Google.dll" />
-      <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.OpenAI.dll" />
+      <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Clients.dll" />
+      <BuildOutputInPackage Include="$(OutputPath)Simulacrum.AI.Providers.dll" />
     </ItemGroup>
   </Target>
 
@@ -101,35 +92,15 @@
         <TargetPath>Simulacrum.AI.Tools.pdb</TargetPath>
         <FinalOutputPath>$(OutputPath)Simulacrum.AI.Tools.pdb</FinalOutputPath>
       </TfmSpecificDebugSymbolsFile>
-      <TfmSpecificDebugSymbolsFile Include="$(OutputPath)Simulacrum.AI.Providers.Anthropic.pdb">
+      <TfmSpecificDebugSymbolsFile Include="$(OutputPath)Simulacrum.AI.Clients.pdb">
         <TargetFramework>$(TargetFramework)</TargetFramework>
-        <TargetPath>Simulacrum.AI.Providers.Anthropic.pdb</TargetPath>
-        <FinalOutputPath>$(OutputPath)Simulacrum.AI.Providers.Anthropic.pdb</FinalOutputPath>
+        <TargetPath>Simulacrum.AI.Clients.pdb</TargetPath>
+        <FinalOutputPath>$(OutputPath)Simulacrum.AI.Clients.pdb</FinalOutputPath>
       </TfmSpecificDebugSymbolsFile>
-      <TfmSpecificDebugSymbolsFile Include="$(OutputPath)Simulacrum.AI.Providers.Azure.pdb">
+      <TfmSpecificDebugSymbolsFile Include="$(OutputPath)Simulacrum.AI.Providers.pdb">
         <TargetFramework>$(TargetFramework)</TargetFramework>
-        <TargetPath>Simulacrum.AI.Providers.Azure.pdb</TargetPath>
-        <FinalOutputPath>$(OutputPath)Simulacrum.AI.Providers.Azure.pdb</FinalOutputPath>
-      </TfmSpecificDebugSymbolsFile>
-      <TfmSpecificDebugSymbolsFile Include="$(OutputPath)Simulacrum.AI.Providers.DeepSeek.pdb">
-        <TargetFramework>$(TargetFramework)</TargetFramework>
-        <TargetPath>Simulacrum.AI.Providers.DeepSeek.pdb</TargetPath>
-        <FinalOutputPath>$(OutputPath)Simulacrum.AI.Providers.DeepSeek.pdb</FinalOutputPath>
-      </TfmSpecificDebugSymbolsFile>
-      <TfmSpecificDebugSymbolsFile Include="$(OutputPath)Simulacrum.AI.Providers.Google.pdb">
-        <TargetFramework>$(TargetFramework)</TargetFramework>
-        <TargetPath>Simulacrum.AI.Providers.Google.pdb</TargetPath>
-        <FinalOutputPath>$(OutputPath)Simulacrum.AI.Providers.Google.pdb</FinalOutputPath>
-      </TfmSpecificDebugSymbolsFile>
-      <TfmSpecificDebugSymbolsFile Include="$(OutputPath)Simulacrum.AI.Providers.LLama.pdb">
-        <TargetFramework>$(TargetFramework)</TargetFramework>
-        <TargetPath>Simulacrum.AI.Providers.LLama.pdb</TargetPath>
-        <FinalOutputPath>$(OutputPath)Simulacrum.AI.Providers.LLama.pdb</FinalOutputPath>
-      </TfmSpecificDebugSymbolsFile>
-      <TfmSpecificDebugSymbolsFile Include="$(OutputPath)Simulacrum.AI.Providers.OpenAI.pdb">
-        <TargetFramework>$(TargetFramework)</TargetFramework>
-        <TargetPath>Simulacrum.AI.Providers.OpenAI.pdb</TargetPath>
-        <FinalOutputPath>$(OutputPath)Simulacrum.AI.Providers.OpenAI.pdb</FinalOutputPath>
+        <TargetPath>Simulacrum.AI.Providers.pdb</TargetPath>
+        <FinalOutputPath>$(OutputPath)Simulacrum.AI.Providers.pdb</FinalOutputPath>
       </TfmSpecificDebugSymbolsFile>
     </ItemGroup>
   </Target>

@@ -8,6 +8,7 @@ internal sealed record GgufEntry(string Key, uint Type, Action<BinaryWriter> Wri
 internal sealed class GgufTestFiles : IDisposable
 {
     internal string DirectoryPath { get; } = Path.Combine(Path.GetTempPath(), "simulacrum-gguf-" + Guid.NewGuid().ToString("N"));
+    internal string CacheDirectory => Path.Combine(this.DirectoryPath, ".model-cache");
 
     internal GgufTestFiles() => Directory.CreateDirectory(this.DirectoryPath);
 

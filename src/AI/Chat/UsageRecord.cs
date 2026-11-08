@@ -35,6 +35,9 @@ namespace Simulacrum.AI.Chat
         /// </summary>
         public string Provider { get; set; } = string.Empty;
 
+        /// <summary>The model's developer, independently of its hosting service.</summary>
+        public string Publisher { get; set; } = ModelPublishers.Unknown;
+
         /// <summary>
         /// Model identifier.
         /// </summary>

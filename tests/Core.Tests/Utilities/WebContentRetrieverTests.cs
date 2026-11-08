@@ -45,6 +45,7 @@ namespace Simulacrum.AI.Tests.Utilities
             Assert.IsNotNull(result.DataUri);
             Assert.IsTrue(result.DataUri.StartsWith("data:text/html,"));
             Assert.AreEqual(MimeType.TextHtml, result.MimeType);
+            Assert.AreEqual("<html><body>Test</body></html>", System.Net.WebUtility.UrlDecode(result.DataUri[(result.DataUri.IndexOf(',') + 1)..]));
         }
 
         [TestMethod]
@@ -65,6 +66,7 @@ namespace Simulacrum.AI.Tests.Utilities
             Assert.IsNotNull(result.DataUri);
             Assert.IsTrue(result.DataUri.StartsWith("data:text/plain,"));
             Assert.AreEqual(MimeType.TextPlain, result.MimeType);
+            Assert.AreEqual("Plain text content", System.Net.WebUtility.UrlDecode(result.DataUri[(result.DataUri.IndexOf(',') + 1)..]));
         }
 
         [TestMethod]
@@ -85,6 +87,7 @@ namespace Simulacrum.AI.Tests.Utilities
             Assert.IsNotNull(result.DataUri);
             Assert.IsTrue(result.DataUri.StartsWith("data:application/json,"));
             Assert.AreEqual(MimeType.ApplicationJson, result.MimeType);
+            Assert.AreEqual("{\"key\":\"value\"}", System.Net.WebUtility.UrlDecode(result.DataUri[(result.DataUri.IndexOf(',') + 1)..]));
         }
 
         [TestMethod]
@@ -107,6 +110,7 @@ namespace Simulacrum.AI.Tests.Utilities
             Assert.IsNotNull(result.DataUri);
             Assert.IsTrue(result.DataUri.StartsWith("data:image/png;base64,"));
             Assert.AreEqual(MimeType.ImagePng, result.MimeType);
+            CollectionAssert.AreEqual(pngData, DataUri.Parse(result.DataUri).GetBinaryData());
         }
 
         [TestMethod]
@@ -129,6 +133,7 @@ namespace Simulacrum.AI.Tests.Utilities
             Assert.IsNotNull(result.DataUri);
             Assert.IsTrue(result.DataUri.StartsWith("data:image/jpeg;base64,"));
             Assert.AreEqual(MimeType.ImageJpeg, result.MimeType);
+            CollectionAssert.AreEqual(jpegData, DataUri.Parse(result.DataUri).GetBinaryData());
         }
 
         [TestMethod]
@@ -150,6 +155,7 @@ namespace Simulacrum.AI.Tests.Utilities
             Assert.IsNotNull(result.DataUri);
             Assert.IsTrue(result.DataUri.StartsWith("data:image/webp;base64,"));
             Assert.AreEqual(MimeType.ImageWebp, result.MimeType);
+            CollectionAssert.AreEqual(webpData, DataUri.Parse(result.DataUri).GetBinaryData());
         }
 
         [TestMethod]
@@ -172,6 +178,7 @@ namespace Simulacrum.AI.Tests.Utilities
             Assert.IsNotNull(result.DataUri);
             Assert.IsTrue(result.DataUri.StartsWith("data:image/jpeg;base64,"));
             Assert.AreEqual(MimeType.ImageJpeg, result.MimeType);
+            AssertConvertedImage(bmpData, result.DataUri);
         }
 
         [TestMethod]
@@ -194,6 +201,7 @@ namespace Simulacrum.AI.Tests.Utilities
             Assert.IsNotNull(result.DataUri);
             Assert.IsTrue(result.DataUri.StartsWith("data:image/jpeg;base64,"));
             Assert.AreEqual(MimeType.ImageJpeg, result.MimeType);
+            AssertConvertedImage(gifData, result.DataUri);
         }
 
         [TestMethod]
@@ -215,6 +223,7 @@ namespace Simulacrum.AI.Tests.Utilities
             Assert.IsNotNull(result.DataUri);
             Assert.IsTrue(result.DataUri.StartsWith("data:application/pdf;base64,"));
             Assert.AreEqual(MimeType.ApplicationPdf, result.MimeType);
+            CollectionAssert.AreEqual(pdfData, DataUri.Parse(result.DataUri).GetBinaryData());
         }
 
         [TestMethod]
@@ -432,11 +441,13 @@ namespace Simulacrum.AI.Tests.Utilities
         #region GetRemoteResourceContentTypeAsync Tests
 
         [TestMethod]
-        public async Task GetRemoteResourceContentTypeAsync_ValidHtmlResource_ReturnsMimeType()
+        [DataRow("text/html")]
+        [DataRow("text/html; charset=utf-8")]
+        public async Task GetRemoteResourceContentTypeAsync_ValidHtmlResource_ReturnsMimeType(string contentType)
         {
             // Arrange
             var retriever = CreateRetrieverWithMockResponseForHeadAndGet(
-                "text/html",
+                contentType,
                 HttpStatusCode.OK);
 
             var uri = new Uri("http://example.com/page.html");
@@ -471,7 +482,8 @@ namespace Simulacrum.AI.Tests.Utilities
         public async Task GetRemoteResourceContentTypeAsync_HeadRequestFails_FallsBackToGet()
         {
             // Arrange
-            var retriever = CreateRetrieverWithHeadFailingButGetSucceeding("text/plain");
+            List<HttpMethod> requests = [];
+            var retriever = CreateRetrieverWithHeadFailingButGetSucceeding("text/plain", requests);
 
             var uri = new Uri("http://example.com/file.txt");
 
@@ -481,6 +493,7 @@ namespace Simulacrum.AI.Tests.Utilities
             // Assert
             Assert.IsNotNull(result);
             Assert.AreEqual(MimeType.TextPlain, result);
+            CollectionAssert.AreEqual(new[] { HttpMethod.Head, HttpMethod.Get }, requests);
         }
 
         [TestMethod]
@@ -535,27 +548,31 @@ namespace Simulacrum.AI.Tests.Utilities
                 async () => await retriever.GetRemoteResourceContentTypeAsync(uri));
         }
 
-        [TestMethod]
-        public async Task GetRemoteResourceContentTypeAsync_CharsetInContentType_ParsesCorrectly()
-        {
-            // Arrange
-            var retriever = CreateRetrieverWithMockResponseForHeadAndGet(
-                "text/html; charset=utf-8",
-                HttpStatusCode.OK);
-
-            var uri = new Uri("http://example.com/page.html");
-
-            // Act
-            var result = await retriever.GetRemoteResourceContentTypeAsync(uri);
-
-            // Assert
-            Assert.IsNotNull(result);
-            Assert.AreEqual(MimeType.TextHtml, result);
-        }
-
         #endregion
 
         #region Helper Methods
+
+        [SupportedOSPlatform("windows")]
+        private static void AssertConvertedImage(byte[] original, string dataUri)
+        {
+            using MemoryStream sourceBytes = new(original);
+            using MemoryStream convertedBytes = new(DataUri.Parse(dataUri).GetBinaryData());
+            using System.Drawing.Bitmap expected = new(sourceBytes);
+            using System.Drawing.Bitmap actual = new(convertedBytes);
+            Assert.AreEqual(expected.Width, actual.Width);
+            Assert.AreEqual(expected.Height, actual.Height);
+            for (int y = 0; y < expected.Height; y++)
+            {
+                for (int x = 0; x < expected.Width; x++)
+                {
+                    System.Drawing.Color before = expected.GetPixel(x, y);
+                    System.Drawing.Color after = actual.GetPixel(x, y);
+                    Assert.IsTrue(Math.Abs(before.R - after.R) <= 20 &&
+                        Math.Abs(before.G - after.G) <= 20 && Math.Abs(before.B - after.B) <= 20,
+                        $"Converted pixel ({x}, {y}) changed from {before} to {after}.");
+                }
+            }
+        }
 
         /// <summary>
         /// Creates a WebContentRetriever with a mocked HttpClient that returns the specified response.
@@ -663,7 +680,7 @@ namespace Simulacrum.AI.Tests.Utilities
                     if (!string.IsNullOrEmpty(contentType))
                     {
                         response.Content.Headers.ContentType =
-                            new System.Net.Http.Headers.MediaTypeHeaderValue(contentType.Split(';')[0].Trim());
+                            System.Net.Http.Headers.MediaTypeHeaderValue.Parse(contentType);
                     }
                     else
                     {
@@ -681,7 +698,7 @@ namespace Simulacrum.AI.Tests.Utilities
         /// <summary>
         /// Creates a WebContentRetriever where HEAD fails but GET succeeds.
         /// </summary>
-        private static WebContentRetriever CreateRetrieverWithHeadFailingButGetSucceeding(string contentType)
+        private static WebContentRetriever CreateRetrieverWithHeadFailingButGetSucceeding(string contentType, List<HttpMethod> requests)
         {
             var messageHandler = new Mock<HttpMessageHandler>();
 
@@ -691,7 +708,11 @@ namespace Simulacrum.AI.Tests.Utilities
                     "SendAsync",
                     ItExpr.Is<HttpRequestMessage>(req => req.Method == HttpMethod.Head),
                     ItExpr.IsAny<CancellationToken>())
-                .ThrowsAsync(new HttpRequestException("HEAD not supported"));
+                .Returns((HttpRequestMessage request, CancellationToken _) =>
+                {
+                    requests.Add(request.Method);
+                    return Task.FromException<HttpResponseMessage>(new HttpRequestException("HEAD not supported"));
+                });
 
             messageHandler
                 .Protected()
@@ -699,8 +720,9 @@ namespace Simulacrum.AI.Tests.Utilities
                     "SendAsync",
                     ItExpr.Is<HttpRequestMessage>(req => req.Method == HttpMethod.Get),
                     ItExpr.IsAny<CancellationToken>())
-                .ReturnsAsync(() =>
+                .ReturnsAsync((HttpRequestMessage request, CancellationToken _) =>
                 {
+                    requests.Add(request.Method);
                     var response = new HttpResponseMessage(HttpStatusCode.OK)
                     {
                         Content = new StringContent("")

@@ -1,6 +1,6 @@
 using LLama.Exceptions;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -11,7 +11,7 @@ public sealed class PreparedPromptTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task UsageContextBudgetAndPositionsAreIndependent(bool streaming)
+    public async Task UsageContextBudgetAndPositions_AreIndependent(bool streaming)
     {
         List<string> lifetime = [];
         List<ScriptedImage> images = [];
@@ -70,7 +70,7 @@ public sealed class PreparedPromptTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task MediaContextOverflowDisposesPromptBeforeEvaluation(bool streaming)
+    public async Task MediaContextOverflow_DisposesPromptBeforeEvaluation(bool streaming)
     {
         ScriptedPreparedPrompt prompt = new() { InputTokenCount = 1, ContextTokenCount = 103, NextPosition = 0 };
         ScriptedBackend backend = new() { PromptFactory = (_, _) => prompt };
@@ -97,7 +97,7 @@ public sealed class PreparedPromptTests
     [DataRow(true, "reset")]
     [DataRow(false, "prompt-dispose")]
     [DataRow(true, "prompt-dispose")]
-    public async Task PreparationAndResourceFailuresReleaseBackendAndGate(bool streaming, string stage)
+    public async Task PreparationAndResourceFailures_ReleaseBackendAndGate(bool streaming, string stage)
     {
         InvalidOperationException expected = new($"Failure at {stage}");
         Action fail = () => throw expected;
@@ -146,7 +146,7 @@ public sealed class PreparedPromptTests
     [DataRow(true, "prepared")]
     [DataRow(false, "evaluate")]
     [DataRow(true, "evaluate")]
-    public async Task CancellationDuringPreparationNeverPublishesSuccess(bool streaming, string stage)
+    public async Task PreparationCancellation_NeverPublishesSuccess(bool streaming, string stage)
     {
         using CancellationTokenSource cancellation = new();
         ScriptedPreparedPrompt prompt = new() { OnEvaluate = stage == "evaluate" ? _ => cancellation.Cancel() : null };
@@ -173,7 +173,7 @@ public sealed class PreparedPromptTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task CancellationWaitsForActivePromptEvaluationBeforeDisposal(bool streaming)
+    public async Task Cancellation_WaitsForPromptEvaluationBeforeDisposal(bool streaming)
     {
         using CancellationTokenSource cancellation = new();
         using ManualResetEventSlim release = new();
@@ -200,7 +200,7 @@ public sealed class PreparedPromptTests
     }
 
     [TestMethod]
-    public void BackendCanScriptToolProtocolOutputWithoutExecutingIt()
+    public void Backend_ScriptsToolProtocolWithoutExecutingIt()
     {
         const string envelope = "{\"kind\":\"tool_calls\",\"calls\":[{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Seattle\"}}]}";
         ScriptedPreparedPrompt prompt = new();

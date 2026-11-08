@@ -1,7 +1,7 @@
 using System.Text;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -10,7 +10,7 @@ namespace Llama.Tests;
 public sealed class LocalClientCapabilitiesTests
 {
     [TestMethod]
-    public async Task LoadedTextClientVerifiesCapabilitiesRefreshesCatalogAndGeneratesInBothModes()
+    public async Task LoadedTextClient_VerifiesCapabilitiesAndGeneratesInBothModes()
     {
         Util.ConfigureLogging();
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
@@ -40,7 +40,7 @@ public sealed class LocalClientCapabilitiesTests
     }
 
     [TestMethod]
-    public async Task TextAttachmentsMatchRenderedTextInBothResponseModes()
+    public async Task TextAttachments_MatchRenderedTextInBothModes()
     {
         Util.ConfigureLogging();
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
@@ -85,7 +85,7 @@ public sealed class LocalClientCapabilitiesTests
     }
 
     [TestMethod]
-    public async Task TextOnlyPdfMatchesExpandedPromptAndRejectsScannedPagesInBothModes()
+    public async Task TextOnlyPdf_MatchesExpandedPromptAndRejectsScannedPages()
     {
         Util.ConfigureLogging();
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);

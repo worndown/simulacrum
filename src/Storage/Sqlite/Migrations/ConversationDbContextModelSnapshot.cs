@@ -149,6 +149,12 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Publisher")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("unknown");
+
                     b.Property<int?>("ReasoningTokens")
                         .HasColumnType("INTEGER");
 
@@ -166,6 +172,8 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                     b.HasIndex("ModelId");
 
                     b.HasIndex("Provider");
+
+                    b.HasIndex("Publisher");
 
                     b.HasIndex("Timestamp");
 

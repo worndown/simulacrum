@@ -6,10 +6,80 @@ namespace Simulacrum.AI.Tests;
 public sealed class StreamingResponseExtensionsTests
 {
     [TestMethod]
+    public void CitationsArrivingAfterText_SurviveAggregationWithoutDuplicatingOrMutatingText()
+    {
+        CitationAnnotation citation = new() { Url = new("https://example.com/news"), Title = "News" };
+        TextContent first = new("North ");
+        TextContent second = new("Bend news.");
+        TextContent annotated = new("") { Annotations = [citation] };
+        ChatResponseUpdate[] updates =
+        [
+            new(ChatRole.Assistant, [first]),
+            new(ChatRole.Assistant, [second]),
+            new(ChatRole.Assistant, [annotated])
+        ];
+
+        ChatResponse response = updates.ToChatResponseWithRawRepresentation();
+
+        Assert.HasCount(1, response.Messages);
+        Assert.AreEqual("North Bend news.", response.Text);
+        Assert.AreSame(citation, response.Messages[0].Contents.OfType<TextContent>()
+            .SelectMany(content => content.Annotations ?? []).Single());
+        Assert.AreEqual("North ", first.Text);
+        Assert.AreEqual("Bend news.", second.Text);
+        Assert.AreEqual(string.Empty, annotated.Text);
+        Assert.IsNull(first.Annotations);
+        Assert.IsNull(second.Annotations);
+    }
+
+    [TestMethod]
+    public void SignedReasoningItems_SurviveAggregationWithoutMergingSignaturesOrMutatingUpdates()
+    {
+        object firstRaw = new();
+        object secondRaw = new();
+        TextReasoningContent first = new("") { ProtectedData = "signature-one", RawRepresentation = firstRaw };
+        TextReasoningContent second = new("") { ProtectedData = "signature-two", RawRepresentation = secondRaw };
+        ChatResponseUpdate[] updates =
+        [
+            new(ChatRole.Assistant, [new TextReasoningContent("first")]) { MessageId = "m1" },
+            new(ChatRole.Assistant, [first]) { MessageId = "m1" },
+            new(ChatRole.Assistant, [new TextReasoningContent("second")]) { MessageId = "m1" },
+            new(ChatRole.Assistant, [second]) { MessageId = "m1" },
+            new(ChatRole.Assistant, "answer") { MessageId = "m1" },
+            new(ChatRole.Assistant, "other message") { MessageId = "m2" }
+        ];
+        int enumerations = 0;
+        IEnumerable<ChatResponseUpdate> Once()
+        {
+            Assert.AreEqual(1, ++enumerations);
+            foreach (ChatResponseUpdate update in updates) yield return update;
+        }
+
+        ChatResponse response = Once().ToChatResponseWithRawRepresentation();
+
+        Assert.AreEqual(1, enumerations);
+        Assert.HasCount(2, response.Messages);
+        Assert.AreEqual("firstsecond", response.Messages[0].ReasoningText);
+        Assert.AreEqual("answer", response.Messages[0].Text);
+        Assert.AreEqual("other message", response.Messages[1].Text);
+        TextReasoningContent[] signed = response.Messages[0].Contents.OfType<TextReasoningContent>()
+            .Where(content => content.ProtectedData is not null).ToArray();
+        Assert.HasCount(2, signed);
+        Assert.AreEqual("signature-one", signed[0].ProtectedData);
+        Assert.AreEqual("signature-two", signed[1].ProtectedData);
+        Assert.AreSame(firstRaw, signed[0].RawRepresentation);
+        Assert.AreSame(secondRaw, signed[1].RawRepresentation);
+        Assert.AreSame(first, updates[1].Contents.Single());
+        Assert.AreSame(second, updates[3].Contents.Single());
+        Assert.AreEqual("first", ((TextReasoningContent)updates[0].Contents.Single()).Text);
+        Assert.AreEqual("second", ((TextReasoningContent)updates[2].Contents.Single()).Text);
+    }
+
+    [TestMethod]
     [DataRow("<think>reason</think>answer", "reason", "answer")]
     [DataRow("<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>final<|message|>answer", "reason", "answer")]
     [DataRow("", "", "")]
-    public void CompletedRawDataIsRestoredWithoutMovingResponseMetadata(string raw, string reasoning, string text)
+    public void CompletedRawData_IsRestoredWithoutMovingMetadata(string raw, string reasoning, string text)
     {
         List<ChatResponseUpdate> updates = CreateUpdates(raw, reasoning, text);
         ChatResponse response = updates.ToChatResponseWithRawRepresentation();
@@ -39,7 +109,7 @@ public sealed class StreamingResponseExtensionsTests
     }
 
     [TestMethod]
-    public void OtherProvidersRetainSdkMessageBoundariesContentAndMetadata()
+    public void OtherProviders_PreserveSdkMessageBoundariesContentAndMetadata()
     {
         FunctionCallContent call = new("call", "lookup", new Dictionary<string, object?> { ["query"] = "question" });
         FunctionResultContent result = new("call", "result");
@@ -74,7 +144,7 @@ public sealed class StreamingResponseExtensionsTests
     }
 
     [TestMethod]
-    public void UpdatesAreEnumeratedOnceAndNotModified()
+    public void Updates_AreEnumeratedOnceWithoutMutation()
     {
         const string raw = "<think>reason</think>answer";
         List<ChatResponseUpdate> updates = CreateUpdates(raw, "reason", "answer");
@@ -98,7 +168,7 @@ public sealed class StreamingResponseExtensionsTests
     }
 
     [TestMethod]
-    public void EmptyUpdatesProduceAnEmptyResponse()
+    public void EmptyUpdates_ProduceEmptyResponse()
     {
         ChatResponse response = Array.Empty<ChatResponseUpdate>().ToChatResponseWithRawRepresentation();
         Assert.IsEmpty(response.Messages);
@@ -107,7 +177,7 @@ public sealed class StreamingResponseExtensionsTests
     }
 
     [TestMethod]
-    public void NullUpdatesAreRejected()
+    public void NullUpdates_AreRejected()
     {
         ArgumentNullException exception = Assert.ThrowsExactly<ArgumentNullException>(() =>
             StreamingResponseExtensions.ToChatResponseWithRawRepresentation(null!));

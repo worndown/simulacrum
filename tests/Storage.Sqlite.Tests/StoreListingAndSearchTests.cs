@@ -39,15 +39,19 @@ public sealed class StoreListingAndSearchTests : SqliteStoreTestBase
     [TestMethod]
     public async Task GetConversationsAsync_DefaultSortsByUpdatedAtDescending()
     {
-        SqliteConversationStore store = await this.CreateStoreAsync();
-        await this.SeedAsync(store, "first");
-        await this.SeedAsync(store, "second");
-        Guid newest = await this.SeedAsync(store, "third");
+        using SqliteConversationStore store = await this.CreateStoreAsync();
+        Guid first = await this.SeedAsync(store, "first");
+        Guid second = await this.SeedAsync(store, "second");
+        Guid third = await this.SeedAsync(store, "third");
+        ConversationMetadata original = (await store.GetConversationMetadataAsync(first))!;
+        await store.UpdateNameAsync(first, "first updated", original.UpdatedAt);
 
         IReadOnlyList<ConversationMetadata> result = await store.GetConversationsAsync(new ConversationQuery());
 
-        Assert.AreEqual(newest, result[0].Id);
-        Assert.AreEqual("third", result[0].Name);
+        CollectionAssert.AreEqual(new[] { first, third, second }, result.Select(conversation => conversation.Id).ToArray());
+        Assert.AreEqual("first updated", result[0].Name);
+        Assert.AreEqual(original.CreatedAt, result[0].CreatedAt);
+        Assert.IsTrue(result[0].UpdatedAt > result[1].UpdatedAt);
     }
 
     [TestMethod]
@@ -163,12 +167,14 @@ public sealed class StoreListingAndSearchTests : SqliteStoreTestBase
     [TestMethod]
     public async Task SearchRawAsync_SupportsOrOperator()
     {
-        SqliteConversationStore store = await this.CreateStoreAsync();
-        await this.SeedAsync(store, "Greeting", messages: [Build.User("hello world")]);
+        using SqliteConversationStore store = await this.CreateStoreAsync();
+        Guid left = await this.SeedAsync(store, "Greeting", messages: [Build.User("hello world")]);
+        Guid right = await this.SeedAsync(store, "Other match", messages: [Build.User("zzz appears here")]);
+        await this.SeedAsync(store, "Control", messages: [Build.User("unrelated text")]);
 
         IReadOnlyList<ConversationMetadata> result = await store.SearchRawAsync("hello OR zzz", new ConversationQuery());
 
-        Assert.AreEqual(1, result.Count);
+        CollectionAssert.AreEquivalent(new[] { left, right }, result.Select(conversation => conversation.Id).ToArray());
     }
 
     [TestMethod]

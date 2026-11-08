@@ -1,7 +1,8 @@
 using System.Text.Json;
+using Json.Schema;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -35,7 +36,7 @@ public sealed class FunctionSchemaTests
     [DataRow("{\"type\":\"object\",\"properties\":{\"items\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"}],\"items\":false}}}", "{\"items\":[\"first\",1]}", false)]
     [DataRow("{\"type\":\"object\",\"patternProperties\":{\"^value-\":{\"type\":\"integer\"}},\"additionalProperties\":false}", "{\"value-a\":1}", true)]
     [DataRow("{\"type\":\"object\",\"patternProperties\":{\"^value-\":{\"type\":\"integer\"}},\"additionalProperties\":false}", "{\"value-a\":\"wrong\"}", false)]
-    public async Task CompleteArgumentsAreValidatedAgainstOriginalSchema(string schema, string arguments, bool valid)
+    public async Task CompleteArguments_AreValidatedAgainstOriginalSchema(string schema, string arguments, bool valid)
     {
         using LLamaChatClient client = new(GenericFunctionTests.Model(), 4096, _ => GenericFunctionTests.Backend(GenericFunctionTests.Envelope(arguments)));
         ChatOptions options = new() { Tools = [GenericFunctionTests.Function(schema)] };
@@ -48,17 +49,25 @@ public sealed class FunctionSchemaTests
     }
 
     [TestMethod]
-    [DataRow("{\"type\":\"object\",\"properties\":{\"x\":{\"$ref\":\"https://example.com/schema\"}}}")]
-    [DataRow("{\"$ref\":\"file:///private/schema.json\"}")]
-    [DataRow("{\"$defs\":{\"unused\":{\"$ref\":\"other.json\"}},\"type\":\"object\"}")]
-    [DataRow("{\"type\":\"object\",\"properties\":{\"x\":{\"$id\":\"nested\",\"type\":\"string\"}}}")]
-    [DataRow("{\"$ref\":\"#\"}")]
-    [DataRow("{\"$ref\":\"#/$defs/absent\"}")]
-    public void UnsafeOrUnresolvedSchemaReferencesFailBeforeGeneration(string schema)
-        => Assert.Throws<Exception>(() => GenericFunctionTests.Request(new() { Tools = [GenericFunctionTests.Function(schema)] }));
+    [DataRow("{\"type\":\"object\",\"properties\":{\"x\":{\"$ref\":\"https://example.com/schema\"}}}", typeof(NotSupportedException), "https://example.com/schema")]
+    [DataRow("{\"$ref\":\"file:///private/schema.json\"}", typeof(NotSupportedException), "file:///private/schema.json")]
+    [DataRow("{\"$defs\":{\"unused\":{\"$ref\":\"other.json\"}},\"type\":\"object\"}", typeof(NotSupportedException), "other.json")]
+    [DataRow("{\"type\":\"object\",\"properties\":{\"x\":{\"$id\":\"nested\",\"type\":\"string\"}}}", typeof(NotSupportedException), "Nested schema $id")]
+    [DataRow("{\"$ref\":\"#\"}", typeof(JsonSchemaException), "reference")]
+    [DataRow("{\"$ref\":\"#/$defs/absent\"}", typeof(ArgumentException), "Unresolved local schema reference '#/$defs/absent'")]
+    public void UnsafeOrUnresolvedSchemaReferences_FailBeforeGeneration(string schema, Type expectedType, string diagnostic)
+    {
+        Action create = () => GenericFunctionTests.Request(new() { Tools = [GenericFunctionTests.Function(schema)] });
+        Exception error = expectedType == typeof(ArgumentException)
+            ? Assert.ThrowsExactly<ArgumentException>(create)
+            : expectedType == typeof(JsonSchemaException)
+                ? Assert.ThrowsExactly<JsonSchemaException>(create)
+                : Assert.ThrowsExactly<NotSupportedException>(create);
+        StringAssert.Contains(error.Message, diagnostic);
+    }
 
     [TestMethod]
-    public void CompilerRecordsSemanticConstraintsAndBoundsRuleExpansion()
+    public void Compiler_PreservesConstraintsAndBoundsRuleExpansion()
     {
         LlamaToolProtocol tools = GenericFunctionTests.Request(new() { Tools = [GenericFunctionTests.Function("""{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Z]+$","maxLength":12},"count":{"type":"integer","minimum":1}}}""")] }).Tools!;
         CollectionAssert.AreEquivalent(new[] { "pattern", "maxLength", "minimum" }, tools.ValidationOnlyConstraints.ToArray());
@@ -67,7 +76,7 @@ public sealed class FunctionSchemaTests
     }
 
     [TestMethod]
-    public void DeclarationsAndSchemasAreIndependentOfCallerAndBackendMutation()
+    public void DeclarationsAndSchemas_AreIsolatedFromMutation()
     {
         using JsonDocument schema = JsonDocument.Parse(GenericFunctionTests.CitySchema);
         MutableDeclaration declaration = new() { FunctionName = "weather", FunctionDescription = "original", Schema = schema.RootElement };

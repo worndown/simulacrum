@@ -2,7 +2,7 @@ using LLama.Exceptions;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 using Simulacrum.AI.Chat;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -11,7 +11,7 @@ namespace Llama.Tests;
 public sealed class StreamingGenerationTests
 {
     [TestMethod]
-    public async Task ContentArrivesBeforeGenerationCompletes()
+    public async Task Content_ArrivesBeforeGenerationCompletes()
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
@@ -48,7 +48,7 @@ public sealed class StreamingGenerationTests
     }
 
     [TestMethod]
-    public async Task PreCancelledEnumerationDoesNotCreateBackend()
+    public async Task PreCancelledEnumeration_DoesNotCreateBackend()
     {
         int created = 0;
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => { created++; return new ScriptedBackend(); });
@@ -63,7 +63,7 @@ public sealed class StreamingGenerationTests
     [DataRow("prefill")]
     [DataRow("sample")]
     [DataRow("performance")]
-    public async Task CancellationReleasesBackendAndGate(string stage)
+    public async Task Cancellation_ReleasesBackendAndGate(string stage)
     {
         using CancellationTokenSource cancellation = new();
         ScriptedBackend cancelled = new()
@@ -92,7 +92,7 @@ public sealed class StreamingGenerationTests
     [DataRow("sample")]
     [DataRow("performance")]
     [DataRow("dispose")]
-    public async Task BackendFailuresArePropagatedWithoutSuccessfulCompletion(string stage)
+    public async Task BackendFailures_PropagateWithoutSuccessfulCompletion(string stage)
     {
         Action fail = () => throw new InvalidOperationException("Backend failure.");
         ScriptedBackend failure = new()
@@ -122,7 +122,7 @@ public sealed class StreamingGenerationTests
     [DataRow(100, 4096, -1, 0)]
     [DataRow(4096, 4096, 0, 0)]
     [DataRow(4096, 4096, 3, 3)]
-    public async Task ContextAndOutputBudgetsCountEverySample(int nativeCapacity, int requestedCapacity, int maximum, int expectedOutput)
+    public async Task ContextAndOutputBudgets_CountEverySample(int nativeCapacity, int requestedCapacity, int maximum, int expectedOutput)
     {
         ScriptedBackend backend = new()
         {
@@ -143,7 +143,7 @@ public sealed class StreamingGenerationTests
     }
 
     [TestMethod]
-    public async Task InvisibleAndTerminalTokensCountTowardUsage()
+    public async Task InvisibleAndTerminalTokens_CountTowardUsage()
     {
         ScriptedBackend backend = new() { Tokens = [new(""), new("answer"), new("must not decode", true)] };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
@@ -157,7 +157,7 @@ public sealed class StreamingGenerationTests
     [DataRow("answer <E", "ND>discarded", "<END>", "answer ", true)]
     [DataRow("answer STOP then END", "", "STOP", "answer ", true)]
     [DataRow("User: Alice; Assistant: Bob <EN", "", "<END>", "User: Alice; Assistant: Bob <EN", false)]
-    public async Task StopsNeverLeakAndUnmatchedPrefixesAreFlushed(string first, string second, string stop, string expected, bool stopped)
+    public async Task Stops_DoNotLeakAndUnmatchedPrefixesAreFlushed(string first, string second, string stop, string expected, bool stopped)
     {
         ScriptedToken[] tokens = string.IsNullOrEmpty(second) ? [new(first)] : [new(first), new(second)];
         ScriptedBackend backend = new() { Tokens = tokens };
@@ -172,7 +172,7 @@ public sealed class StreamingGenerationTests
     }
 
     [TestMethod]
-    public async Task OversizedPromptDisposesBackendWithoutEvaluation()
+    public async Task OversizedPrompt_DisposesBackendWithoutEvaluation()
     {
         ScriptedBackend backend = new() { PromptLength = 101, ContextSize = 100 };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 100, _ => backend);
@@ -183,7 +183,7 @@ public sealed class StreamingGenerationTests
     }
 
     [TestMethod]
-    public async Task StopBufferingKeepsUnicodeCharactersIntactInEachUpdate()
+    public async Task StopBuffering_PreservesUnicodeInEachUpdate()
     {
         ScriptedBackend backend = new() { Tokens = [new("😊"), new("x"), new("", true)] };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
@@ -197,7 +197,7 @@ public sealed class StreamingGenerationTests
     }
 
     [TestMethod]
-    public async Task StreamsShareRequestGateAndSnapshotCallerInputs()
+    public async Task Streams_ShareGateAndSnapshotInputs()
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
@@ -242,7 +242,7 @@ public sealed class StreamingGenerationTests
     }
 
     [TestMethod]
-    public async Task EarlyStreamDisposalStopsWorkerAndReleasesGate()
+    public async Task EarlyStreamDisposal_StopsWorkerAndReleasesGate()
     {
         ScriptedBackend abandoned = new() { Tokens = Enumerable.Range(0, 1000).Select(_ => new ScriptedToken("x")).ToArray() };
         ScriptedBackend success = new();
@@ -257,7 +257,7 @@ public sealed class StreamingGenerationTests
     }
 
     [TestMethod]
-    public async Task ClientDisposalCancelsWorkerWithUnreadUpdates()
+    public async Task ClientDisposal_CancelsWorkerWithUnreadUpdates()
     {
         ScriptedBackend backend = new() { Tokens = Enumerable.Range(0, 1000).Select(_ => new ScriptedToken("x")).ToArray() };
         int disposedWeights = 0;
@@ -277,7 +277,7 @@ public sealed class StreamingGenerationTests
     [TestMethod]
     [DataRow("qwen35", "<think>\n", "reason</think>answer", "<think>\nreason</think>answer")]
     [DataRow("gpt-oss", "<|start|>assistant<|channel|>analysis<|message|>", "reason<|end|><|start|>assistant<|channel|>final<|message|>answer", "<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>final<|message|>answer")]
-    public async Task ReassembledReasoningMessagesPreserveRawHistory(string architecture, string prefix, string generated, string expectedRaw)
+    public async Task ReassembledReasoning_PreservesRawHistory(string architecture, string prefix, string generated, string expectedRaw)
     {
         ScriptedBackend first = new() { AssistantPrefix = prefix, Tokens = [new(generated), new("", true)] };
         ScriptedBackend second = new();

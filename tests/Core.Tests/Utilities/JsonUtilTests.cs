@@ -186,6 +186,9 @@ namespace Simulacrum.AI.Tests.Utilities
             Assert.IsInstanceOfType(result["address"], typeof(JsonElement));
             JsonElement addressElement = (JsonElement)result["address"]!;
             Assert.AreEqual(JsonValueKind.Object, addressElement.ValueKind);
+            Assert.AreEqual(2, addressElement.EnumerateObject().Count());
+            Assert.AreEqual("123 Main St", addressElement.GetProperty("street").GetString());
+            Assert.AreEqual("Springfield", addressElement.GetProperty("city").GetString());
         }
 
         [TestMethod]
@@ -203,7 +206,8 @@ namespace Simulacrum.AI.Tests.Utilities
             Assert.IsInstanceOfType(result["tags"], typeof(JsonElement));
             JsonElement tagsElement = (JsonElement)result["tags"]!;
             Assert.AreEqual(JsonValueKind.Array, tagsElement.ValueKind);
-            Assert.AreEqual(3, tagsElement.GetArrayLength());
+            CollectionAssert.AreEqual(new[] { "dotnet", "csharp", "testing" },
+                tagsElement.EnumerateArray().Select(tag => tag.GetString()).ToArray());
         }
 
         [TestMethod]
@@ -623,6 +627,7 @@ namespace Simulacrum.AI.Tests.Utilities
 
             // Act
             IReadOnlyDictionary<string, JsonElement> result = JsonUtil.ToJsonSchemaDictionary(input);
+            doc.Dispose();
 
             // Assert
             Assert.AreEqual(3, result.Count);
@@ -631,7 +636,8 @@ namespace Simulacrum.AI.Tests.Utilities
             Assert.AreEqual(JsonValueKind.Number, result["age"].ValueKind);
             Assert.AreEqual(30, result["age"].GetInt32());
             Assert.AreEqual(JsonValueKind.Array, result["tags"].ValueKind);
-            Assert.AreEqual(2, result["tags"].GetArrayLength());
+            CollectionAssert.AreEqual(new[] { 1, 2 },
+                result["tags"].EnumerateArray().Select(tag => tag.GetInt32()).ToArray());
         }
 
         [TestMethod]
@@ -744,7 +750,10 @@ namespace Simulacrum.AI.Tests.Utilities
         }
 
         [TestMethod]
-        public void IsValidAgainstSchema_NonConformingJson_ReturnsFalse()
+        [DataRow("{\"animal\":\"spider\",\"legs\":\"eight\"}")]
+        [DataRow("{\"animal\":\"spider\",\"legs\":8,\"extra\":true}")]
+        [DataRow("{\"animal\":\"spider\"}")]
+        public void IsValidAgainstSchema_NonConformingJson_ReturnsFalse(string invalidJson)
         {
             // Arrange
             using JsonDocument schemaDoc = JsonDocument.Parse(
@@ -759,7 +768,7 @@ namespace Simulacrum.AI.Tests.Utilities
                     "additionalProperties": false
                 }
                 """);
-            using JsonDocument jsonDoc = JsonDocument.Parse("""{"animal":"spider","legs":"eight","extra":true}""");
+            using JsonDocument jsonDoc = JsonDocument.Parse(invalidJson);
 
             // Act
             bool result = JsonUtil.IsValidAgainstSchema(schemaDoc.RootElement, jsonDoc.RootElement);
@@ -794,7 +803,10 @@ namespace Simulacrum.AI.Tests.Utilities
         }
 
         [TestMethod]
-        public void IsValidAgainstSchema_NonConformingJsonString_ReturnsFalse()
+        [DataRow("{\"animal\":\"spider\",\"legs\":\"eight\"}")]
+        [DataRow("{\"animal\":\"spider\",\"legs\":8,\"extra\":true}")]
+        [DataRow("{\"animal\":\"spider\"}")]
+        public void IsValidAgainstSchema_NonConformingJsonString_ReturnsFalse(string invalidJson)
         {
             // Arrange
             using JsonDocument schemaDoc = JsonDocument.Parse(
@@ -809,7 +821,7 @@ namespace Simulacrum.AI.Tests.Utilities
                     "additionalProperties": false
                 }
                 """);
-            string json = """{"animal":"spider","legs":"eight","extra":true}""";
+            string json = invalidJson;
 
             // Act
             bool result = JsonUtil.IsValidAgainstSchema(schemaDoc.RootElement, json);

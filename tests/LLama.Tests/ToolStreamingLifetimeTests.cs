@@ -1,7 +1,7 @@
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 using Simulacrum.AI.Chat;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -24,7 +24,7 @@ public sealed class ToolStreamingLifetimeTests
     [DataRow("qwen-xml", "client")]
     [DataRow("llama3-json", "client")]
     [DataRow("gpt-oss-harmony", "client")]
-    public async Task UnreadNativeTextReleasesBoundedChannelPromptAndGate(string profile, string action)
+    public async Task UnreadNativeText_ReleasesChannelPromptAndGate(string profile, string action)
     {
         using CancellationTokenSource cancellation = new();
         TaskCompletionSource thirdRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -80,7 +80,7 @@ public sealed class ToolStreamingLifetimeTests
     [DataRow("qwen-xml")]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public async Task CancelledPayloadDoesNotEscapeAndQueuedRequestsKeepTheirToolSnapshots(string profile)
+    public async Task CancelledPayload_StaysHiddenAndQueuedToolsStaySnapshotted(string profile)
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
@@ -150,7 +150,7 @@ public sealed class ToolStreamingLifetimeTests
     [DataRow("qwen-xml", "backend-dispose")]
     [DataRow("llama3-json", "backend-dispose")]
     [DataRow("gpt-oss-harmony", "backend-dispose")]
-    public async Task ResourceFailuresCannotPublishValidatedLookingCallsAndConversationRollsBack(string profile, string stage)
+    public async Task ResourceFailures_WithholdCallsAndRollBackConversation(string profile, string stage)
     {
         InvalidOperationException failure = new("resource failure");
         ScriptedPreparedPrompt prompt = new() { OnDispose = stage == "prompt-dispose" ? () => throw failure : null };
@@ -188,7 +188,7 @@ public sealed class ToolStreamingLifetimeTests
     [DataRow("qwen-xml")]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public async Task DisposingImmediatelyAfterCallPublicationReleasesTheTerminalWriter(string profile)
+    public async Task DisposalAfterCallPublication_ReleasesTerminalWriter(string profile)
     {
         ScriptedBackend first = GenericFunctionTests.Backend(ToolStreamingTests.Call(profile));
         ScriptedBackend next = GenericFunctionTests.Backend(ToolStreamingTests.Answer(profile));

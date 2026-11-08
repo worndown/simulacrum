@@ -3,6 +3,7 @@ using LLama.Sampling;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Providers;
 
 namespace Llama.Tests;
@@ -17,9 +18,9 @@ public sealed class GenericFunctionTests
     {
         basic ??= LlamaTestSupport.Model();
         Dictionary<string, object> properties = basic.Properties?.ToDictionary() ?? [];
-        properties[LlamaModelCapabilities.OptionsKey] = new LLamaModelOptions { ToolProfile = "generic-json" };
-        return new ModelInfo(basic.Provider, basic.Id, basic.Name, basic.ContextLength, basic.MaxTokens,
-            Features.Functions, basic.InputModality, basic.OutputModality, basic.HostedTools, properties);
+        properties["llama.options"] = new LLamaModelOptions { ToolProfile = "generic-json" };
+        return new ModelInfo(basic.Publisher, basic.Id, basic.Name, basic.ContextLength, basic.MaxTokens,
+            Features.Functions, basic.InputModality, basic.OutputModality, properties);
     }
     internal static AIFunctionDeclaration Function(string schema = CitySchema, string name = "weather")
         => AIFunctionFactory.CreateDeclaration(name, "A test function", JsonElement.Parse(schema));
@@ -33,7 +34,7 @@ public sealed class GenericFunctionTests
     [DataRow("auto")]
     [DataRow("require-any")]
     [DataRow("require-name")]
-    public async Task ModesReturnValidatedCallsWithoutInvokingFunctions(string mode)
+    public async Task ToolModes_ReturnValidatedCallsWithoutInvocation(string mode)
     {
         int invoked = 0;
         AIFunction function = AIFunctionFactory.Create((string city) => { invoked++; return city; }, "weather");
@@ -59,7 +60,7 @@ public sealed class GenericFunctionTests
     [DataRow("null")]
     [DataRow("auto")]
     [DataRow("none")]
-    public async Task OptionalAndNoneModesExposeAnswerTextOnly(string mode)
+    public async Task OptionalAndNoneModes_ExposeOnlyAnswerText(string mode)
     {
         using LLamaChatClient client = new(Model(), 4096, _ => Backend("""{"kind":"answer","text":"café 😀"}"""));
         ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")], new() { Tools = [Function()], ToolMode = Mode(mode) });
@@ -73,7 +74,7 @@ public sealed class GenericFunctionTests
     [DataRow("none-call")]
     [DataRow("wrong-required-name")]
     [DataRow("multiple-disabled")]
-    public async Task GeneratedCallsRespectToolModeAndMultipleLimit(string scenario)
+    public async Task GeneratedCalls_RespectToolModeAndMultipleCallLimit(string scenario)
     {
         ChatOptions options = new() { Tools = [Function(), Function(EmptySchema, "other")] };
         string raw = Envelope("{\"city\":\"Seattle\"}");
@@ -91,7 +92,7 @@ public sealed class GenericFunctionTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task MultipleCallsHaveUniqueResponseScopedIds(bool explicitMultiple)
+    public async Task MultipleCalls_HaveUniqueResponseScopedIds(bool explicitMultiple)
     {
         using LLamaChatClient client = new(Model(), 4096, _ => Backend("""{"kind":"tool_calls","calls":[{"name":"ping","arguments":{}},{"name":"ping","arguments":{}}]}"""));
         ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")],
@@ -103,11 +104,11 @@ public sealed class GenericFunctionTests
     }
 
     [TestMethod]
-    [DataRow("no-tools")]
-    [DataRow("missing-name")]
-    [DataRow("duplicate-name")]
-    [DataRow("hosted-tool")]
-    public async Task InvalidDeclarationsFailBeforeBackendCreation(string scenario)
+    [DataRow("no-tools", "Required tool 'any'")]
+    [DataRow("missing-name", "Required tool 'absent'")]
+    [DataRow("duplicate-name", "unique: 'weather'")]
+    [DataRow("hosted-tool", "AIFunctionDeclaration and AIFunction")]
+    public async Task InvalidDeclarations_FailBeforeBackendCreation(string scenario, string diagnostic)
     {
         int created = 0;
         ChatOptions options = scenario switch
@@ -118,7 +119,10 @@ public sealed class GenericFunctionTests
             _ => new() { Tools = [new HostedWebSearchTool()] }
         };
         using LLamaChatClient client = new(Model(), 4096, _ => { created++; return new ScriptedBackend(); });
-        await Assert.ThrowsAsync<Exception>(() => client.GetResponseAsync([new(ChatRole.User, "question")], options));
+        Exception error = scenario == "hosted-tool"
+            ? await Assert.ThrowsExactlyAsync<NotSupportedException>(() => client.GetResponseAsync([new(ChatRole.User, "question")], options))
+            : await Assert.ThrowsExactlyAsync<ArgumentException>(() => client.GetResponseAsync([new(ChatRole.User, "question")], options));
+        StringAssert.Contains(error.Message, diagnostic);
         Assert.AreEqual(0, created);
     }
 
@@ -139,14 +143,14 @@ public sealed class GenericFunctionTests
     [DataRow("{\"kind\":\"answer\",\"text\":\"ok\",\"extra\":1}")]
     [DataRow("{\"kind\":\"answer\",\"kind\":\"answer\",\"text\":\"ok\"}")]
     [DataRow("{\"kind\":\"answer\",\"text\":\"ok\"} trailing")]
-    public async Task MalformedOrInvalidOutputNeverBecomesAnExecutableCall(string raw)
+    public async Task InvalidOutput_NeverBecomesExecutableCall(string raw)
     {
         using LLamaChatClient client = new(Model(), 4096, _ => Backend(raw));
         await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => client.GetResponseAsync([new(ChatRole.User, "question")], new() { Tools = [Function()] }));
     }
 
     [TestMethod]
-    public async Task TruncatedPayloadFailsAndClientRemainsUsable()
+    public async Task TruncatedPayload_FailsWithoutBreakingClient()
     {
         Queue<ScriptedBackend> backends = new([new() { Tokens = [new("{\"kind\":\"tool_calls\",")] }, Backend("""{"kind":"answer","text":"recovered"}""")]);
         using LLamaChatClient client = new(Model(), 4096, _ => backends.Dequeue());
@@ -159,7 +163,7 @@ public sealed class GenericFunctionTests
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
-    public async Task ConversationGateCompletesAutomaticAndManualRoundTrips(bool automatic)
+    public async Task ConversationGate_CompletesAutomaticAndManualRoundTrips(bool automatic)
     {
         int invoked = 0;
         AIFunction function = AIFunctionFactory.Create((string city) => { invoked++; return new { city, temperature = 18 }; }, "weather");
@@ -195,12 +199,12 @@ public sealed class GenericFunctionTests
     }
 
     [TestMethod]
-    public void OptInAdvertisesProviderSupportWithoutClaimingModelTrainingVerification()
+    public void OptIn_AdvertisesSupportWithoutClaimingTrainingVerification()
     {
         using GgufTestFiles files = new();
         files.Model();
         using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath,
-            ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ToolProfile = "generic-json" } } });
+            ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ToolProfile = "generic-json" } } }, cacheDirectory: files.CacheDirectory);
         IModelInfo discovery = provider.SupportedModels.Single();
         Assert.AreEqual(Features.Functions, discovery.Features);
         IModelInfo effective = LlamaModelCapabilities.VerifyText(discovery, new(new Dictionary<string, string>(), 4096, false, true, false, true));
@@ -212,7 +216,7 @@ public sealed class GenericFunctionTests
     }
 
     [TestMethod]
-    public async Task ValidatedNumbersRetainPrecisionDuringInvocationAndReplay()
+    public async Task ValidatedNumbers_PreservePrecisionInInvocationAndReplay()
     {
         const long value = 9007199254740993;
         AIFunction function = AIFunctionFactory.Create((long count) => count, "count");

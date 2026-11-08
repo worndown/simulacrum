@@ -2,7 +2,7 @@ using System.Text;
 using LLama;
 using LLama.Native;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -11,7 +11,7 @@ namespace Llama.Tests;
 public sealed class NativeToolGrammarTests
 {
     [TestMethod]
-    public void GrammarSamplerEnforcesEnvelopeNamesAndArgumentShapes()
+    public void GrammarSampler_EnforcesEnvelopeNamesAndArgumentShapes()
     {
         using LLamaWeights weights = Util.LoadVocabulary("Llama-3.2-3B-Instruct-bf16");
         Verify(GenericFunctionTests.EmptySchema, "{}", true);
@@ -53,7 +53,7 @@ public sealed class NativeToolGrammarTests
     [DataRow("qwen-xml")]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public void NativeRequiredGrammarsEnforceFramingNamesAndArgumentShapes(string profile)
+    public void RequiredNativeGrammars_EnforceFramingNamesAndArgumentShapes(string profile)
     {
         using LLamaWeights weights = Util.LoadVocabulary("Llama-3.2-3B-Instruct-bf16");
         LlamaRequest request = LlamaRequest.Create(NativeFunctionTests.Model(profile), [new(ChatRole.User, "q")],

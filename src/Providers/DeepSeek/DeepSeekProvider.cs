@@ -1,55 +1,195 @@
-﻿using System.ClientModel;
-using System.ClientModel.Primitives;
+﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
-using OpenAI;
-using OpenAI.Chat;
+using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
 {
     /// <summary>
-    /// DeepSeek provider. Using OpenAI API for completion.
+    /// DeepSeek provider with cloud model discovery and OpenAI-compatible completions.
     /// </summary>
     internal class DeepSeekProvider : AIProvider, IAIProvider
     {
-        private const string DeepSeekOpenAIEndpoint = "https://api.deepseek.com";
-
-        private static readonly TimeSpan OperationTimeout = TimeSpan.FromMinutes(10);
-        private static readonly ClientRetryPolicy RetryPolicy = new ClientRetryPolicy();
-        private readonly OpenAIClient client;
+        private const string ModelsEndpoint = "models";
+        private static readonly Uri BaseUri = new("https://api.deepseek.com/");
+        private readonly string apiKey;
+        private readonly RestClient client;
 
         public const string ApiKeyEnvVar = "DEEPSEEK_API_KEY";
-        public const string BaseUrlEnvVar = "DEEPSEEK_BASE_URL";
 
         /// <summary>
-        /// Initializes a new instance of the AnthropicProvider class.
+        /// Initializes a provider using the DeepSeek API key from the environment.
         /// </summary>
         public DeepSeekProvider()
-            : base(Provider.DeepSeek)
+            : this(SystemUtil.GetEnvironmentVariableValue(ApiKeyEnvVar), null)
         {
-            string? apiKey = SystemUtil.GetEnvironmentVariableValue(DeepSeekProvider.ApiKeyEnvVar);
-            string? baseUrl = SystemUtil.GetEnvironmentVariableValue(DeepSeekProvider.BaseUrlEnvVar) ?? DeepSeekOpenAIEndpoint;
-            this.client = this.CreateClient(apiKey, new Uri(baseUrl));
+        }
+
+        public DeepSeekProvider(string apiKey)
+            : this(apiKey, null)
+        {
         }
 
         /// <summary>
-        /// Initializes a new instance of the AnthropicProvider class.
+        /// Initializes a provider with optional model cache storage and HTTP transport.
         /// </summary>
-        /// <param name="apiKey">API key.</param>
-        /// <param name="authToken">Auth token.</param>
-        /// <param name="baseUrl">Base URL.</param>
-        public DeepSeekProvider(string? apiKey, string? authToken, Uri? baseUrl)
-            : base(Provider.DeepSeek)
+        /// <remarks>The caller retains ownership of a supplied HTTP client.</remarks>
+        internal DeepSeekProvider(string? apiKey, string? cacheDirectory, HttpClient? httpClient = null)
+            : base(Provider.DeepSeek, CreateModelCache(apiKey, cacheDirectory))
         {
-            this.client = this.CreateClient(apiKey, baseUrl ?? new Uri(DeepSeekOpenAIEndpoint));
+            if (string.IsNullOrWhiteSpace(apiKey))
+            {
+                throw new ArgumentException("Missing DeepSeek API key.");
+            }
+
+            this.apiKey = apiKey;
+            this.client = new RestClient(BaseUri, apiKey, httpClient);
+            try
+            {
+                this.InitializeModels(this.RefreshModelsAsync);
+            }
+            catch
+            {
+                this.client.Dispose();
+                throw;
+            }
         }
+
 
         /// <summary>
         /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
         /// </summary>
         public void Dispose()
         {
-            // Nothing to release here
+            this.client.Dispose();
+        }
+
+        /// <summary>
+        /// Refreshes list of models asynchronously.
+        /// </summary>
+        /// <param name="cancellationToken">The token to monitor for cancellation.</param>
+        /// <returns>Task representing async operation.</returns>
+        public Task RefreshModelsAsync(CancellationToken cancellationToken = default)
+        {
+            return this.RefreshModelCatalogAsync(this.EnumerateModelsAsync, cancellationToken);
+        }
+
+        /// <summary>
+        /// Creates a credential-scoped cache of the original model response JSON.
+        /// </summary>
+        internal static ModelCatalogCache CreateModelCache(string? apiKey, string? cacheDirectory = null)
+        {
+            return ModelCatalogCache.Cloud(Provider.DeepSeek, BaseUri, apiKey, payload =>
+            {
+                string[] responses = payload.GetProperty("responses").Deserialize<string[]>(ModelCatalogCache.JsonOptions)
+                    ?? throw new JsonException("Missing cached DeepSeek response.");
+                if (responses.Length != 1 || string.IsNullOrWhiteSpace(responses[0]))
+                {
+                    throw new JsonException("The DeepSeek model cache must contain exactly one response.");
+                }
+
+                DeepSeekModelsResponse response = JsonSerializer.Deserialize<DeepSeekModelsResponse>(
+                    responses[0], ModelCatalogCache.JsonOptions)
+                    ?? throw new JsonException("Missing cached DeepSeek model list.");
+                return ConvertModels(response, CancellationToken.None);
+            }, cacheDirectory);
+        }
+
+        private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
+        {
+            JsonResponse<DeepSeekModelsResponse> response = await this.client.SendWithJsonAsync<DeepSeekModelsResponse>(
+                HttpMethod.Get, ModelsEndpoint, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return new ModelCatalog(
+                ConvertModels(response.Value, cancellationToken),
+                JsonSerializer.SerializeToElement(new { responses = new[] { response.Json } }, ModelCatalogCache.JsonOptions));
+        }
+
+        private static IReadOnlyList<IModelInfo> ConvertModels(DeepSeekModelsResponse response, CancellationToken cancellationToken)
+        {
+            if (response.Data is null)
+            {
+                throw new JsonException("DeepSeek model responses must contain a non-null data array.");
+            }
+
+            IModelInfo[] models = new IModelInfo[response.Data.Length];
+            for (int i = 0; i < response.Data.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                DeepSeekModel? source = response.Data[i];
+                if (source is null || string.IsNullOrWhiteSpace(source.Id) ||
+                    source.MaxOutputTokens is not > 0 || source.ContextWindow is not > 0)
+                {
+                    throw new JsonException("DeepSeek models must have non-empty IDs and positive output and context token limits.");
+                }
+
+                models[i] = ReasoningValidation.ValidateModel(new ModelInfo(
+                    ModelPublishers.DeepSeek,
+                    source.Id,
+                    string.IsNullOrWhiteSpace(source.Name) ? source.Id : source.Name,
+                    source.MaxOutputTokens.Value,
+                    source.ContextWindow.Value,
+                    Features.Functions,
+                    ConvertModalities(source.InputModalities),
+                    ConvertModalities(source.OutputModalities),
+                    reasoning: ConvertReasoning(source.Effort)));
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            return Array.AsReadOnly(models);
+        }
+
+        private static Modalities ConvertModalities(string[]? modalities)
+        {
+            if (modalities is null) return Modalities.Text;
+
+            Modalities result = 0;
+            foreach (string modality in modalities)
+            {
+                result |= modality switch
+                {
+                    "text" => Modalities.Text,
+                    "image" => Modalities.Image,
+                    "audio" => Modalities.Audio,
+                    "video" => Modalities.Video,
+                    "pdf" => Modalities.Pdf,
+                    "file" => Modalities.File,
+                    _ => 0
+                };
+            }
+
+            return result;
+        }
+
+        private static ReasoningCapabilities ConvertReasoning(DeepSeekEffort? effort)
+        {
+            if (effort is null) return ReasoningCapabilities.DeepSeek4;
+
+            List<ReasoningEffort> supported = [ReasoningEffort.None];
+            bool minimal = false;
+            bool max = false;
+            foreach (string level in effort.SupportedLevels ?? [])
+            {
+                minimal |= level == "minimal";
+                max |= level == "max";
+                ReasoningEffort? standard = level switch
+                {
+                    "low" => ReasoningEffort.Low,
+                    "medium" => ReasoningEffort.Medium,
+                    "high" => ReasoningEffort.High,
+                    "xhigh" => ReasoningEffort.ExtraHigh,
+                    _ => null
+                };
+                if (standard is { } value && !supported.Contains(value)) supported.Add(value);
+            }
+
+            return new ReasoningCapabilities
+            {
+                IsSupported = true,
+                CanDisable = true,
+                MinimalReasoning = minimal,
+                MaxReasoning = max,
+                SupportedEfforts = supported.Count > 1 || minimal || max ? supported.ToArray() : null
+            };
         }
 
         /// <summary>
@@ -59,54 +199,10 @@ namespace Simulacrum.AI.Providers
         /// <returns>Chat client instance.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            if (modelInfo.Provider != Provider.DeepSeek)
-            {
-                throw new ArgumentException($"Model {modelInfo.Id} is not compatible with {this.Type} provider.", nameof(modelInfo));
-            }
+            EnsureModelPublisher(modelInfo, ModelPublishers.DeepSeek);
 
-            ChatClient chatClient = this.client.GetChatClient(modelInfo.Id);
-            return new DeepSeekChatClient(chatClient, modelInfo);
-        }
-
-        /// <summary>
-        /// Gets chat client for the specified model.
-        /// </summary>
-        /// <param name="modelInfo">Model information.</param>
-        /// <param name="deploymentName">Model deployment name.</param>
-        /// <returns>Chat client instance.</returns>
-        public IChatClient GetChatClient(IModelInfo modelInfo, string deploymentName)
-        {
-            throw new NotImplementedException();
-        }
-
-        /// <summary>
-        /// Creates OpenAI client.
-        /// </summary>
-        /// <param name="apiKey">API key.</param>
-        /// <param name="endpoint">Azure endpoint.</param>
-        /// <returns>OpenAI client.</returns>
-        private OpenAIClient CreateClient(string? apiKey, Uri? endpoint)
-        {
-            if (string.IsNullOrEmpty(apiKey))
-            {
-                throw new ArgumentException("Missing DeepSeek API key.");
-            }
-
-            if (endpoint is null)
-            {
-                throw new ArgumentException("Missing DeepSeek endpoint");
-            }
-
-            this.SupportedModels = ModelRegistry.DeepSeek.AllModels;
-
-            return new OpenAIClient(
-                new ApiKeyCredential(apiKey),
-                new OpenAIClientOptions
-                {
-                    Endpoint = endpoint,
-                    NetworkTimeout = OperationTimeout,
-                    RetryPolicy = RetryPolicy
-                });
+            // TODO: DeepSeek supports responses API now, but there's some issues with thinking
+            return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo, Provider.DeepSeek);
         }
     }
 }

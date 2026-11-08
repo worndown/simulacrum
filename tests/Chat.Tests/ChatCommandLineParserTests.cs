@@ -10,13 +10,13 @@ public sealed class ChatCommandLineParserTests
     [DataRow("--context-size", "1.5")]
     [DataRow("--gpu-layers", "-2")]
     [DataRow("--gpu-layers", "oops")]
-    public void InvalidLocalNumericOptionsAreRejected(string option, string value)
+    public void Parse_InvalidLocalNumbers_Fails(string option, string value)
     {
         Assert.IsFalse(ChatCommandLineParser.Parse(["config", option, value]).IsSuccess);
     }
 
     [TestMethod]
-    public void LocalOptionsPreserveQuotedPathsAndNegativeLayers()
+    public void Parse_LocalOptions_PreservesValues()
     {
         CommandLineParseResult result = ChatCommandLineParser.Parse(["config", "--provider", "llama", "--models-path", @"E:\My Models", "--model", @"nested\model.gguf", "--context-size", "8192", "--gpu-layers", "-1"]);
         Assert.IsTrue(result.IsSuccess);

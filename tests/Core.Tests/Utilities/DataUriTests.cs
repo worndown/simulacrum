@@ -312,6 +312,13 @@ namespace Simulacrum.AI.Tests.Utilities
             DataUri parsed = DataUri.Parse(result);
             Assert.AreEqual("image/jpeg", parsed.MediaType);
             Assert.IsTrue(parsed.IsBase64Encoded);
+            using MemoryStream encodedImage = new(parsed.GetBinaryData());
+            using Bitmap decoded = new(encodedImage);
+            Assert.AreEqual(image.Width, decoded.Width);
+            Assert.AreEqual(image.Height, decoded.Height);
+            Color pixel = decoded.GetPixel(0, 0);
+            Assert.IsTrue(pixel.R > 220 && pixel.G < 40 && pixel.B < 40,
+                $"Expected a red JPEG pixel, got {pixel}.");
         }
 
         #endregion
@@ -329,8 +336,7 @@ namespace Simulacrum.AI.Tests.Utilities
             string result = DataUri.EncodeContent(text, mimeType);
 
             // Assert
-            Assert.IsTrue(result.StartsWith("data:text/plain,"));
-            Assert.IsTrue(result.Contains("Hello"));
+            Assert.AreEqual("data:text/plain,Hello+World", result);
         }
 
         [TestMethod]
@@ -344,9 +350,8 @@ namespace Simulacrum.AI.Tests.Utilities
             string result = DataUri.EncodeContent(text, mimeType);
 
             // Assert
-            Assert.IsTrue(result.StartsWith("data:text/plain,"));
-            Assert.IsTrue(result.Contains("Hello+World")); // Space should be encoded
-            Assert.IsTrue(result.Contains("%26")); // & should be encoded
+            Assert.AreEqual("data:text/plain,Hello+World+%26+Special!", result);
+            Assert.AreEqual(text, System.Net.WebUtility.UrlDecode(result[(result.IndexOf(',') + 1)..]));
         }
 
         [TestMethod]
@@ -360,7 +365,8 @@ namespace Simulacrum.AI.Tests.Utilities
             string result = DataUri.EncodeContent(json, mimeType);
 
             // Assert
-            Assert.IsTrue(result.StartsWith("data:application/json,"));
+            Assert.AreEqual("data:application/json,%7B%22key%22%3A%22value%22%7D", result);
+            Assert.AreEqual(json, System.Net.WebUtility.UrlDecode(result[(result.IndexOf(',') + 1)..]));
         }
 
         #endregion
@@ -420,8 +426,7 @@ namespace Simulacrum.AI.Tests.Utilities
                 string result = await DataUri.EncodeFileAsync(newFile);
 
                 // Assert
-                Assert.IsTrue(result.StartsWith("data:text/plain,"));
-                Assert.IsTrue(result.Contains("Test"));
+                Assert.AreEqual("data:text/plain,Test+Content", result);
             }
             finally
             {
@@ -468,6 +473,7 @@ namespace Simulacrum.AI.Tests.Utilities
 
                 // Assert
                 Assert.IsTrue(result.StartsWith("data:image/png;base64,"));
+                CollectionAssert.AreEqual(testData, DataUri.Parse(result).GetBinaryData());
             }
             finally
             {
@@ -490,6 +496,7 @@ namespace Simulacrum.AI.Tests.Utilities
 
                 // Assert
                 Assert.IsTrue(result.StartsWith("data:application/pdf;base64,"));
+                CollectionAssert.AreEqual("Test"u8.ToArray(), DataUri.Parse(result).GetBinaryData());
             }
             finally
             {
@@ -513,7 +520,7 @@ namespace Simulacrum.AI.Tests.Utilities
                 string result = DataUri.EncodeFile(newFile);
 
                 // Assert
-                Assert.IsTrue(result.StartsWith("data:text/plain,"));
+                Assert.AreEqual("data:text/plain,Sync+Test", result);
             }
             finally
             {
@@ -530,7 +537,7 @@ namespace Simulacrum.AI.Tests.Utilities
         public void RoundTrip_TextContent_PreservesData()
         {
             // Arrange
-            string originalText = "Hello World!";
+            string originalText = "café 東京 😀 + % & ?";
             MimeType mimeType = MimeType.TextPlain;
 
             // Act
@@ -540,6 +547,8 @@ namespace Simulacrum.AI.Tests.Utilities
             // Assert
             Assert.AreEqual(mimeType.Name, parsed.MediaType);
             Assert.IsFalse(parsed.IsBase64Encoded);
+            Assert.AreEqual(originalText,
+                System.Net.WebUtility.UrlDecode(encoded[(encoded.IndexOf(',') + 1)..]));
         }
 
         [TestMethod]

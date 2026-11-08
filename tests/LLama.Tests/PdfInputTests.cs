@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -14,7 +14,7 @@ public sealed class PdfInputTests
     [DataRow(true, false)]
     [DataRow(false, true)]
     [DataRow(true, true)]
-    public async Task ExtractedNulsDoNotTruncatePdfTextOrPageImages(bool streaming, bool vision)
+    public async Task ExtractedNuls_DoNotTruncatePdfTextOrImages(bool streaming, bool vision)
     {
         ScriptedPdfDocument document = new()
         {
@@ -69,7 +69,7 @@ public sealed class PdfInputTests
     [DataRow(true, false)]
     [DataRow(false, true)]
     [DataRow(true, true)]
-    public async Task SelectedPagesExpandAtOriginalPositionWithEquivalentUsageAndDecoding(bool streaming, bool vision)
+    public async Task SelectedPages_PreservePositionUsageAndDecoding(bool streaming, bool vision)
     {
         ScriptedPdfDocument document = new() { PageCount = 4, OnRender = (page, _) => new ScriptedImage { RgbPixels = new byte[] { (byte)page, 0, 0 } } };
         ScriptedMediaBackend media = new();
@@ -119,7 +119,7 @@ public sealed class PdfInputTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task DefaultSelectionIncludesEveryPageAndCombinesStandaloneAndHistoricalImages(bool streaming)
+    public async Task DefaultSelection_IncludesAllPagesAndCombinesImages(bool streaming)
     {
         ScriptedPdfDocument document = new() { PageCount = 2 };
         ScriptedMediaBackend media = new();
@@ -138,7 +138,7 @@ public sealed class PdfInputTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task TextOnlyAcceptsSearchableAndRejectsAllSelectedPagesWithoutText(bool streaming)
+    public async Task TextOnly_AcceptsSearchablePagesAndRejectsPagesWithoutText(bool streaming)
     {
         ScriptedBackend success = PdfTestSupport.Backend(new LlamaPdfProcessor(16_000_000));
         ScriptedBackend failure = PdfTestSupport.Backend(new LlamaPdfProcessor(16_000_000));
@@ -157,7 +157,7 @@ public sealed class PdfInputTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task ExplicitTextOnlySkipsRenderingOnVisionClient(bool streaming)
+    public async Task ExplicitTextOnly_SkipsRenderingOnVisionClient(bool streaming)
     {
         ScriptedPdfDocument document = new() { OnRender = (_, _) => throw new AssertFailedException("TextOnly must not render.") };
         ScriptedBackend backend = PdfTestSupport.Backend(new ScriptedPdfProcessor { OnOpen = (_, _) => document });
@@ -170,7 +170,7 @@ public sealed class PdfInputTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task ExplicitImageModeRequiresVerifiedVisionBeforeBackendCreation(bool streaming)
+    public async Task ExplicitImageMode_RequiresVerifiedVisionBeforeBackendCreation(bool streaming)
     {
         using LLamaChatClient client = new(PdfTestSupport.Model(false, new() { PdfMode = PdfMode.TextAndImages }), 4096,
             _ => throw new AssertFailedException("Invalid PDF mode must fail before backend creation."));
@@ -189,7 +189,7 @@ public sealed class PdfInputTests
     [DataRow("too many")]
     [DataRow("json fraction")]
     [DataRow("json string")]
-    public void InvalidPageSelectionsFailDuringSnapshot(string kind)
+    public void InvalidPageSelections_FailDuringSnapshot(string kind)
     {
         object pages = kind switch
         {
@@ -201,7 +201,7 @@ public sealed class PdfInputTests
     }
 
     [TestMethod]
-    public void PdfBytesNamesAndPageSelectionAreSnapshottedOnce()
+    public void PdfBytesNamesAndPageSelection_AreSnapshottedOnce()
     {
         byte[] bytes = [42];
         int[] pages = [1, 3];
@@ -230,7 +230,7 @@ public sealed class PdfInputTests
     [DataRow(true, "images")]
     [DataRow(false, "range")]
     [DataRow(true, "range")]
-    public async Task LimitsAndPageRangeFailBeforeInference(bool streaming, string kind)
+    public async Task LimitsAndPageRange_FailBeforeInference(bool streaming, string kind)
     {
         ScriptedPdfDocument document = new() { PageCount = 2 };
         ScriptedBackend backend = PdfTestSupport.Backend(new ScriptedPdfProcessor { OnOpen = (_, _) => document }, new ScriptedMediaBackend());
@@ -251,7 +251,7 @@ public sealed class PdfInputTests
     }
 
     [TestMethod]
-    public void TotalOriginalPdfAndOtherAttachmentBytesAreBounded()
+    public void PdfAndOtherAttachments_ShareTotalByteLimit()
     {
         SimulacrumChatException exception = Assert.ThrowsExactly<SimulacrumChatException>(() => LlamaRequest.Create(
             PdfTestSupport.Model(true, new() { MaxAttachmentBytes = 1 }), [ImageTestSupport.Message(ImageTestSupport.Image(), PdfTestSupport.Pdf())]));
@@ -261,7 +261,7 @@ public sealed class PdfInputTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void CapabilityEvidenceDistinguishesTextExtractionFromTextAndImages(bool vision)
+    public void CapabilityEvidence_DistinguishesTextOnlyFromTextAndImages(bool vision)
     {
         IModelInfo model = PdfTestSupport.Model(vision);
         LLamaCapabilityReport report = LlamaModelCapabilities.GetReport(model);

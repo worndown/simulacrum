@@ -10,11 +10,17 @@ namespace AI.Tests.Chat
     /// </summary>
     internal sealed class FakeStore : IConversationStore
     {
-        private readonly ConversationMetadata? metadata;
+        private ConversationMetadata? metadata;
 
         public FakeStore(ConversationMetadata? metadata) => this.metadata = metadata;
 
         public int ConflictsBeforeSuccess { get; init; }
+
+        public ConversationMetadata? MetadataAfterConflict { get; init; }
+
+        public List<Guid> MetadataIds { get; } = [];
+
+        public List<(string Operation, Guid Id, DateTimeOffset Token)> Mutations { get; } = [];
 
         public bool ThrowKeyNotFound { get; init; }
 
@@ -31,24 +37,30 @@ namespace AI.Tests.Chat
         public Task<ConversationMetadata?> GetConversationMetadataAsync(Guid id, CancellationToken cancellationToken = default)
         {
             this.MetadataReads++;
+            this.MetadataIds.Add(id);
             return Task.FromResult(this.metadata);
         }
 
         public Task UpdateNameAsync(Guid id, string name, DateTimeOffset expectedUpdatedAt, CancellationToken cancellationToken = default)
         {
+            this.Mutations.Add(("rename", id, expectedUpdatedAt));
             this.LastName = name;
             return this.Mutate();
         }
 
         public Task UpdateFlagsAsync(Guid id, bool? isFavorite, bool? isArchived, DateTimeOffset expectedUpdatedAt, CancellationToken cancellationToken = default)
         {
+            this.Mutations.Add(("flags", id, expectedUpdatedAt));
             this.LastIsFavorite = isFavorite;
             this.LastIsArchived = isArchived;
             return this.Mutate();
         }
 
         public Task DeleteAsync(Guid id, DateTimeOffset expectedUpdatedAt, CancellationToken cancellationToken = default)
-            => this.Mutate();
+        {
+            this.Mutations.Add(("delete", id, expectedUpdatedAt));
+            return this.Mutate();
+        }
 
         private Task Mutate()
         {
@@ -60,6 +72,7 @@ namespace AI.Tests.Chat
 
             if (call <= this.ConflictsBeforeSuccess)
             {
+                this.metadata = this.MetadataAfterConflict ?? this.metadata;
                 throw new ConcurrencyConflictException(Guid.Empty, "conflict");
             }
 

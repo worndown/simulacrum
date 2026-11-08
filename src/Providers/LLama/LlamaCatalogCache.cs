@@ -1,0 +1,126 @@
+using System.Collections.ObjectModel;
+using System.Text.Json;
+using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Utilities;
+
+namespace Simulacrum.AI.Providers;
+
+/// <summary>
+/// Validated constructor inputs and metadata-only discovery snapshots.
+/// </summary>
+internal sealed class LlamaCatalogCache
+{
+    // Older snapshots discarded general.author and must be rediscovered.
+    private const int MetadataVersion = 2;
+    private static readonly EnumerationOptions Enumeration = new()
+    {
+        RecurseSubdirectories = true,
+        MatchCasing = MatchCasing.CaseInsensitive,
+        MatchType = MatchType.Simple,
+        ReturnSpecialDirectories = false
+    };
+
+    private LlamaCatalogCache(LLamaProviderOptions options, string? cacheDirectory)
+    {
+        this.Options = options;
+        string scope = JsonSerializer.Serialize(new
+        {
+            directory = ScopePath(options.ModelsDirectoryPath!),
+            overrides = options.ModelOverrides.OrderBy(pair => pair.Key, LlamaConfiguration.PathComparer)
+                .Select(pair => new
+                {
+                    path = ScopePath(pair.Key),
+                    options = pair.Value with
+                    {
+                        ProjectorPath = pair.Value.ProjectorPath is { } path &&
+                            !string.IsNullOrWhiteSpace(path)
+                            ? ScopePath(LlamaConfiguration.CanonicalPath(path, options.ModelsDirectoryPath!))
+                            : pair.Value.ProjectorPath
+                    }
+                }),
+            options.Input
+        }, ModelCatalogCache.JsonOptions);
+        this.Cache = new ModelCatalogCache(Provider.LLama, scope, this.Decode, cacheDirectory);
+    }
+
+    public LLamaProviderOptions Options { get; }
+    public ModelCatalogCache Cache { get; }
+
+    internal static LlamaCatalogCache Create(LLamaProviderOptions options, string? cacheDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        string? directory = options.ModelsDirectoryPath ?? SystemUtil.GetEnvironmentVariableValue(LLamaProvider.ModelsPathEnvVar);
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            throw new ArgumentException($"The {LLamaProvider.ModelsPathEnvVar} environment variable or ModelsDirectoryPath must identify a valid directory.", nameof(options));
+        }
+
+        directory = Path.GetFullPath(directory);
+        if (!Directory.Exists(directory))
+        {
+            throw new DirectoryNotFoundException($"The LLaMA models directory '{directory}' does not exist.");
+        }
+
+        IReadOnlyDictionary<string, LLamaModelOptions> overrides = LlamaConfiguration.SnapshotOverrides(options, directory);
+        
+        return new LlamaCatalogCache(
+            options with
+            {
+                ModelsDirectoryPath = directory,
+                ModelOverrides = new ReadOnlyDictionary<string, LLamaModelOptions>(overrides.ToDictionary(LlamaConfiguration.PathComparer)),
+                Input = options.Input with { }
+            },
+            cacheDirectory);
+    }
+
+    public string[] ModelPaths() => Directory.EnumerateFiles(this.Options.ModelsDirectoryPath!, "*.gguf", Enumeration)
+        .Select(Path.GetFullPath).Order(LlamaConfiguration.PathComparer).ToArray();
+
+    internal FileStamp[] Manifest(IEnumerable<string> externalPaths)
+    {
+        string[] paths = this.ModelPaths();
+        return paths.Concat(paths.Select(path => path + ".simulacrum.json")).Concat(externalPaths)
+            .Distinct(LlamaConfiguration.PathComparer).Order(LlamaConfiguration.PathComparer)
+            .Select(path =>
+            {
+                FileInfo file = new(path);
+                return new FileStamp(path, file.Exists, file.Exists ? file.Length : 0,
+                    file.Exists ? file.LastWriteTimeUtc.Ticks : 0);
+            }).ToArray();
+    }
+
+    internal JsonElement Payload(IReadOnlyList<CachedModel> models)
+    {
+        string[] externalPaths = models.Select(model => model.Configuration.Projector?.Path)
+            .OfType<string>().Distinct(LlamaConfiguration.PathComparer).ToArray();
+        return JsonSerializer.SerializeToElement(new Snapshot(MetadataVersion, this.Manifest(externalPaths), models.ToArray()), ModelCatalogCache.JsonOptions);
+    }
+
+    private IReadOnlyList<IModelInfo> Decode(JsonElement payload)
+    {
+        Snapshot snapshot = payload.Deserialize<Snapshot>(ModelCatalogCache.JsonOptions)
+            ?? throw new JsonException("Missing local model snapshot.");
+        if (snapshot.Version != MetadataVersion || snapshot.Manifest is null || snapshot.Manifest.Any(stamp => stamp is null) || snapshot.Models is null || snapshot.Models.Any(model =>
+                model is null || model.Model is null || model.Model.Metadata is null ||
+                string.IsNullOrWhiteSpace(model.Model.Path) || !Path.IsPathFullyQualified(model.Model.Path) ||
+                model.Configuration is null || model.Configuration.Options is null ||
+                (model.Configuration.Projector is { } projector && (projector.Metadata is null || string.IsNullOrWhiteSpace(projector.Path))) ||
+                model.Configuration.Options.ToolProfile is null || !LlamaModelCapabilities.IsTextModel(model.Model.Metadata)))
+            throw new JsonException("Invalid local model snapshot.");
+        string[] externalPaths = snapshot.Models.Select(model => model.Configuration.Projector?.Path).OfType<string>().ToArray();
+        FileStamp[] current = this.Manifest(externalPaths);
+        if (snapshot.Manifest.Length != current.Length || snapshot.Manifest.Zip(current).Any(pair =>
+                !LlamaConfiguration.PathComparer.Equals(pair.First.Path, pair.Second.Path) ||
+                pair.First.Exists != pair.Second.Exists || pair.First.Length != pair.Second.Length ||
+                pair.First.LastWriteUtcTicks != pair.Second.LastWriteUtcTicks))
+            throw new JsonException("Local model inputs have changed.");
+        return Array.AsReadOnly(snapshot.Models.Select(model => LlamaModel.Discover(
+            model.Model, model.Configuration, this.Options.Input)).ToArray());
+    }
+
+    private static string ScopePath(string path) => OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
+
+    internal sealed record CachedModel(GgufModelFile Model, LlamaModelConfiguration Configuration);
+    internal sealed record FileStamp(string Path, bool Exists, long Length, long LastWriteUtcTicks);
+    private sealed record Snapshot(int Version, FileStamp[] Manifest, CachedModel[] Models);
+}

@@ -1,7 +1,7 @@
-using Microsoft.Extensions.AI;
 using LLama.Exceptions;
+using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -10,7 +10,7 @@ namespace Llama.Tests;
 public sealed class PdfLifetimeTests
 {
     [TestMethod]
-    public async Task ClientDisposalWaitsForActivePageRenderingBeforeReleasingProjectorAndWeights()
+    public async Task ClientDisposal_WaitsForRenderingBeforeReleasingModelPair()
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource disposalStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -50,7 +50,7 @@ public sealed class PdfLifetimeTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task QueuedPdfsSnapshotBytesAndPagesBeforeAcquiringClientGate(bool streaming)
+    public async Task QueuedPdfs_SnapshotBytesAndPagesBeforeAcquiringGate(bool streaming)
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
@@ -93,7 +93,7 @@ public sealed class PdfLifetimeTests
     [DataRow(true, "tokenize")]
     [DataRow(false, "evaluate")]
     [DataRow(true, "evaluate")]
-    public async Task FailureReleasesDocumentsPagesAndEmbeddingsAndKeepsClientUsable(bool streaming, string stage)
+    public async Task Failure_ReleasesPdfResourcesAndKeepsClientUsable(bool streaming, string stage)
     {
         List<ScriptedImage> pages = [];
         List<string> lifetime = [];
@@ -147,7 +147,7 @@ public sealed class PdfLifetimeTests
     [DataRow(true, "embedding")]
     [DataRow(false, "evaluate")]
     [DataRow(true, "evaluate")]
-    public async Task CancellationAfterAcquisitionDisposesEveryOwnedResource(bool streaming, string stage)
+    public async Task CancellationAfterAcquisition_DisposesEveryResource(bool streaming, string stage)
     {
         using CancellationTokenSource cancellation = new();
         List<ScriptedImage> images = [];
@@ -189,18 +189,31 @@ public sealed class PdfLifetimeTests
     [DataRow(true, "page")]
     [DataRow(false, "chunks")]
     [DataRow(true, "chunks")]
-    public async Task CleanupFailureStillReleasesOtherPagesAndContext(bool streaming, string stage)
+    public async Task CleanupFailure_StillReleasesOtherPagesAndContext(bool streaming, string stage)
     {
+        InvalidOperationException expected = new(stage + " cleanup");
         List<ScriptedImage> pages = [];
         ScriptedPdfDocument document = new()
         {
-            OnDispose = stage == "document" ? () => throw new InvalidOperationException("document cleanup") : null,
-            OnRender = (_, _) => { ScriptedImage image = new() { OnDispose = stage == "page" ? () => throw new InvalidOperationException("page cleanup") : null }; pages.Add(image); return image; }
+            OnDispose = stage == "document" ? () => throw expected : null,
+            OnRender = (_, _) => { ScriptedImage image = new() { OnDispose = stage == "page" ? () => throw expected : null }; pages.Add(image); return image; }
         };
-        ScriptedMediaBackend media = new() { Chunks = new() { OnDispose = stage == "chunks" ? () => throw new InvalidOperationException("chunk cleanup") : null } };
+        ScriptedMediaBackend media = new() { Chunks = new() { OnDispose = stage == "chunks" ? () => throw expected : null } };
         ScriptedBackend backend = PdfTestSupport.Backend(new ScriptedPdfProcessor { OnOpen = (_, _) => document }, media);
         using LLamaChatClient client = new(PdfTestSupport.Model(true), 4096, _ => backend);
-        await Assert.ThrowsAsync<Exception>(() => TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(PdfTestSupport.Pdf())]));
+        if (stage == "document")
+        {
+            SimulacrumChatException error = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() =>
+                TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(PdfTestSupport.Pdf())]));
+            Assert.AreSame(expected, error.InnerException);
+            StringAssert.Contains(error.Message, expected.Message);
+        }
+        else
+        {
+            InvalidOperationException actual = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+                TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(PdfTestSupport.Pdf())]));
+            Assert.AreSame(expected, actual);
+        }
         Assert.AreEqual(1, document.DisposeCalls);
         Assert.HasCount(2, pages);
         Assert.IsTrue(pages.All(image => image.DisposeCalls == 1));
@@ -213,7 +226,7 @@ public sealed class PdfLifetimeTests
     }
 
     [TestMethod]
-    public async Task EarlyStreamDisposalReleasesPdfPagesAfterEmbeddings()
+    public async Task EarlyStreamDisposal_ReleasesPagesAfterEmbeddings()
     {
         List<ScriptedImage> pages = [];
         ScriptedPdfDocument document = new() { OnRender = (_, _) => { ScriptedImage image = new(); pages.Add(image); return image; } };
@@ -232,7 +245,7 @@ public sealed class PdfLifetimeTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task PdfTokenConsumptionOverflowsBeforeNativeEvaluation(bool streaming)
+    public async Task PdfTokenOverflow_FailsBeforeNativeEvaluation(bool streaming)
     {
         ScriptedImage page = new();
         ScriptedPdfDocument document = new() { PageCount = 1, OnRender = (_, _) => page };

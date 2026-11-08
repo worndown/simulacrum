@@ -127,11 +127,8 @@ namespace Simulacrum.AI.Tests.Converters
             string result = DocxToTextConverter.Convert(stream);
 
             // Assert
-            Assert.IsTrue(result.Contains("First paragraph"));
-            Assert.IsTrue(result.Contains("Second paragraph"));
-            Assert.IsTrue(result.Contains("Third paragraph"));
-            string[] lines = result.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-            Assert.AreEqual(3, lines.Length);
+            Assert.AreEqual(string.Join(Environment.NewLine,
+                "First paragraph", "Second paragraph", "Third paragraph", ""), result);
         }
 
         [TestMethod]
@@ -219,9 +216,8 @@ namespace Simulacrum.AI.Tests.Converters
             string result = DocxToTextConverter.Convert(stream);
 
             // Assert
-            Assert.IsTrue(result.Contains("1. First item") || result.Contains("1 First item"));
-            Assert.IsTrue(result.Contains("2. Second item") || result.Contains("2 Second item"));
-            Assert.IsTrue(result.Contains("3. Third item") || result.Contains("3 Third item"));
+            Assert.AreEqual(string.Join(Environment.NewLine,
+                "1. First item", "2. Second item", "3. Third item", ""), result);
         }
 
         [TestMethod]
@@ -250,10 +246,9 @@ namespace Simulacrum.AI.Tests.Converters
             string result = DocxToTextConverter.Convert(stream);
 
             // Assert
-            Assert.IsTrue(result.Contains("Level 1 Item 1"));
-            Assert.IsTrue(result.Contains("Level 2 Item 1"));
-            Assert.IsTrue(result.Contains("Level 2 Item 2"));
-            Assert.IsTrue(result.Contains("Level 1 Item 2"));
+            Assert.AreEqual(string.Join(Environment.NewLine,
+                "1. Level 1 Item 1", "  a. Level 2 Item 1",
+                "  b. Level 2 Item 2", "2. Level 1 Item 2", ""), result);
         }
 
         [TestMethod]
@@ -281,9 +276,8 @@ namespace Simulacrum.AI.Tests.Converters
             string result = DocxToTextConverter.Convert(stream);
 
             // Assert
-            Assert.IsTrue(result.Contains("Bullet item 1"));
-            Assert.IsTrue(result.Contains("Bullet item 2"));
-            Assert.IsTrue(result.Contains("Bullet item 3"));
+            Assert.AreEqual(string.Join(Environment.NewLine,
+                "• Bullet item 1", "• Bullet item 2", "• Bullet item 3", ""), result);
         }
 
         #endregion
@@ -315,13 +309,9 @@ namespace Simulacrum.AI.Tests.Converters
             string result = DocxToTextConverter.Convert(stream);
 
             // Assert
-            Assert.IsTrue(result.Contains("Header 1"));
-            Assert.IsTrue(result.Contains("Header 2"));
-            Assert.IsTrue(result.Contains("Row 1 Col 1"));
-            Assert.IsTrue(result.Contains("Row 1 Col 2"));
-            Assert.IsTrue(result.Contains("Row 2 Col 1"));
-            Assert.IsTrue(result.Contains("Row 2 Col 2"));
-            Assert.IsTrue(result.Contains("|"));
+            Assert.AreEqual(string.Join(Environment.NewLine,
+                "| Header 1 | Header 2 |", "| Row 1 Col 1 | Row 1 Col 2 |",
+                "| Row 2 Col 1 | Row 2 Col 2 |", ""), result);
         }
 
         [TestMethod]
@@ -348,10 +338,7 @@ namespace Simulacrum.AI.Tests.Converters
             string result = DocxToTextConverter.Convert(stream);
 
             // Assert
-            Assert.IsTrue(result.Contains("|"));
-            Assert.IsTrue(result.Contains("A"));
-            Assert.IsTrue(result.Contains("B"));
-            Assert.IsTrue(result.Contains("C"));
+            Assert.AreEqual(string.Join(Environment.NewLine, "| A |  | C |", "|  | B |  |", ""), result);
         }
 
         [TestMethod]
@@ -419,9 +406,7 @@ namespace Simulacrum.AI.Tests.Converters
             string result = DocxToTextConverter.Convert(stream);
 
             // Assert
-            Assert.IsTrue(result.Contains("Click here"));
-            Assert.IsTrue(result.Contains("https://example.com"));
-            Assert.IsTrue(result.Contains("[") && result.Contains("]") && result.Contains("("));
+            Assert.AreEqual("[Click here](https://example.com/)" + Environment.NewLine, result);
         }
 
         [TestMethod]
@@ -447,12 +432,14 @@ namespace Simulacrum.AI.Tests.Converters
             string result = DocxToTextConverter.Convert(stream);
 
             // Assert
-            Assert.IsTrue(result.Contains("Go to bookmark"));
-            Assert.IsTrue(result.Contains("#bookmark1"));
+            Assert.AreEqual("[Go to bookmark](#bookmark1)" + Environment.NewLine, result);
         }
 
         [TestMethod]
-        public void Convert_HyperlinkWithSpecialCharacters_EscapesCharacters()
+        [DataRow("[Text] with brackets", @"\[Text\] with brackets")]
+        [DataRow(@"a\b", @"a\\b")]
+        [DataRow(@"\[Text]", @"\\\[Text\]")]
+        public void Convert_HyperlinkWithSpecialCharacters_EscapesCharacters(string label, string escapedLabel)
         {
             // Arrange
             using var stream = new MemoryStream();
@@ -464,7 +451,7 @@ namespace Simulacrum.AI.Tests.Converters
 
                 mainPart.Document = new Document(new Body(
                     new Paragraph(
-                        new Hyperlink(new Run(new Text("[Text] with brackets"))) { Id = hyperlinkRel.Id }
+                        new Hyperlink(new Run(new Text(label))) { Id = hyperlinkRel.Id }
                     )
                 ));
                 mainPart.Document.Save();
@@ -476,10 +463,7 @@ namespace Simulacrum.AI.Tests.Converters
             string result = DocxToTextConverter.Convert(stream);
 
             // Assert
-            // The EscapeMarkdownText method escapes brackets with $$
-            // TODO: look into $$ sequences in more detail
-            Assert.IsTrue(result.Contains("$$") || result.Contains("Text"));
-            Assert.IsTrue(result.Contains("https://example.com"));
+            Assert.AreEqual($"[{escapedLabel}](https://example.com/)" + Environment.NewLine, result);
         }
 
         [TestMethod]
@@ -508,8 +492,7 @@ namespace Simulacrum.AI.Tests.Converters
             string result = DocxToTextConverter.Convert(stream);
 
             // Assert
-            Assert.IsTrue(result.Contains("Field Link"));
-            Assert.IsTrue(result.Contains("https://test.com"));
+            Assert.AreEqual("[Field Link](https://test.com)" + Environment.NewLine, result);
         }
 
         #endregion
@@ -633,9 +616,7 @@ namespace Simulacrum.AI.Tests.Converters
             string result = DocxToTextConverter.Convert(stream);
 
             // Assert
-            Assert.IsTrue(result.Contains("Indented text"));
-// Should have some form of indentation (tabs or spaces)
-            Assert.IsTrue(result.TrimStart() != result || result.StartsWith("\t"));
+            Assert.AreEqual("\tIndented text" + Environment.NewLine, result);
         }
 
         #endregion
@@ -733,7 +714,7 @@ namespace Simulacrum.AI.Tests.Converters
             var abstractNum = new AbstractNum(
                 new Level(
                     new NumberingFormat { Val = NumberFormatValues.Bullet },
-                    new LevelText { Val = "�" },
+                    new LevelText { Val = "•" },
                     new StartNumberingValue { Val = 1 }
                 ) { LevelIndex = 0 }
             ) { AbstractNumberId = 1 };

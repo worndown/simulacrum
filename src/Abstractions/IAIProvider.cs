@@ -3,8 +3,12 @@
 namespace Simulacrum.AI
 {
     /// <summary>
-    /// AI provider interface.
+    /// Discovers supported models and creates chat clients configured for this provider's models.
     /// </summary>
+    /// <remarks>
+    /// Cloud discovery uses the provider's default base URI through its SDK or the internal REST client.
+    /// Azure uses the bundled model registry and a configured resource endpoint; local LLaMA scans GGUF files.
+    /// </remarks>
     public interface IAIProvider : IDisposable
     {
         /// <summary>
@@ -13,24 +17,23 @@ namespace Simulacrum.AI
         Provider Type { get; }
 
         /// <summary>
-        /// Gets list of supported models.
+        /// Gets the model catalog initialized during provider creation from cached data or model enumeration.
         /// </summary>
         IReadOnlyList<IModelInfo> SupportedModels { get; }
 
         /// <summary>
-        /// Creates a chat client for the specified model.
+        /// Enumerates models and updates the cached catalog asynchronously.
+        /// </summary>
+        /// <param name="cancellationToken">The token to monitor for cancellation.</param>
+        /// <returns>Task representing async operation.</returns>
+        Task RefreshModelsAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Creates a chat client for a model hosted by this provider, using the provider's endpoint and chat protocol.
         /// </summary>
         /// <param name="modelInfo">Model information.</param>
         /// <returns>Ready to use instance of IChatClient.</returns>
         IChatClient GetChatClient(IModelInfo modelInfo);
-
-        /// <summary>
-        /// Creates a chat client for the specified model.
-        /// </summary>
-        /// <param name="modelInfo">Model information.</param>
-        /// <param name="deploymentName">Model deployment name.</param>
-        /// <returns>Ready to use instance of IChatClient.</returns>
-        IChatClient GetChatClient(IModelInfo modelInfo, string deploymentName);
 
         /// <summary>
         /// Creates a chat client for the specified model with the specified context size.
@@ -56,7 +59,7 @@ namespace Simulacrum.AI
     }
 
     /// <summary>
-    /// Provider types.
+    /// Model hosting services and local execution runtimes, independent of model publishers.
     /// </summary>
     public enum Provider
     {
@@ -65,6 +68,7 @@ namespace Simulacrum.AI
         Anthropic,
         Google,
         DeepSeek,
-        LLama
+        LLama,
+        OpenRouter
     }
 }

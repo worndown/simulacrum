@@ -1,6 +1,6 @@
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -15,8 +15,8 @@ internal static class PdfTestSupport
     internal static IModelInfo Model(bool vision = false, LLamaInputOptions? input = null)
     {
         IModelInfo basic = LlamaTestSupport.Model();
-        IModelInfo configured = new ModelInfo(basic.Provider, basic.Id, basic.Name, basic.ContextLength, basic.MaxTokens,
-            basic.Features, basic.InputModality, basic.OutputModality, basic.HostedTools,
+        IModelInfo configured = new ModelInfo(basic.Publisher, basic.Id, basic.Name, basic.ContextLength, basic.MaxTokens,
+            basic.Features, basic.InputModality, basic.OutputModality,
             new Dictionary<string, object> { ["llama.input_options"] = input ?? new() });
         return LlamaModelCapabilities.VerifyImages(configured, vision ? new ScriptedProjector() : null);
     }

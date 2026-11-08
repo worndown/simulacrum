@@ -2,7 +2,7 @@ using LLama.Native;
 using LLama.Common;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -71,8 +71,8 @@ internal static class ImageTestSupport
     internal static IModelInfo Model(LLamaInputOptions? input = null)
     {
         IModelInfo model = LlamaTestSupport.Model();
-        model = new ModelInfo(model.Provider, model.Id, model.Name, model.MaxTokens, model.ContextLength,
-            model.Features, model.InputModality, model.OutputModality, model.HostedTools,
+        model = new ModelInfo(model.Publisher, model.Id, model.Name, model.MaxTokens, model.ContextLength,
+            model.Features, model.InputModality, model.OutputModality,
             new Dictionary<string, object> { ["llama.input_options"] = input ?? new LLamaInputOptions() });
         return LlamaModelCapabilities.VerifyImages(model, new ScriptedProjector());
     }

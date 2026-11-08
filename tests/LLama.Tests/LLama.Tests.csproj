@@ -10,12 +10,16 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Core.Tests\Utilities\ModelCacheTestDirectory.cs" Link="ModelCacheTestDirectory.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="LLamaSharp.Backend.Cpu" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Core.Tests\Core.Tests.csproj" />
-    <ProjectReference Include="..\..\src\Providers\LLama\LLama.csproj" />
+    <ProjectReference Include="..\..\src\Providers\Providers.csproj" />
     <ProjectReference Include="..\..\src\Storage\Sqlite\Sqlite.csproj" />
   </ItemGroup>
 

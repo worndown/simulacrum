@@ -1,7 +1,7 @@
 using LLama.Exceptions;
 using LLama.Native;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -10,7 +10,7 @@ namespace Llama.Tests;
 public sealed class GenerationTests
 {
     [TestMethod]
-    public void TokenLimitCountsTheLastUnevaluatedToken()
+    public void TokenLimit_CountsLastUnevaluatedToken()
     {
         using ScriptedBackend backend = new()
         {
@@ -35,7 +35,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void PromptBatchesRequestOnlyFinalLogits()
+    public void PromptBatches_RequestOnlyFinalLogits()
     {
         using ScriptedBackend backend = new() { PromptLength = 65, BatchSize = 32, Tokens = [new("", true)] };
         Run(backend, 1);
@@ -45,7 +45,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void ImmediateEogCountsOneTokenAndProducesNoText()
+    public void ImmediateEog_CountsOneTokenWithoutText()
     {
         using ScriptedBackend backend = new() { Tokens = [new("must not decode EOG", true)] };
         LlamaGenerationResult result = Run(backend, 1);
@@ -55,7 +55,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void EogOnFinalPermittedSampleTakesPrecedenceOverLength()
+    public void FinalSample_EogTakesPrecedenceOverLength()
     {
         using ScriptedBackend backend = new() { Tokens = [new("answer"), new("", true)] };
         LlamaGenerationResult result = Run(backend, 2);
@@ -64,7 +64,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void InvisibleTokensCountTowardTheLimit()
+    public void InvisibleTokens_CountTowardLimit()
     {
         using ScriptedBackend backend = new() { Tokens = [new(""), new(""), new("answer")] };
         LlamaGenerationResult result = Run(backend, 3);
@@ -73,7 +73,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void ContextBudgetBoundsUnlimitedGeneration()
+    public void ContextBudget_BoundsUnlimitedGeneration()
     {
         using ScriptedBackend backend = new() { ContextSize = 104, Tokens = [new("1"), new("2"), new("3"), new("4")] };
         LlamaGenerationResult result = Run(backend);
@@ -83,7 +83,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void RequestedCapacityIsHonoredWhenNativeCapacityIsLarger()
+    public void RequestedCapacity_IsHonoredWhenNativeCapacityIsLarger()
     {
         using ScriptedBackend backend = new() { ContextSize = 4096, Tokens = [new("1"), new("2")] };
         LlamaGenerationResult result = Run(backend, contextSize: 102);
@@ -92,7 +92,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void ZeroBudgetAndFullContextEvaluatePromptWithoutSampling()
+    public void ZeroBudgetAndFullContext_EvaluatePromptWithoutSampling()
     {
         using ScriptedBackend zero = new();
         using ScriptedBackend full = new() { ContextSize = 100 };
@@ -108,7 +108,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void OversizedAndEmptyPromptsFailBeforeEvaluation()
+    public void OversizedAndEmptyPrompts_FailBeforeEvaluation()
     {
         using ScriptedBackend oversized = new() { ContextSize = 99 };
         using ScriptedBackend empty = new() { PromptLength = 0 };
@@ -119,7 +119,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void StopSequencesSpanTokensAndWinAtTheOutputLimit()
+    public void StopSequences_SpanTokensAndWinAtOutputLimit()
     {
         using ScriptedBackend backend = new() { Tokens = [new("answer <E"), new("ND>discarded")] };
         LlamaGenerationResult result = Run(backend, 2, ["<END>"]);
@@ -129,7 +129,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void EarliestStopWinsInsideAChunkEvenWhenListedLast()
+    public void EarliestStop_WinsRegardlessOfListOrder()
     {
         using ScriptedBackend backend = new() { Tokens = [new("answer STOP then END")] };
         LlamaGenerationResult result = Run(backend, 1, ["END", "STOP", "STOP then"]);
@@ -138,7 +138,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void PartialStopsAndRoleLabelsArePreserved()
+    public void PartialStopsAndRoleLabels_ArePreserved()
     {
         using ScriptedBackend backend = new() { Tokens = [new("User: Alice; Assistant: Bob <EN")] };
         LlamaGenerationResult result = Run(backend, 1, ["<END>"]);
@@ -147,7 +147,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void CancellationDuringPrefillOrSamplingNeverReturnsSuccess()
+    public void PrefillAndSamplingCancellation_NeverReturnSuccess()
     {
         using CancellationTokenSource prefillCancellation = new();
         using CancellationTokenSource sampleCancellation = new();
@@ -159,7 +159,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void CancellationWhileReadingTimingsNeverReturnsSuccess()
+    public void TimingReadCancellation_NeverReturnsSuccess()
     {
         using CancellationTokenSource cancellation = new();
         using ScriptedBackend backend = new() { OnPerformance = cancellation.Cancel };
@@ -167,7 +167,7 @@ public sealed class GenerationTests
     }
 
     [TestMethod]
-    public void BosNormalizationAddsExactlyOneRequiredToken()
+    public void BosNormalization_AddsExactlyOneRequiredToken()
     {
         LLamaToken[] alreadyPresent = [1, 2];
         CollectionAssert.AreEqual(new LLamaToken[] { 1, 2 }, LlamaGeneration.NormalizePromptTokens([2], true, 1));

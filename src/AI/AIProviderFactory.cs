@@ -19,7 +19,10 @@ namespace Simulacrum.AI
         /// </summary>
         public static IAIProviderFactory Default = new AIProviderFactory();
 
-        /// <summary>Creates a local LLaMA provider with typed configuration.</summary>
+        /// <summary>
+        /// Creates a local LLaMA provider with typed configuration.
+        /// </summary>
+        /// <param name="options">LLama specific options.</param>
         public IAIProvider CreateLLamaProvider(LLamaProviderOptions options) => new LLamaProvider(options);
 
         /// <summary>
@@ -60,6 +63,11 @@ namespace Simulacrum.AI
                 return new LLamaProvider();
             }
 
+            if (provider is Provider.OpenRouter)
+            {
+                return new OpenRouterProvider();
+            }
+
             throw new ArgumentException($"Unknown provider: {provider}.");
         }
 
@@ -68,23 +76,23 @@ namespace Simulacrum.AI
         /// </summary>
         /// <param name="provider">Provider type.</param>
         /// <param name="apiKey">API key.</param>
-        /// <param name="endpoint">Endpoint URI.</param>
+        /// <param name="endpoint">Azure resource base URI; required for Azure and ignored by other providers.</param>
         /// <returns>AI provider instance.</returns>
         public IAIProvider CreateProvider(Provider provider, string apiKey, Uri? endpoint = null)
         {
             if (provider is Provider.Anthropic)
             {
-                return new AnthropicProvider(apiKey, authToken: null, baseUrl: endpoint);
+                return new AnthropicProvider(apiKey);
             }
 
             if (provider is Provider.OpenAI)
             {
-                return new OpenAIProvider(apiKey, endpoint);
+                return new OpenAIProvider(apiKey);
             }
 
             if (provider is Provider.Azure)
             {
-                return new AzureProvider(apiKey, endpoint);
+                return new AzureProvider(apiKey, endpoint ?? throw new ArgumentException("Missing Azure endpoint."));
             }
 
             if (provider is Provider.Google)
@@ -94,13 +102,18 @@ namespace Simulacrum.AI
 
             if (provider is Provider.DeepSeek)
             {
-                return new DeepSeekProvider(apiKey, authToken: null, baseUrl: endpoint);
+                return new DeepSeekProvider(apiKey);
             }
 
             if (provider is Provider.LLama)
             {
                 // Using apiKey parameter to pass models path for LLamaProvider
                 return new LLamaProvider(apiKey);
+            }
+
+            if (provider is Provider.OpenRouter)
+            {
+                return new OpenRouterProvider(apiKey);
             }
 
             throw new ArgumentException($"Unknown provider: {provider}.");

@@ -9,7 +9,7 @@ internal static class ChatModelCatalog
         new Dictionary<Provider, IReadOnlyList<IModelInfo>>
         {
             [Provider.OpenAI] = ModelRegistry.OpenAI.AllModels,
-            [Provider.Azure] = ModelRegistry.AzureOpenAI.AllModels,
+            [Provider.Azure] = ModelRegistry.OpenAI.AllModels,
             [Provider.Anthropic] = ModelRegistry.Anthropic.AllModels,
             [Provider.Google] = ModelRegistry.Google.AllModels,
             [Provider.DeepSeek] = ModelRegistry.DeepSeek.AllModels
@@ -25,9 +25,9 @@ internal static class ChatModelCatalog
         return provider switch
         {
             Provider.OpenAI => ModelRegistry.OpenAI.Gpt54Mini.Id,
-            Provider.Azure => ModelRegistry.AzureOpenAI.Gpt54Mini.Id,
+            Provider.Azure => ModelRegistry.OpenAI.Gpt54Mini.Id,
             Provider.Anthropic => ModelRegistry.Anthropic.ClaudeSonnet55.Id,
-            Provider.Google => ModelRegistry.Google.Gemini35Flash.Id,
+            Provider.Google => ModelRegistry.Google.Gemini38Flash.Id,
             Provider.DeepSeek => ModelRegistry.DeepSeek.DeepSeek4Flash.Id,
             _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "Unknown provider.")
         };

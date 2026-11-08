@@ -1,5 +1,9 @@
-﻿using Google.GenAI;
+﻿using System.Diagnostics;
+using System.Text.Json;
+using Google.GenAI;
+using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers
@@ -10,17 +14,16 @@ namespace Simulacrum.AI.Providers
     internal class GoogleProvider : AIProvider, IAIProvider
     {
         private const string KeyEnvVar = "GEMINI_API_KEY";
-
-        private readonly Client client;
+        private static readonly Uri BaseUri = new("https://generativelanguage.googleapis.com/");
+        private readonly string apiKey;
+        private readonly Func<Client> clientFactory;
 
         /// <summary>
         /// Initializes a new instance of the GoogleProvider class.
         /// </summary>
         public GoogleProvider()
-            : base(Provider.Google)
+            : this(SystemUtil.GetEnvironmentVariableValue(KeyEnvVar) ?? throw new ArgumentException("Missing Gemini API key."))
         {
-            string? apiKey = SystemUtil.GetEnvironmentVariableValue(KeyEnvVar);
-            this.client = CreateClient(apiKey);
         }
 
         /// <summary>
@@ -28,18 +31,43 @@ namespace Simulacrum.AI.Providers
         /// </summary>
         /// <param name="apiKey">Gemini API key.</param>
         public GoogleProvider(string apiKey)
-            : base(Provider.Google)
+            : this(apiKey, null)
         {
-            this.client = CreateClient(apiKey);
         }
+
+        /// <summary>Initializes a provider with an optional factory for per-refresh SDK clients.</summary>
+        /// <remarks>Each client returned by the factory is disposed after enumeration.</remarks>
+        internal GoogleProvider(string apiKey, string? cacheDirectory, Func<Client>? clientFactory = null)
+            : base(Provider.Google, CreateModelCache(apiKey, cacheDirectory))
+        {
+            this.apiKey = apiKey;
+            this.clientFactory = clientFactory ?? (() => new Client(vertexAI: false, apiKey: this.apiKey));
+            this.InitializeModels(this.RefreshModelsAsync);
+        }
+
+        /// <summary>Creates a credential-scoped cache that restores SDK model metadata.</summary>
+        internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
+            => ModelCatalogCache.Cloud(Provider.Google, BaseUri, apiKey, payload =>
+            {
+                Model[] models = payload.Deserialize<Model[]>(ModelCatalogCache.JsonOptions)
+                    ?? throw new JsonException("Missing cached Google models.");
+                return ConvertModels(models, CancellationToken.None);
+            }, cacheDirectory);
 
         /// <summary>
         /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
         /// </summary>
         public void Dispose()
         {
-            this.client.Dispose();
         }
+
+        /// <summary>
+        /// Refreshes list of models asynchronously.
+        /// </summary>
+        /// <param name="cancellationToken">The token to monitor for cancellation.</param>
+        /// <returns>Task representing async operation.</returns>
+        public Task RefreshModelsAsync(CancellationToken cancellationToken)
+            => this.RefreshModelCatalogAsync(this.EnumerateModelsAsync, cancellationToken);
 
         /// <summary>
         /// Gets chat client for the specified model.
@@ -48,33 +76,106 @@ namespace Simulacrum.AI.Providers
         /// <returns>Chat client instance.</returns>
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
-            return new GoogleChatClient(this.client, modelInfo);
+            EnsureModelPublisher(modelInfo, ModelPublishers.Google);
+            return new GoogleInteractionsChatClient(this.apiKey, modelInfo);
+        }
+
+        private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
+        {
+            List<Model> models = await this.GetModelListAsync(cancellationToken).ConfigureAwait(false);
+            return new ModelCatalog(
+                ConvertModels(models, cancellationToken),
+                JsonSerializer.SerializeToElement(models, ModelCatalogCache.JsonOptions));
         }
 
         /// <summary>
-        /// Gets chat client for the specified model.
+        /// Retrieves every page of SDK model metadata in API response order.
         /// </summary>
-        /// <param name="modelInfo">Model information.</param>
-        /// <param name="deploymentName">Model deployment name.</param>
-        /// <returns>Chat client instance.</returns>
-        public IChatClient GetChatClient(IModelInfo modelInfo, string deploymentName)
+        private async Task<List<Model>> GetModelListAsync(CancellationToken cancellationToken)
         {
-            throw new NotImplementedException();
-        }
+            List<Model> models = [];
+            await using Client client = this.clientFactory();
 
-        /// <summary>
-        /// Creates an instance of google gen AI client.
-        /// </summary>
-        /// <param name="apiKey">API key.</param>
-        /// <returns>Google gen AI client instance.</returns>
-        private static Client CreateClient(string? apiKey)
-        {
-            if (string.IsNullOrEmpty(apiKey))
+            ListModelsConfig config = new() { PageSize = 50 };
+            Pager<Model, ListModelsConfig, ListModelsResponse> result = await client.Models.ListAsync(config, cancellationToken).ConfigureAwait(false);
+            do
             {
-                throw new ArgumentException("Missing Gemini API key.", nameof(apiKey));
+                cancellationToken.ThrowIfCancellationRequested();
+                models.AddRange(result.CurrentPage);
+                // The SDK captures ListAsync's cancellation token for subsequent requests.
+            } while (await result.NextPageAsync().ConfigureAwait(false));
+
+            return models;
+        }
+
+        private static IReadOnlyList<IModelInfo> ConvertModels(IEnumerable<Model> sources, CancellationToken cancellationToken)
+        {
+            List<IModelInfo> models = [];
+            foreach (Model source in sources)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (ConvertModelInfo(source) is { } model) models.Add(model);
             }
 
-            return new Client(vertexAI: false, apiKey: apiKey);
+            cancellationToken.ThrowIfCancellationRequested();
+            return models.AsReadOnly();
+        }
+
+        /// <summary>
+        /// Converts supported SDK metadata, filling missing capabilities from an exact registry match.
+        /// </summary>
+        internal static ModelInfo? ConvertModelInfo(Model source)
+        {
+            try
+            {
+                ArgumentNullException.ThrowIfNull(source);
+                string id = source.Name ?? throw new ArgumentException("Missing model ID.");
+                if (id.StartsWith("models/", StringComparison.Ordinal))
+                {
+                    id = id[7..];
+                }
+
+                ArgumentException.ThrowIfNullOrWhiteSpace(id);
+                if (id.Contains("preview", StringComparison.Ordinal) ||
+                    id.Contains("embedding", StringComparison.Ordinal) ||
+                    source.SupportedActions?.Contains("generateContent", StringComparer.Ordinal) != true)
+                {
+                    return null;
+                }
+
+                IModelInfo? registered = ModelRegistry.Google.AllModels.FirstOrDefault(model =>
+                    string.Equals(model.Id, id, StringComparison.Ordinal));
+                int? maxOutputTokens = source.OutputTokenLimit ?? registered?.MaxTokens;
+                int? contextLength = source.InputTokenLimit ?? registered?.ContextLength;
+                if (maxOutputTokens is null || contextLength is null)
+                {
+                    Trace.TraceWarning("Skipping Google model '{0}': missing token limits.", id);
+                    return null;
+                }
+
+                ReasoningCapabilities reasoning = source.Thinking switch
+                {
+                    false => ReasoningCapabilities.None,
+                    true => registered?.Reasoning.IsSupported == true ? registered.Reasoning : new() { IsSupported = true },
+                    null => registered?.Reasoning ?? ReasoningCapabilities.None
+                };
+
+                return new ModelInfo(
+                    ModelPublishers.Google,
+                    id,
+                    string.IsNullOrWhiteSpace(source.DisplayName) ? id : source.DisplayName,
+                    maxOutputTokens.Value,
+                    contextLength.Value,
+                    registered?.Features ?? Features.None,
+                    registered?.InputModality ?? Modalities.Text,
+                    registered?.OutputModality ?? Modalities.Text,
+                    reasoning: reasoning);
+            }
+            catch (ArgumentException ex)
+            {
+                Trace.TraceWarning("Skipping Google model '{0}': {1}", source?.Name ?? "<missing>", ex.Message);
+                return null;
+            }
         }
     }
 }

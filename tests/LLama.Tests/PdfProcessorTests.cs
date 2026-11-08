@@ -1,4 +1,5 @@
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
+using UglyToad.PdfPig.Core;
 
 namespace Llama.Tests;
 
@@ -7,7 +8,7 @@ namespace Llama.Tests;
 public sealed class PdfProcessorTests
 {
     [TestMethod]
-    public void SearchableScannedChartRotatedAndBlankPagesHaveExpectedText()
+    public void SearchableScannedChartRotatedAndBlankPages_ExtractExpectedText()
     {
         using ILlamaPdfDocument pdf = new LlamaPdfProcessor(16_000_000).Open(PdfTestSupport.Fixture(), default);
         Assert.AreEqual(5, pdf.PageCount);
@@ -26,7 +27,7 @@ public sealed class PdfProcessorTests
     }
 
     [TestMethod]
-    public void RendererPreservesChartColorsPageRotationAndBlankWhiteBackground()
+    public void Renderer_PreservesColorsRotationAndBlankBackground()
     {
         using ILlamaPdfDocument pdf = new LlamaPdfProcessor(16_000_000).Open(PdfTestSupport.Fixture(), default);
         using ILlamaImage chart = pdf.RenderPage(3, 144, 2048, default);
@@ -48,7 +49,7 @@ public sealed class PdfProcessorTests
     }
 
     [TestMethod]
-    public void RenderingCapsLongestEdgeAtConfiguredDpiBeforeAllocation()
+    public void Rendering_CapsLongestEdgeAtConfiguredDpiBeforeAllocation()
     {
         using ILlamaPdfDocument pdf = new LlamaPdfProcessor(16_000_000).Open(PdfTestSupport.Fixture(), default);
         using ILlamaImage small = pdf.RenderPage(2, 144, 100, default);
@@ -66,18 +67,22 @@ public sealed class PdfProcessorTests
     [TestMethod]
     [DataRow("pdf-encrypted.pdf")]
     [DataRow("pdf-encrypted-empty.pdf")]
-    public void EncryptedPdfsRequireDecryption(string name)
+    public void EncryptedPdfs_RequireDecryption(string name)
     {
         StringAssert.Contains(Assert.ThrowsExactly<NotSupportedException>(() => new LlamaPdfProcessor(100).Open(PdfTestSupport.Fixture(name), default)).Message, "decrypted PDF");
     }
 
     [TestMethod]
-    public void CorruptAndTruncatedPdfsFailAndCancellationIsObserved()
+    public void InvalidPdfs_FailAndCancellationIsObserved()
     {
         LlamaPdfProcessor processor = new(16_000_000);
-        Assert.Throws<Exception>(() => processor.Open(new byte[] { 1, 2, 3 }, default));
+        PdfDocumentFormatException missingHeader = Assert.ThrowsExactly<PdfDocumentFormatException>(() =>
+            processor.Open(new byte[] { 1, 2, 3 }, default));
+        StringAssert.Contains(missingHeader.Message, "version header");
         byte[] valid = PdfTestSupport.Fixture();
-        Assert.Throws<Exception>(() => processor.Open(valid.AsMemory(0, 100), default));
+        PdfDocumentFormatException truncated = Assert.ThrowsExactly<PdfDocumentFormatException>(() =>
+            processor.Open(valid.AsMemory(0, 100), default));
+        StringAssert.Contains(truncated.Message, "xref");
         using ILlamaPdfDocument pdf = processor.Open(valid, default);
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();

@@ -15,18 +15,26 @@ dotnet add package Simulacrum.AI.Storage.Sqlite
 Dependency injection:
 
 ```csharp
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddLogging();
 services.AddSqliteConversations("chats.db");
 // or: services.AddSqliteConversations(o => o.DatabasePath = "chats.db");
 // or: services.AddSqliteConversations(o => o.ConnectionString = "Data Source=chats.db;Foreign Keys=True");
+
+await using ServiceProvider app = services.BuildServiceProvider();
 ```
 
 Manual construction:
 
 ```csharp
+using Simulacrum.AI.Storage.Sqlite;
+
 SqliteConversationStore store = await SqliteConversationStoreFactory.CreateAsync("chats.db");
 ```
 
-The schema is migrated on first use. The store also enables WAL journaling during initialization.
+The DI store migrates the schema on first use; `CreateAsync` initializes it before returning. Initialization also enables WAL journaling. See the [conversation guide](conversations.md) for creating, continuing, streaming, and querying conversations.
 
 ## Package Layout
 
@@ -66,7 +74,7 @@ This is what makes background auto-titling and user-driven mutations safe to run
 
 ## Lifetime And DI
 
-`AddSqliteConversations(...)` registers a pooled `IDbContextFactory<ConversationDbContext>`. The store creates a short-lived `DbContext` per operation, which is safe for normal request flow and for background scopes created by `ConversationService`.
+`AddSqliteConversations(...)` registers a pooled `IDbContextFactory<ConversationDbContext>` and a singleton `IConversationStore`, then calls `AddConversations()` to register the scoped service and context builder. Supply logging and an `IChatClient` for each conversation turn. The store creates a short-lived `DbContext` per operation, which is safe for normal request flow and for background scopes created by `ConversationService`.
 
 ## Packaging And Versioning
 
@@ -85,6 +93,11 @@ just to permit newer `Simulacrum.AI` versions. The practical caveat is restore b
 dependency asks for a higher one, so this does not make consumers auto-upgrade to the latest core package.
 
 ## Migrations
+
+The publisher migration adds `UsageRecords.Publisher` and its query index. Existing
+usage rows retain their original data and receive `"unknown"`; historical developers
+are not inferred from provider names. Store initialization applies this migration
+automatically.
 
 `Microsoft.EntityFrameworkCore.Design` normally turns `GenerateRuntimeConfigurationFiles` on so `dotnet ef` can run the library as a startup project. This package turns that flag back off to avoid leaking a `runtimeconfig.json` into the published NuGet package.
 

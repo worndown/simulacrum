@@ -1,9 +1,10 @@
-﻿namespace Llama.Tests
-{
-    using Microsoft.Extensions.AI;
-    using Simulacrum.AI;
-    using Simulacrum.AI.Providers;
+﻿using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Extensions;
 
+namespace Llama.Tests
+{
     [TestClass]
     [TestCategory("NativeIntegration")]
     public abstract class GetStreamingResponseTests
@@ -11,7 +12,7 @@
         protected abstract IChatClient Client { get; }
 
         [TestMethod]
-        public async Task ReturnsAssistantResponseForConversationHistory()
+        public async Task ConversationHistory_ReturnsAssistantResponse()
         {
             List<ChatMessage> history =
             [
@@ -32,7 +33,7 @@
         }
 
         [TestMethod]
-        public async Task SeededRequestsAreRepeatableAndMatchNonStreamingResponse()
+        public async Task SeededRequests_AreRepeatableAndMatchNonStreaming()
         {
             ChatMessage[] messages = [new(ChatRole.User, "Write one short sentence about clouds.")];
             ChatOptions options = new() { Seed = 42, MaxOutputTokens = 256 };
@@ -55,7 +56,7 @@
         [TestMethod]
         [DataRow(1)]
         [DataRow(3)]
-        public async Task OutputLimitCountsEverySample(int maximum)
+        public async Task OutputLimit_CountsEverySample(int maximum)
         {
             ChatResponse response = AssertResponse(await CollectAsync(this.Client,
                 [new(ChatRole.User, "Write the numbers 1 through 100, one per line.")],
@@ -65,7 +66,7 @@
         }
 
         [TestMethod]
-        public async Task ZeroOutputBudgetProducesEmptyResponse()
+        public async Task ZeroOutputBudget_ProducesEmptyResponse()
         {
             ChatResponse response = AssertResponse(await CollectAsync(this.Client,
                 [new(ChatRole.System, "Answer briefly."), new(ChatRole.User, "Hello")],
@@ -78,7 +79,7 @@
         }
 
         [TestMethod]
-        public async Task GeneratedAssistantMessageCanBeUsedInHistory()
+        public async Task GeneratedAssistantMessage_CanBeReplayedInHistory()
         {
             ChatOptions options = new() { MaxOutputTokens = 256, Temperature = 0 };
             ChatMessage question = new(ChatRole.User, "What is two plus two?");
@@ -90,7 +91,7 @@
         }
 
         [TestMethod]
-        public async Task StopSequencesAreExcludedFromAllUpdates()
+        public async Task StopSequences_AreExcludedFromAllUpdates()
         {
             ChatMessage[] messages = [new(ChatRole.User, "Write the numbers 1 through 100, one per line.")];
             ChatOptions options = new() { MaxOutputTokens = 128, Temperature = 0, Seed = 42 };
@@ -113,7 +114,7 @@
         }
 
         [TestMethod]
-        public async Task PreCancelledRequestThrowsAndClientRemainsUsable()
+        public async Task PreCancelledRequest_ThrowsWithoutBreakingClient()
         {
             using CancellationTokenSource cancellation = new();
             cancellation.Cancel();
@@ -123,7 +124,7 @@
         }
 
         [TestMethod]
-        public async Task CancellationDuringStreamingThrowsAndReleasesRequest()
+        public async Task StreamingCancellation_ThrowsAndReleasesRequest()
         {
             using CancellationTokenSource cancellation = new();
             bool sawContent = false;
@@ -146,7 +147,7 @@
         }
 
         [TestMethod]
-        public async Task DisposingStreamEarlyReleasesRequest()
+        public async Task EarlyStreamDisposal_ReleasesRequest()
         {
             await using (IAsyncEnumerator<ChatResponseUpdate> stream = this.Client.GetStreamingResponseAsync(
                 [new(ChatRole.User, "Write the numbers 1 through 100, one per line.")],
@@ -159,7 +160,7 @@
         }
 
         [TestMethod]
-        public async Task InvalidHistoriesAndUnsupportedOptionsAreRejected()
+        public async Task InvalidHistoriesAndUnsupportedOptions_AreRejected()
         {
             await Assert.ThrowsExactlyAsync<ArgumentNullException>(() => CollectAsync(this.Client, null!));
             await Assert.ThrowsExactlyAsync<ArgumentException>(() => CollectAsync(this.Client, []));

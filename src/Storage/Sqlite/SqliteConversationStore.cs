@@ -268,6 +268,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
             TurnId = usage.TurnId,
             MessageId = usage.MessageId,
             Provider = usage.Provider,
+            Publisher = usage.Publisher,
             ModelId = usage.ModelId,
             ModelName = usage.ModelName,
             Timestamp = usage.Timestamp == default ? this.timeProvider.GetUtcNow() : usage.Timestamp,
@@ -307,6 +308,11 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
             q = q.Where(u => u.ModelId == modelId);
         }
 
+        if (filter.Publisher is { } publisher)
+        {
+            q = q.Where(u => u.Publisher == publisher);
+        }
+
         if (filter.ConversationId is { } conversationId)
         {
             q = q.Where(u => u.ConversationId == conversationId);
@@ -327,6 +333,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
                 TurnId = u.TurnId,
                 MessageId = u.MessageId,
                 Provider = u.Provider,
+                Publisher = u.Publisher,
                 ModelId = u.ModelId,
                 ModelName = u.ModelName,
                 Timestamp = u.Timestamp,

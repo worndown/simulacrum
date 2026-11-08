@@ -6,6 +6,7 @@ using LLama.Common;
 using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
+using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Providers;
 using Simulacrum.AI.Utilities;
 
@@ -64,7 +65,7 @@ public sealed class NativeImageTests
     public static void Cleanup() { client?.Dispose(); provider?.Dispose(); }
 
     [TestMethod]
-    public async Task VisionClientAlsoGeneratesTextWithFreshContext()
+    public async Task VisionClient_GeneratesTextWithFreshContext()
     {
         ChatResponse response = await Respond([new(ChatRole.User, "Say hello. /no_think")], false);
         Console.WriteLine($"Text raw: {response.Messages[0].RawRepresentation}; usage: {response.Usage?.OutputTokenCount}");
@@ -74,7 +75,7 @@ public sealed class NativeImageTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task DescribesKnownImage(bool streaming)
+    public async Task KnownImage_IsDescribed(bool streaming)
     {
         ChatResponse response = await Respond([new(ChatRole.User,
             [new TextContent("Describe the shape and its color in this image. Answer briefly. /no_think"), Image("red-square.png")])], streaming);
@@ -93,7 +94,7 @@ public sealed class NativeImageTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task AcceptsMultipleImagesAndContinuesImageHistory(bool streaming)
+    public async Task MultipleImages_AreAcceptedAndReplayedInHistory(bool streaming)
     {
         ChatMessage first = new(ChatRole.User,
         [
@@ -113,21 +114,21 @@ public sealed class NativeImageTests
     }
 
     [TestMethod]
-    public void IncompatibleProjectorFailsClearlyDuringClientCreation()
+    public void IncompatibleProjector_FailsClearlyDuringClientCreation()
     {
         using IAIProvider text = AIProviderFactory.Default.CreateProvider(Provider.LLama);
         IModelInfo model = text.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-bf16");
         Dictionary<string, object> properties = model.Properties!.ToDictionary();
-        properties[LlamaModelCapabilities.OptionsKey] = new LLamaModelOptions { ProjectorPath = Path.Combine(FixtureDirectory, "mmproj-F16.gguf") };
-        IModelInfo incompatible = new ModelInfo(model.Provider, model.Id, model.Name, model.MaxTokens, model.ContextLength,
-            model.Features, model.InputModality, model.OutputModality, model.HostedTools, properties);
+        properties["llama.options"] = new LLamaModelOptions { ProjectorPath = Path.Combine(FixtureDirectory, "mmproj-F16.gguf") };
+        IModelInfo incompatible = new ModelInfo(model.Publisher, model.Id, model.Name, model.MaxTokens, model.ContextLength,
+            model.Features, model.InputModality, model.OutputModality, properties);
         SimulacrumChatException exception = Assert.ThrowsExactly<SimulacrumChatException>(() => new LLamaChatClient(incompatible, 4096));
         StringAssert.Contains(exception.Message, "matching model/projector pair");
         StringAssert.Contains(exception.Message, "mmproj-F16.gguf");
     }
 
     [TestMethod]
-    public void MtmdTextTokenizationMatchesVocabularyWithoutImplicitBosEosOrNul()
+    public void MtmdText_MatchesVocabularyWithoutImplicitBosEosOrNul()
     {
         using LLamaWeights vocabulary = LLamaWeights.LoadFromFile(new ModelParams(Path.Combine(FixtureDirectory, "Qwen3.5-4B-Q4_K_M.gguf"))
         { VocabOnly = true, GpuLayerCount = 0, LoadMTP = false });
@@ -151,7 +152,7 @@ public sealed class NativeImageTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task AnswersScannedPdfQuestionAndContinuesPdfHistory(bool streaming)
+    public async Task ScannedPdf_IsUnderstoodAndReplayedInHistory(bool streaming)
     {
         ChatMessage first = new(ChatRole.User, [new TextContent("Transcribe all the text visible on the scanned PDF page, exactly as printed. /no_think"),
             PdfTestSupport.Pdf(new[] { 2 }, PdfTestSupport.Fixture())]);
@@ -171,7 +172,7 @@ public sealed class NativeImageTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task AnswersPdfChartQuestionRequiringRenderedBarHeights(bool streaming)
+    public async Task PdfChart_IsUnderstoodFromRenderedBarHeights(bool streaming)
     {
         ChatResponse response = await Respond([new(ChatRole.User,
             [new TextContent("Which fruit has the tallest bar in this chart? State the fruit and the color of its bar. /no_think"),

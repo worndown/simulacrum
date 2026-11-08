@@ -3,7 +3,7 @@ using LLama.Common;
 using LLama.Sampling;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -12,7 +12,7 @@ namespace Llama.Tests;
 public sealed class ConverterTests
 {
     [TestMethod]
-    public void InstructionsAndLeadingSystemMessagesAreCombinedWithoutMutation()
+    public void Instructions_CombineLeadingSystemMessagesWithoutMutation()
     {
         ChatMessage[] messages = [new(ChatRole.System, "system one"), new(ChatRole.System, "system two"), new(ChatRole.User, "question")];
         ChatHistory history = LlamaConverter.ToChatHistory(LlamaTestSupport.Model(), messages, new() { Instructions = "instructions" });
@@ -24,7 +24,7 @@ public sealed class ConverterTests
     }
 
     [TestMethod]
-    public void HistoryIsEnumeratedOnceAndRawAssistantContentSurvives()
+    public void History_IsEnumeratedOnceAndPreservesRawAssistantContent()
     {
         int enumerations = 0;
         IEnumerable<ChatMessage> Messages()
@@ -39,7 +39,7 @@ public sealed class ConverterTests
     }
 
     [TestMethod]
-    public void InvalidHistoriesAndNonTextContentAreRejected()
+    public void InvalidHistoryAndNonTextContent_AreRejected()
     {
         IModelInfo model = LlamaTestSupport.Model();
         Assert.ThrowsExactly<ArgumentNullException>(() => LlamaConverter.ToChatHistory(model, null!));
@@ -51,7 +51,7 @@ public sealed class ConverterTests
     }
 
     [TestMethod]
-    public void SamplingMetadataUsesInvariantCultureAndIndependentPenalties()
+    public void Sampling_UsesInvariantCultureAndIndependentPenalties()
     {
         CultureInfo original = CultureInfo.CurrentCulture;
         try
@@ -77,7 +77,7 @@ public sealed class ConverterTests
     }
 
     [TestMethod]
-    public void InvalidMetadataFallsBackAndExplicitOptionsTakePrecedence()
+    public void InvalidMetadata_FallsBackAndExplicitOptionsTakePrecedence()
     {
         Dictionary<string, string> metadata = new()
         {
@@ -100,7 +100,7 @@ public sealed class ConverterTests
     }
 
     [TestMethod]
-    public void InvalidSamplingOptionsAndEmptyStopsAreRejected()
+    public void InvalidSamplingOptionsAndEmptyStops_AreRejected()
     {
         ChatOptions[] invalid =
         [
@@ -120,14 +120,14 @@ public sealed class ConverterTests
     [TestMethod]
     [DataRow(-1L, uint.MaxValue)]
     [DataRow(4294967297L, 1u)]
-    public void SamplingSeedRetainsUncheckedConversion(long seed, uint expected)
+    public void SamplingSeed_PreservesUncheckedConversion(long seed, uint expected)
     {
         using DefaultSamplingPipeline pipeline = LlamaConverter.CreateSamplingPipeline(new Dictionary<string, string>(), new() { Seed = seed });
         Assert.AreEqual(expected, pipeline.Seed);
     }
 
     [TestMethod]
-    public void UnsupportedOptionsAreRejectedAndExplicitTextIsAccepted()
+    public void UnsupportedOptions_AreRejectedAndExplicitTextIsAccepted()
     {
         ChatOptions[] unsupported =
         [
@@ -143,7 +143,7 @@ public sealed class ConverterTests
     }
 
     [TestMethod]
-    public void QwenPromptPrefixAndTruncatedReasoningAreParsed()
+    public void Qwen_ParsesPromptPrefixAndTruncatedReasoning()
     {
         IModelInfo model = LlamaTestSupport.Model("qwen35");
         ChatMessage complete = LlamaConverter.ResponseToChatMessage("reason\n</think>\nanswer", model, "<|im_start|>assistant\n<think>\n");
@@ -156,7 +156,7 @@ public sealed class ConverterTests
     }
 
     [TestMethod]
-    public void GptPromptPrefixAndChannelsAreParsedWithoutLeakingMarkers()
+    public void Gpt_ParsesPromptPrefixAndChannelsWithoutLeakingMarkers()
     {
         ChatMessage response = LlamaConverter.ResponseToChatMessage(
             "reason<|end|><|start|>assistant<|channel|>final<|message|>answer",
@@ -167,7 +167,7 @@ public sealed class ConverterTests
     }
 
     [TestMethod]
-    public void GptTruncatedAnalysisAndDirectFinalChannelsAreParsed()
+    public void Gpt_ParsesTruncatedAnalysisAndDirectFinalChannels()
     {
         IModelInfo model = LlamaTestSupport.Model("gpt-oss");
         ChatMessage analysis = LlamaConverter.ResponseToChatMessage("<|channel|>analysis<|message|>thinking", model);
@@ -178,7 +178,7 @@ public sealed class ConverterTests
     }
 
     [TestMethod]
-    public void UnknownArchitectureAndUnrecognizedChannelsPreserveRawText()
+    public void UnknownArchitectureAndChannels_PreserveRawText()
     {
         const string raw = "User: Alice\nAssistant: Bob";
         Assert.AreEqual(raw, LlamaConverter.ResponseToChatMessage(raw, LlamaTestSupport.Model()).Text);
@@ -187,14 +187,14 @@ public sealed class ConverterTests
     }
 
     [TestMethod]
-    public void EmptyGenerationDoesNotReturnPromptFraming()
+    public void EmptyGeneration_DoesNotReturnPromptFraming()
     {
         Assert.AreEqual(string.Empty, LlamaConverter.ResponseToChatMessage("", LlamaTestSupport.Model("gpt-oss"), "<|start|>assistant").Text);
         Assert.AreEqual(string.Empty, LlamaConverter.ResponseToChatMessage("", LlamaTestSupport.Model("qwen35"), "<think>\n").Text);
     }
 
     [TestMethod]
-    public void TruncatedGptChannelHeaderDoesNotBecomeFinalText()
+    public void TruncatedGptChannelHeader_DoesNotBecomeFinalText()
     {
         ChatMessage response = LlamaConverter.ResponseToChatMessage("<|channel|>analysis", LlamaTestSupport.Model("gpt-oss"), "<|start|>assistant");
         Assert.AreEqual(string.Empty, response.Text);
@@ -202,7 +202,7 @@ public sealed class ConverterTests
     }
 
     [TestMethod]
-    public void GptReplayClosesTruncatedFramesAndPreservesTemplateTerminator()
+    public void GptReplay_ClosesTruncatedFramesAndPreservesTerminator()
     {
         const string template = "prefix<|start|>assistant<|message|>placeholder<|return|>suffix";
         string analysis = "<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>fin";

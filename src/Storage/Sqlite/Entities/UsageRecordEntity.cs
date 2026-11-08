@@ -22,6 +22,9 @@ internal sealed class UsageRecordEntity
     /// <summary>Provider name (OpenAI, Azure, Anthropic, Google, DeepSeek).</summary>
     public string Provider { get; set; } = string.Empty;
 
+    /// <summary>Model developer, independently of the hosting service.</summary>
+    public string Publisher { get; set; } = ModelPublishers.Unknown;
+
     /// <summary>Model identifier.</summary>
     public string ModelId { get; set; } = string.Empty;
 

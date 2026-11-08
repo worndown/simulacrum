@@ -61,12 +61,30 @@ The sample uses text prompts, supports streamed follow-ups, and skips vision pro
 loading. Sidecar configuration is still validated. `/new` starts a fresh conversation
 with the loaded client, `/history` prints the transcript, and `/exit` ends the session.
 
+## Model discovery and caching
+
+`SupportedModels` is initialized during provider creation from a valid disk snapshot
+or a recursive scan of the configured directory. Discovery reads GGUF metadata without
+loading native libraries or weights and excludes projectors from the chat-model catalog.
+IDs are filenames without `.gguf`; names and quantization labels come from metadata.
+Publisher comes from `general.author` when present, otherwise `ModelPublishers.Unknown`.
+Capability verification preserves publisher and ID. Older snapshots that discarded author
+metadata are rediscovered after upgrading.
+Malformed or unsupported files are skipped. Use `Properties["path"]` to distinguish
+models with duplicate IDs. The configured directory must exist even when using a cache;
+a scan with no GGUF files throws.
+
+Snapshots use the [shared catalog cache](packages.md#catalog-caching), scoped to the
+canonical model directory, model overrides, and input options. On provider creation,
+the cache checks file presence, lengths, and modification timestamps for GGUFs, sidecars,
+and configured projectors, including projectors outside the model directory. Changes
+trigger rediscovery. This is a metadata cache; it does not contain weights or persist
+runtime-verified capabilities, and it does not watch for file changes during use.
+Call `await provider.RefreshModelsAsync()` to rescan an existing provider. A failed or
+cancelled refresh preserves the prior catalog; cache-write failures do not block a
+successful scan. Client creation loads weights and verifies capabilities separately.
+
 ## Model configuration and capabilities
-
-
-Discovery reads GGUF metadata without loading native libraries or weights and excludes
-projectors from the chat-model catalog. IDs are filenames without `.gguf`; names and
-quantization labels come from metadata. Malformed or unsupported files are skipped.
 
 Optional sidecars are named `<model-file>.gguf.simulacrum.json`:
 

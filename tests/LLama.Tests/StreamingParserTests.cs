@@ -1,6 +1,6 @@
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -50,7 +50,7 @@ public sealed class StreamingParserTests
 
     [TestMethod]
     [DynamicData(nameof(CompletedResponseCases))]
-    public void CompletedResponsesPreserveContentEntriesAndRawFraming(
+    public void CompletedResponses_PreserveContentEntriesAndRawFraming(
         string architecture, string prefix, string generated, string expectedRaw, AIContent[] expectedContents)
     {
         IModelInfo model = LlamaTestSupport.Model(architecture);
@@ -76,7 +76,7 @@ public sealed class StreamingParserTests
     [TestMethod]
     [DataRow("qwen35", "", "<think>reason</thi", "</thi")]
     [DataRow("gpt-oss", "<|start|>assistant<|channel|>analysis<|message|>", "reason<|sta", "<|sta")]
-    public void SectionCompletionFollowsBufferedMarkerFlush(string architecture, string prefix, string generated, string heldSuffix)
+    public void SectionCompletion_FollowsBufferedMarkerFlush(string architecture, string prefix, string generated, string heldSuffix)
     {
         List<(string Kind, string? Text)> events = [];
         LlamaResponseParser parser = new(LlamaTestSupport.Model(architecture), prefix,
@@ -131,7 +131,7 @@ public sealed class StreamingParserTests
     [DataRow("gpt-oss", "", "<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>commentary<|message|>text<|end|>", "reason", "<|start|>assistant<|channel|>commentary<|message|>text<|end|>")]
     [DataRow("qwen35", "<think>\n", "", "", "")]
     [DataRow("gpt-oss", "<|start|>assistant", "", "", "")]
-    public void ContentIsIndependentOfChunkBoundaries(string architecture, string prefix, string raw, string expectedReasoning, string expectedText)
+    public void Content_IsIndependentOfChunkBoundaries(string architecture, string prefix, string raw, string expectedReasoning, string expectedText)
     {
         IModelInfo model = LlamaTestSupport.Model(architecture);
         ChatMessage nonStreaming = LlamaConverter.ResponseToChatMessage(raw, model, prefix);

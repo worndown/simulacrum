@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI;
 
 namespace AI.Tests.Chat
 {
@@ -21,6 +22,8 @@ namespace AI.Tests.Chat
         public string? ProviderName { get; set; } = "TestProvider";
 
         public string? DefaultModelId { get; set; } = "test-model";
+
+        public IModelInfo? ModelInfo { get; set; }
 
         public FakeChatClient RespondWith(ChatResponse response)
         {
@@ -104,7 +107,7 @@ namespace AI.Tests.Chat
         public object? GetService(Type serviceType, object? serviceKey = null)
             => serviceType == typeof(ChatClientMetadata)
                 ? new ChatClientMetadata(this.ProviderName, providerUri: null, this.DefaultModelId)
-                : null;
+                : serviceType == typeof(IModelInfo) ? this.ModelInfo : null;
 
         public void Dispose()
         {

@@ -1,6 +1,6 @@
 using System.Text;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -11,7 +11,7 @@ public sealed class RequestSnapshotTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task MessagesAreEnumeratedOnceBeforeGeneration(bool streaming)
+    public async Task Messages_AreEnumeratedOnceBeforeGeneration(bool streaming)
     {
         int enumerations = 0;
         IEnumerable<ChatMessage> Messages()
@@ -30,7 +30,7 @@ public sealed class RequestSnapshotTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task QueuedRequestsSnapshotBuffersContentFramingAndSampling(bool streaming)
+    public async Task QueuedRequests_SnapshotBuffersContentFramingAndSampling(bool streaming)
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
@@ -116,7 +116,7 @@ public sealed class RequestSnapshotTests
     }
 
     [TestMethod]
-    public async Task StreamSnapshotsAtCreationBeforeEnumeration()
+    public async Task Stream_SnapshotsAtCreationBeforeEnumeration()
     {
         byte[] bytes = Encoding.UTF8.GetBytes("original");
         DataContent data = new(bytes, "text/plain") { Name = "original.txt" };
@@ -143,7 +143,7 @@ public sealed class RequestSnapshotTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task BackendOptionMutationsDoNotChangeTheRequest(bool streaming)
+    public async Task BackendOptionMutations_DoNotChangeRequest(bool streaming)
     {
         ChatOptions options = new() { Instructions = "instructions", MaxOutputTokens = 2, StopSequences = ["<END>"] };
         ScriptedBackend backend = new() { Tokens = [new("answer <E"), new("ND>discarded")] };
@@ -167,7 +167,7 @@ public sealed class RequestSnapshotTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task TextOnlyRawReplayRetainsExistingPrecedenceForAllRoles(bool streaming)
+    public async Task TextOnlyRawReplay_PreservesPrecedenceForAllRoles(bool streaming)
     {
         ChatMessage[] messages =
         [
@@ -187,7 +187,7 @@ public sealed class RequestSnapshotTests
     }
 
     [TestMethod]
-    public void RequestCollectionsAreReadOnlyAndEachOptionsCopyIsIndependent()
+    public void RequestCollections_AreReadOnlyAndOptionsCopiesIndependent()
     {
         LlamaRequest request = LlamaRequest.Create(LlamaTestSupport.Model(),
             [new(ChatRole.User, [new TextContent("text"), new DataContent(Encoding.UTF8.GetBytes("data"), "text/plain")])],
@@ -207,7 +207,7 @@ public sealed class RequestSnapshotTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task RawResponsesCannotHideUnsupportedTypedContent(bool streaming)
+    public async Task RawResponses_CannotHideUnsupportedTypedContent(bool streaming)
     {
         int created = 0;
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => { created++; return new ScriptedBackend(); });

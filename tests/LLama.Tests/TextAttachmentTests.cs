@@ -4,7 +4,7 @@ using LLama.Exceptions;
 using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -27,7 +27,7 @@ public sealed class TextAttachmentTests
     [DataRow(true, "APPLICATION/JSON; charset=\"UTF-8\"")]
     [DataRow(false, "Text/Plain; charset=utf8")]
     [DataRow(true, "Text/Plain; charset=utf8")]
-    public async Task SupportedAttachmentsKeepReadableNamesAndUnicode(bool streaming, string mediaType)
+    public async Task SupportedAttachments_PreserveReadableNamesAndUnicode(bool streaming, string mediaType)
     {
         const string text = "résumé 東京 😀\r\nSecond line\tvalue";
         DataContent attachment = Attachment(text, "résumé.txt", mediaType);
@@ -50,7 +50,7 @@ public sealed class TextAttachmentTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task MixedPartsAttachmentsAndHistoryRetainTheirOrder(bool streaming)
+    public async Task MixedPartsAttachmentsAndHistory_PreserveOrder(bool streaming)
     {
         ChatMessage assistant = new(ChatRole.Assistant, [new TextReasoningContent("imported reasoning"), new TextContent("first"), new TextContent(" answer")]);
         ChatMessage user = new(ChatRole.User,
@@ -78,7 +78,7 @@ public sealed class TextAttachmentTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task LeadingUtf8BomIsRemovedAndEmbeddedBomIsPreserved(bool streaming)
+    public async Task LeadingUtf8Bom_IsRemovedAndEmbeddedBomPreserved(bool streaming)
     {
         const string text = "東京\ufeff😀";
         byte[] bytes = [0xef, 0xbb, 0xbf, .. Encoding.UTF8.GetBytes(text)];
@@ -94,7 +94,7 @@ public sealed class TextAttachmentTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task DataUrisEmptyAttachmentsAndQuotedNamesArePreserved(bool streaming)
+    public async Task DataUrisEmptyAttachmentsAndQuotedNames_ArePreserved(bool streaming)
     {
         const string name = "line\n\"quoted\"\\file.txt";
         DataContent uri = new("data:text/plain;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes("😀 data"))) { Name = name };
@@ -123,7 +123,7 @@ public sealed class TextAttachmentTests
     [DataRow(true, "FFFE6100")]
     [DataRow(false, "EFBB")]
     [DataRow(true, "EFBB")]
-    public async Task InvalidUtf8FailsBeforeBackendCreation(bool streaming, string hex)
+    public async Task InvalidUtf8_FailsBeforeBackendCreation(bool streaming, string hex)
     {
         int created = 0;
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => { created++; return new ScriptedBackend(); });
@@ -145,7 +145,7 @@ public sealed class TextAttachmentTests
     [DataRow(true, "audio/wav")]
     [DataRow(false, "text/plain; charset=utf-16")]
     [DataRow(true, "text/plain; charset=utf-16")]
-    public async Task UnsupportedMediaAndCharsetsFailClearly(bool streaming, string mediaType)
+    public async Task UnsupportedMediaAndCharsets_FailClearly(bool streaming, string mediaType)
     {
         int created = 0;
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => { created++; return new ScriptedBackend(); });
@@ -158,7 +158,7 @@ public sealed class TextAttachmentTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task TypedAttachmentsSurviveRawAssistantFraming(bool streaming)
+    public async Task TypedAttachments_SurviveRawAssistantFraming(bool streaming)
     {
         ChatMessage assistant = new(ChatRole.Assistant,
             [new TextContent("before"), Attachment("important", "history.txt"), new TextContent("after")])
@@ -180,7 +180,7 @@ public sealed class TextAttachmentTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task SavedReasoningFramingSurvivesTextAttachmentContinuation(bool streaming)
+    public async Task SavedReasoningFraming_SurvivesAttachmentContinuation(bool streaming)
     {
         const string raw = "<think>reason</think>answer";
         ChatMessage assistant = new(ChatRole.Assistant, [new TextReasoningContent("reason"), new TextContent("answer")])
@@ -204,7 +204,7 @@ public sealed class TextAttachmentTests
     [DataRow(true, 2, true)]
     [DataRow(false, 8, false)]
     [DataRow(true, 8, false)]
-    public async Task RenderedTextAndAttachmentsHaveIdenticalUsageAndStopping(bool streaming, int maximum, bool stop)
+    public async Task RenderedTextAndAttachments_HaveEqualUsageAndStopping(bool streaming, int maximum, bool stop)
     {
         ChatMessage attachment = new(ChatRole.User, [new TextContent("read"), Attachment("東京 😀", "data.txt"), new TextContent("please")]);
         const string rendered = "read\n\n[Attachment: \"data.txt\" (text/plain)]\n東京 😀\n[End attachment: \"data.txt\"]\n\nplease";
@@ -241,7 +241,7 @@ public sealed class TextAttachmentTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task AttachmentContextOverflowDoesNotEvaluateOrTruncate(bool streaming)
+    public async Task AttachmentContextOverflow_DoesNotEvaluateOrTruncate(bool streaming)
     {
         ScriptedBackend backend = new()
         {
@@ -260,10 +260,10 @@ public sealed class TextAttachmentTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task ByteLimitIncludesAllHistoricalAttachmentsAndAllowsExactLimit(bool streaming)
+    public async Task ByteLimit_CountsHistoricalAttachmentsAndAllowsExactLimit(bool streaming)
     {
-        IModelInfo model = new ModelInfo(Provider.LLama, "test-model", "Test", 4096, 4096,
-            Features.None, Modalities.Text, Modalities.Text, HostedTools.None,
+        IModelInfo model = new ModelInfo(ModelPublishers.Unknown, "test-model", "Test", 4096, 4096,
+            Features.None, Modalities.Text, Modalities.Text,
             new Dictionary<string, object> { ["llama.input_options"] = new LLamaInputOptions { MaxAttachmentBytes = 6 } });
         ScriptedBackend backend = new();
         int created = 0;

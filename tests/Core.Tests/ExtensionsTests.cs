@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Extensions;
 
 namespace Simulacrum.AI.Tests
 {
@@ -27,15 +28,14 @@ namespace Simulacrum.AI.Tests
 
         private static ModelInfo CreateModelInfo() =>
             new(
-                Provider.OpenAI,
+                ModelPublishers.OpenAI,
                 "gpt-5",
                 "GPT-5",
                 4096,
                 8192,
                 Features.None,
                 Modalities.Text,
-                Modalities.Text,
-                HostedTools.None);
+                Modalities.Text);
 
         private sealed class TestChatClient : ChatClientBase, IChatClient
         {

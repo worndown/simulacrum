@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Clients.LLama;
 
 namespace Llama.Tests;
 
@@ -17,7 +17,7 @@ public sealed class FunctionReplayTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task ResultsCanEndHistoryWithoutCurrentDeclarationsAndUseTypedIds(bool streaming)
+    public async Task Results_CanEndHistoryWithoutDeclarationsAndUseTypedIds(bool streaming)
     {
         ScriptedBackend backend = GenericFunctionTests.Backend("""{"kind":"answer","text":"done"}""");
         using LLamaChatClient client = new(GenericFunctionTests.Model(), 4096, _ => backend);
@@ -33,7 +33,7 @@ public sealed class FunctionReplayTests
     }
 
     [TestMethod]
-    public void MultipleResultsCorrelateByIdAndRenderCallsAsOneEnvelope()
+    public void MultipleResults_CorrelateByIdAndRenderOneCallEnvelope()
     {
         ChatMessage assistant = new(ChatRole.Assistant,
             [new FunctionCallContent("a", "first", new Dictionary<string, object?>()), new FunctionCallContent("b", "second", new Dictionary<string, object?>())]);
@@ -46,16 +46,16 @@ public sealed class FunctionReplayTests
     }
 
     [TestMethod]
-    [DataRow("orphan")]
-    [DataRow("wrong-id")]
-    [DataRow("duplicate-result")]
-    [DataRow("duplicate-call")]
-    [DataRow("missing-result")]
-    [DataRow("interrupted")]
-    [DataRow("text-only-tool")]
-    [DataRow("call-in-user")]
-    [DataRow("result-in-assistant")]
-    public void UncorrelatedOrMisplacedContentFailsBeforeGeneration(string scenario)
+    [DataRow("orphan", "Function result 'call-1' has no pending prior call")]
+    [DataRow("wrong-id", "Function result 'other' has no pending prior call")]
+    [DataRow("duplicate-result", "already supplied")]
+    [DataRow("duplicate-call", "unique, nonblank IDs and names: 'call-1'")]
+    [DataRow("missing-result", "Missing function results for call IDs: call-1")]
+    [DataRow("interrupted", "Missing function results for call IDs: call-1")]
+    [DataRow("text-only-tool", "correlated FunctionResultContent")]
+    [DataRow("call-in-user", "FunctionCallContent in a user message")]
+    [DataRow("result-in-assistant", "FunctionResultContent in a assistant message")]
+    public void MisplacedOrUncorrelatedContent_FailsBeforeGeneration(string scenario, string diagnostic)
     {
         ChatMessage[] messages = scenario switch
         {
@@ -69,7 +69,12 @@ public sealed class FunctionReplayTests
             "call-in-user" => [new(ChatRole.User, Call().Contents)],
             _ => [new(ChatRole.Assistant, Result(1).Contents), new(ChatRole.User, "next")]
         };
-        Assert.Throws<Exception>(() => LlamaRequest.Create(GenericFunctionTests.Model(), messages));
+        Action create = () => LlamaRequest.Create(GenericFunctionTests.Model(), messages);
+        Exception error = scenario is "call-in-user" or "result-in-assistant"
+            ? Assert.ThrowsExactly<NotSupportedException>(create)
+            : Assert.ThrowsExactly<ArgumentException>(create);
+        StringAssert.Contains(error.Message, diagnostic);
+        if (error is ArgumentException argument) Assert.AreEqual("messages", argument.ParamName);
     }
 
     [TestMethod]
@@ -78,7 +83,7 @@ public sealed class FunctionReplayTests
     [DataRow("array")]
     [DataRow("object")]
     [DataRow("document")]
-    public void StructuredResultsRetainTheirJsonType(string kind)
+    public void StructuredResults_PreserveJsonTypes(string kind)
     {
         using JsonDocument document = JsonDocument.Parse("""{"x":1}""");
         object? result = kind switch { "null" => null, "string" => "text", "array" => new[] { 1, 2 }, "object" => new { x = 1 }, _ => document };
@@ -90,7 +95,7 @@ public sealed class FunctionReplayTests
     }
 
     [TestMethod]
-    public void ResultContentAndHistoricalArgumentsAreSnapshottedInOrder()
+    public void ResultsAndHistoricalArguments_AreSnapshottedInOrder()
     {
         byte[] bytes = Encoding.UTF8.GetBytes("data");
         DataContent data = new(bytes, "text/plain") { Name = "original.txt" };
@@ -114,7 +119,7 @@ public sealed class FunctionReplayTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task ImageAndPdfToolResultsUseSharedPreparationAndOwnership(bool streaming)
+    public async Task ImageAndPdfResults_SharePreparationAndOwnership(bool streaming)
     {
         List<ScriptedImage> images = [];
         ScriptedPdfDocument document = new() { PageCount = 1, OnRender = (_, _) => { ScriptedImage image = new(); images.Add(image); return image; } };
@@ -143,7 +148,7 @@ public sealed class FunctionReplayTests
     }
 
     [TestMethod]
-    public void ResultsShareAttachmentLimitsAndRejectUnsupportedNestedContent()
+    public void Results_ShareLimitsAndRejectUnsupportedNestedContent()
     {
         IModelInfo model = GenericFunctionTests.Model(PdfTestSupport.Model(input: new() { MaxAttachmentBytes = 3 }));
         Assert.ThrowsExactly<SimulacrumChatException>(() => LlamaRequest.Create(model,

@@ -200,12 +200,14 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             string? modelId = null;
             string? responseId = null;
             DateTimeOffset? createdAt = null;
+            UsageDetails? usageDetails = null;
+            ChatFinishReason? finishReason = null;
+            List<AIContent> contents = [];
 
             ConfiguredCancelableAsyncEnumerable<StreamingChatCompletionUpdate> updates =
                 this.chatClient.CompleteChatStreamingAsync(inputMessages, completionOptions, cancellationToken).ConfigureAwait(false);
             await foreach (StreamingChatCompletionUpdate completionUpdate in updates)
             {
-                // TODO: do we have usage stats in each update or only on finish?
                 if (modelId is null)
                 {
                     modelId = completionUpdate.Model;
@@ -251,85 +253,60 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                     toolCallsBuilder.Append(toolCallUpdate);
                 }
 
+                usageDetails = FromOpenAIUsage(completionUpdate.Usage);
+
                 // If we have finish reason set - handle it
                 switch (completionUpdate.FinishReason)
                 {
                     case global::OpenAI.Chat.ChatFinishReason.Stop:
-                        {
-                            UsageContent usageContent = new UsageContent(FromOpenAIUsage(completionUpdate.Usage) ?? new UsageDetails());
-                            yield return new ChatResponseUpdate(ChatRole.Assistant, [usageContent])
-                            {
-                                ModelId = modelId,
-                                CreatedAt = createdAt,
-                                ResponseId = responseId,
-                                FinishReason = ChatFinishReason.Stop
-                            };
-
-                            break;
-                        }
+                    {
+                        finishReason = ChatFinishReason.Stop;
+                        break;
+                    }
 
                     case global::OpenAI.Chat.ChatFinishReason.ToolCalls:
+                    {
+                        IReadOnlyList<ChatToolCall> toolCalls = toolCallsBuilder.Build();
+                        foreach (ChatToolCall toolCall in toolCalls)
                         {
-                            List<AIContent> contents = new List<AIContent>();
-
-                            IReadOnlyList<ChatToolCall> toolCalls = toolCallsBuilder.Build();
-                            foreach (ChatToolCall toolCall in toolCalls)
-                            {
-                                contents.Add(
-                                    new FunctionCallContent(
-                                        toolCall.Id,
-                                        toolCall.FunctionName,
-                                        JsonUtil.ExtractArguments(toolCall.FunctionArguments.ToString()))
-                                    {
-                                        RawRepresentation = toolCall
-                                    });
-                            }
-
-                            if (FromOpenAIUsage(completionUpdate.Usage) is { } usage)
-                            {
-                                contents.Add(new UsageContent(usage));
-                            }
-
-                            yield return new ChatResponseUpdate(ChatRole.Assistant, contents)
-                            {
-                                ModelId = modelId,
-                                CreatedAt = createdAt,
-                                ResponseId = responseId,
-                                FinishReason = ChatFinishReason.ToolCalls
-                            };
-
-                            break;
+                            contents.Add(
+                                new FunctionCallContent(
+                                    toolCall.Id,
+                                    toolCall.FunctionName,
+                                    JsonUtil.ExtractArguments(toolCall.FunctionArguments.ToString()))
+                                {
+                                    RawRepresentation = toolCall
+                                });
                         }
+
+                        finishReason = ChatFinishReason.ToolCalls;
+                        break;
+                    }
 
                     case global::OpenAI.Chat.ChatFinishReason.Length:
-                        {
-                            List<AIContent> contents = [new ErrorContent("Token limit exceeded.")];
-                            if (FromOpenAIUsage(completionUpdate.Usage) is { } usage)
-                            {
-                                contents.Add(new UsageContent(usage));
-                            }
-
-                            yield return new ChatResponseUpdate(ChatRole.Assistant, contents)
-                            {
-                                ModelId = modelId,
-                                CreatedAt = createdAt,
-                                ResponseId = responseId,
-                                FinishReason = ChatFinishReason.Length
-                            };
-
-                            break;
-                        }
+                    {
+                        contents.Add(new ErrorContent("Token limit exceeded."));
+                        finishReason = ChatFinishReason.Length;
+                        break;
+                    }
 
                     case global::OpenAI.Chat.ChatFinishReason.ContentFilter:
                         throw new NotImplementedException("Omitted content due to a content filter flag.");
 
                     case global::OpenAI.Chat.ChatFinishReason.FunctionCall:
                         throw new NotImplementedException("Deprecated in favor of tool calls.");
-
-                    case null:
-                        break;
                 }
             }
+
+            // Final update with finish reason and usage details
+            contents.Add(usageDetails is null ? new UsageContent() : new UsageContent(usageDetails));
+            yield return new ChatResponseUpdate(ChatRole.Assistant, contents)
+            {
+                ModelId = modelId,
+                CreatedAt = createdAt,
+                ResponseId = responseId,
+                FinishReason = finishReason
+            };
         }
 
         /// <summary>
@@ -466,10 +443,17 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             result.TopP = options.TopP;
             result.FrequencyPenalty = options.FrequencyPenalty;
             result.PresencePenalty = options.PresencePenalty;
-            result.MaxOutputTokenCount = options.MaxOutputTokens;
+
             if (options.MaxOutputTokens is not null)
             {
-                result.Patch.Set([.. "$."u8, .. "max_tokens"u8.ToArray()], JsonSerializer.SerializeToUtf8Bytes(options.MaxOutputTokens));
+                if (this.HostingProvider == Provider.DeepSeek)
+                {
+                    result.Patch.Set([.. "$."u8, .. "max_tokens"u8.ToArray()], JsonSerializer.SerializeToUtf8Bytes(options.MaxOutputTokens));
+                }
+                else
+                {
+                    result.MaxOutputTokenCount = options.MaxOutputTokens;
+                }
             }
 
             result.ResponseFormat = ToOpenAIChatResponseFormat(options);
@@ -617,7 +601,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                 if (input.Role == ChatRole.System || input.Role == ChatRole.User || input.Role == ChatRoles.Developer)
                 {
                     List<ChatMessageContentPart> parts = ToOpenAIChatContent(input.Contents);
-                    string? name = SanitizeAuthorName(input.AuthorName);
+                    string? name = NormalizeAuthorName(input.AuthorName);
 
                     global::OpenAI.Chat.ChatMessage message = input.Role == ChatRole.System || input.Role == ChatRoles.Developer
                         ? new SystemChatMessage(parts) { ParticipantName = name }
@@ -707,7 +691,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                             : new AssistantChatMessage(ChatMessageContentPart.CreateTextPart(string.Empty));
                     }
 
-                    message.ParticipantName = SanitizeAuthorName(input.AuthorName);
+                    message.ParticipantName = NormalizeAuthorName(input.AuthorName);
                     message.Refusal = refusal;
                     if (!string.IsNullOrWhiteSpace(reasoning))
                     {
@@ -825,14 +809,13 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         /// <summary>
         /// Normalizes an author name so it can be sent to the OpenAI chat API.
         /// </summary>
-        /// <param name="name">The author name to sanitize.</param>
-        /// <returns>The sanitized author name, or <see langword="null"/> if no valid characters remain.</returns>
-        private static string? SanitizeAuthorName(string? name)
+        /// <param name="name">The author name to normalize.</param>
+        /// <returns>The normalized author name, or null if no valid characters remain.</returns>
+        private static string? NormalizeAuthorName(string? name)
         {
             if (name is not null)
             {
                 const int maxLength = 64;
-
                 name = InvalidAuthorNameRegex.Replace(name, string.Empty);
                 if (name.Length == 0)
                 {
@@ -840,7 +823,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                 }
                 else if (name.Length > maxLength)
                 {
-                    name = name.Substring(0, maxLength);
+                    name = name[..maxLength];
                 }
             }
 
@@ -889,12 +872,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         /// <param name="provider">The hosting service.</param>
         private static void SetOpenAIReasoningOptions(ReasoningSelection reasoning, ChatCompletionOptions target, Provider? provider)
         {
-            if (provider == Provider.DeepSeek && reasoning.Effort == ReasoningEffort.None)
-            {
-                target.Patch.Set("$.thinking"u8, "{\"type\":\"disabled\"}"u8.ToArray());
-                return;
-            }
-
             string? effort = reasoning.Override ?? reasoning.Effort switch
             {
                 ReasoningEffort.None => "none",
@@ -905,10 +882,60 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                 _ => null
             };
 
-            if (effort is not null)
+            if (provider == Provider.DeepSeek)
             {
-                target.Patch.Set("$.reasoning_effort"u8, JsonSerializer.SerializeToUtf8Bytes(effort));
+                if (reasoning.Effort == ReasoningEffort.None)
+                {
+                    target.Patch.Set("$.thinking"u8, "{\"type\":\"disabled\"}"u8.ToArray());
+                }
+                else if (effort is not null)
+                {
+                    target.Patch.Set("$.reasoning_effort"u8, JsonSerializer.SerializeToUtf8Bytes(effort));
+                }
+
+                return;
             }
+
+            if (provider == Provider.OpenRouter)
+            {
+                if (effort is null)
+                {
+                    return;
+                }
+
+                string? summary = reasoning.Output switch
+                {
+                    ReasoningOutput.Full => "detailed",
+                    ReasoningOutput.Summary => "concise",
+                    ReasoningOutput.None => null,
+                    _ => "auto"
+                };
+
+                string patch = summary is null
+                    ? $"{{\"effort\":\"{effort}\"}}"
+                    : $"{{\"effort\":\"{effort}\",\"summary\":\"{summary}\"}}";
+
+                target.Patch.Set("$.reasoning"u8, Encoding.UTF8.GetBytes(patch));
+
+                return;
+            }
+
+            ChatReasoningEffortLevel? level = reasoning.Override switch
+            {
+                "minimal" => ChatReasoningEffortLevel.Minimal,
+                "max" => ChatReasoningEffortLevel.Max,
+                _ => reasoning.Effort switch
+                {
+                    ReasoningEffort.None => ChatReasoningEffortLevel.None,
+                    ReasoningEffort.Low => ChatReasoningEffortLevel.Low,
+                    ReasoningEffort.Medium => ChatReasoningEffortLevel.Medium,
+                    ReasoningEffort.High => ChatReasoningEffortLevel.High,
+                    ReasoningEffort.ExtraHigh => ChatReasoningEffortLevel.ExtraHigh,
+                    _ => null
+                }
+            };
+
+            target.ReasoningEffortLevel = level;
         }
 
         #endregion
@@ -927,7 +954,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             switch (contentPart.Kind)
             {
                 case ChatMessageContentPartKind.Text:
-                    aiContent = new TextContent(contentPart.Text);
+                    aiContent = new TextContent(contentPart.Text.Trim());
                     break;
 
                 case ChatMessageContentPartKind.Image:
@@ -1063,8 +1090,13 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         /// <returns><see langword="true"/> if reasoning text was found; otherwise, <see langword="false"/>.</returns>
         private static bool TryGetReasoningMessage(ChatCompletion completion, [NotNullWhen(true)] out string? reasoningText)
         {
-            return completion.Patch.TryGetValue("$.choices[0].message.reasoning_content"u8, out reasoningText) &&
-                   reasoningText is not null;
+            if (completion.Patch.TryGetValue("$.choices[0].message.reasoning_content"u8, out reasoningText) &&
+                reasoningText is not null)
+            {
+                reasoningText = reasoningText.Trim();
+            }
+
+            return !string.IsNullOrEmpty(reasoningText);
         }
 
         /// <summary>

@@ -11,13 +11,14 @@ using Simulacrum.AI.Storage.Sqlite;
 namespace Simulacrum.AI.Storage.Sqlite.Migrations
 {
     [DbContext(typeof(ConversationDbContext))]
-    [Migration("20261107000000_AddUsagePublisher")]
-    partial class AddUsagePublisher
+    [Migration("20261116221642_InitialCreate")]
+    partial class InitialCreate
     {
+        /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.8");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
 
             modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.ContentPartEntity", b =>
                 {
@@ -67,6 +68,13 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                     b.Property<string>("Name")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("/")
+                        .UseCollation("BINARY");
+
                     b.Property<string>("UpdatedAt")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -83,7 +91,35 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
 
                     b.HasIndex("UpdatedAt");
 
+                    b.HasIndex("Path", "UpdatedAt");
+
                     b.ToTable("Conversations", (string)null);
+                });
+
+            modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.FolderEntity", b =>
+                {
+                    b.Property<string>("Path")
+                        .HasColumnType("TEXT")
+                        .UseCollation("BINARY");
+
+                    b.Property<string>("ParentPath")
+                        .HasColumnType("TEXT")
+                        .UseCollation("BINARY");
+
+                    b.HasKey("Path");
+
+                    b.HasIndex("ParentPath");
+
+                    b.ToTable("Folders", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Folders_RootParent", "(Path = '/' AND ParentPath IS NULL) OR (Path <> '/' AND ParentPath IS NOT NULL)");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Path = "/"
+                        });
                 });
 
             modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.MessageEntity", b =>
@@ -193,6 +229,23 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                         .IsRequired();
 
                     b.Navigation("Message");
+                });
+
+            modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.ConversationEntity", b =>
+                {
+                    b.HasOne("Simulacrum.AI.Storage.Sqlite.Entities.FolderEntity", null)
+                        .WithMany()
+                        .HasForeignKey("Path")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.FolderEntity", b =>
+                {
+                    b.HasOne("Simulacrum.AI.Storage.Sqlite.Entities.FolderEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ParentPath")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.MessageEntity", b =>

@@ -1,3 +1,5 @@
+using Simulacrum.AI.Chat;
+
 namespace Simulacrum.AI.Storage.Sqlite.Entities;
 
 /// <summary>
@@ -11,6 +13,9 @@ internal sealed class ConversationEntity
 
     /// <summary>Title, or <c>null</c> until one is set (e.g. by auto-naming).</summary>
     public string? Name { get; set; }
+
+    /// <summary>Absolute path of the containing folder.</summary>
+    public string Path { get; set; } = ConversationPath.Root;
 
     /// <summary>Creation timestamp (stored UTC).</summary>
     public DateTimeOffset CreatedAt { get; set; }

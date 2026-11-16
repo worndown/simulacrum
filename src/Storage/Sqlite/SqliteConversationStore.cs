@@ -2,7 +2,6 @@ using System.Data.Common;
 using System.Linq.Expressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Querying;
@@ -17,16 +16,10 @@ namespace Simulacrum.AI.Storage.Sqlite;
 /// store is safe to use both per-request and from background scopes (e.g. auto-naming). The schema is
 /// migrated lazily on first use.
 /// </summary>
-/// <remarks>
-/// Folder persistence is not yet implemented. Existing conversations are exposed at root, and
-/// non-root creation, folder filters, and folder operations throw <see cref="NotSupportedException"/>.
-/// </remarks>
 public sealed class SqliteConversationStore : IConversationStore, IDisposable
 {
-    private const string FolderStorageNotSupported = "SQLite folder persistence is not implemented yet.";
-
     private static readonly Expression<Func<ConversationEntity, ConversationMetadata>> ToMetadata =
-        c => new ConversationMetadata(c.Id, c.Name, ConversationPath.Root, c.CreatedAt, c.UpdatedAt, c.IsFavorite, c.IsArchived);
+        c => new ConversationMetadata(c.Id, c.Name, c.Path, c.CreatedAt, c.UpdatedAt, c.IsFavorite, c.IsArchived);
 
     private readonly IDbContextFactory<ConversationDbContext> contextFactory;
     private readonly TimeProvider timeProvider;
@@ -48,11 +41,11 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         ConversationQuery query,
         CancellationToken cancellationToken = default)
     {
-        ValidateSupportedQuery(query);
+        ValidateQuery(query);
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
 
         IQueryable<ConversationEntity> q = ApplyPaging(
-            ApplySort(ApplyFilter(db.Conversations.AsNoTracking(), query.Filter), query.SortBy, query.Direction),
+            ApplySort(ApplyFolderFilter(ApplyFilter(db.Conversations.AsNoTracking(), query.Filter), query), query.SortBy, query.Direction),
             query);
 
         return await q.Select(ToMetadata).ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -81,7 +74,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
             .ToList();
 
         return new ConversationData(
-            entity.Id, entity.Name, ConversationPath.Root, entity.CreatedAt, entity.UpdatedAt, entity.IsFavorite, entity.IsArchived, messages);
+            entity.Id, entity.Name, entity.Path, entity.CreatedAt, entity.UpdatedAt, entity.IsFavorite, entity.IsArchived, messages);
     }
 
     /// <inheritdoc />
@@ -103,7 +96,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         ConversationQuery query,
         CancellationToken cancellationToken = default)
     {
-        ValidateSupportedQuery(query);
+        ValidateQuery(query);
         if (string.IsNullOrWhiteSpace(searchText))
         {
             return Task.FromResult<IReadOnlyList<ConversationMetadata>>([]);
@@ -118,7 +111,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         ConversationQuery query,
         CancellationToken cancellationToken = default)
     {
-        ValidateSupportedQuery(query);
+        ValidateQuery(query);
         ArgumentNullException.ThrowIfNull(ftsExpression);
         return this.SearchCoreAsync(ftsExpression, query, raw: true, cancellationToken);
     }
@@ -126,17 +119,16 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
     /// <inheritdoc />
     public async Task CreateAsync(Conversation conversation, CancellationToken cancellationToken = default)
     {
-        if (conversation.Path != ConversationPath.Root)
-        {
-            throw new NotSupportedException(FolderStorageNotSupported);
-        }
-
+        ConversationPath.Validate(conversation.Path);
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteTransaction tx = await BeginWriteTransactionAsync(db, cancellationToken).ConfigureAwait(false);
+        await EnsureFoldersAsync(db, conversation.Path, cancellationToken).ConfigureAwait(false);
 
         ConversationEntity entity = new()
         {
             Id = conversation.Id,
             Name = conversation.Name,
+            Path = conversation.Path,
             CreatedAt = conversation.CreatedAt,
             UpdatedAt = conversation.UpdatedAt,
             IsFavorite = conversation.IsFavorite,
@@ -151,42 +143,136 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
 
         db.Conversations.Add(entity);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task UpdatePathAsync(Guid id, string path, DateTimeOffset expectedUpdatedAt, CancellationToken cancellationToken = default)
+    public async Task UpdatePathAsync(Guid id, string path, DateTimeOffset expectedUpdatedAt, CancellationToken cancellationToken = default)
     {
         ConversationPath.Validate(path);
-        throw new NotSupportedException(FolderStorageNotSupported);
+        await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteTransaction tx = await BeginWriteTransactionAsync(db, cancellationToken).ConfigureAwait(false);
+
+        ConversationEntity conversation = await db.Conversations.FirstOrDefaultAsync(c => c.Id == id, cancellationToken).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"Conversation {id} not found.");
+        if (conversation.UpdatedAt != expectedUpdatedAt)
+        {
+            throw new ConcurrencyConflictException(id, "UpdatedAt token mismatch");
+        }
+
+        await EnsureFoldersAsync(db, path, cancellationToken).ConfigureAwait(false);
+        conversation.Path = path;
+        conversation.UpdatedAt = this.NextToken(conversation.UpdatedAt);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<string>> GetFoldersAsync(string path = ConversationPath.Root, bool recursive = false, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<string>> GetFoldersAsync(string path = ConversationPath.Root, bool recursive = false, CancellationToken cancellationToken = default)
     {
         ConversationPath.Validate(path);
-        throw new NotSupportedException(FolderStorageNotSupported);
+        await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
+        string prefix = DescendantPrefix(path);
+        IQueryable<FolderEntity> folders = db.Folders.AsNoTracking();
+        folders = recursive
+            ? folders.Where(f => f.Path != path && f.Path.IndexOf(prefix) == 0)
+            : folders.Where(f => f.ParentPath == path);
+        List<string> paths = await folders.Select(f => f.Path).ToListAsync(cancellationToken).ConfigureAwait(false);
+        // Ordinal .NET ordering also covers supplementary Unicode characters consistently.
+        paths.Sort(StringComparer.Ordinal);
+        return paths;
     }
 
     /// <inheritdoc />
-    public Task CreateFolderAsync(string path, CancellationToken cancellationToken = default)
+    public async Task CreateFolderAsync(string path, CancellationToken cancellationToken = default)
     {
         ConversationPath.Validate(path);
-        throw new NotSupportedException(FolderStorageNotSupported);
+        await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteTransaction tx = await BeginWriteTransactionAsync(db, cancellationToken).ConfigureAwait(false);
+        await EnsureFoldersAsync(db, path, cancellationToken).ConfigureAwait(false);
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task MoveFolderAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken = default)
+    public async Task MoveFolderAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken = default)
     {
         ConversationPath.Validate(sourcePath);
         ConversationPath.Validate(destinationPath);
-        throw new NotSupportedException(FolderStorageNotSupported);
+        RejectRootMutation(sourcePath);
+        await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteTransaction tx = await BeginWriteTransactionAsync(db, cancellationToken).ConfigureAwait(false);
+        await RequireFolderAsync(db, sourcePath, cancellationToken).ConfigureAwait(false);
+        if (sourcePath == destinationPath)
+        {
+            return;
+        }
+
+        if (destinationPath.StartsWith(DescendantPrefix(sourcePath), StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("A folder cannot be moved inside its own subtree.");
+        }
+
+        if (await db.Folders.AnyAsync(f => f.Path == destinationPath, cancellationToken).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException($"Destination folder '{destinationPath}' already exists.");
+        }
+
+        string prefix = DescendantPrefix(sourcePath);
+        List<string> sourceFolders = await db.Folders.AsNoTracking()
+            .Where(f => f.Path == sourcePath || f.Path.IndexOf(prefix) == 0)
+            .Select(f => f.Path).ToListAsync(cancellationToken).ConfigureAwait(false);
+        await EnsureFoldersAsync(db, destinationPath, cancellationToken).ConfigureAwait(false);
+        foreach (string source in sourceFolders.Where(p => p != sourcePath).OrderBy(p => p.Length))
+        {
+            string destination = destinationPath + source[sourcePath.Length..];
+            db.Folders.Add(new FolderEntity { Path = destination, ParentPath = ParentPath(destination) });
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        List<ConversationEntity> conversations = await db.Conversations
+            .Where(c => c.Path == sourcePath || c.Path.IndexOf(prefix) == 0)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (ConversationEntity conversation in conversations)
+        {
+            conversation.Path = destinationPath + conversation.Path[sourcePath.Length..];
+            conversation.UpdatedAt = this.NextToken(conversation.UpdatedAt);
+        }
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await DeleteFoldersAsync(db, sourceFolders, cancellationToken).ConfigureAwait(false);
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task DeleteFolderAsync(string path, bool recursive = false, CancellationToken cancellationToken = default)
+    public async Task DeleteFolderAsync(string path, bool recursive = false, CancellationToken cancellationToken = default)
     {
         ConversationPath.Validate(path);
-        throw new NotSupportedException(FolderStorageNotSupported);
+        RejectRootMutation(path);
+        await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteTransaction tx = await BeginWriteTransactionAsync(db, cancellationToken).ConfigureAwait(false);
+        await RequireFolderAsync(db, path, cancellationToken).ConfigureAwait(false);
+        if (!recursive)
+        {
+            if (await db.Folders.AnyAsync(f => f.ParentPath == path, cancellationToken).ConfigureAwait(false)
+                || await db.Conversations.AnyAsync(c => c.Path == path, cancellationToken).ConfigureAwait(false))
+            {
+                throw new InvalidOperationException($"Folder '{path}' is not empty.");
+            }
+
+            await db.Folders.Where(f => f.Path == path).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            string prefix = DescendantPrefix(path);
+            List<string> folders = await db.Folders.AsNoTracking()
+                .Where(f => f.Path == path || f.Path.IndexOf(prefix) == 0)
+                .Select(f => f.Path).ToListAsync(cancellationToken).ConfigureAwait(false);
+            await db.Conversations.Where(c => c.Path == path || c.Path.IndexOf(prefix) == 0)
+                .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+            await DeleteFoldersAsync(db, folders, cancellationToken).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -197,7 +283,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         CancellationToken cancellationToken = default)
     {
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
-        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteTransaction tx = await BeginWriteTransactionAsync(db, cancellationToken).ConfigureAwait(false);
 
         ConversationEntity conversation = await db.Conversations
             .FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
@@ -233,6 +319,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         CancellationToken cancellationToken = default)
     {
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteTransaction tx = await BeginWriteTransactionAsync(db, cancellationToken).ConfigureAwait(false);
 
         DateTimeOffset newUpdatedAt = this.NextToken(expectedUpdatedAt);
         int affected = await db.Conversations
@@ -246,6 +333,8 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         {
             await ThrowConflictOrNotFoundAsync(db, id, cancellationToken).ConfigureAwait(false);
         }
+
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -257,6 +346,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         CancellationToken cancellationToken = default)
     {
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteTransaction tx = await BeginWriteTransactionAsync(db, cancellationToken).ConfigureAwait(false);
 
         DateTimeOffset newUpdatedAt = this.NextToken(expectedUpdatedAt);
         int affected = await db.Conversations
@@ -273,12 +363,15 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         {
             await ThrowConflictOrNotFoundAsync(db, id, cancellationToken).ConfigureAwait(false);
         }
+
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task DeleteAsync(Guid id, DateTimeOffset expectedUpdatedAt, CancellationToken cancellationToken = default)
     {
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
+        await using SqliteTransaction tx = await BeginWriteTransactionAsync(db, cancellationToken).ConfigureAwait(false);
 
         int affected = await db.Conversations
             .Where(c => c.Id == id && c.UpdatedAt == expectedUpdatedAt)
@@ -289,6 +382,8 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         {
             await ThrowConflictOrNotFoundAsync(db, id, cancellationToken).ConfigureAwait(false);
         }
+
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -438,7 +533,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
 
         IQueryable<ConversationEntity> q = ApplyPaging(
             ApplySort(
-                ApplyFilter(db.Conversations.AsNoTracking().Where(c => matchedIds.Contains(c.Id)), query.Filter),
+                ApplyFolderFilter(ApplyFilter(db.Conversations.AsNoTracking().Where(c => matchedIds.Contains(c.Id)), query.Filter), query),
                 query.SortBy,
                 query.Direction),
             query);
@@ -446,17 +541,97 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         return await q.Select(ToMetadata).ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Rejects folder filters that require the future folder schema.</summary>
-    private static void ValidateSupportedQuery(ConversationQuery query)
+    /// <summary>Validates folder filters before opening the database, including empty searches.</summary>
+    private static void ValidateQuery(ConversationQuery query)
     {
         if (query.Path is { } path)
         {
             ConversationPath.Validate(path);
-            if (path != ConversationPath.Root)
-            {
-                throw new NotSupportedException(FolderStorageNotSupported);
-            }
         }
+    }
+
+    private static string DescendantPrefix(string path) => path == ConversationPath.Root ? path : path + "/";
+
+    private static string ParentPath(string path)
+    {
+        int separator = path.LastIndexOf('/');
+        return separator > 0 ? path[..separator] : ConversationPath.Root;
+    }
+
+    private static void RejectRootMutation(string path)
+    {
+        if (path == ConversationPath.Root)
+        {
+            throw new ArgumentException("The root folder cannot be moved or deleted.", nameof(path));
+        }
+    }
+
+    private static async Task RequireFolderAsync(ConversationDbContext db, string path, CancellationToken cancellationToken)
+    {
+        if (!await db.Folders.AnyAsync(f => f.Path == path, cancellationToken).ConfigureAwait(false))
+        {
+            throw new KeyNotFoundException($"Folder '{path}' not found.");
+        }
+    }
+
+    private static async Task EnsureFoldersAsync(ConversationDbContext db, string path, CancellationToken cancellationToken)
+    {
+        if (path == ConversationPath.Root)
+        {
+            return;
+        }
+
+        string parent = ConversationPath.Root;
+        foreach (string segment in path[1..].Split('/'))
+        {
+            string current = parent == ConversationPath.Root ? parent + segment : parent + "/" + segment;
+            // Each insert runs parent-first under the same write lock and transaction.
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"INSERT INTO Folders (Path, ParentPath) VALUES ({current}, {parent}) ON CONFLICT(Path) DO NOTHING",
+                cancellationToken).ConfigureAwait(false);
+            parent = current;
+        }
+    }
+
+    private static async Task DeleteFoldersAsync(ConversationDbContext db, IEnumerable<string> paths, CancellationToken cancellationToken)
+    {
+        foreach (string path in paths.OrderByDescending(p => p.Length))
+        {
+            await db.Folders.Where(f => f.Path == path).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Acquires the SQLite write lock before reading mutable state and enlists EF in it.</summary>
+    private static async Task<SqliteTransaction> BeginWriteTransactionAsync(ConversationDbContext db, CancellationToken cancellationToken)
+    {
+        await db.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        SqliteTransaction transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: false);
+        try
+        {
+            await db.Database.UseTransactionAsync(transaction, cancellationToken).ConfigureAwait(false);
+            return transaction;
+        }
+        catch
+        {
+            await transaction.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static IQueryable<ConversationEntity> ApplyFolderFilter(IQueryable<ConversationEntity> q, ConversationQuery query)
+    {
+        if (query.Path is not { } path)
+        {
+            return q;
+        }
+
+        string prefix = DescendantPrefix(path);
+        // IndexOf translates to SQLite instr: case-sensitive, literal, and Unicode-safe. Unlike
+        // LIKE/GLOB it gives '%'/'_'/'*'/'[' no special meaning and matches only a bounded prefix.
+        return query.IncludeDescendants
+            ? q.Where(c => c.Path == path || c.Path.IndexOf(prefix) == 0)
+            : q.Where(c => c.Path == path);
     }
 
     /// <summary>Applies the flag-based <see cref="ConversationFilter"/>.</summary>

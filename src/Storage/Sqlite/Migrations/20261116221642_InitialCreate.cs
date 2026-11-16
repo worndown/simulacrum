@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -12,19 +12,22 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.CreateTable(
-                name: "Conversations",
+                name: "Folders",
                 columns: table => new
                 {
-                    Id = table.Column<Guid>(type: "TEXT", nullable: false),
-                    Name = table.Column<string>(type: "TEXT", nullable: true),
-                    CreatedAt = table.Column<string>(type: "TEXT", nullable: false),
-                    UpdatedAt = table.Column<string>(type: "TEXT", nullable: false),
-                    IsFavorite = table.Column<bool>(type: "INTEGER", nullable: false),
-                    IsArchived = table.Column<bool>(type: "INTEGER", nullable: false)
+                    Path = table.Column<string>(type: "TEXT", nullable: false, collation: "BINARY"),
+                    ParentPath = table.Column<string>(type: "TEXT", nullable: true, collation: "BINARY")
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_Conversations", x => x.Id);
+                    table.PrimaryKey("PK_Folders", x => x.Path);
+                    table.CheckConstraint("CK_Folders_RootParent", "(Path = '/' AND ParentPath IS NULL) OR (Path <> '/' AND ParentPath IS NOT NULL)");
+                    table.ForeignKey(
+                        name: "FK_Folders_Folders_ParentPath",
+                        column: x => x.ParentPath,
+                        principalTable: "Folders",
+                        principalColumn: "Path",
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
@@ -36,6 +39,7 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                     TurnId = table.Column<Guid>(type: "TEXT", nullable: false),
                     MessageId = table.Column<Guid>(type: "TEXT", nullable: true),
                     Provider = table.Column<string>(type: "TEXT", nullable: false),
+                    Publisher = table.Column<string>(type: "TEXT", nullable: false, defaultValue: "unknown"),
                     ModelId = table.Column<string>(type: "TEXT", nullable: false),
                     ModelName = table.Column<string>(type: "TEXT", nullable: false),
                     Timestamp = table.Column<string>(type: "TEXT", nullable: false),
@@ -47,6 +51,29 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_UsageRecords", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Conversations",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "TEXT", nullable: false),
+                    Name = table.Column<string>(type: "TEXT", nullable: true),
+                    Path = table.Column<string>(type: "TEXT", nullable: false, defaultValue: "/", collation: "BINARY"),
+                    CreatedAt = table.Column<string>(type: "TEXT", nullable: false),
+                    UpdatedAt = table.Column<string>(type: "TEXT", nullable: false),
+                    IsFavorite = table.Column<bool>(type: "INTEGER", nullable: false),
+                    IsArchived = table.Column<bool>(type: "INTEGER", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Conversations", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_Conversations_Folders_Path",
+                        column: x => x.Path,
+                        principalTable: "Folders",
+                        principalColumn: "Path",
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
@@ -94,6 +121,11 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                         onDelete: ReferentialAction.Cascade);
                 });
 
+            migrationBuilder.InsertData(
+                table: "Folders",
+                columns: new[] { "Path", "ParentPath" },
+                values: new object[] { "/", null });
+
             migrationBuilder.CreateIndex(
                 name: "IX_ContentParts_MessageId_OrderIndex",
                 table: "ContentParts",
@@ -121,9 +153,19 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                 column: "Name");
 
             migrationBuilder.CreateIndex(
+                name: "IX_Conversations_Path_UpdatedAt",
+                table: "Conversations",
+                columns: new[] { "Path", "UpdatedAt" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Conversations_UpdatedAt",
                 table: "Conversations",
                 column: "UpdatedAt");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Folders_ParentPath",
+                table: "Folders",
+                column: "ParentPath");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Messages_ConversationId_OrderIndex",
@@ -145,6 +187,11 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                 name: "IX_UsageRecords_Provider",
                 table: "UsageRecords",
                 column: "Provider");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_UsageRecords_Publisher",
+                table: "UsageRecords",
+                column: "Publisher");
 
             migrationBuilder.CreateIndex(
                 name: "IX_UsageRecords_Timestamp",
@@ -224,6 +271,9 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
 
             migrationBuilder.DropTable(
                 name: "Conversations");
+
+            migrationBuilder.DropTable(
+                name: "Folders");
         }
     }
 }

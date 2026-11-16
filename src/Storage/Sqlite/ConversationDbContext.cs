@@ -1,13 +1,14 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Simulacrum.AI.Chat;
 using Simulacrum.AI.Storage.Sqlite.Entities;
 
 namespace Simulacrum.AI.Storage.Sqlite;
 
 /// <summary>
 /// EF Core context for the SQLite conversation store. Defines the normalized
-/// Conversations → Messages → ContentParts schema plus the append-only UsageRecords table. The FTS5
+/// Folders → Conversations → Messages → ContentParts schema plus the append-only UsageRecords table. The FTS5
 /// full-text index (<see cref="FtsTableName"/>) and its sync triggers are created via raw SQL in the
 /// initial migration and are intentionally absent from this model.
 /// </summary>
@@ -22,6 +23,8 @@ internal sealed class ConversationDbContext : DbContext
     }
 
     public DbSet<ConversationEntity> Conversations => this.Set<ConversationEntity>();
+
+    public DbSet<FolderEntity> Folders => this.Set<FolderEntity>();
 
     public DbSet<MessageEntity> Messages => this.Set<MessageEntity>();
 
@@ -41,11 +44,28 @@ internal sealed class ConversationDbContext : DbContext
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<FolderEntity>(entity =>
+        {
+            entity.ToTable("Folders", table => table.HasCheckConstraint(
+                "CK_Folders_RootParent", "(Path = '/' AND ParentPath IS NULL) OR (Path <> '/' AND ParentPath IS NOT NULL)"));
+            entity.HasKey(f => f.Path);
+            entity.Property(f => f.Path).UseCollation("BINARY").ValueGeneratedNever();
+            entity.Property(f => f.ParentPath).UseCollation("BINARY");
+            entity.HasIndex(f => f.ParentPath);
+            entity.HasOne<FolderEntity>().WithMany().HasForeignKey(f => f.ParentPath)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasData(new FolderEntity { Path = ConversationPath.Root });
+        });
+
         modelBuilder.Entity<ConversationEntity>(entity =>
         {
             entity.ToTable("Conversations");
             entity.HasKey(c => c.Id);
             entity.Property(c => c.Id).ValueGeneratedNever();
+            entity.Property(c => c.Path).IsRequired().UseCollation("BINARY").HasDefaultValue(ConversationPath.Root);
+            entity.HasOne<FolderEntity>().WithMany().HasForeignKey(c => c.Path)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(c => new { c.Path, c.UpdatedAt });
 
             // Sort fields for ConversationQuery (CreatedAt / UpdatedAt / Name).
             entity.HasIndex(c => c.UpdatedAt);

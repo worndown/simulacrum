@@ -36,15 +36,17 @@ public sealed class StoreCrudTests : SqliteStoreTestBase
     }
 
     [TestMethod]
-    public async Task CreateAsync_NonRootPath_IsRejectedWithoutPersisting()
+    public async Task CreateAsync_NonRootPath_CreatesAncestorsAndPersists()
     {
         using SqliteConversationStore store = await this.CreateStoreAsync();
         Conversation conversation = new(DummyClient, this.Time, path: "/nested/folder");
 
-        await Assert.ThrowsExactlyAsync<NotSupportedException>(() => store.CreateAsync(conversation));
+        await store.CreateAsync(conversation);
 
-        Assert.IsNull(await store.GetConversationAsync(conversation.Id));
-        Assert.HasCount(0, await store.GetConversationsAsync(new ConversationQuery()));
+        Assert.AreEqual("/nested/folder", (await store.GetConversationAsync(conversation.Id))!.Path);
+        Assert.AreEqual("/nested/folder", (await store.GetConversationMetadataAsync(conversation.Id))!.Path);
+        Assert.AreEqual("/nested/folder", (await store.GetConversationsAsync(new ConversationQuery())).Single().Path);
+        CollectionAssert.AreEqual(new[] { "/nested", "/nested/folder" }, (await store.GetFoldersAsync(recursive: true)).ToArray());
     }
 
     [TestMethod]

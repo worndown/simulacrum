@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
 using Simulacrum.AI.Chat;
@@ -32,16 +33,27 @@ public abstract class SqliteStoreTestBase
         return path;
     }
 
+    protected static async Task AssertForeignKeysAsync(string databasePath)
+    {
+        await using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = databasePath, ForeignKeys = true }.ToString());
+        await connection.OpenAsync();
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "PRAGMA foreign_key_check";
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.IsFalse(await reader.ReadAsync(), "SQLite reported a foreign-key violation.");
+    }
+
     /// <summary>Builds an unpersisted conversation with the given messages and flags.</summary>
     protected Conversation NewConversation(
         string? name = null,
         IEnumerable<ChatMessage>? messages = null,
         bool isFavorite = false,
-        bool isArchived = false)
+        bool isArchived = false,
+        string path = ConversationPath.Root)
     {
         DateTimeOffset now = this.Time.GetUtcNow();
         return new Conversation(
-            Guid.NewGuid(), name, ConversationPath.Root, now, now, isFavorite, isArchived, messages ?? [], DummyClient, this.Time);
+            Guid.NewGuid(), name, path, now, now, isFavorite, isArchived, messages ?? [], DummyClient, this.Time);
     }
 
     [TestCleanup]

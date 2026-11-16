@@ -70,6 +70,24 @@ Public signature changes are permitted. Fold SQLite migrations into a fresh init
 - Recursive deletion removes subtree conversations, messages, content, and search results while preserving usage records.
 - SQLite foreign-key checks report no violations, and the complete storage test suite passes.
 
+### Phase 2 verification - completed 2026-11-16
+
+All Phase 2 success criteria are verified by the following automated coverage in `Storage.Sqlite.Tests`:
+
+| Criterion | Verification |
+|---|---|
+| Single fresh migration, exactly one root, no pending model changes | `FreshSchemaTests.Initialization_AppliesOneMigrationAndSeedsExactlyOneRoot` also checks publisher defaults/indexes, the path default/index, and all five FTS triggers. |
+| Paths and empty folders survive reopening | `Reopening_PreservesExactPathsAndEmptyFolders` and `EmptySubtreeMove_PreservesEmptySourceParentsAcrossReopening`. |
+| Ancestors, idempotence, listing, subtree moves/renames, empty source parents | `Folders_CreateAncestorsIdempotentlyAndListDirectOrRecursiveChildren`, `SubtreeMoveAndRename_PreserveDataEmptyFoldersAndSourceParents`, `EmptySubtreeMove_PreservesEmptySourceParentsAcrossReopening`, and `FolderRules_RejectRootsMissingSourcesCollisionsAndNonemptyDeletion`. |
+| Folder filters combine with flags, sorting, and paging in all three query methods | `FolderFilters_AreExactRecursiveCaseSensitiveAndLiteral` and `FolderFilters_CombineWithAllFlagsSortsAndPaging` run against listing, literal search, and raw search. |
+| Case, separator boundaries, Unicode, and literal wildcards | The query coverage above, `SubtreeOperations_UseLiteralCaseSensitiveBoundaries`, `FolderRename_CanChangeOnlyCase`, and `FolderListing_UsesOrdinalOrderingIncludingSupplementaryUnicode`. |
+| Failures roll back destination folders and preserve source subtrees | `FailedConversationMovesAndCreation_LeaveNoDestinationAncestors` and `FailedFolderWrites_RollBackTheEntireSubtree` include injected failures after writes begin. |
+| Strictly newer tokens under a frozen clock | `ConversationMove_CreatesAncestorsRetainsEmptySourceAndAlwaysAdvancesToken` includes same-path writes; `SubtreeMoveAndRename_PreserveDataEmptyFoldersAndSourceParents` checks every conversation after two moves and rejects old tokens. |
+| Recursive deletion cleans up conversations, messages, content, and FTS while retaining usage | `RecursiveDeletion_CascadesContentAndFtsButPreservesUsageHistory` checks both searches and underlying row counts. |
+| Foreign-key integrity and complete storage suite | `Schema_EnforcesFolderReferencesAndRootParentRule` and `PRAGMA foreign_key_check` assertions throughout the folder tests; all 65 SQLite tests pass. |
+
+Additional regression checks: all 79 `AI.Tests` pass; `dotnet build Simulacrum.slnx --no-restore` succeeds with no warnings or errors. The two historical migrations have been replaced by one regenerated initial migration. Existing development databases must be recreated, as agreed in the summary.
+
 ## Phase 3 - Integration, concurrency, documentation, and acceptance
 
 ### Implementation

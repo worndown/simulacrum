@@ -1,6 +1,28 @@
 # Changelog
 
-## [1.4.1] - 2026-16-08
+## [1.4.2] - 2026-11-16
+
+- This release contains breaking changes to conversation constructors, data records, `IConversationService.CreateConversationAsync`, and `IConversationStore`. Positional creation calls must supply the new path argument immediately before the cancellation token; no compatibility overloads are provided.
+- Added a containing-folder `Path` to `IConversation`, `Conversation`, `ConversationMetadata`, and `ConversationData`, while retaining `Name` as the title. New conversations default to `/`, with optional explicit paths for both empty and first-turn creation; rehydration preserves the stored path.
+- Added provider-independent `ConversationPath` validation for absolute, canonical, case-sensitive paths. Invalid paths fail before model invocation or persistence; case, spaces, Unicode, and wildcard characters are preserved without normalization.
+- Added nullable `ConversationQuery.Path` and `IncludeDescendants` for direct-folder or subtree queries. A null path retains all-folder querying, and folder selection combines with existing flag filters, sorting, and paging.
+- Extended `IConversationStore` with folder listing, creation, subtree moves/renames, deletion, and conditional conversation moves. Added `TryMoveAsync`, which re-reads and retries once on concurrency conflicts and returns the existing mutation results.
+- Verified that loaded objects retain snapshot paths until reloaded, while service continuation, streaming, and background naming preserve the conversation's current stored location after moves. Updated affected constructors, callers, and test doubles, expanded path and mutation coverage, and documented the new APIs and upgrade requirements.
+- Updated dependency-injection and logging dependencies to 10.0.15.
+
+## [Storage 1.2.0] - 2026-11-16
+
+- Added persistent folders with case-sensitive paths, parent foreign keys, and a seeded root `/`. Conversations now store a required containing-folder path with a foreign key and a `(Path, UpdatedAt)` index; conversation projections and mappings include the path.
+- Added atomic ancestor creation when creating or moving conversations, idempotent folder creation, and sorted direct/recursive folder listing. Empty folders and source ancestors remain after conversations or subtrees move away.
+- Added atomic subtree moves and renames that preserve conversation IDs, titles, flags, messages, content, and usage history. Moves reject missing sources, destination collisions, and destinations inside the source subtree; root cannot be moved or deleted.
+- Applied exact and recursive folder filters to listing and both full-text search methods before sorting and paging. Matching is case-sensitive and slash-bounded, with Unicode and wildcard characters treated literally.
+- Added explicit recursive folder deletion that removes subtree conversations, messages, content, and FTS entries while preserving usage records. Nonrecursive deletion requires an empty folder.
+- Serialized competing writes across store instances using non-deferred SQLite transactions enlisted with EF Core before mutable-state checks. Conversation moves enforce optimistic concurrency, and every moved conversation receives a strictly newer token, including same-path conversation writes under a frozen clock. Cancellation before commit rolls back folder, conversation, content, and search-index changes.
+- Replaced both historical migrations with one fresh initial migration and regenerated its designer and model snapshot, preserving publisher defaults/indexes and all FTS tables/triggers. Existing development databases must be recreated explicitly; initialization never silently deletes or replaces an existing database.
+- Expanded SQLite coverage to 104 passing tests, including reopening, nested service creation, streaming and naming after moves, snapshot paths, two-store races, stale-token rejection, cancellation rollback, foreign-key integrity, and preservation of incompatible existing databases. Updated the SQLite guide with folder operations, concurrency behavior, and reset instructions.
+- Updated EF Core SQLite and Design dependencies to 10.0.15.
+
+## [1.4.1] - 2026-11-16
 
 - Chat completions client discards multiple finish reasons from certain providers.
 - Provider specific reasoning configuration changes.

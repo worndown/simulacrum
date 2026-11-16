@@ -931,7 +931,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                     ReasoningEffort.Medium => ChatReasoningEffortLevel.Medium,
                     ReasoningEffort.High => ChatReasoningEffortLevel.High,
                     ReasoningEffort.ExtraHigh => ChatReasoningEffortLevel.ExtraHigh,
-                    _ => null
+                    _ => (ChatReasoningEffortLevel?)null
                 }
             };
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.4.1] - 2026-16-08
+
+- Chat completions client discards multiple finish reasons from certain providers.
+- Provider specific reasoning configuration changes.
+- Updated publishing workflows to use NuGet trusted publishing.
+
 ## [1.4.0] - 2026-11-08
 
 - This release contains breaking changes to provider, client, model metadata, and reasoning APIs.
@@ -11,6 +17,7 @@
 - Consolidated integration tests, expanded offline coverage, and updated dependencies and documentation.
 
 ## [Storage 1.1.0] - 2026-11-08
+
 - Added model publisher tracking to usage records, with publisher filtering alongside existing criteria.
 - Added an indexed Publisher column and EF migration; existing records retain their data and default to "unknown". Updated the EF model snapshot.
 - Added a private Abstractions project reference and exposed internals to Sqlite tests.

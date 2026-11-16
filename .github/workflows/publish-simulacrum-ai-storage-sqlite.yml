@@ -179,23 +179,25 @@ jobs:
             artifacts/pack/*.nupkg
             artifacts/pack/*.snupkg
 
+      - name: NuGet login
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Publish package
         shell: pwsh
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
           Get-ChildItem "artifacts/pack/*.nupkg" |
             Where-Object { $_.Name -notlike "*.snupkg" } |
             ForEach-Object {
-              dotnet nuget push $_.FullName --api-key "$env:NUGET_API_KEY" --source "$env:NUGET_SOURCE" --skip-duplicate
+              dotnet nuget push $_.FullName --api-key ${{steps.login.outputs.NUGET_API_KEY}} --source "$env:NUGET_SOURCE" --skip-duplicate
             }
 
       - name: Publish symbols
         shell: pwsh
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
           Get-ChildItem "artifacts/pack/*.snupkg" |
             ForEach-Object {
-              dotnet nuget push $_.FullName --api-key "$env:NUGET_API_KEY" --source "$env:NUGET_SOURCE" --skip-duplicate
+              dotnet nuget push $_.FullName --api-key ${{steps.login.outputs.NUGET_API_KEY}} --source "$env:NUGET_SOURCE" --skip-duplicate
             }

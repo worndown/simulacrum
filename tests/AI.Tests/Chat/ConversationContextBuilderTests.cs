@@ -29,7 +29,7 @@ namespace AI.Tests.Chat
 
             var client = new FakeChatClient().RespondWith(Chat.AssistantText("follow-up"));
             var conversation = new Conversation(
-                Guid.NewGuid(), "t", default, default, false, false, history, client)
+                Guid.NewGuid(), "t", ConversationPath.Root, default, default, false, false, history, client)
             {
                 ContextBuilder = StripReasoning(),
             };
@@ -92,7 +92,7 @@ namespace AI.Tests.Chat
 
             var client = new FakeChatClient().RespondWith(Chat.AssistantText("follow-up"));
             var conversation = new Conversation(
-                Guid.NewGuid(), "t", default, default, false, false, history, client);
+                Guid.NewGuid(), "t", ConversationPath.Root, default, default, false, false, history, client);
 
             await conversation.CompleteAsync(Chat.User("new q"));
 

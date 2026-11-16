@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
 using Simulacrum.AI.Chat;
@@ -32,16 +34,27 @@ public abstract class SqliteStoreTestBase
         return path;
     }
 
+    protected static async Task AssertForeignKeysAsync(string databasePath)
+    {
+        await using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = databasePath, ForeignKeys = true }.ToString());
+        await connection.OpenAsync();
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "PRAGMA foreign_key_check";
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.IsFalse(await reader.ReadAsync(), "SQLite reported a foreign-key violation.");
+    }
+
     /// <summary>Builds an unpersisted conversation with the given messages and flags.</summary>
     protected Conversation NewConversation(
         string? name = null,
         IEnumerable<ChatMessage>? messages = null,
         bool isFavorite = false,
-        bool isArchived = false)
+        bool isArchived = false,
+        string path = ConversationPath.Root)
     {
         DateTimeOffset now = this.Time.GetUtcNow();
         return new Conversation(
-            Guid.NewGuid(), name, now, now, isFavorite, isArchived, messages ?? [], DummyClient, this.Time);
+            Guid.NewGuid(), name, path, now, now, isFavorite, isArchived, messages ?? [], DummyClient, this.Time);
     }
 
     [TestCleanup]
@@ -108,6 +121,11 @@ internal sealed class StubChatClient : IChatClient
 internal sealed class FakeChatClient : IChatClient
 {
     private readonly Queue<ChatResponse> responses = new();
+    private readonly Queue<ChatResponseUpdate[]> streams = new();
+
+    public List<ChatMessage[]> Calls { get; } = [];
+
+    public Func<Task>? BeforeResponse { get; set; }
 
     public string? ProviderName { get; set; } = "TestProvider";
 
@@ -119,19 +137,45 @@ internal sealed class FakeChatClient : IChatClient
         return this;
     }
 
-    public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+    public FakeChatClient StreamWith(params ChatResponseUpdate[] updates)
     {
+        this.streams.Enqueue(updates);
+        return this;
+    }
+
+    public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        this.Calls.Add(messages.ToArray());
+        if (this.BeforeResponse is not null)
+        {
+            await this.BeforeResponse();
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         if (this.responses.Count == 0)
         {
             throw new InvalidOperationException("FakeChatClient: no queued response.");
         }
 
-        return Task.FromResult(this.responses.Dequeue());
+        return this.responses.Dequeue();
     }
 
-    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException();
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        this.Calls.Add(messages.ToArray());
+        if (this.BeforeResponse is not null)
+        {
+            await this.BeforeResponse();
+        }
+
+        foreach (ChatResponseUpdate update in this.streams.Dequeue())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return update;
+        }
+    }
 
     public object? GetService(Type serviceType, object? serviceKey = null)
         => serviceType == typeof(ChatClientMetadata)

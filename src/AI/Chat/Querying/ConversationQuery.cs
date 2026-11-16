@@ -6,6 +6,18 @@ namespace Simulacrum.AI.Chat.Querying
     public record ConversationQuery
     {
         /// <summary>
+        /// Containing folder to select. <c>null</c> (default) queries all folders; a specified
+        /// value must be an absolute canonical <see cref="ConversationPath"/>.
+        /// </summary>
+        public string? Path { get; init; }
+
+        /// <summary>
+        /// Includes conversations in descendant folders when <see cref="Path"/> is specified.
+        /// Default <c>false</c> selects only direct conversations. Ignored when path is null.
+        /// </summary>
+        public bool IncludeDescendants { get; init; } = false;
+
+        /// <summary>
         /// Number of rows to skip (0-based). Default <c>0</c>.
         /// </summary>
         public int Offset { get; init; } = 0;

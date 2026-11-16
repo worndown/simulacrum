@@ -9,6 +9,7 @@ namespace Simulacrum.AI.Chat
     /// </summary>
     /// <param name="Id">Stable identifier.</param>
     /// <param name="Name">Title, or <c>null</c> until one is set (e.g. by auto-naming).</param>
+    /// <param name="Path">Persisted absolute, case-sensitive path of the containing folder.</param>
     /// <param name="CreatedAt">Creation timestamp.</param>
     /// <param name="UpdatedAt">
     /// Last-modified timestamp, and the optimistic-concurrency token for metadata mutations
@@ -23,6 +24,7 @@ namespace Simulacrum.AI.Chat
     public sealed record ConversationData(
         Guid Id,
         string? Name,
+        string Path,
         DateTimeOffset CreatedAt,
         DateTimeOffset UpdatedAt,
         bool IsFavorite,

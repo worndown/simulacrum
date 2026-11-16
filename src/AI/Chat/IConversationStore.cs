@@ -17,7 +17,7 @@ namespace Simulacrum.AI.Chat
     /// </para>
     /// <para>
     /// The token. For the metadata mutations (<see cref="UpdateNameAsync"/>,
-    /// <see cref="UpdateFlagsAsync"/>, <see cref="DeleteAsync"/>) the version is the conversation's
+    /// <see cref="UpdateFlagsAsync"/>, <see cref="UpdatePathAsync"/>, <see cref="DeleteAsync"/>) the version is the conversation's
     /// <c>UpdatedAt</c> timestamp: read it first (<see cref="GetConversationMetadataAsync"/> or
     /// <see cref="GetConversationAsync"/>) and pass it back as <c>expectedUpdatedAt</c>. Every successful
     /// write advances <c>UpdatedAt</c> to a strictly greater value, so a token is valid for exactly one
@@ -29,7 +29,7 @@ namespace Simulacrum.AI.Chat
     /// <see cref="ConcurrencyConflictException"/>, re-read and retry (the token moved because another
     /// writer committed first); on <see cref="KeyNotFoundException"/>, the conversation no longer exists.
     /// For the common "overwrite what's there" edits, prefer extension helpers
-    /// (<c>TryRenameAsync</c> / <c>TrySetFlagsAsync</c> / <c>TryDeleteAsync</c>): they perform
+    /// (<c>TryRenameAsync</c> / <c>TrySetFlagsAsync</c> / <c>TryMoveAsync</c> / <c>TryDeleteAsync</c>): they perform
     /// that read-modify-write-retry for you and return a <see cref="MutationResult"/> instead of
     /// throwing. Call the token-based methods directly only when you need a <em>conditional</em> mutation
     /// — e.g. auto-naming, which renames only while the title is still unset and must not clobber a
@@ -47,7 +47,8 @@ namespace Simulacrum.AI.Chat
     public interface IConversationStore
     {
         /// <summary>
-        /// Lists conversations (metadata only) with paging, ordering, and flag filtering.
+        /// Lists conversations (metadata only) with paging, ordering, flag filtering, and optional
+        /// folder filtering. A null query path selects all folders.
         /// </summary>
         Task<IReadOnlyList<ConversationMetadata>> GetConversationsAsync(
             ConversationQuery query,
@@ -64,7 +65,8 @@ namespace Simulacrum.AI.Chat
         /// <summary>
         /// Loads just the metadata for a conversation, or <c>null</c> if absent. The returned
         /// <see cref="ConversationMetadata.UpdatedAt"/> is the optimistic-concurrency token to pass back
-        /// to <see cref="UpdateNameAsync"/>, <see cref="UpdateFlagsAsync"/>, or <see cref="DeleteAsync"/>.
+        /// to <see cref="UpdateNameAsync"/>, <see cref="UpdateFlagsAsync"/>, <see cref="UpdatePathAsync"/>,
+        /// or <see cref="DeleteAsync"/>.
         /// </summary>
         Task<ConversationMetadata?> GetConversationMetadataAsync(Guid id, CancellationToken cancellationToken = default);
 
@@ -88,9 +90,69 @@ namespace Simulacrum.AI.Chat
             CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// Persists a new conversation (with any initial messages). Not subject to a concurrency token.
+        /// Persists a new conversation (with any initial messages), creating its containing folder
+        /// and missing ancestors atomically. Not subject to a concurrency token.
         /// </summary>
         Task CreateAsync(Conversation conversation, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Lists direct child folders, or all descendants when <paramref name="recursive"/> is true,
+        /// excluding the requested folder. Returns absolute paths sorted in ascending ordinal order.
+        /// A missing folder returns an empty list.
+        /// </summary>
+        /// <exception cref="ArgumentException">The path is not canonical.</exception>
+        Task<IReadOnlyList<string>> GetFoldersAsync(
+            string path = ConversationPath.Root,
+            bool recursive = false,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Idempotently creates a folder and its missing ancestors atomically. Creating root is a no-op.
+        /// Folders persist after becoming empty.
+        /// </summary>
+        /// <exception cref="ArgumentException">The path is not canonical.</exception>
+        Task CreateFolderAsync(string path, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Atomically moves or renames the entire source subtree to its specified final destination
+        /// path, creating missing destination ancestors. An existing source moved to itself is a no-op.
+        /// Moved conversations retain their contents and receive strictly newer concurrency tokens.
+        /// </summary>
+        /// <exception cref="ArgumentException">Either path is not canonical, or the source is root.</exception>
+        /// <exception cref="KeyNotFoundException">The source folder does not exist.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// The destination exists or is inside the source subtree.
+        /// </exception>
+        Task MoveFolderAsync(
+            string sourcePath,
+            string destinationPath,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Deletes an empty folder. Explicit recursive deletion atomically removes all descendant
+        /// folders and their conversations, messages, and content; usage history is preserved.
+        /// </summary>
+        /// <exception cref="ArgumentException">The path is not canonical, or is root.</exception>
+        /// <exception cref="KeyNotFoundException">The folder does not exist.</exception>
+        /// <exception cref="InvalidOperationException">The folder is nonempty and recursive is false.</exception>
+        Task DeleteFolderAsync(
+            string path,
+            bool recursive = false,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Moves a conversation to the given folder only if <paramref name="expectedUpdatedAt"/>
+        /// matches its stored token. Creates the destination and missing ancestors in the same atomic
+        /// transaction. Every successful write, including a same-path move, strictly advances the token.
+        /// </summary>
+        /// <exception cref="ArgumentException">The path is not canonical.</exception>
+        /// <exception cref="ConcurrencyConflictException">The conversation exists but the token is stale.</exception>
+        /// <exception cref="KeyNotFoundException">The conversation does not exist.</exception>
+        Task UpdatePathAsync(
+            Guid id,
+            string path,
+            DateTimeOffset expectedUpdatedAt,
+            CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Appends new messages (and their content parts) to a conversation in a single transaction,

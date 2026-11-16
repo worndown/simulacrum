@@ -22,13 +22,19 @@ namespace Simulacrum.AI.Chat
         string? Name { get; }
 
         /// <summary>
+        /// Absolute, case-sensitive path of the containing folder. This is a snapshot of the
+        /// location at construction or rehydration; reload after a stored move to see the new path.
+        /// </summary>
+        string Path { get; }
+
+        /// <summary>
         /// When the conversation was created.
         /// </summary>
         DateTimeOffset CreatedAt { get; }
 
         /// <summary>
         /// When the conversation was last modified (new message appended, name changed,
-        /// flags changed). Drives default sort in listings and optimistic-concurrency checks.
+        /// flags or path changed). Drives default sort in listings and optimistic-concurrency checks.
         /// </summary>
         DateTimeOffset UpdatedAt { get; }
 

@@ -115,12 +115,15 @@ namespace Simulacrum.AI.Chat
             IChatClient? client,
             ChatMessage? initialMessage,
             ChatOptions? options = null,
+            string path = ConversationPath.Root,
             CancellationToken cancellationToken = default)
         {
+            ConversationPath.Validate(path);
+
             if (initialMessage is null)
             {
-                // Empty creation: its own path, always atomic. No client needed.
-                Conversation empty = new Conversation(NullChatClient.Instance, this.timeProvider);
+                // Empty creation is atomic. No client needed.
+                Conversation empty = new Conversation(NullChatClient.Instance, this.timeProvider, path);
                 await this.store.CreateAsync(empty, cancellationToken).ConfigureAwait(false);
                 return empty.Id;
             }
@@ -131,7 +134,7 @@ namespace Simulacrum.AI.Chat
             }
 
             Guid turnId = Guid.NewGuid();
-            Conversation conversation = new Conversation(client, this.timeProvider) { ContextBuilder = this.contextBuilder };
+            Conversation conversation = new Conversation(client, this.timeProvider, path) { ContextBuilder = this.contextBuilder };
 
             // Run the first turn in memory. If it throws, nothing below runs — so nothing is persisted.
             IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(initialMessage, options, cancellationToken).ConfigureAwait(false);
@@ -184,7 +187,7 @@ namespace Simulacrum.AI.Chat
         /// </summary>
         private Conversation ToConversation(ConversationData data, IChatClient client)
             => new(
-                data.Id, data.Name, data.CreatedAt, data.UpdatedAt, data.IsFavorite, data.IsArchived,
+                data.Id, data.Name, data.Path, data.CreatedAt, data.UpdatedAt, data.IsFavorite, data.IsArchived,
                 data.Messages, client, this.timeProvider)
             {
                 ContextBuilder = this.contextBuilder,

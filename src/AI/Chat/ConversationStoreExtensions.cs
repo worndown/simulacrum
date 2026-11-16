@@ -16,6 +16,23 @@ public static class ConversationStoreExtensions
     extension(IConversationStore store)
     {
         /// <summary>
+        /// Moves a conversation to the given folder, resolving concurrency internally.
+        /// See <see cref="MutationResult"/>.
+        /// </summary>
+        public Task<MutationResult> TryMoveAsync(
+            Guid id,
+            string path,
+            CancellationToken cancellationToken = default)
+        {
+            ConversationPath.Validate(path);
+            return MutateWithRetryAsync(
+                store,
+                id,
+                md => store.UpdatePathAsync(id, path, md.UpdatedAt, cancellationToken),
+                cancellationToken);
+        }
+
+        /// <summary>
         /// Renames a conversation, resolving concurrency internally. See <see cref="MutationResult"/>.
         /// </summary>
         public Task<MutationResult> TryRenameAsync(

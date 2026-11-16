@@ -24,6 +24,8 @@ public sealed class StoreCrudTests : SqliteStoreTestBase
 
         Assert.IsNotNull(loaded);
         Assert.AreEqual("Greetings", loaded.Name);
+        Assert.AreEqual(ConversationPath.Root, loaded.Path);
+        Assert.AreEqual(ConversationPath.Root, (await store.GetConversationMetadataAsync(conversation.Id))!.Path);
         Assert.IsTrue(loaded.IsFavorite);
         Assert.IsFalse(loaded.IsArchived);
         Assert.AreEqual(2, loaded.Messages.Count);
@@ -31,6 +33,18 @@ public sealed class StoreCrudTests : SqliteStoreTestBase
         Assert.AreEqual("hello", loaded.Messages[0].Text);
         Assert.AreEqual(ChatRole.Assistant, loaded.Messages[1].Role);
         Assert.AreEqual("hi there", loaded.Messages[1].Text);
+    }
+
+    [TestMethod]
+    public async Task CreateAsync_NonRootPath_IsRejectedWithoutPersisting()
+    {
+        using SqliteConversationStore store = await this.CreateStoreAsync();
+        Conversation conversation = new(DummyClient, this.Time, path: "/nested/folder");
+
+        await Assert.ThrowsExactlyAsync<NotSupportedException>(() => store.CreateAsync(conversation));
+
+        Assert.IsNull(await store.GetConversationAsync(conversation.Id));
+        Assert.HasCount(0, await store.GetConversationsAsync(new ConversationQuery()));
     }
 
     [TestMethod]

@@ -41,7 +41,7 @@ public abstract class SqliteStoreTestBase
     {
         DateTimeOffset now = this.Time.GetUtcNow();
         return new Conversation(
-            Guid.NewGuid(), name, now, now, isFavorite, isArchived, messages ?? [], DummyClient, this.Time);
+            Guid.NewGuid(), name, ConversationPath.Root, now, now, isFavorite, isArchived, messages ?? [], DummyClient, this.Time);
     }
 
     [TestCleanup]

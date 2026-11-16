@@ -90,10 +90,11 @@ namespace AI.Tests.Chat
             var existing = new[] { Chat.User("earlier"), new ChatMessage(ChatRole.Assistant, "reply") };
 
             var conversation = new Conversation(
-                id, "Title", created, updated, isFavorite: true, isArchived: false, existing, new FakeChatClient());
+                id, "Title", "/ Folder /Café/e\u0301/東京", created, updated, isFavorite: true, isArchived: false, existing, new FakeChatClient());
 
             Assert.AreEqual(id, conversation.Id);
             Assert.AreEqual("Title", conversation.Name);
+            Assert.AreEqual("/ Folder /Café/e\u0301/東京", conversation.Path);
             Assert.AreEqual(created, conversation.CreatedAt);
             Assert.AreEqual(updated, conversation.UpdatedAt);
             Assert.IsTrue(conversation.IsFavorite);

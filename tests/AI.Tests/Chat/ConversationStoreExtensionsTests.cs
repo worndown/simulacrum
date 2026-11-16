@@ -6,7 +6,138 @@ namespace AI.Tests.Chat
     public sealed class ConversationStoreExtensionsTests
     {
         private static ConversationMetadata Meta(Guid id)
-            => new(id, "Name", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, IsFavorite: false, IsArchived: false);
+            => new(id, "Name", ConversationPath.Root, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, IsFavorite: false, IsArchived: false);
+
+        [TestMethod]
+        public async Task TryMoveAsync_ForwardsDestinationIdCurrentTokenAndCancellation()
+        {
+            Guid id = Guid.NewGuid();
+            ConversationMetadata metadata = Meta(id) with { UpdatedAt = DateTimeOffset.UnixEpoch.AddHours(1) };
+            FakeStore store = new(metadata);
+            const string path = "/ Space /Café/e\u0301/東京";
+            using CancellationTokenSource cts = new();
+
+            Assert.AreEqual(MutationResult.Ok, await store.TryMoveAsync(id, path, cts.Token));
+
+            CollectionAssert.AreEqual(new[] { id }, store.MetadataIds);
+            CollectionAssert.AreEqual(new[] { ("move", id, metadata.UpdatedAt) }, store.Mutations);
+            CollectionAssert.AreEqual(new[] { path }, store.MovePaths);
+            CollectionAssert.AreEqual(new[] { cts.Token }, store.MetadataCancellationTokens);
+            CollectionAssert.AreEqual(new[] { cts.Token }, store.MutationCancellationTokens);
+            Assert.AreEqual(1, store.MutateCalls);
+        }
+
+        [TestMethod]
+        public async Task TryMoveAsync_ConflictThenSuccess_UsesRefreshedTokenAndSameDestination()
+        {
+            Guid id = Guid.NewGuid();
+            ConversationMetadata initial = Meta(id);
+            ConversationMetadata refreshed = initial with { Path = "/concurrent-move", UpdatedAt = initial.UpdatedAt.AddTicks(1) };
+            FakeStore store = new(initial) { ConflictsBeforeSuccess = 1, MetadataAfterConflict = refreshed };
+            const string path = "/destination";
+            using CancellationTokenSource cts = new();
+
+            Assert.AreEqual(MutationResult.Ok, await store.TryMoveAsync(id, path, cts.Token));
+
+            CollectionAssert.AreEqual(new[] { id, id }, store.MetadataIds);
+            CollectionAssert.AreEqual(new[] { ("move", id, initial.UpdatedAt), ("move", id, refreshed.UpdatedAt) }, store.Mutations);
+            CollectionAssert.AreEqual(new[] { path, path }, store.MovePaths);
+            CollectionAssert.AreEqual(new[] { cts.Token, cts.Token }, store.MetadataCancellationTokens);
+            CollectionAssert.AreEqual(new[] { cts.Token, cts.Token }, store.MutationCancellationTokens);
+            Assert.AreEqual(2, store.MutateCalls);
+            Assert.AreEqual(2, store.MetadataReads);
+        }
+
+        [TestMethod]
+        public async Task TryMoveAsync_PersistentConflict_ReturnsConflictAfterExactlyOneRetry()
+        {
+            Guid id = Guid.NewGuid();
+            ConversationMetadata initial = Meta(id);
+            ConversationMetadata refreshed = initial with { UpdatedAt = initial.UpdatedAt.AddTicks(1) };
+            FakeStore store = new(initial) { ConflictsBeforeSuccess = int.MaxValue, MetadataAfterConflict = refreshed };
+
+            Assert.AreEqual(MutationResult.Conflict, await store.TryMoveAsync(id, "/destination"));
+
+            Assert.AreEqual(2, store.MetadataReads);
+            Assert.AreEqual(2, store.MutateCalls);
+            CollectionAssert.AreEqual(new[] { ("move", id, initial.UpdatedAt), ("move", id, refreshed.UpdatedAt) }, store.Mutations);
+        }
+
+        [TestMethod]
+        public async Task TryMoveAsync_MissingConversation_ReturnsNotFoundWithoutWriting()
+        {
+            FakeStore store = new(metadata: null);
+
+            Assert.AreEqual(MutationResult.NotFound, await store.TryMoveAsync(Guid.NewGuid(), "/destination"));
+            Assert.AreEqual(1, store.MetadataReads);
+            Assert.AreEqual(0, store.MutateCalls);
+        }
+
+        [TestMethod]
+        public async Task TryMoveAsync_DeletedDuringWrite_ReturnsNotFound()
+        {
+            Guid id = Guid.NewGuid();
+            FakeStore store = new(Meta(id)) { ThrowKeyNotFound = true };
+
+            Assert.AreEqual(MutationResult.NotFound, await store.TryMoveAsync(id, "/destination"));
+            Assert.AreEqual(1, store.MetadataReads);
+            Assert.AreEqual(1, store.MutateCalls);
+        }
+
+        [TestMethod]
+        public async Task TryMoveAsync_DeletedAfterConflict_ReturnsNotFoundWithoutAnotherWrite()
+        {
+            Guid id = Guid.NewGuid();
+            FakeStore store = new(Meta(id)) { ConflictsBeforeSuccess = 1, DisappearAfterConflict = true };
+
+            Assert.AreEqual(MutationResult.NotFound, await store.TryMoveAsync(id, "/destination"));
+            Assert.AreEqual(2, store.MetadataReads);
+            Assert.AreEqual(1, store.MutateCalls);
+        }
+
+        [TestMethod]
+        public void TryMoveAsync_InvalidPaths_FailBeforeReadingOrWriting()
+        {
+            Guid id = Guid.NewGuid();
+            FakeStore store = new(Meta(id));
+
+            foreach (string? path in ConversationPathTests.InvalidPaths)
+            {
+                Assert.Throws<ArgumentException>(() => store.TryMoveAsync(id, path!));
+            }
+
+            Assert.AreEqual(0, store.MetadataReads);
+            Assert.AreEqual(0, store.MutateCalls);
+        }
+
+        [TestMethod]
+        public async Task TryMoveAsync_Cancellation_PropagatesWithoutWriting()
+        {
+            Guid id = Guid.NewGuid();
+            FakeStore store = new(Meta(id));
+            using CancellationTokenSource cts = new();
+            cts.Cancel();
+
+            await Assert.ThrowsAsync<OperationCanceledException>(() => store.TryMoveAsync(id, "/destination", cts.Token));
+
+            CollectionAssert.AreEqual(new[] { cts.Token }, store.MetadataCancellationTokens);
+            Assert.AreEqual(0, store.MutateCalls);
+        }
+
+        [TestMethod]
+        public async Task TryMoveAsync_UnexpectedStoreError_PropagatesWithoutRetry()
+        {
+            Guid id = Guid.NewGuid();
+            InvalidOperationException expected = new("folder operation rejected");
+            FakeStore store = new(Meta(id)) { MutationException = expected };
+
+            InvalidOperationException actual = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                () => store.TryMoveAsync(id, "/destination"));
+
+            Assert.AreSame(expected, actual);
+            Assert.AreEqual(1, store.MetadataReads);
+            Assert.AreEqual(1, store.MutateCalls);
+        }
 
         [TestMethod]
         public async Task TryRenameAsync_HappyPath_ReturnsOkAndForwardsName()

@@ -17,10 +17,16 @@ namespace Simulacrum.AI.Storage.Sqlite;
 /// store is safe to use both per-request and from background scopes (e.g. auto-naming). The schema is
 /// migrated lazily on first use.
 /// </summary>
+/// <remarks>
+/// Folder persistence is not yet implemented. Existing conversations are exposed at root, and
+/// non-root creation, folder filters, and folder operations throw <see cref="NotSupportedException"/>.
+/// </remarks>
 public sealed class SqliteConversationStore : IConversationStore, IDisposable
 {
+    private const string FolderStorageNotSupported = "SQLite folder persistence is not implemented yet.";
+
     private static readonly Expression<Func<ConversationEntity, ConversationMetadata>> ToMetadata =
-        c => new ConversationMetadata(c.Id, c.Name, c.CreatedAt, c.UpdatedAt, c.IsFavorite, c.IsArchived);
+        c => new ConversationMetadata(c.Id, c.Name, ConversationPath.Root, c.CreatedAt, c.UpdatedAt, c.IsFavorite, c.IsArchived);
 
     private readonly IDbContextFactory<ConversationDbContext> contextFactory;
     private readonly TimeProvider timeProvider;
@@ -42,6 +48,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         ConversationQuery query,
         CancellationToken cancellationToken = default)
     {
+        ValidateSupportedQuery(query);
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
 
         IQueryable<ConversationEntity> q = ApplyPaging(
@@ -74,7 +81,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
             .ToList();
 
         return new ConversationData(
-            entity.Id, entity.Name, entity.CreatedAt, entity.UpdatedAt, entity.IsFavorite, entity.IsArchived, messages);
+            entity.Id, entity.Name, ConversationPath.Root, entity.CreatedAt, entity.UpdatedAt, entity.IsFavorite, entity.IsArchived, messages);
     }
 
     /// <inheritdoc />
@@ -96,6 +103,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         ConversationQuery query,
         CancellationToken cancellationToken = default)
     {
+        ValidateSupportedQuery(query);
         if (string.IsNullOrWhiteSpace(searchText))
         {
             return Task.FromResult<IReadOnlyList<ConversationMetadata>>([]);
@@ -110,6 +118,7 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
         ConversationQuery query,
         CancellationToken cancellationToken = default)
     {
+        ValidateSupportedQuery(query);
         ArgumentNullException.ThrowIfNull(ftsExpression);
         return this.SearchCoreAsync(ftsExpression, query, raw: true, cancellationToken);
     }
@@ -117,6 +126,11 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
     /// <inheritdoc />
     public async Task CreateAsync(Conversation conversation, CancellationToken cancellationToken = default)
     {
+        if (conversation.Path != ConversationPath.Root)
+        {
+            throw new NotSupportedException(FolderStorageNotSupported);
+        }
+
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
 
         ConversationEntity entity = new()
@@ -137,6 +151,42 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
 
         db.Conversations.Add(entity);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task UpdatePathAsync(Guid id, string path, DateTimeOffset expectedUpdatedAt, CancellationToken cancellationToken = default)
+    {
+        ConversationPath.Validate(path);
+        throw new NotSupportedException(FolderStorageNotSupported);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<string>> GetFoldersAsync(string path = ConversationPath.Root, bool recursive = false, CancellationToken cancellationToken = default)
+    {
+        ConversationPath.Validate(path);
+        throw new NotSupportedException(FolderStorageNotSupported);
+    }
+
+    /// <inheritdoc />
+    public Task CreateFolderAsync(string path, CancellationToken cancellationToken = default)
+    {
+        ConversationPath.Validate(path);
+        throw new NotSupportedException(FolderStorageNotSupported);
+    }
+
+    /// <inheritdoc />
+    public Task MoveFolderAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken = default)
+    {
+        ConversationPath.Validate(sourcePath);
+        ConversationPath.Validate(destinationPath);
+        throw new NotSupportedException(FolderStorageNotSupported);
+    }
+
+    /// <inheritdoc />
+    public Task DeleteFolderAsync(string path, bool recursive = false, CancellationToken cancellationToken = default)
+    {
+        ConversationPath.Validate(path);
+        throw new NotSupportedException(FolderStorageNotSupported);
     }
 
     /// <inheritdoc />
@@ -394,6 +444,19 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
             query);
 
         return await q.Select(ToMetadata).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Rejects folder filters that require the future folder schema.</summary>
+    private static void ValidateSupportedQuery(ConversationQuery query)
+    {
+        if (query.Path is { } path)
+        {
+            ConversationPath.Validate(path);
+            if (path != ConversationPath.Root)
+            {
+                throw new NotSupportedException(FolderStorageNotSupported);
+            }
+        }
     }
 
     /// <summary>Applies the flag-based <see cref="ConversationFilter"/>.</summary>

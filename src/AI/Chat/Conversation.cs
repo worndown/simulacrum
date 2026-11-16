@@ -18,16 +18,18 @@ namespace Simulacrum.AI.Chat
         private IReadOnlyList<ChatResponse> lastTurnResponses = Array.Empty<ChatResponse>();
 
         /// <summary>
-        /// Creates a new, empty conversation.
+        /// Creates a new, empty conversation in the given folder (root by default).
         /// </summary>
-        public Conversation(IChatClient chatClient, TimeProvider? timeProvider = null)
+        public Conversation(IChatClient chatClient, TimeProvider? timeProvider = null, string path = ConversationPath.Root)
         {
             ArgumentNullException.ThrowIfNull(chatClient);
+            ConversationPath.Validate(path);
             this.ChatClient = chatClient;
             this.timeProvider = timeProvider ?? TimeProvider.System;
             this.messages = new List<ChatMessage>();
 
             this.Id = Guid.NewGuid();
+            this.Path = path;
             this.CreatedAt = this.timeProvider.GetUtcNow();
             this.UpdatedAt = this.CreatedAt;
         }
@@ -38,6 +40,7 @@ namespace Simulacrum.AI.Chat
         public Conversation(
             Guid id,
             string? name,
+            string path,
             DateTimeOffset createdAt,
             DateTimeOffset updatedAt,
             bool isFavorite,
@@ -48,12 +51,14 @@ namespace Simulacrum.AI.Chat
         {
             ArgumentNullException.ThrowIfNull(messages);
             ArgumentNullException.ThrowIfNull(chatClient);
+            ConversationPath.Validate(path);
             this.ChatClient = chatClient;
             this.timeProvider = timeProvider ?? TimeProvider.System;
             this.messages = new List<ChatMessage>(messages);
 
             this.Id = id;
             this.Name = name;
+            this.Path = path;
             this.CreatedAt = createdAt;
             this.UpdatedAt = updatedAt;
             this.IsFavorite = isFavorite;
@@ -65,6 +70,9 @@ namespace Simulacrum.AI.Chat
 
         /// <inheritdoc />
         public string? Name { get; }
+
+        /// <inheritdoc />
+        public string Path { get; }
 
         /// <inheritdoc />
         public DateTimeOffset CreatedAt { get; }

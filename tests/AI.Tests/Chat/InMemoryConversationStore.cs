@@ -6,7 +6,7 @@ namespace AI.Tests.Chat
 {
     /// <summary>
     /// Thread-safe in-memory <see cref="IConversationStore"/> for <see cref="ConversationService"/>
-    /// tests. Implements the read / append / rename / usage members the service exercises — including
+    /// tests. Implements read / append / rename / move / usage — including
     /// the optimistic-concurrency token contract — and throws on everything else so an accidental
     /// dependency surfaces loudly. Background auto-naming and the calling test share one instance, so a
     /// name written off-thread is observable through <see cref="GetConversationMetadataAsync"/>.
@@ -19,6 +19,8 @@ namespace AI.Tests.Chat
         private readonly TimeProvider time;
 
         public InMemoryConversationStore(TimeProvider time) => this.time = time;
+
+        public int CreateCalls { get; private set; }
 
         /// <summary>All usage rows recorded so far (turn usage and auto-naming usage), in write order.</summary>
         public IReadOnlyList<UsageRecord> UsageRecords
@@ -36,11 +38,12 @@ namespace AI.Tests.Chat
         /// Inserts a conversation directly and returns its id, bypassing the completion flow — the
         /// starting point for "given an existing conversation…" tests.
         /// </summary>
-        public Guid Seed(string? name = null, IEnumerable<ChatMessage>? messages = null)
+        public Guid Seed(string? name = null, IEnumerable<ChatMessage>? messages = null, string path = ConversationPath.Root)
         {
+            ConversationPath.Validate(path);
             var id = Guid.NewGuid();
             var now = this.time.GetUtcNow();
-            var entry = new Entry { Id = id, Name = name, CreatedAt = now, UpdatedAt = now };
+            var entry = new Entry { Id = id, Name = name, Path = path, CreatedAt = now, UpdatedAt = now };
             if (messages is not null)
             {
                 entry.Messages.AddRange(messages);
@@ -65,7 +68,7 @@ namespace AI.Tests.Chat
 
                 // Snapshot the messages so the caller's later Skip()/append math sees a stable list.
                 var data = new ConversationData(
-                    e.Id, e.Name, e.CreatedAt, e.UpdatedAt, e.IsFavorite, e.IsArchived, e.Messages.ToArray());
+                    e.Id, e.Name, e.Path, e.CreatedAt, e.UpdatedAt, e.IsFavorite, e.IsArchived, e.Messages.ToArray());
                 return Task.FromResult<ConversationData?>(data);
             }
         }
@@ -79,7 +82,7 @@ namespace AI.Tests.Chat
                     return Task.FromResult<ConversationMetadata?>(null);
                 }
 
-                var meta = new ConversationMetadata(e.Id, e.Name, e.CreatedAt, e.UpdatedAt, e.IsFavorite, e.IsArchived);
+                var meta = new ConversationMetadata(e.Id, e.Name, e.Path, e.CreatedAt, e.UpdatedAt, e.IsFavorite, e.IsArchived);
                 return Task.FromResult<ConversationMetadata?>(meta);
             }
         }
@@ -90,6 +93,7 @@ namespace AI.Tests.Chat
             {
                 Id = conversation.Id,
                 Name = conversation.Name,
+                Path = conversation.Path,
                 CreatedAt = conversation.CreatedAt,
                 UpdatedAt = conversation.UpdatedAt,
                 IsFavorite = conversation.IsFavorite,
@@ -100,6 +104,7 @@ namespace AI.Tests.Chat
             lock (this.gate)
             {
                 this.conversations[conversation.Id] = entry;
+                this.CreateCalls++;
             }
 
             return Task.CompletedTask;
@@ -149,6 +154,25 @@ namespace AI.Tests.Chat
             return Task.CompletedTask;
         }
 
+        public Task UpdatePathAsync(Guid id, string path, DateTimeOffset expectedUpdatedAt, CancellationToken cancellationToken = default)
+        {
+            ConversationPath.Validate(path);
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (this.gate)
+            {
+                Entry e = this.Require(id);
+                if (e.UpdatedAt != expectedUpdatedAt)
+                {
+                    throw new ConcurrencyConflictException(id, "stale move token");
+                }
+
+                e.Path = path;
+                Touch(e);
+            }
+
+            return Task.CompletedTask;
+        }
+
         // Strictly advances the optimistic-concurrency token, matching the store contract, without
         // depending on the (test-frozen) clock.
         private static void Touch(Entry e) => e.UpdatedAt = e.UpdatedAt.AddTicks(1);
@@ -159,6 +183,18 @@ namespace AI.Tests.Chat
                 : throw new KeyNotFoundException($"Conversation {id} not found.");
 
         // Members ConversationService never touches in these tests.
+        public Task<IReadOnlyList<string>> GetFoldersAsync(string path = ConversationPath.Root, bool recursive = false, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+
+        public Task CreateFolderAsync(string path, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+
+        public Task MoveFolderAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+
+        public Task DeleteFolderAsync(string path, bool recursive = false, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+
         public Task<IReadOnlyList<ConversationMetadata>> GetConversationsAsync(ConversationQuery query, CancellationToken cancellationToken = default)
             => throw new NotImplementedException();
 
@@ -185,6 +221,8 @@ namespace AI.Tests.Chat
             public required Guid Id { get; init; }
 
             public string? Name { get; set; }
+
+            public required string Path { get; set; }
 
             public required DateTimeOffset CreatedAt { get; init; }
 

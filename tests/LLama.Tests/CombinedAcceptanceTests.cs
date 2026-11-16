@@ -77,7 +77,7 @@ public sealed class CombinedAcceptanceTests
         Assert.AreEqual(ChatFinishReason.ToolCalls, callResponse.FinishReason);
         FunctionCallContent call = conversation.Messages[^1].Contents.OfType<FunctionCallContent>().Single();
         object? result = await function.InvokeAsync(new AIFunctionArguments(call.Arguments));
-        conversation = new(conversation.Id, conversation.Name, conversation.CreatedAt, conversation.UpdatedAt,
+        conversation = new(conversation.Id, conversation.Name, conversation.Path, conversation.CreatedAt, conversation.UpdatedAt,
             conversation.IsFavorite, conversation.IsArchived,
             conversation.Messages.Append(new(ChatRole.Tool, [new FunctionResultContent(call.CallId, result)])), client);
         // Retain reasoning in storage, then strip it only from the outbound follow-up context.
@@ -102,7 +102,7 @@ public sealed class CombinedAcceptanceTests
             Assert.AreEqual("ACCEPTED915", ((JsonElement)loadedResult.Result!).GetProperty("receipt").GetString());
             ChatResponse final = await Respond(data.Messages, new() { Tools = [function], ToolMode = ChatToolMode.None });
             StringAssert.Contains(final.Text, "ACCEPTED915");
-            Conversation restored = new(data.Id, data.Name, data.CreatedAt, data.UpdatedAt, data.IsFavorite, data.IsArchived,
+            Conversation restored = new(data.Id, data.Name, data.Path, data.CreatedAt, data.UpdatedAt, data.IsFavorite, data.IsArchived,
                 data.Messages.Concat(final.Messages), client)
             {
                 AutoInvokeTools = false, ContextBuilder = new ContextBuilder([new StripReasoningProcessor()])

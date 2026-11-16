@@ -58,8 +58,8 @@ namespace AI.Tests.Chat
         }
 
         /// <summary>Seeds a conversation directly and returns its id.</summary>
-        public Guid SeedConversation(string? name = null, IEnumerable<ChatMessage>? messages = null)
-            => this.Store.Seed(name, messages);
+        public Guid SeedConversation(string? name = null, IEnumerable<ChatMessage>? messages = null, string path = ConversationPath.Root)
+            => this.Store.Seed(name, messages, path);
 
         /// <summary>Reads current metadata (name, flags, token) for assertions.</summary>
         public Task<ConversationMetadata?> GetMetadata(Guid id)

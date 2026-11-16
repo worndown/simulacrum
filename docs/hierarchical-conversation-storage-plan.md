@@ -105,5 +105,24 @@ Additional regression checks: all 79 `AI.Tests` pass; `dotnet build Simulacrum.s
 - Cancellation before transaction commit rolls back folder and conversation changes.
 - Documentation examples use the final API signatures and explicitly describe recursive deletion and development database recreation.
 - `dotnet build Simulacrum.slnx` succeeds.
-- Both `AI.Tests` and `Storage.Sqlite.Tests` pass with all new coverage. Existing baselines are 50 AI tests and 36 SQLite tests.
+- Both `AI.Tests` and `Storage.Sqlite.Tests` pass with all new coverage. Pre-Phase 3 baselines are 79 AI tests and 65 SQLite tests.
 - Initialization never silently deletes an existing database.
+
+### Phase 3 verification - completed 2026-11-16
+
+All Phase 3 success criteria are verified. The existing Phase 1 and 2 implementation satisfies
+the service and transaction behavior; Phase 3 adds acceptance coverage and updates the public guides.
+
+| Criterion | Verification |
+|---|---|
+| Nested empty/first-turn creation, reopening, continuation, and streaming preserve exact paths | `ConversationServiceEndToEndTests.NestedCreation_ReopensAndContinuesWithExactPath` covers both creation modes, positional path/cancellation arguments, Unicode/literal characters, and regular plus streamed turns after reopening. |
+| Snapshot paths and continuation after moves | `LoadedDomainObjects_RetainSnapshotPathsUntilReloaded` checks conversation and subtree moves. `MoveDuringContinuation_PreservesStoredLocationAndCompleteTurn` covers conversation/folder moves during both regular and streamed generation, transcript IDs/order, usage, FTS, and strictly newer tokens. |
+| Naming preserves the moved location | `BackgroundNamingAfterMove_PreservesPathMessagesAndUsage` covers first-turn creation and empty conversations continued normally or via streaming, both move types while naming is delayed, rename events, usage, and reopening. |
+| Concurrent operations produce serialized outcomes | `StoreConcurrentFolderTests` uses two independent store instances and connections to the same database, coordinated without sleeps. `ConcurrentAncestorCreation_ProducesOneFolderTreeAcrossTwoStores`, `ConversationMoveVersusMetadataEdit_RejectsTheLosingToken`, `FolderMoveVersusAppend_PreservesTheWholeSubtreeAndEveryMessage`, and `RecursiveDeletionVersusCreation_HasOnlySerializedOutcomes` verify both orders. A reader during an uncommitted subtree move sees the entire committed source tree. `ConcurrentAppends_RejectStaleOrderIndexWithoutLosingMessages` checks stale append rejection and successful retry. Foreign-key checks run throughout. |
+| Cancellation before commit rolls back folders and conversations | `StoreCancellationTests.CancellationAfterWritesBeforeCommit_RollsBackEveryTable` cancels after real transactional writes for folder/conversation creation, conversation/subtree moves, recursive deletion, appends, names, flags, and conversation deletion. It compares exact rows in all six data/FTS tables and verifies reopening, search, and foreign keys. `FailedOrCancelledFirstTurn_DoesNotCreateNestedFolders` covers service failure/cancellation before persistence. |
+| Final API examples, recursive deletion, and development reset instructions | `docs/conversations.md` documents path rules, snapshots, queries, folder operations, exact added store signatures, constructor/record changes, and positional cancellation updates without compatibility overloads. `docs/storage-sqlite.md` documents transactions, serialized outcomes, explicit recursive deletion, preserved usage, the single fresh migration, and explicit database recreation. All affected repository creation calls were reviewed; none require a compatibility overload. |
+| Initialization preserves existing databases | `FreshSchemaTests.Initialization_RejectsLegacySchemaWithoutDeletingExistingData` verifies retained conversations and migration history plus rollback of the attempted fresh schema. `Initialization_RejectsInvalidDatabaseFileWithoutReplacingIt` checks original bytes. Both run through manual construction and lazy DI initialization. Existing fresh-schema/reopening tests remain passing. |
+| Build and full required suites | `dotnet build Simulacrum.slnx` succeeds with zero warnings/errors. All 79 `AI.Tests` and 104 `Storage.Sqlite.Tests` pass, with no skips (39 added SQLite test cases). |
+
+Development databases using the historical schema must still be recreated explicitly. No
+initialization path deletes or resets an existing database automatically.

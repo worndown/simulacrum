@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
@@ -120,6 +121,11 @@ internal sealed class StubChatClient : IChatClient
 internal sealed class FakeChatClient : IChatClient
 {
     private readonly Queue<ChatResponse> responses = new();
+    private readonly Queue<ChatResponseUpdate[]> streams = new();
+
+    public List<ChatMessage[]> Calls { get; } = [];
+
+    public Func<Task>? BeforeResponse { get; set; }
 
     public string? ProviderName { get; set; } = "TestProvider";
 
@@ -131,19 +137,45 @@ internal sealed class FakeChatClient : IChatClient
         return this;
     }
 
-    public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+    public FakeChatClient StreamWith(params ChatResponseUpdate[] updates)
     {
+        this.streams.Enqueue(updates);
+        return this;
+    }
+
+    public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        this.Calls.Add(messages.ToArray());
+        if (this.BeforeResponse is not null)
+        {
+            await this.BeforeResponse();
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         if (this.responses.Count == 0)
         {
             throw new InvalidOperationException("FakeChatClient: no queued response.");
         }
 
-        return Task.FromResult(this.responses.Dequeue());
+        return this.responses.Dequeue();
     }
 
-    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException();
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        this.Calls.Add(messages.ToArray());
+        if (this.BeforeResponse is not null)
+        {
+            await this.BeforeResponse();
+        }
+
+        foreach (ChatResponseUpdate update in this.streams.Dequeue())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return update;
+        }
+    }
 
     public object? GetService(Type serviceType, object? serviceKey = null)
         => serviceType == typeof(ChatClientMetadata)

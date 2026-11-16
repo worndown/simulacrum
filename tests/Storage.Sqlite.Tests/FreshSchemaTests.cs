@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Simulacrum.AI.Chat;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
@@ -67,5 +68,72 @@ public sealed class FreshSchemaTests : SqliteStoreTestBase
         }
 
         await AssertForeignKeysAsync(path);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Initialization_RejectsLegacySchemaWithoutDeletingExistingData(bool useDependencyInjection)
+    {
+        string path = this.NewDbPath();
+        await using (SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = path }.ToString()))
+        {
+            await connection.OpenAsync();
+            await using SqliteCommand command = connection.CreateCommand();
+            // The pre-hierarchy schema already has Conversations but no Path or Folders.
+            command.CommandText = """
+                CREATE TABLE Conversations (Id TEXT PRIMARY KEY, Name TEXT, CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NOT NULL, IsFavorite INTEGER NOT NULL, IsArchived INTEGER NOT NULL);
+                INSERT INTO Conversations VALUES ('legacy-id', 'Keep this conversation', '2026-01-01', '2026-01-01', 1, 0);
+                CREATE TABLE __EFMigrationsHistory (MigrationId TEXT PRIMARY KEY, ProductVersion TEXT NOT NULL);
+                INSERT INTO __EFMigrationsHistory VALUES ('20260101000000_LegacyInitialCreate', '10.0.0');
+                INSERT INTO __EFMigrationsHistory VALUES ('20260102000000_LegacyUsagePublisher', '10.0.0');
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        await Assert.ThrowsAsync<SqliteException>(() => this.InitializeExistingAsync(path, useDependencyInjection));
+
+        await using SqliteConnection reopened = new(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
+        await reopened.OpenAsync();
+        await using SqliteCommand check = reopened.CreateCommand();
+        check.CommandText = "SELECT Name FROM Conversations WHERE Id = 'legacy-id'";
+        Assert.AreEqual("Keep this conversation", await check.ExecuteScalarAsync());
+        check.CommandText = "SELECT count(*) FROM __EFMigrationsHistory";
+        Assert.AreEqual(2L, await check.ExecuteScalarAsync());
+        check.CommandText = "SELECT count(*) FROM sqlite_master WHERE name = 'Folders'";
+        Assert.AreEqual(0L, await check.ExecuteScalarAsync(), "A failed initialization must roll back the fresh schema.");
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Initialization_RejectsInvalidDatabaseFileWithoutReplacingIt(bool useDependencyInjection)
+    {
+        string path = this.NewDbPath();
+        byte[] original = System.Text.Encoding.UTF8.GetBytes("Existing file: preserve these bytes.");
+        await File.WriteAllBytesAsync(path, original);
+        await Assert.ThrowsAsync<SqliteException>(() => this.InitializeExistingAsync(path, useDependencyInjection));
+        // SQLite connection pooling can retain a file handle after initialization fails.
+        await using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using MemoryStream bytes = new();
+        await file.CopyToAsync(bytes);
+        CollectionAssert.AreEqual(original, bytes.ToArray());
+    }
+
+    private async Task InitializeExistingAsync(string path, bool useDependencyInjection)
+    {
+        if (useDependencyInjection)
+        {
+            ServiceCollection services = new();
+            services.AddLogging();
+            services.AddSqliteConversations(path);
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            await provider.GetRequiredService<IConversationStore>().GetFoldersAsync();
+        }
+        else
+        {
+            using SqliteConversationStore store = await this.CreateStoreAsync(path);
+        }
     }
 }

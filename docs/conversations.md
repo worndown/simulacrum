@@ -76,7 +76,11 @@ IConversationService conversations = scope.ServiceProvider.GetRequiredService<IC
 
 Guid id = await conversations.CreateConversationAsync(
     client,
-    await MessageBuilder.CreateUserMessageAsync("Plan a three-day trip to Kyoto."));
+    await MessageBuilder.CreateUserMessageAsync("Plan a three-day trip to Kyoto."),
+    path: "/trips/kyoto");
+
+// An empty conversation needs neither a client nor an initial message.
+Guid emptyId = await conversations.CreateConversationAsync(null, null, path: "/trips/ideas");
 
 IReadOnlyList<ChatResponse> responses = await conversations.CompleteAsync(
     id,
@@ -96,6 +100,27 @@ await foreach (ChatResponseUpdate update in conversations.CompleteStreamingAsync
 }
 ```
 
+## Conversation Paths
+
+`Path` is the containing folder; `Name` remains the conversation title. New conversations
+default to `/`. Creating a conversation or moving it creates missing destination folders
+and ancestors automatically. Empty folders persist even after their last conversation moves
+or is deleted.
+
+Paths are absolute, canonical, and case-sensitive. Use `/` for root and single forward
+slashes between nonempty segments, as in `/Projects/東京`. Relative paths, repeated or
+trailing separators, `.` or `..` segments, backslashes, and control characters throw
+`ArgumentException`. Creation validates paths before calling the model or persisting anything.
+Spaces, case, Unicode, and characters such as `%`, `_`, and `*` are preserved literally;
+paths are never trimmed or Unicode-normalized. `/a`, `/A`, and `/ab` are distinct folders.
+
+Loaded `Conversation`, `ConversationData`, and `ConversationMetadata` objects are snapshots.
+Their paths remain as loaded when another operation moves the conversation or its folder.
+Reload to observe the new location. Continuing through `IConversationService`, including
+streaming, appends by conversation ID and preserves the current stored path, even when a
+move occurs during model generation. Background naming changes the title at the current
+location without restoring a snapshot path.
+
 ## Listing, Search, And Mutation
 
 Listing and search run directly against `IConversationStore` with `ConversationQuery`.
@@ -107,21 +132,120 @@ using Simulacrum.AI.Chat.Querying;
 IConversationStore store = scope.ServiceProvider.GetRequiredService<IConversationStore>();
 
 IReadOnlyList<ConversationMetadata> recent = await store.GetConversationsAsync(
-    new ConversationQuery { Limit = 20, Filter = ConversationFilter.Active });
+    new ConversationQuery { Path = "/trips/kyoto", Limit = 20, Filter = ConversationFilter.Active });
+
+ConversationQuery allTrips = new()
+{
+    Path = "/trips",
+    IncludeDescendants = true,
+    Filter = ConversationFilter.All,
+    SortBy = ConversationSortField.UpdatedAt,
+    Direction = SortDirection.Descending,
+    Offset = 0,
+    Limit = 20,
+};
 
 IReadOnlyList<ConversationMetadata> hits = await store.SearchAsync(
     "kyoto",
-    new ConversationQuery());
+    allTrips);
+
+IReadOnlyList<ConversationMetadata> advancedHits = await store.SearchRawAsync(
+    "kyoto OR itinerary",
+    allTrips);
 ```
+
+`ConversationQuery.Path = null` (the default) queries all folders. A specified path selects
+only its direct conversations unless `IncludeDescendants = true`; `Path = "/"` alone
+selects only root conversations. Descendants are bounded by a slash, so `/a` includes
+`/a/child` but excludes `/ab` and `/A`. Folder filtering applies to listing and both search
+methods before sorting and paging, and combines with the existing flag filters. Missing
+folders produce empty results. `IncludeDescendants` is ignored when `Path` is null.
 
 Common mutations retry once on concurrent edits and return `MutationResult.Ok`, `NotFound`, or `Conflict`. Other errors and cancellation still propagate:
 
 ```csharp
 MutationResult result = await store.TryRenameAsync(id, "Kyoto itinerary");
 await store.TrySetFlagsAsync(id, isFavorite: true, isArchived: null);
+await store.TryMoveAsync(id, "/travel/kyoto");
 ```
 
-For conditional edits, call the token-based methods directly and use the current `UpdatedAt` value from `GetConversationMetadataAsync()` or `GetConversationAsync()`.
+For conditional edits, call the token-based methods directly and use the current `UpdatedAt` value from `GetConversationMetadataAsync()` or `GetConversationAsync()`:
+
+```csharp
+ConversationMetadata metadata = (await store.GetConversationMetadataAsync(id))!;
+await store.UpdatePathAsync(id, "/travel/kyoto", metadata.UpdatedAt);
+```
+
+Name, flag, path, and conditional deletion writes reject stale tokens with
+`ConcurrencyConflictException`; missing conversations throw `KeyNotFoundException`.
+Successful writes strictly advance `UpdatedAt`, including same-path conversation moves.
+Appends instead check the next message order index, so a folder move can serialize with
+an append without losing messages. Competing appends using the same index conflict.
+
+## Folder Operations
+
+Folders use paths without IDs or version tokens. Moves take the specified final destination
+path and move the entire subtree atomically, including empty folders and conversations:
+
+```csharp
+await store.CreateFolderAsync("/travel/empty"); // idempotent; creates ancestors
+IReadOnlyList<string> children = await store.GetFoldersAsync("/travel");
+IReadOnlyList<string> descendants = await store.GetFoldersAsync("/travel", recursive: true);
+
+await store.MoveFolderAsync("/travel", "/archive/travel"); // move and rename
+await store.MoveFolderAsync("/archive/travel", "/archive/trips"); // rename in place
+await store.DeleteFolderAsync("/archive/trips/empty"); // only an empty folder
+
+// Explicitly deletes this subtree AND all of its conversations and message content.
+// Usage history survives deletion.
+await store.DeleteFolderAsync("/archive/trips", recursive: true);
+```
+
+`GetFoldersAsync` excludes the requested folder and returns ascending ordinal paths; missing
+listing paths return an empty list. Root always exists, and creating it is a no-op. Moving
+or deleting root throws `ArgumentException`. A same-path move of an existing non-root folder
+is a no-op. Moves reject an existing destination or a destination inside the source subtree
+with `InvalidOperationException`. Nonrecursive deletion rejects conversations or child folders
+with `InvalidOperationException`; missing mutation sources throw `KeyNotFoundException`.
+Empty source ancestors remain after subtree moves.
+
+SQLite serializes writes across store instances sharing one database. Cancellation before a
+transaction commits rolls back its folder and conversation changes, including message content
+and search-index updates. See the [SQLite guide](storage-sqlite.md#migrations) for the required
+development database reset when adopting this schema.
+
+## Public API Changes
+
+The hierarchy API changes public signatures without compatibility overloads. Update consumers
+and custom stores together:
+
+- `IConversation` and `Conversation` expose a read-only `Path`.
+- New domain construction is `Conversation(IChatClient chatClient, TimeProvider? timeProvider = null, string path = "/")`.
+- Rehydration takes `path` immediately after `name`: `Conversation(id, name, path, createdAt, updatedAt, isFavorite, isArchived, messages, chatClient, timeProvider)`.
+- `ConversationMetadata` and `ConversationData` take `Path` immediately after `Name`; update positional construction and deconstruction.
+- `CreateConversationAsync(IChatClient? client, ChatMessage? initialMessage, ChatOptions? options = null, string path = "/", CancellationToken cancellationToken = default)` inserts the optional path immediately before cancellation.
+- `ConversationQuery` adds nullable `Path` and `IncludeDescendants = false`.
+- `IConversationStore` implementations must add `UpdatePathAsync`, `GetFoldersAsync`, `CreateFolderAsync`, `MoveFolderAsync`, and `DeleteFolderAsync`. `TryMoveAsync` is the read-and-retry extension helper.
+
+The added store methods all accept a final optional cancellation token:
+
+```csharp
+Task UpdatePathAsync(Guid id, string path, DateTimeOffset expectedUpdatedAt, CancellationToken cancellationToken = default);
+Task<IReadOnlyList<string>> GetFoldersAsync(string path = "/", bool recursive = false, CancellationToken cancellationToken = default);
+Task CreateFolderAsync(string path, CancellationToken cancellationToken = default);
+Task MoveFolderAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken = default);
+Task DeleteFolderAsync(string path, bool recursive = false, CancellationToken cancellationToken = default);
+```
+
+For example, a positional creation call that previously ended in `options, cancellationToken`
+must now end in `options, "/", cancellationToken`, or use named arguments:
+
+```csharp
+CancellationToken cancellationToken = default; // use your request's cancellation token
+Guid createdId = await conversations.CreateConversationAsync(
+    client, new ChatMessage(ChatRole.User, "Start planning."),
+    options: null, path: "/trips/planning", cancellationToken: cancellationToken);
+```
 
 ## Usage Tracking And Auto Titling
 

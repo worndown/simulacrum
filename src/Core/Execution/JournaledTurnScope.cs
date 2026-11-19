@@ -23,6 +23,7 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
     private IReadOnlyList<ChatMessage> requestHistory;
     private readonly List<ChatMessage> messages;
     private readonly List<ChatResponse> responses = [];
+    private readonly List<int> responseOffsets = [];
     private readonly List<ToolCallReference> calls = [];
     private readonly HashSet<ToolCallPosition> outstanding = [];
     private readonly List<ToolExecutionRecord> attempts = [];
@@ -39,6 +40,7 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
     private int nextRequestIndex;
     private bool disposed;
     private bool streamCompleted;
+    private bool preserveCommitEvidence;
 
     private JournaledTurnScope(ToolExecutionJournal journal, JournaledTurnStart start,
         IToolExecutor executor, TimeProvider timeProvider, ToolExecutionJournalOptions options)
@@ -276,6 +278,19 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
             if (this.PersistenceMode != ExecutionPersistenceMode.ConversationStore)
                 throw new NotSupportedException("Commit preparation requires conversation-store mode.");
             this.ValidateComplete();
+            // Assign once before detaching evidence; responses and the canonical buffer share IDs.
+            foreach (ChatMessage message in this.messages)
+                if (!Guid.TryParse(message.MessageId, out Guid id) || id == Guid.Empty)
+                    message.MessageId = Guid.NewGuid().ToString("D");
+            this.initialEvidence = LiveMessages(this.initialEvidence);
+            for (int i = 0; i < this.initialMessageCount; i++)
+                this.initialEvidence[i].MessageId = this.messages[i].MessageId;
+            for (int r = 0; r < this.responses.Count; r++)
+            {
+                int offset = this.responseOffsets[r];
+                foreach (ChatMessage message in this.responses[r].Messages)
+                    message.MessageId = this.messages[offset++].MessageId;
+            }
             JournalCapture<TurnTranscriptSnapshot> capture = JournalCodec.CaptureTranscript(this.Write().Snapshot);
             if (!capture.Captured)
             {
@@ -292,7 +307,7 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
     internal void ApplyCommittedCompletion(ExecutionTurnRecord completedTurn)
     {
         ArgumentNullException.ThrowIfNull(completedTurn);
-        this.EnterOperation(allowPrepared: true);
+        this.EnterOperation(allowTerminal: true, allowPrepared: true);
         try
         {
             if (this.prepared is null || completedTurn.Identity != this.Identity ||
@@ -303,6 +318,8 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
                 completedTurn.Snapshots[^1].Sequence != this.prepared.FinalSnapshot.Sequence)
                 throw new ArgumentException("The completion record must be the authoritative atomic commit for this prepared turn.", nameof(completedTurn));
             this.turn = completedTurn;
+            this.interruption = null;
+            this.journalFailure = null;
             this.prepared = null;
         }
         finally { this.ExitOperation(); }
@@ -321,13 +338,27 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         finally { this.ReleaseCleanup(); this.ExitOperation(); }
     }
 
+    internal async Task AbortWithErrorAsync(Exception error, TurnInterruptionReason reason)
+    {
+        this.EnterOperation(allowTerminal: true, allowPrepared: true);
+        try
+        {
+            if (this.turn.Status == ExecutionTurnStatus.Active)
+                await this.InterruptAsync(error, reason).ConfigureAwait(false);
+        }
+        finally { this.ReleaseCleanup(); this.ExitOperation(); }
+    }
+
+    // An uncertain commit is resolved by read-only review. Disposal must not mutate its evidence.
+    internal void PreserveCommitEvidence() => this.preserveCommitEvidence = true;
+
     public async ValueTask DisposeAsync()
     {
         if (this.disposed) return;
         this.EnterOperation(allowTerminal: true, allowPrepared: true);
         try
         {
-            if (this.turn.Status == ExecutionTurnStatus.Active)
+            if (this.turn.Status == ExecutionTurnStatus.Active && !this.preserveCommitEvidence)
                 await this.InterruptAsync(null, this.interruption?.Reason ?? TurnInterruptionReason.Abandoned).ConfigureAwait(false);
         }
         finally
@@ -336,6 +367,7 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
             this.ReleaseCleanup();
             this.messages.Clear();
             this.responses.Clear();
+            this.responseOffsets.Clear();
             this.calls.Clear();
             this.outstanding.Clear();
             this.attempts.Clear();
@@ -368,6 +400,7 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
             for (int c = 0; c < response.Messages[m].Contents.Count; c++)
                 if (response.Messages[m].Contents[c] is FunctionCallContent call)
                     collected.Add(new(this.TurnId, new(request.ModelRequestIndex, m, c, occurrence++), call));
+        this.responseOffsets.Add(this.messages.Count);
         this.messages.AddRange(LiveMessages(response.Messages));
         this.responses.Add(LiveResponse(response));
         this.calls.AddRange(collected);

@@ -1,0 +1,177 @@
+using Microsoft.Extensions.AI;
+using Simulacrum.AI.Chat.Context;
+using Simulacrum.AI.Execution;
+
+namespace Simulacrum.AI.Chat;
+
+internal sealed record ConversationJournalDependencies(
+    IToolExecutor Executor, ToolExecutionJournal? Journal, ToolExecutionJournalOptions Options)
+{
+    internal static ConversationJournalDependencies Disabled(TimeProvider timeProvider)
+        => new(new ToolExecutor(timeProvider, new()), null, new());
+}
+
+public sealed partial class ConversationService
+{
+    private async Task<ConversationTurnCommitResult> CompleteJournaledAsync(
+        ConversationTurnRequest request, IChatClient client, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        request.Validate();
+        ToolExecutionJournalOptions options = this.journalDependencies.Options with { };
+        options.Validate();
+        IJournaledConversationCommitStore commitStore = JournaledConversationCapabilities.RequireAtomicCommit(
+            this.store, this.journalDependencies.Journal?.Store);
+        ToolExecutionJournal journal = this.journalDependencies.Journal ?? new(commitStore.JournalStore, this.timeProvider, options);
+        Guid turnId = Guid.NewGuid();
+        Guid conversationId = request.ConversationId ?? Guid.NewGuid();
+        using var activity = StartTurnActivity(conversationId, turnId, client);
+        DateTimeOffset now = this.timeProvider.GetUtcNow();
+        ConversationData data = request.ConversationId is not null
+            ? await this.store.GetConversationAsync(conversationId, cancellationToken).ConfigureAwait(false)
+                ?? throw new KeyNotFoundException($"Conversation {conversationId} not found.")
+            : new(conversationId, null, request.Path, now, now, false, false, []);
+        IReadOnlyList<ChatMessage> shaped = data.Messages;
+        if (this.contextBuilder is not null)
+            shaped = await this.contextBuilder.BuildAsync(data.Messages, new ContextProcessingContext
+            {
+                Options = request.Options,
+                ClientMetadata = client.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata,
+            }, cancellationToken).ConfigureAwait(false);
+
+        JournaledTurnStart start = new(new(turnId, conversationId, options.ResolveOwnerId()),
+            ExecutionPersistenceMode.ConversationStore, data.Messages, [request.UserMessage], shaped, data.Messages.Count);
+        await using JournaledTurnScope scope = await JournaledTurnScope.BeginAsync(journal, start,
+            this.journalDependencies.Executor, this.timeProvider, options, cancellationToken).ConfigureAwait(false);
+        Conversation domain = this.ToConversation(data, client);
+        JournaledAutomaticTurnResult exchange = await domain.RunJournaledToolLoopAsync(scope, request.Options, cancellationToken).ConfigureAwait(false);
+        if (!exchange.ExchangeComplete)
+        {
+            JournaledTurnIncompleteException error = new(turnId, exchange.IncompleteReason!.Value, exchange.Responses);
+            await scope.AbortWithErrorAsync(error, error.Reason).ConfigureAwait(false);
+            throw error;
+        }
+
+        (ConversationTurnCommitResult result, Exception? postCommitError) = await this.CommitJournaledTurnAsync(
+            scope, commitStore, request.ConversationId is null ? data : null, client, options, cancellationToken).ConfigureAwait(false);
+        RecordTurnMetrics(result.Responses.Count);
+        this.MaybeTriggerNaming(data, request.UserMessage);
+        if (postCommitError is not null)
+            throw new JournaledConversationPostCommitException(turnId, conversationId, result.Responses, postCommitError);
+        return result;
+    }
+
+    private async Task<(ConversationTurnCommitResult Result, Exception? PostCommitError)> CommitJournaledTurnAsync(
+        JournaledTurnScope scope, IJournaledConversationCommitStore store, ConversationData? creation,
+        IChatClient client, ToolExecutionJournalOptions options, CancellationToken cancellationToken)
+    {
+        PreparedTurnCompletion prepared;
+        try { prepared = scope.PrepareCommit(); }
+        catch (Exception error)
+        {
+            await scope.AbortWithErrorAsync(error, TurnInterruptionReason.JournalFailure).ConfigureAwait(false);
+            throw;
+        }
+        List<PostCommitDiagnostic> diagnostics = [];
+        Exception? postCommitError = null;
+        ExecutionTurnRecord completed;
+        try
+        {
+            JournaledConversationCommitResult committed = creation is null
+                ? await store.CommitAppendAsync(new(scope.ConversationId!.Value, prepared.Messages,
+                    scope.CompletedHistory.Count, prepared.Identity, prepared.ExpectedJournalVersion, prepared.FinalSnapshot), cancellationToken).ConfigureAwait(false)
+                : await store.CommitCreateAsync(new(creation with { Messages = prepared.Messages }, prepared.Identity,
+                    prepared.ExpectedJournalVersion, prepared.FinalSnapshot), cancellationToken).ConfigureAwait(false);
+            scope.ApplyCommittedCompletion(committed.CompletedTurn);
+            completed = committed.CompletedTurn;
+        }
+        catch (Exception error)
+        {
+            // A read failure leaves ownership/durability unknown. Never issue a speculative cleanup write.
+            ExecutionReviewRecord review;
+            try { review = await this.ReadCommitStateAsync(store.JournalStore, scope.TurnId, options).ConfigureAwait(false); }
+            catch (Exception readError)
+            {
+                scope.PreserveCommitEvidence();
+                throw new JournaledConversationCommitException(scope.TurnId, scope.ConversationId!.Value, true,
+                    new AggregateException(error, readError));
+            }
+            if (MatchesCompletion(review.Turn, prepared))
+            {
+                scope.ApplyCommittedCompletion(review.Turn);
+                completed = review.Turn;
+            }
+            else if (review.Status == ExecutionTurnStatus.Completed)
+            {
+                scope.PreserveCommitEvidence();
+                throw new JournaledConversationCommitException(scope.TurnId, scope.ConversationId!.Value, true, error);
+            }
+            else
+            {
+                try
+                {
+                    if (review.Status == ExecutionTurnStatus.Active)
+                        await scope.AbortWithErrorAsync(error, TurnInterruptionReason.CommitFailure).ConfigureAwait(false);
+                    else scope.PreserveCommitEvidence();
+                }
+                catch (Exception cleanupError)
+                {
+                    // A terminal-state race during cleanup must not overwrite a completed commit.
+                    ExecutionReviewRecord? latest = null;
+                    try { latest = await this.ReadCommitStateAsync(store.JournalStore, scope.TurnId, options).ConfigureAwait(false); }
+                    catch { }
+                    scope.PreserveCommitEvidence();
+                    if (latest is not null && MatchesCompletion(latest.Turn, prepared))
+                    {
+                        scope.ApplyCommittedCompletion(latest.Turn);
+                        return await this.FinishJournaledCommitAsync(scope, prepared, latest.Turn, client,
+                            [new("commit acknowledgement", JournalCodec.CaptureException(error))], error, cancellationToken).ConfigureAwait(false);
+                    }
+                    throw new JournaledConversationCommitException(scope.TurnId, scope.ConversationId!.Value,
+                        latest is null || latest.Status == ExecutionTurnStatus.Completed, new AggregateException(error, cleanupError));
+                }
+                throw;
+            }
+            postCommitError = error;
+            diagnostics.Add(new("commit acknowledgement", JournalCodec.CaptureException(error)));
+        }
+        return await this.FinishJournaledCommitAsync(scope, prepared, completed, client, diagnostics, postCommitError, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ExecutionReviewRecord> ReadCommitStateAsync(IToolExecutionJournalStore store,
+        Guid turnId, ToolExecutionJournalOptions options)
+    {
+        using CancellationTokenSource cleanup = new(options.CleanupTimeout, this.timeProvider);
+        ExecutionReviewRecord? review = await store.GetReviewAsync(turnId, cleanup.Token).WaitAsync(cleanup.Token).ConfigureAwait(false);
+        return review ?? throw new InvalidOperationException("The journal disappeared during commit reconciliation.");
+    }
+
+    private static bool MatchesCompletion(ExecutionTurnRecord turn, PreparedTurnCompletion prepared)
+        => turn.Status == ExecutionTurnStatus.Completed && turn.Identity == prepared.Identity &&
+            turn.PersistenceMode == ExecutionPersistenceMode.ConversationStore && turn.Interruption is null &&
+            turn.Version == checked(prepared.ExpectedJournalVersion + 1) && turn.CompletedAt is not null &&
+            turn.Snapshots.Count > 0 && turn.Snapshots[^1].Sequence == prepared.FinalSnapshot.Sequence &&
+            turn.Snapshots[^1].Messages.Select(m => m.MessageId).SequenceEqual(prepared.Messages.Select(m => m.MessageId));
+
+    private async Task<(ConversationTurnCommitResult Result, Exception? PostCommitError)> FinishJournaledCommitAsync(
+        JournaledTurnScope scope, PreparedTurnCompletion prepared, ExecutionTurnRecord completed, IChatClient client,
+        List<PostCommitDiagnostic> diagnostics, Exception? postCommitError, CancellationToken cancellationToken)
+    {
+        int? requestIndex = null;
+        try
+        {
+            UsageRecord[] usage = this.PrepareTurnUsage(scope.ConversationId!.Value, scope.TurnId, prepared.Responses, client);
+            for (int i = 0; i < usage.Length; i++)
+            {
+                requestIndex = i;
+                await this.store.RecordUsageAsync(usage[i], cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception error)
+        {
+            diagnostics.Add(new("usage", JournalCodec.CaptureException(error), requestIndex));
+            postCommitError = postCommitError is null ? error : new AggregateException(postCommitError, error);
+        }
+        return (new(completed, scope.ConversationId!.Value, prepared.Responses, diagnostics), postCommitError);
+    }
+}

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Context;
 using Simulacrum.AI.Services;
+using Simulacrum.AI.Execution;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -28,13 +29,17 @@ public static class ConversationServiceCollectionExtensions
             // resending stale reasoning signatures risks provider errors). Overridable by the caller.
             services.TryAddSingleton<IChatContextBuilder>(_ => new ContextBuilder([new StripReasoningProcessor()]));
 
-            services.AddScoped<IConversationService>(sp => new ConversationService(
-                sp.GetRequiredService<IConversationStore>(),
-                sp.GetRequiredService<TimeProvider>(),
-                sp.GetRequiredService<IServiceScopeFactory>(),
-                sp.GetRequiredService<ILogger<ConversationService>>(),
-                sp.GetService<ISummarizer>(),
-                sp.GetService<IChatContextBuilder>()));
+            services.AddScoped<IConversationService>(sp =>
+            {
+                TimeProvider time = sp.GetRequiredService<TimeProvider>();
+                ToolExecutionJournalOptions options = (sp.GetService<ToolExecutionJournalOptions>() ?? new()) with { };
+                return new ConversationService(
+                    sp.GetRequiredService<IConversationStore>(), time,
+                    sp.GetRequiredService<IServiceScopeFactory>(),
+                    sp.GetRequiredService<ILogger<ConversationService>>(),
+                    new ConversationJournalDependencies(new ToolExecutor(time, options), sp.GetService<ToolExecutionJournal>(), options),
+                    sp.GetService<ISummarizer>(), sp.GetService<IChatContextBuilder>());
+            });
 
             return services;
         }

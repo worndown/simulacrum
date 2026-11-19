@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat.Context;
+using Simulacrum.AI.Execution;
 
 namespace Simulacrum.AI.Chat
 {
@@ -15,6 +15,7 @@ namespace Simulacrum.AI.Chat
     {
         private readonly List<ChatMessage> messages;
         private readonly TimeProvider timeProvider;
+        private readonly IToolExecutor executor;
         private IReadOnlyList<ChatResponse> lastTurnResponses = Array.Empty<ChatResponse>();
 
         /// <summary>
@@ -26,6 +27,7 @@ namespace Simulacrum.AI.Chat
             ConversationPath.Validate(path);
             this.ChatClient = chatClient;
             this.timeProvider = timeProvider ?? TimeProvider.System;
+            this.executor = new ToolExecutor(this.timeProvider, new());
             this.messages = new List<ChatMessage>();
 
             this.Id = Guid.NewGuid();
@@ -54,6 +56,7 @@ namespace Simulacrum.AI.Chat
             ConversationPath.Validate(path);
             this.ChatClient = chatClient;
             this.timeProvider = timeProvider ?? TimeProvider.System;
+            this.executor = new ToolExecutor(this.timeProvider, new());
             this.messages = new List<ChatMessage>(messages);
 
             this.Id = id;
@@ -261,7 +264,8 @@ namespace Simulacrum.AI.Chat
                 foreach (FunctionCallContent call in functionCalls)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    FunctionResultContent result = await InvokeToolAsync(call, options, cancellationToken).ConfigureAwait(false);
+                    FunctionResultContent result = await this.executor.InvokeAsync(call, options,
+                        new(responses.Count - 1, 0, 0, 0), cancellationToken: cancellationToken).ConfigureAwait(false);
                     this.messages.Add(new ChatMessage(ChatRole.Tool, new List<AIContent> { result }));
                 }
 
@@ -270,43 +274,28 @@ namespace Simulacrum.AI.Chat
         }
 
         /// <summary>
-        /// Invokes a single tool call against the matching <see cref="AIFunction"/> in
-        /// <paramref name="options"/>, returning its <see cref="FunctionResultContent"/>. A missing tool
-        /// or a thrown exception is captured in the result so the model can react; cancellation
-        /// propagates as a turn-level failure.
+        /// Drives the same serial tool loop using the scope's canonical current-turn buffer.
+        /// Call-producing output at the limit remains incomplete and is never promoted to history.
         /// </summary>
-        private static async Task<FunctionResultContent> InvokeToolAsync(
-            FunctionCallContent call,
-            ChatOptions? options,
-            CancellationToken cancellationToken)
+        internal async Task<JournaledAutomaticTurnResult> RunJournaledToolLoopAsync(
+            JournaledTurnScope scope, ChatOptions? options, CancellationToken cancellationToken)
         {
-            using Activity? activity = Telemetry.ActivitySource.StartActivity("Conversation.ToolCall");
-            activity?.SetTag(Telemetry.TagToolName, call.Name);
-            Telemetry.ToolCalls.Add(1, new KeyValuePair<string, object?>(Telemetry.TagToolName, call.Name));
-
-            AIFunction? tool = options?.Tools?
-                .OfType<AIFunction>()
-                .FirstOrDefault(f => string.Equals(f.Name, call.Name, StringComparison.Ordinal));
-
-            if (tool is null)
+            int rounds = 0;
+            while (true)
             {
-                return new FunctionResultContent(call.CallId, $"Tool not found: {call.Name}");
-            }
-
-            try
-            {
-                AIFunctionArguments arguments = new AIFunctionArguments(call.Arguments);
-                object? result = await tool.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false);
-                return new FunctionResultContent(call.CallId, result);
-            }
-            catch (OperationCanceledException)
-            {
-                throw; // Cancellation is a turn-level failure → rollback, not a tool error.
-            }
-            catch (Exception ex)
-            {
-                // Capture the failure as the tool result so the model can decide how to proceed.
-                return new FunctionResultContent(call.CallId, ex.Message) { Exception = ex };
+                await scope.GenerateResponseAsync(this.ChatClient, options, cancellationToken).ConfigureAwait(false);
+                IReadOnlyList<ToolCallReference> calls = scope.PendingToolCalls;
+                if (calls.Count == 0)
+                {
+                    IReadOnlyList<ChatMessage> transcript = scope.Transcript;
+                    bool complete = transcript.Count > 0 && transcript[^1].Role == ChatRole.Assistant;
+                    return new(scope.Responses, complete, complete ? null : TurnInterruptionReason.OutstandingToolCalls);
+                }
+                if (!this.AutoInvokeTools) return new(scope.Responses, false, TurnInterruptionReason.OutstandingToolCalls);
+                if (rounds >= this.MaxToolRoundtrips) return new(scope.Responses, false, TurnInterruptionReason.RoundtripLimit);
+                foreach (ToolCallReference call in calls)
+                    await scope.InvokeToolAsync(call, options, cancellationToken).ConfigureAwait(false);
+                rounds++;
             }
         }
 
@@ -379,4 +368,7 @@ namespace Simulacrum.AI.Chat
             }
         }
     }
+
+    internal sealed record JournaledAutomaticTurnResult(
+        IReadOnlyList<ChatResponse> Responses, bool ExchangeComplete, TurnInterruptionReason? IncompleteReason = null);
 }

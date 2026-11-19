@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Simulacrum.AI.Chat.Context;
 using Simulacrum.AI.Services;
+using Simulacrum.AI.Execution;
 
 namespace Simulacrum.AI.Chat
 {
@@ -14,7 +15,7 @@ namespace Simulacrum.AI.Chat
     /// supplies the <c>IChatClient</c> per request; the service owns turn identity, usage recording,
     /// and fire-and-forget auto-naming.
     /// </summary>
-    public sealed class ConversationService : IConversationService, IDisposable
+    public sealed partial class ConversationService : IConversationService, IDisposable
     {
         private readonly IConversationStore store;
         private readonly TimeProvider timeProvider;
@@ -22,6 +23,7 @@ namespace Simulacrum.AI.Chat
         private readonly ILogger<ConversationService> logger;
         private readonly ISummarizer? summarizer;
         private readonly IChatContextBuilder? contextBuilder;
+        private readonly ConversationJournalDependencies journalDependencies;
 
         private readonly CancellationTokenSource shutdownCts = new();
         private readonly Lock namingLock = new();
@@ -38,6 +40,14 @@ namespace Simulacrum.AI.Chat
             ILogger<ConversationService> logger,
             ISummarizer? summarizer = null,
             IChatContextBuilder? contextBuilder = null)
+            : this(store, timeProvider, scopeFactory, logger, ConversationJournalDependencies.Disabled(timeProvider), summarizer, contextBuilder)
+        {
+        }
+
+        internal ConversationService(
+            IConversationStore store, TimeProvider timeProvider, IServiceScopeFactory scopeFactory,
+            ILogger<ConversationService> logger, ConversationJournalDependencies journalDependencies,
+            ISummarizer? summarizer = null, IChatContextBuilder? contextBuilder = null)
         {
             this.store = store;
             this.timeProvider = timeProvider;
@@ -45,6 +55,7 @@ namespace Simulacrum.AI.Chat
             this.logger = logger;
             this.summarizer = summarizer;
             this.contextBuilder = contextBuilder;
+            this.journalDependencies = journalDependencies;
         }
 
         /// <inheritdoc />
@@ -58,6 +69,12 @@ namespace Simulacrum.AI.Chat
             ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
+            if (this.journalDependencies.Options.Enabled)
+            {
+                ConversationTurnCommitResult result = await this.CompleteJournaledAsync(
+                    new(conversationId, userMessage, options), client, cancellationToken).ConfigureAwait(false);
+                return result.Responses;
+            }
             Guid turnId = Guid.NewGuid();
             using Activity? activity = StartTurnActivity(conversationId, turnId, client);
 
@@ -131,6 +148,13 @@ namespace Simulacrum.AI.Chat
             if (client is null)
             {
                 throw new ArgumentNullException(nameof(client), "A chat client is required when an initial message is provided.");
+            }
+
+            if (this.journalDependencies.Options.Enabled)
+            {
+                ConversationTurnCommitResult result = await this.CompleteJournaledAsync(
+                    new(null, initialMessage, options, path), client, cancellationToken).ConfigureAwait(false);
+                return result.ConversationId;
             }
 
             Guid turnId = Guid.NewGuid();
@@ -227,14 +251,18 @@ namespace Simulacrum.AI.Chat
             IChatClient client,
             CancellationToken cancellationToken)
         {
+            foreach (UsageRecord record in this.PrepareTurnUsage(conversationId, turnId, responses, client))
+                await this.store.RecordUsageAsync(record, cancellationToken).ConfigureAwait(false);
+        }
+
+        private UsageRecord[] PrepareTurnUsage(Guid conversationId, Guid turnId, IReadOnlyList<ChatResponse> responses, IChatClient client)
+        {
             (string provider, string? defaultModel) = GetClientInfo(client);
             string publisher = (client.GetService(typeof(IModelInfo)) as IModelInfo)?.Publisher ?? ModelPublishers.Unknown;
-
-            foreach (ChatResponse response in responses)
+            return responses.Select(response =>
             {
                 string model = response.ModelId ?? defaultModel ?? string.Empty;
-                await this.store.RecordUsageAsync(
-                    new UsageRecord
+                return new UsageRecord
                     {
                         Id = Guid.NewGuid(),
                         ConversationId = conversationId,
@@ -249,9 +277,8 @@ namespace Simulacrum.AI.Chat
                         OutputTokens = (int?)response.Usage?.OutputTokenCount,
                         CachedInputTokens = (int?)response.Usage?.CachedInputTokenCount,
                         ReasoningTokens = (int?)response.Usage?.ReasoningTokenCount,
-                    },
-                    cancellationToken).ConfigureAwait(false);
-            }
+                    };
+            }).ToArray();
         }
 
         /// <summary>

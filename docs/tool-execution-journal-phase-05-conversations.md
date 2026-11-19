@@ -12,7 +12,7 @@ The existing `Conversation.CompleteAsync` appends a user message, runs tools and
 
 Keep model interaction, message ordering, tool-call selection, serial iteration, and roundtrip limits in the conversation domain. Persistence implementations and commit/cleanup ownership remain in the scope/service. Do not inject `IConversationStore` or EF types into `Conversation`.
 
-Proposed internal domain signatures:
+Implemented internal domain signatures:
 
 - `Task<JournaledAutomaticTurnResult> RunJournaledToolLoopAsync(JournaledTurnScope scope, ChatOptions? options, CancellationToken cancellationToken)`.
 - `IReadOnlyList<ToolCallReference> CollectCalls(ChatResponse response, int modelRequestIndex, Guid turnId)` (or equivalent shared scope collector).
@@ -118,3 +118,67 @@ All collaborator, automatic-loop result and prepared/atomic-completion types rem
 | Disabled/custom-store compatibility | Existing automatic tests pass without journal calls or optional commit capability |
 
 Exit gate: real SQLite integration and injected commit faults prove all-or-nothing history/journal completion, while failed automatic turns remain outside ordinary history.
+
+## Implementation evidence and exit gate
+
+Phase 05 is implemented. [Conversation.cs](../src/AI/Chat/Conversation.cs) routes legacy tool
+invocation through the shared executor with null context and drives the enabled automatic loop
+using the scope's canonical buffer. Completed baseline history is shaped once; current-turn
+messages bypass shaping. Roundtrip exhaustion interrupts the journaled exchange and raises the
+typed incomplete exception while the disabled path preserves its last-response behavior.
+
+[ConversationService.Journal.cs](../src/AI/Chat/ConversationService.Journal.cs) validates the
+optional atomic capability and exact journal backend before model work, begins store-backed
+scopes, and defers initial conversation creation until the exchange completes. The existing
+public constructor remains exactly available; an internal collaborator and the explicit DI
+factory supply captured journal options and the executor. Registering
+`ToolExecutionJournalOptions { Enabled = true }` opts existing non-streaming automatic methods
+into this path. Empty creation remains independent of journal capabilities. Grouped manual
+`BeginTurnAsync` implementation and streaming integration remain Phase 06 work.
+
+[SqliteConversationStore.JournalCommit.cs](../src/Storage/Sqlite/SqliteConversationStore.JournalCommit.cs)
+explicitly implements the internal atomic commit capability. Safe final evidence and history
+rows are prepared before the immediate write transaction. Owner/version, conversation identity,
+base count, complete exchange, durable call occurrences and stable message IDs are validated
+before writing history. Creation includes missing folder ancestors; append reads the current
+metadata and retains message-count concurrency. History/FTS updates and the final completed
+journal snapshot commit together. No transaction spans model/tool awaits.
+
+The scope assigns message IDs once and carries them into responses, history, snapshots and
+usage references. Commit errors trigger bounded read-only review. Confirmed completion is
+adopted, including a terminal-state race during cleanup; an unresolved commit suppresses
+disposal writes and reports `CommitMayHaveSucceeded`. Usage runs after commit with preassigned
+row IDs. Ancillary failures produce committed diagnostics and the automatic methods' typed
+`HistoryCommitted` exception. Neither reconciliation nor usage repair replays tools or retries
+history. Naming keeps its existing caught/logged background behavior.
+
+Verification on 2026-11-19:
+
+- [SQLite automatic conversation tests](../tests/Storage.Sqlite.Tests/JournalConversationTests.cs)
+  and [atomic commit validation tests](../tests/Storage.Sqlite.Tests/JournalConversationCommitTests.cs):
+  **39 passed**. They cover returned tools followed by model failure/cancellation and SQLite
+  reopening, duplicate call IDs, ordered successful history/usage, context shaping, external
+  state changes followed by a durable throw, checkpoint/outcome/final-capture failures,
+  roundtrip exhaustion, initial-generation failure, empty creation and configuration rejection.
+  Faults after actual history/journal writes prove rollback of both and of new folders;
+  independent readers paused before commit observe neither history nor journal completion.
+  Concurrent automatic appends produce one winner and one conflict with retained evidence.
+  Deletion retains orphan evidence; path/name/flag races preserve the current metadata.
+  Lost commit acknowledgement, unavailable reconciliation, cleanup racing a completed commit,
+  partial usage failure, and invalid atomic requests never duplicate tool execution.
+- `dotnet test tests/AI.Tests/AI.Tests.csproj --no-restore --verbosity quiet`: **134 passed**,
+  including the exact public API allowlist, original constructor signature, and custom-store
+  enabled/disabled compatibility.
+- `dotnet test tests/Core.Tests/Core.Tests.csproj --no-restore --verbosity quiet`: **617 passed**,
+  including shared executor and raw/in-memory scope regressions.
+- `dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --no-build --no-restore --verbosity quiet`:
+  **276 passed**.
+- `dotnet build Simulacrum.slnx --no-restore --verbosity minimal`: all projects built with
+  **zero warnings/errors**.
+- Modified documentation links and `git -c core.whitespace=cr-at-eol diff --check` passed,
+  respecting the existing CRLF conversation source files.
+
+Exit gate is satisfied for Phase 05: real SQLite transactions, independent readers, reopening
+and injected commit faults prove all-or-nothing history/journal completion. A tool can finish
+while its automatic turn fails, leaving durable review evidence without any unfinished turn
+messages in ordinary history or search.

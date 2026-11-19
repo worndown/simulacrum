@@ -1,5 +1,9 @@
 using System.Reflection;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Simulacrum.AI.Chat.Context;
+using Simulacrum.AI.Services;
 using Moq;
 using Simulacrum.AI;
 using Simulacrum.AI.Chat;
@@ -34,6 +38,47 @@ namespace AI.Tests.Execution
             Assert.IsFalse(store is IJournaledConversationCommitStore);
             Assert.IsFalse(store is IToolExecutionJournalStore);
             Assert.Throws<NotSupportedException>(() => JournaledConversationCapabilities.RequireAtomicCommit(store));
+        }
+
+        [TestMethod]
+        public void ConversationService_PreservesOriginalPublicConstructorExactly()
+        {
+            Type[] parameters = [typeof(IConversationStore), typeof(TimeProvider), typeof(IServiceScopeFactory),
+                typeof(ILogger<ConversationService>), typeof(ISummarizer), typeof(IChatContextBuilder)];
+            ConstructorInfo constructor = typeof(ConversationService).GetConstructor(parameters)!;
+            Assert.IsNotNull(constructor);
+            Assert.HasCount(1, typeof(ConversationService).GetConstructors());
+            Assert.IsTrue(constructor.GetParameters()[4].HasDefaultValue);
+            Assert.IsTrue(constructor.GetParameters()[5].HasDefaultValue);
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task CustomStore_AutomaticOptInRequiresCapabilityBeforeModelWork(bool enabled)
+        {
+            var store = new Chat.InMemoryConversationStore(TimeProvider.System);
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddSingleton<IConversationStore>(store);
+            services.AddSingleton(new ToolExecutionJournalOptions { Enabled = enabled });
+            services.AddConversations();
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            IConversationService service = provider.GetRequiredService<IConversationService>();
+            using var client = new Chat.FakeChatClient().RespondWith(new ChatResponse(new ChatMessage(ChatRole.Assistant, "answer")));
+            if (enabled)
+            {
+                await Assert.ThrowsAsync<NotSupportedException>(() => service.CreateConversationAsync(client, new(ChatRole.User, "question")));
+                Assert.AreEqual(0, client.CallCount);
+            }
+            else
+            {
+                Guid id = await service.CreateConversationAsync(client, new(ChatRole.User, "question"));
+                Assert.HasCount(2, (await store.GetConversationAsync(id))!.Messages);
+                Assert.AreEqual(1, client.CallCount);
+            }
+            Guid empty = await service.CreateConversationAsync(null, null);
+            Assert.HasCount(0, (await store.GetConversationAsync(empty))!.Messages);
         }
 
         [TestMethod]

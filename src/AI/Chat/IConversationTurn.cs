@@ -34,6 +34,8 @@ namespace Simulacrum.AI.Chat
         internal void Validate()
         {
             ArgumentNullException.ThrowIfNull(this.UserMessage);
+            if (this.UserMessage.Contents is null || this.UserMessage.Contents.Any(c => c is null))
+                throw new ArgumentException("User message content must not contain null entries.");
             if (this.ConversationId == Guid.Empty) { throw new ArgumentException("Conversation ID must not be empty."); }
             ConversationPath.Validate(this.Path);
             if (this.ConversationId is not null && this.Path != ConversationPath.Root)

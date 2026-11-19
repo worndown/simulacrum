@@ -162,6 +162,51 @@ namespace AI.Tests.Execution
                 new(attempt.AttemptId, ToolObservation.OutcomeUnknown, null, Now, Now), [attempt]));
         }
 
+        [TestMethod]
+        [DataRow(ToolObservation.Returned)]
+        [DataRow(ToolObservation.Threw)]
+        [DataRow(ToolObservation.Cancelled)]
+        public void RecordedObservations_ExplainIncompleteTurnAndNeverGuaranteeEffects(ToolObservation observation)
+        {
+            var turn = Turn();
+            var attempt = new ToolExecutionRecord(Guid.NewGuid(), turn.Identity, new(0, 0, 0, 0), "call", "echo", null,
+                ToolDispatchState.Checkpointed, Now, Now, 0);
+            var outcome = new ToolInvocationOutcome(attempt.AttemptId, observation, null, Now, Now,
+                Result: observation == ToolObservation.Returned ? "observed value" : null,
+                ResultCaptured: observation == ToolObservation.Returned,
+                Error: observation == ToolObservation.Returned ? null : new("ToolFailure", "after effect"));
+            var incomplete = ToolExecutionReview.FromRecord(attempt with { Outcome = outcome }, ExecutionTurnStatus.Interrupted);
+            Assert.AreEqual(observation, incomplete.Observation);
+            StringAssert.Contains(incomplete.Advisory!, "tool observation was recorded");
+            StringAssert.Contains(incomplete.Advisory!, "interrupted");
+            if (observation != ToolObservation.Returned)
+            {
+                StringAssert.Contains(incomplete.Advisory!, "External effects may still have occurred.");
+                Assert.AreEqual("after effect", incomplete.Error!.Message);
+            }
+            var complete = ToolExecutionReview.FromRecord(attempt with { Outcome = outcome }, ExecutionTurnStatus.Completed);
+            if (observation == ToolObservation.Returned) Assert.IsNull(complete.Advisory);
+            else Assert.AreEqual("External effects may still have occurred.", complete.Advisory);
+        }
+
+        [TestMethod]
+        [DataRow(NotInvokedReason.MissingTool, "not available")]
+        [DataRow(NotInvokedReason.CancelledBeforeDispatch, "before dispatch")]
+        [DataRow(NotInvokedReason.LocalPreflightFailed, "local preflight failed")]
+        public void NonDispatchReview_ExplainsTheConfirmedReason(NotInvokedReason reason, string advisory)
+        {
+            var turn = Turn();
+            var id = Guid.NewGuid();
+            var attempt = new ToolExecutionRecord(id, turn.Identity, new(0, 0, 0, 0), "call", "echo", null,
+                ToolDispatchState.NotInvoked, null, Now, 0,
+                new(id, ToolObservation.NotInvoked, reason, null, Now, Error: new("Preflight", "detail")));
+            var review = ToolExecutionReview.FromRecord(attempt);
+            Assert.AreEqual(ToolObservation.NotInvoked, review.Observation);
+            Assert.IsNull(review.InvocationStartedAt);
+            Assert.AreEqual("detail", review.Error!.Message);
+            StringAssert.Contains(review.Advisory!, advisory);
+        }
+
         private static ExecutionTurnRecord Turn()
             => new(JournaledTurnIdentity.Create(Guid.NewGuid()), ExecutionPersistenceMode.Raw, ExecutionTurnStatus.Active,
                 3, null, Now, Now, null, [new(1, 0, Now, [new(ChatRole.User, "hi")], [], [])],

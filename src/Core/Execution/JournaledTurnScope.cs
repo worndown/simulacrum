@@ -80,7 +80,7 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(journal);
         if (mode == ExecutionPersistenceMode.ConversationStore)
             throw new NotSupportedException("Conversation-store turns require the atomic conversation adapter.");
-        ToolExecutionJournalOptions options = journalOptions ?? journal.Options;
+        ToolExecutionJournalOptions options = (journalOptions ?? journal.Options) with { };
         options.Validate();
         JournaledTurnStart start = new(new(turnId ?? Guid.NewGuid(), conversationId, options.ResolveOwnerId()),
             mode, history ?? [], initialMessages);
@@ -96,6 +96,7 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(executor);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(options);
+        options = options with { };
         options.Validate();
         ValidateMessages(start.History);
         ValidateMessages(start.InitialMessages);

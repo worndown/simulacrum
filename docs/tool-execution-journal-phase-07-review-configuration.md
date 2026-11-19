@@ -2,6 +2,8 @@
 
 Prerequisites: [journal store](tool-execution-journal-phase-02-sqlite.md), [service integration](tool-execution-journal-phase-05-conversations.md), [manual scopes](tool-execution-journal-phase-06-manual-streaming.md). Next: [verification/release](tool-execution-journal-phase-08-verification.md). Parent: [roadmap](tool-execution-journal-implementation-plan.md).
 
+Phase 07 is implemented. See [implementation evidence and exit gate](#implementation-evidence-and-exit-gate) and the public [execution-journal guide](tool-execution-journal.md).
+
 ## Objective and implementation surface
 
 Finish typed review projections, explicit acknowledgement/purge behavior, dependency-injection registration, and public workflow documentation. Use the phase 01 journal query contract; do not add an opinionated UI, a hosted retry/expiry service, or an application message sender.
@@ -51,7 +53,7 @@ No automatic retention is enabled. Single/bulk conversation deletion and recursi
 
 ## Options and registration contracts
 
-Proposed `ToolExecutionJournalOptions`:
+Implemented `ToolExecutionJournalOptions`:
 
 | Property | Default/validation |
 | --- | --- |
@@ -61,7 +63,7 @@ Proposed `ToolExecutionJournalOptions`:
 
 Use a single resolved owner identifier across scopes from the same execution instance. Do not use owner IDs as authentication, leases, or idempotency keys. Do not expose retry/deduplication/retention switches in v1 because those behaviors are not implemented.
 
-Proposed registrations:
+Implemented registrations:
 
 - `IServiceCollection AddToolExecutionJournaling(this IServiceCollection services, Action<ToolExecutionJournalOptions>? configure = null)` registers validated options and the internal default executor/time provider, enabling automatic journaling with `Enabled = true` before overrides. It does not fabricate an atomic backend or silently replace an existing facade registration.
 - Existing `AddConversations()` uses `TryAdd` for internal default `IToolExecutor` and journal options so explicit configuration is preserved; absent explicit configuration, automatic journaling is disabled. Keep the configured context builder and existing scoped conversation-service registration behavior.
@@ -76,7 +78,7 @@ This phase adds no public backend interfaces, review wrappers or validation help
 
 ## Documentation and sample deliverables
 
-Create a future `docs/tool-execution-journal.md` guide and link it from existing documentation when the feature is implemented. Explain:
+The implemented `docs/tool-execution-journal.md` guide is linked from existing documentation and explains:
 
 1. The durability gap and observed-evidence semantics; exactly-once effects require tool-side idempotency/transactions.
 2. Opt-in registration, same-backend atomic capability requirement, default five-second cleanup, owner IDs, and separate retention.
@@ -106,3 +108,38 @@ Sample snippets should use real final API names and compile in phase 08. A sampl
 | Documentation examples | API names/defaults match contracts and compiling sample fixtures; no retry/exactly-once claims |
 
 Exit gate: consumers can configure, execute, inspect, acknowledge, and purge evidence using the documented APIs without an application UI implementation or any automatic recovery behavior.
+
+## Implementation evidence and exit gate
+
+Implemented on 2026-11-19:
+
+- [AI registration](../src/AI/Extensions/ConversationServiceCollectionExtensions.cs) adds `AddToolExecutionJournaling(Action<ToolExecutionJournalOptions>?)`, enabling automatic non-streaming journaling before applying overrides. It validates and copies configuration, preserves facade registrations, and supplies internal defaults with `TryAdd`. `AddConversations()` preserves explicit options/executor/context/time registrations and the scoped service lifetime. Service and raw scopes capture their own validated options so later mutation cannot change an active turn.
+- [SQLite registration](../src/Storage/Sqlite/Extensions/SqliteConversationServiceCollectionExtensions.cs) registers one concrete singleton and aliases history/journal/atomic/orphan roles to it. DI exposes its cached `.Journal`; resolving registrations and constructing the service performs no schema commands. The factory signature remains unchanged. The existing service capability check rejects missing/mixed atomic backends before model or tool entry.
+- [Review projections](../src/Abstractions/Execution/ExecutionReviews.cs) retain the exact unknown-outcome advisory, add concrete non-dispatch reasons, and explain interrupted/incomplete turns for recorded observations alongside the external-effects caveat for throw/cancel. No public protocol types or additional observation enum were added.
+- [SQLite review queries](../src/Storage/Sqlite/SqliteConversationStore.Journal.cs) bind continuation cursors to conversation/owner/status/reviewed filters and validate them before backend initialization. Paging remains parameterized and ordered by `(UpdatedAt, TurnId)`; page size may change. Existing separate acknowledgement revisions, explicit transactional single-turn/orphan purge, scalar review fallbacks, and history retention are exercised by the phase tests.
+- The new [public guide](tool-execution-journal.md), conversation/storage/package guides, and README cover automatic, grouped streaming, raw capture, review/acknowledgement, explicit retention and cleanup, observation semantics, and supported additive migration. [Compiling consumer fixtures](../tests/Storage.Sqlite.Tests/JournalGuideExamples.cs) contain the guide's actual methods and execute them offline using public facade/scope APIs only.
+
+The Phase 07 success criteria map to these passing checks:
+
+| Criterion | Named coverage |
+| --- | --- |
+| Unknown and recorded return/throw/cancel/non-dispatch projections | `JournalApplicationApiTests.FlattenedReview_PreservesUnknownNullCaptureLossAndCheckpointEvidence`, `RecordedObservations_ExplainIncompleteTurnAndNeverGuaranteeEffects`, `NonDispatchReview_ExplainsTheConfirmedReason`; SQLite ledger/serialization and executor suites preserve durable evidence and capture-loss diagnostics. |
+| Another owner's old active evidence | `JournalLedgerTests.OldActiveOtherOwner_DiscoveryAndReopenLeaveEvidenceUnchanged` advances fake time one year, queries twice after reopening, checks exact advisory/owner/status, and compares every table before/after. |
+| Acknowledgement races and independent execution | `JournalLedgerTests.ReviewPagingAcknowledgementAndPurge_UseIndependentRevisionsAndBackendProvenance`; `JournalTransactionTests.OverlappingWriters_AllowExactlyOneRevisionMutation` for acknowledgement; execution proceeds with its original execution revision and makes the earlier acknowledgement stale. |
+| Explicit purge and unchanged surviving history/search/usage | `JournalMaintenanceTests.SingleTurnPurge_DeletesOnlyItsAttemptsAndPreservesHistoryUsageAndOtherJournals`, parameterized history deletion, and `JournalGuideExamplesTests.GuideAutomaticManualRawAndReview_ExecuteAndCleanUpUsingOnlyPublicApis` compare non-journal tables after completed-turn purge. Active flag/stale revisions/wrong backend and fail-closed writes after purge are covered by ledger tests. |
+| Bulk orphan eligibility, counts, cutoff, and races | `JournalMaintenanceTests` covers single/bulk/recursive deletion, failed creation, completed orphans, default active skips/explicit override, raw/in-memory/unassociated exclusions, strict cutoff, repeated sweeps and transactional existence/status races. `JournalTransactionTests.FailureAfterActualWritesBeforeCommit_RollsBackAllEvidence` covers orphan cancellation/failure after real deletion. |
+| DI defaults, opt-in, shared backend and configuration snapshots | `JournalConfigurationTests.SqliteDefaults_AliasOneLazyBackendAndExplicitBeginOptsIn`, `OptIn_EitherRegistrationOrderPreservesContextAndSnapshotsConfiguration`, `Options_RejectInvalidCleanupAndOwnerWithoutRegisteringABackend`, `RawScope_CapturesOptionsAndUsesOneDefaultOwnerWithoutHotReload`. |
+| Mixed/custom backends rejected before entry; disabled custom store works | `JournalConfigurationTests.CustomStoreAndFacade_ArePreservedAndEnabledMismatchFailsBeforeModelOrToolEntry` uses a public-only custom store, preserves a separately registered facade, verifies zero model/tool entries/evidence on rejection, and executes the custom store with automatic journaling disabled. |
+| Explicit scopes with defaults; legacy streaming compatibility | Configuration tests journal an explicit turn with `Enabled == false` and check legacy streaming does not add journals under opt-in. Existing manual/streaming suites pass. |
+| Public APIs and documentation examples | `JournalApplicationApiTests.PublicSurface_IsLimitedToApplicationTypes` retains the 20 execution application types and conversation allowlist; `JournalGuideExamplesTests` executes automatic/manual/raw non-streamed/raw streamed/review/acknowledgement/single/orphan-purge examples, with unchanged tool effect count during review/cleanup. Local documentation links resolve. |
+
+Final verification commands (Release, offline, 2026-11-19):
+
+- `dotnet build Simulacrum.slnx -c Release --no-restore`: **0 warnings, 0 errors**.
+- `dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-restore`: **617 passed**.
+- `dotnet test tests/AI.Tests/AI.Tests.csproj -c Release --no-restore`: **145 passed**.
+- `dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj -c Release --no-restore`: **330 passed**.
+- `dotnet test tests/Chat.Tests/Chat.Tests.csproj -c Release --no-restore`: **56 passed**.
+- Modified guide links resolve; `git -c core.whitespace=cr-at-eol diff --check` passes.
+
+Exit gate is satisfied for Phase 07: consumers can configure, execute, inspect, acknowledge, and explicitly purge evidence through the documented facade/scopes. Review/cleanup do not change surviving model history or execution policy. No automatic replay, retry, retention worker, expiry, deduplication, or effects rollback was introduced. Phase 08's subsequent process-termination/release evidence is recorded in its [exit gate](tool-execution-journal-phase-08-verification.md#implementation-evidence-and-exit-gate).

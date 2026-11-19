@@ -34,7 +34,7 @@ using Simulacrum.AI.Storage.Sqlite;
 SqliteConversationStore store = await SqliteConversationStoreFactory.CreateAsync("chats.db");
 ```
 
-The DI store migrates the schema on first use; `CreateAsync` initializes it before returning. Initialization also enables WAL journaling. It never silently deletes or replaces an existing database. Earlier development databases require an explicit reset; see [Migrations](#migrations). See the [conversation guide](conversations.md) for creating, continuing, streaming, and querying conversations.
+The DI store migrates the schema on first use; `CreateAsync` initializes it before returning. Initialization also enables WAL journaling. It never silently deletes or replaces an existing database. The current supported schema upgrades additively; historical pre-hierarchy databases require export/import or an explicit development reset; see [Migrations](#migrations). See the [conversation guide](conversations.md) for creating, continuing, streaming, and querying conversations.
 
 ## Package Layout
 
@@ -55,6 +55,7 @@ The schema persists:
 - conversation metadata with a required containing-folder `Path`
 - ordered messages and their content parts
 - append-only usage records
+- execution turns and ordered tool attempts, separate from model history and search
 - an FTS5 virtual table used for title and message-text search
 
 Each `AIContent` part is stored as its own row with a type discriminator and JSON payload. Plain text parts also keep extracted text for search. Provider runtime state held in `RawRepresentation` is not persisted.
@@ -65,7 +66,34 @@ Folder paths and parent references use case-sensitive `BINARY` collation. Conver
 reference their containing folder, and restricted foreign keys prevent dangling references.
 The `(Path, UpdatedAt)` index supports folder-scoped queries. Conversation deletion cascades
 to messages and content and cleans up FTS; usage records have no conversation foreign key
-and remain as history.
+and remain as history. Execution journals also have no conversation foreign key and survive
+single/bulk conversation deletion and recursive folder deletion until explicit purge.
+
+## Execution Journaling And Retention
+
+`AddSqliteConversations(...)` registers one singleton `SqliteConversationStore` and aliases its
+history and journal roles to that instance. Resolve `ToolExecutionJournal` from DI or obtain the
+cached `store.Journal` facade from `SqliteConversationStoreFactory.CreateAsync(...)`. Automatic
+journaling stays disabled until `AddToolExecutionJournaling(...)`; explicit service/manual and
+raw scopes can journal with that switch disabled.
+
+Successful store-backed turns commit ordinary messages, FTS changes, and journal completion in
+one SQLite transaction. No transaction spans model or tool awaits. Incomplete evidence never
+enters ordinary history/search. Raw/in-memory scopes complete only their evidence, without a
+history commit. Required journal writes fail closed; review and acknowledgement execute no tools.
+
+There is no automatic retention or purge on acknowledgement/deletion. Use `Journal.PurgeAsync`
+with a freshly issued review to delete one turn. Explicit `Journal.PurgeOrphanedAsync()` removes
+all non-active conversation-backed orphans (including failed creation) and reports turn/attempt
+and skipped-active counts. It excludes surviving conversations, raw/in-memory/unassociated
+evidence, and active turns regardless of age. Quiesce execution before opting into
+`allowActiveTurns: true`; an optional `createdBefore` cutoff is strict. The maintenance transaction
+reevaluates eligibility and preserves surviving history, search, and usage. Purge removes rows;
+SQLite compaction, secure erasure, and file reset are separate operations.
+
+Applications own access and storage policy for potentially sensitive tool payloads. See the
+[execution-journal guide](tool-execution-journal.md) for configuration, observed-outcome semantics,
+streaming capture obligations, typed review, acknowledgement races, and explicit cleanup examples.
 
 ## Paths, Queries, And Folders
 
@@ -170,7 +198,7 @@ Usage recording is a separate append-only operation, as in other service flows.
 - `publish-simulacrum-ai.yml` publishes the main package
 - `publish-simulacrum-ai-storage-sqlite.yml` publishes the storage package
 - `StoragePackageVersion` controls the storage package version at pack time
-- `SimulacrumAiVersion` controls the minimum emitted dependency on `Simulacrum.AI`
+- `SimulacrumAiVersion` controls the minimum emitted dependency on `Simulacrum.AI`; the journal-bearing build defaults to **1.5.0**, which supplies its bundled journal contracts
 
 That lets the storage package rev independently while still expressing which core package version it requires.
 In the generated nuspec, a dependency version like `1.3.1` is already a NuGet lower bound, effectively
@@ -190,10 +218,10 @@ The additive `20261119144637_AddToolExecutionJournal` migration adds `ExecutionT
 `ToolExecutions`. Fresh and supported existing databases apply two migrations, preserving
 history, folders, content, usage and search rows. Journal evidence has no conversation foreign
 key or FTS integration. The cached `SqliteConversationStore.Journal` facade provides review,
-acknowledgement and explicit purge; operational turn scopes arrive in later implementation
-phases. Complete current-turn snapshots are appended at boundaries, so payloads grow with
+acknowledgement and explicit purge; execution uses raw scopes or conversation-service turns.
+Complete current-turn snapshots are appended at boundaries, so payloads grow with
 turn size and boundary count. Retention is explicit; evidence is neither truncated nor
-automatically removed when a conversation is deleted. See [Phase 02](tool-execution-journal-phase-02-sqlite.md).
+automatically removed when a conversation is deleted. See the [execution-journal guide](tool-execution-journal.md).
 
 **Pre-hierarchy development databases must be recreated or exported/imported.** There is no upgrade migration from
 that earlier schema. Initialization applies migrations but never silently deletes or replaces

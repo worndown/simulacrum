@@ -6,7 +6,7 @@ Prerequisites: [phases 01-07](tool-execution-journal-implementation-plan.md). Pa
 
 Prove the feature's externally meaningful guarantees with deterministic unit tests, real file-backed SQLite integration, and controlled child-process termination. Build/release checks verify opt-in compatibility and package boundaries. Tests should assert observed side effects, durable evidence, history visibility, and execution counts rather than mirror private implementation details.
 
-These are future verification tasks. No implementation tests are run or results claimed by this planning deliverable.
+Implemented and verified on 2026-11-19. The original acceptance matrix remains below; actual fixtures, commands and results are recorded in [implementation evidence](#implementation-evidence-and-exit-gate).
 
 ## Test organization and fixtures
 
@@ -109,7 +109,7 @@ Orphan cleanup tests must distinguish real conversation-backed orphans from legi
 
 ## Build, compatibility, and documentation gates
 
-When implementation exists, run from repository root:
+Run from repository root:
 
 - `dotnet build Simulacrum.slnx -c Release`.
 - `dotnet test tests/Core.Tests/Core.Tests.csproj -c Release`.
@@ -132,3 +132,55 @@ All mandatory matrix items must have a named passing test or an explicit mapped 
 The final implementation review records the actual test commands/results, migration upgrade/reopen evidence, compatibility consumer results, and any documented limitation in capture fidelity or ancillary usage reconciliation. Do not substitute the source assessment's old test counts for fresh results.
 
 Exit gate: invocation ordering, durable observations, atomic history completion, manual streaming eligibility, retention/review semantics, and disabled-mode compatibility all pass. No automatic tool replay, deduplication, expiry, or effects rollback is introduced.
+
+## Implementation evidence and exit gate
+
+[Test-ToolExecutionJournal.ps1](../scripts/Test-ToolExecutionJournal.ps1) is the reproducible release gate, also run by the [offline verification workflow](../.github/workflows/verify-tool-execution-journal.yml). It builds the complete solution, runs all four offline suites, verifies every V01-V51 mapping against passing TRX method definitions, packs both packages under unique local versions, validates assemblies/dependencies/symbols/native boundaries, and compiles/runs a consumer with package references only. It saves packages and TRX reports under `artifacts/phase08/<run-id>/`. NuGet dependency restore can use the network; test execution uses only deterministic local fakes and temporary SQLite files.
+
+The authoritative per-ID coverage map is [journal-verification-map.json](../tests/journal-verification-map.json). Each listed method must pass, including all its parameterized cases; missing IDs, renamed/unexecuted methods, failures or skips fail the gate. Shared executor assertions cover invocation semantics across every caller. SQLite scope tests cover raw/in-memory capture; automatic conversation tests cover shaping, rollback and commit; manual-turn tests cover grouped streamed/non-streamed lifecycles. This avoids mechanical permutations while testing each distinct boundary.
+
+| Boundary group | Named passing assertions |
+| --- | --- |
+| V01-V18: invocation observations, ordering, cancellation and required writes | `ToolExecutorTests`, `JournalExecutorTests`, `JournalLedgerTests`, `JournalConversationTests` and `JournalScopeTests`; independent counters prove effects after exceptions/cancellation and unresolved outcomes remain unknown. `JournalReleaseTests.ReusedProviderId_AcrossResponsesAndTurnsExecutesEveryOccurrenceWithFreshAttempts` adds reused IDs across same/later responses and separate turns. |
+| V19-V28, V46: scopes, manual streams and repeated completion | `JournalScopeTests`, `JournalManualTurnTests`; failed/disposed/invalid streams dispatch no collected calls, earlier results survive continuation failure, repeated commit/dispose retains completion and writes history/usage once. |
+| V29-V36: atomic completion, metadata/concurrency and ancillary errors | `JournalConversationTests`, `JournalConversationCommitTests`, `JournalTransactionTests`; faults occur after actual SQL writes, concurrent appends preserve losing evidence, commit acknowledgement reconciliation is read-only, and usage failures preserve committed history. |
+| V37-V42: additive schema, read diagnostics, review and purge | `JournalSchemaTests.UpgradeFromInitialMigration_PreservesEveryHistoryFolderContentUsageAndSearchRow`, `FreshSchemaTests`, `JournalLedgerTests`, `JournalMaintenanceTests`, `JournalTransactionTests`; all old rows/FTS are compared exactly, model drift is absent, fresh databases apply two migrations, and corrupt evidence remains classifiable. |
+| V43-V45: disabled defaults, custom ports and history isolation | `ConversationExecutionContractTests`, `JournalConfigurationTests`, legacy conversation/streaming suites, and `JournalReleaseTests.InterruptedEvidence_StaysOutOfReloadedModelHistoryListingsAndSearchAndPurgePreservesUsage`; a distinctive evidence string stays out of both search APIs, listings and subsequent model requests, and review/purge preserves every non-journal row. |
+| V47-V51: explicit orphan maintenance | `JournalMaintenanceTests`, `JournalTransactionTests`; exact counts, active/raw/in-memory exclusions, strict cutoff, repeated sweeps and immediate-transaction races/cancellation are verified. |
+
+[JournalCrashHarness](../tests/JournalCrashHarness/Program.cs) is a test-only console application with friend access to internal gates. [JournalCrashTests](../tests/Storage.Sqlite.Tests/JournalCrashTests.cs) starts the child, waits for an exact named-pipe boundary, forcibly kills it, then inspects SQLite in two independently started processes. Its separate effect log is flushed to disk and closed before signalling. Gates use real uncommitted SQLite writes or the existing test ledger/commit wrappers; production exposes no kill/failpoint API. Supervisor waits are bounded, process output is drained, and children/pipes/logs are cleaned up on failure.
+
+| Crash boundary | Verified restart evidence |
+| --- | --- |
+| Before checkpoint commit | Active initial turn, zero attempts/effects/history; uncommitted checkpoint/snapshot roll back. |
+| After checkpoint commit, before function entry | One unknown checkpoint, empty effect log, conservative advisory; no history. |
+| After external effect, before function return | One unknown checkpoint, one durable effect, no history. |
+| After return, before outcome commit | One unknown checkpoint, one durable effect; return cannot be inferred from persisted data. |
+| After outcome commit, before continuation | Returned/result present; active incomplete turn and no history. |
+| Before atomic history/journal commit | Both append and creation roll back history/FTS/completion (and creation folders); earlier returned evidence survives. |
+| After atomic commit, before acknowledgement/usage | Both append and creation retain four ordinary messages, FTS and completed journal; usage is absent. |
+| During continuation stream after durable outcome | Earlier return survives; later partial text/calls are absent from snapshots/history and are never replayed. |
+| Old live owner queried from separate processes | Status/version/owner and every durable row remain identical while the function stays gated; releasing the original owner completes with no additional effect. |
+
+These are **11 passing process tests**: eight termination boundaries, separate append/create cases at both atomic boundaries, and one live-owner case. Both restart inspections compare every durable table and the independent effect log to verify no query/startup replay or status/ownership mutation.
+
+`JournalReleaseTests.RepresentativeValues_PreserveLiveResultAndReopenDetachedEvidence` adds six null/nested/Unicode/number/boolean/array/JSON/AI-content/MCP cases against real SQLite. Live continuation keeps the original result; reopening retains detached arguments/results after the original JSON document is disposed. Existing codec/stream tests verify runtime provider objects survive live use and are omitted from durable capture, while unsupported/unserializable values produce explicit capture diagnostics/minimal outcomes.
+
+[JournalPackageConsumer](../tests/JournalPackageConsumer/Program.cs) shares the actual guide methods and public custom-store fixture without friend access or project references. It executes automatic, manual streaming, raw capture, application-owned streaming, review, acknowledgement, single-turn/orphan purge, the original public service constructor and an external service that omits the new default interface member. Four deliberate invocations produce exactly four effects; review/purge adds none. `JournalApplicationApiTests.PublicSurface_IsLimitedToApplicationTypes` verifies the 18 execution application types plus two scope/capture types and seven conversation types; internal protocol/record/executor types remain hidden.
+
+The SQLite default minimum `SimulacrumAiVersion` is deliberately raised to **1.5.0** for the journal-bearing release. Local gate packages use unique `1.5.0-phase08-*`/`1.3.0-phase08-*` versions and explicitly align SQLite's dependency with that AI package. Package validation checks the exact lower-bound dependency, six bundled AI assemblies, the single SQLite assembly, symbols, no internal-package dependencies/EF Design/runtimeconfig/test/native-content leaks, and restored transitive PDFium/SkiaSharp/CUDA/MTMD assets. No packages are published.
+
+Final verification on 2026-11-19:
+
+| Command (Release) | Result |
+| --- | --- |
+| `dotnet build Simulacrum.slnx -c Release` | 0 warnings, 0 errors |
+| `dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build` | 617 passed, 0 failed/skipped |
+| `dotnet test tests/AI.Tests/AI.Tests.csproj -c Release --no-build` | 145 passed, 0 failed/skipped |
+| `dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj -c Release --no-build` | 349 passed, 0 failed/skipped, including 11 process tests and 8 release tests |
+| `dotnet test tests/Chat.Tests/Chat.Tests.csproj -c Release --no-build` | 56 passed, 0 failed/skipped |
+| `./scripts/Test-ToolExecutionJournal.ps1` | V01-V51 mapped and passing; both package validators and packed public consumer passed |
+
+Total: **1,167 offline tests passed**. Evidence for the final complete run is in `artifacts/phase08/3952b0c9043140b0a1402983eaee15d1/` (TRX reports and packages). The SQLite packer emits its existing informational missing-README notice; assembly/dependency/package checks pass. Native LLama/provider integration is unnecessary because this phase changes verification/package metadata and exposes no adapter concern.
+
+The tested limits remain intentional: output since the last durable boundary can be lost on termination; a checkpoint alone cannot establish external effects; usage may be absent or partial after a completed atomic commit, and ambiguous commit acknowledgement never triggers replay. **Phase 08's exit gate is satisfied.**

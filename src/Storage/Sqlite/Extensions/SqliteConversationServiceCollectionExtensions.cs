@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Execution;
 using Simulacrum.AI.Storage.Sqlite;
 using Simulacrum.AI.Storage.Sqlite.Internal;
 
@@ -42,9 +43,14 @@ public static class SqliteConversationServiceCollectionExtensions
         services.AddPooledDbContextFactory<ConversationDbContext>(builder => builder.UseSqlite(connectionString));
 
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton<IConversationStore>(sp => new SqliteConversationStore(
+        services.TryAddSingleton<SqliteConversationStore>(sp => new SqliteConversationStore(
             sp.GetRequiredService<IDbContextFactory<ConversationDbContext>>(),
             sp.GetRequiredService<TimeProvider>()));
+        services.TryAddSingleton<IConversationStore>(sp => sp.GetRequiredService<SqliteConversationStore>());
+        services.TryAddSingleton<IToolExecutionJournalStore>(sp => sp.GetRequiredService<SqliteConversationStore>());
+        services.TryAddSingleton<IJournaledConversationCommitStore>(sp => sp.GetRequiredService<SqliteConversationStore>());
+        services.TryAddSingleton<IJournalOrphanMaintenanceStore>(sp => sp.GetRequiredService<SqliteConversationStore>());
+        services.TryAddSingleton<ToolExecutionJournal>(sp => sp.GetRequiredService<SqliteConversationStore>().Journal);
 
         // Registers ConversationService/IConversationService, TimeProvider, and the default context builder.
         services.AddConversations();

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Added opt-in tool-execution journaling with SQLite boundary evidence, explicit review/acknowledgement/purge, raw and manual streaming scopes, and atomic conversation completion. Verified the offline failure matrix and forced process termination/restart without replay. The SQLite package now requires Simulacrum.AI 1.5.0 or later for the bundled journal contracts.
 - Normalize Gemini function-call arguments in streaming and non-streaming responses to CLR primitives, matching the OpenAI and Anthropic clients. Preserve nested JSON values and provider replay data so custom tools, including Google web search, can consume SDK-deserialized arguments.
 - Added `StreamingFunctionCallAccumulator` for collecting typed function calls while displaying streaming output.
 

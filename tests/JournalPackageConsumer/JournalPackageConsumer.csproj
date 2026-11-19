@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <DefineConstants>$(DefineConstants);JOURNAL_PACKAGE_CONSUMER</DefineConstants>
+  </PropertyGroup>
+  <!-- Built by Test-ToolExecutionJournal.ps1 against freshly packed files, never source projects. -->
+  <ItemGroup>
+    <PackageReference Include="Simulacrum.AI" VersionOverride="$(JournalAiVersion)" />
+    <PackageReference Include="Simulacrum.AI.Storage.Sqlite" VersionOverride="$(JournalStorageVersion)" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+    <Compile Include="../Storage.Sqlite.Tests/JournalGuideExamples.cs" Link="JournalGuideExamples.cs" />
+    <Compile Include="../Storage.Sqlite.Tests/PublicHistoryStore.cs" Link="PublicHistoryStore.cs" />
+  </ItemGroup>
+</Project>

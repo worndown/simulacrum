@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
+using Microsoft.Extensions.DependencyInjection;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Execution;
 
@@ -142,5 +144,36 @@ public sealed class JournalMaintenanceTests : SqliteStoreTestBase
         Assert.AreEqual(!interruptInsteadOfCreate, await sweep.Journal.GetReviewAsync(turn.Identity.TurnId) is not null);
         Assert.AreEqual(!interruptInsteadOfCreate, await sweep.GetConversationAsync(conversation.Id) is not null);
         await AssertForeignKeysAsync(path);
+    }
+
+    [TestMethod]
+    public async Task OrphanSweep_RemovesCompletedDeletedConversationAndRetainsItsUsage()
+    {
+        string path = this.NewDbPath();
+        using SqliteConversationStore store = await this.CreateStoreAsync(path);
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton<IConversationStore>(store);
+        services.AddConversations();
+        services.AddToolExecutionJournaling();
+        await using ServiceProvider app = services.BuildServiceProvider();
+        int entries = 0;
+        ChatOptions options = new() { Tools = [new JournalConversationFunction(_ => { entries++; return ValueTask.FromResult<object?>("value"); })] };
+        FakeChatClient client = new FakeChatClient()
+            .RespondWith(new(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call", "echo")])))
+            .RespondWith(Build.AssistantResponse("finished", new() { InputTokenCount = 10 }));
+        Guid id = await app.GetRequiredService<IConversationService>().CreateConversationAsync(client, Build.User("question"), options);
+        ExecutionReviewRecord completed = (await store.Journal.QueryReviewsAsync(new(Status: ExecutionTurnStatus.Completed))).Records.Single();
+        Assert.AreEqual(ExecutionTurnStatus.Completed, completed.Status);
+        await store.DeleteMultipleAsync([id]);
+        Assert.IsNotNull(await store.Journal.GetReviewAsync(completed.TurnId));
+        Dictionary<string, string> before = await JournalTransactionTests.ReadRowsAsync(path);
+        Assert.AreEqual(new JournalPurgeResult(1, 1, 0), await store.Journal.PurgeOrphanedAsync());
+        Assert.IsNull(await store.Journal.GetReviewAsync(completed.TurnId));
+        Dictionary<string, string> after = await JournalTransactionTests.ReadRowsAsync(path);
+        foreach (string table in before.Keys.Where(t => t is not "ExecutionTurns" and not "ToolExecutions"))
+            Assert.AreEqual(before[table], after[table]);
+        Assert.HasCount(2, await store.GetUsageAsync(new()));
+        Assert.AreEqual(1, entries);
     }
 }

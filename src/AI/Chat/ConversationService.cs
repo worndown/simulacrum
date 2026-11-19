@@ -55,7 +55,9 @@ namespace Simulacrum.AI.Chat
             this.logger = logger;
             this.summarizer = summarizer;
             this.contextBuilder = contextBuilder;
-            this.journalDependencies = journalDependencies;
+            ToolExecutionJournalOptions options = journalDependencies.Options with { };
+            options.Validate();
+            this.journalDependencies = journalDependencies with { Options = options };
         }
 
         /// <inheritdoc />

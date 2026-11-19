@@ -70,6 +70,7 @@ For persistence, install `Simulacrum.AI.Storage.Sqlite` and register `services.A
 - [Packages, providers and clients, credentials, model discovery, caching, and Azure](docs/packages.md)
 - [Conversation APIs and usage patterns](docs/conversations.md)
 - [SQLite storage package reference](docs/storage-sqlite.md)
+- [Opt-in tool-execution journaling, manual/raw scopes, review, and explicit cleanup](docs/tool-execution-journal.md)
 - [Local LLama configuration, images, PDFs, and function calling](docs/llama.md)
 - [LLama tests, fixtures, and package acceptance](tests/LLama.Tests/README.md)
 

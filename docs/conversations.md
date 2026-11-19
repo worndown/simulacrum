@@ -60,6 +60,14 @@ await using ServiceProvider app = services.BuildServiceProvider();
 
 `AddConversations()` registers `IConversationService` (scoped), `TimeProvider`, and the default outbound-context builder. Supply logging via `AddLogging()` (or your application's host), an `IConversationStore`, and the client used for each turn; the registration does not choose a client or register an `ISummarizer`.
 
+Automatic execution journaling is disabled by default. With SQLite, add
+`services.AddToolExecutionJournaling()` before or after `AddSqliteConversations(...)` to enable
+automatic non-streaming turn capture. The registration accepts an options callback for `Enabled`,
+`CleanupTimeout` (default five seconds), and `OwnerId` (default one process-instance ID).
+It preserves explicit facade/context registrations; an enabled mixed backend is rejected before
+model/tool work. Custom stores remain supported with journaling disabled. See the
+[execution-journal guide](tool-execution-journal.md) for complete compiling examples and review/cleanup APIs.
+
 ## Creating And Continuing Conversations
 
 ```csharp
@@ -99,6 +107,14 @@ await foreach (ChatResponseUpdate update in conversations.CompleteStreamingAsync
     Console.Write(update.Text);
 }
 ```
+
+With automatic journaling enabled, non-streaming `CompleteAsync` and initial-message
+`CreateConversationAsync` commit ordinary history and journal completion atomically. Failed turns
+retain separate evidence and append no messages. Roundtrip exhaustion raises
+`JournaledTurnIncompleteException`; post-commit usage failure raises
+`JournaledConversationPostCommitException` while history/journal remain completed.
+`CompleteStreamingAsync` retains the existing single-request behavior, including when automatic
+journaling is enabled; use `BeginTurnAsync` for a grouped journaled stream/tool/continuation exchange.
 
 ## Handling Streaming Tools
 
@@ -204,8 +220,8 @@ any later exchange after interruption. Do not pass this turn's buffered calls/re
 Evidence is persisted at boundaries, not at every token. A process crash can lose output since
 the last durable boundary. Applications can read retained evidence through
 `SqliteConversationStore.Journal.GetReviewAsync(turnId)`; review never executes tools or resumes
-an interrupted turn. See [Phase 06](tool-execution-journal-phase-06-manual-streaming.md) for
-the lifecycle and verification details.
+an interrupted turn. See the [execution-journal guide](tool-execution-journal.md) for raw scopes,
+typed review, acknowledgement, explicit purge, and lifecycle details.
 
 ## Conversation Paths
 

@@ -215,15 +215,15 @@ public sealed partial class SqliteConversationStore
     async Task<ExecutionReviewPage> IToolExecutionJournalStore.QueryReviewsAsync(ExecutionReviewQuery query, CancellationToken cancellationToken)
     {
         query.Validate();
+        ReviewCursor? cursor = query.ContinuationCursor is { } encoded ? DecodeReviewCursor(encoded, query) : null;
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
         IQueryable<ExecutionTurnEntity> rows = db.ExecutionTurns.AsNoTracking();
         if (query.ConversationId is { } conversationId) rows = rows.Where(t => t.ConversationId == conversationId);
         if (query.OwnerId is { } ownerId) rows = rows.Where(t => t.OwnerId == ownerId);
         rows = query.Status is { } status ? rows.Where(t => t.Status == status) : rows.Where(t => t.Status != ExecutionTurnStatus.Completed);
         if (!query.IncludeReviewed) rows = rows.Where(t => t.ReviewedExecutionVersion == null || t.ReviewedExecutionVersion != t.Version);
-        if (query.ContinuationCursor is { } encoded)
+        if (cursor is not null)
         {
-            ReviewCursor cursor = DecodeReviewCursor(encoded);
             // SQLite GUIDs use uppercase canonical D format. Compare/order in SQL, never page an in-memory scan.
             string id = cursor.TurnId.ToString("D").ToUpperInvariant();
             rows = rows.Where(t => t.UpdatedAt > cursor.UpdatedAt || (t.UpdatedAt == cursor.UpdatedAt && t.TurnId.ToString().CompareTo(id) > 0));
@@ -232,17 +232,21 @@ public sealed partial class SqliteConversationStore
             .Take(query.PageSize + 1).Include(t => t.Attempts).ToListAsync(cancellationToken).ConfigureAwait(false);
         bool more = page.Count > query.PageSize;
         if (more) page.RemoveAt(page.Count - 1);
-        string? next = more ? Convert.ToBase64String(Encoding.UTF8.GetBytes(JournalCodec.Serialize(new ReviewCursor(1, page[^1].UpdatedAt, page[^1].TurnId)))) : null;
+        string? next = more ? Convert.ToBase64String(Encoding.UTF8.GetBytes(JournalCodec.Serialize(
+            new ReviewCursor(2, page[^1].UpdatedAt, page[^1].TurnId, query.ConversationId, query.OwnerId, query.Status, query.IncludeReviewed)))) : null;
         return new(page.Select(JournalMapper.ToReview).ToArray(), next);
     }
 
-    private sealed record ReviewCursor(int Version, DateTimeOffset UpdatedAt, Guid TurnId);
-    private static ReviewCursor DecodeReviewCursor(string encoded)
+    private sealed record ReviewCursor(int Version, DateTimeOffset UpdatedAt, Guid TurnId,
+        Guid? ConversationId, string? OwnerId, ExecutionTurnStatus? Status, bool IncludeReviewed);
+    private static ReviewCursor DecodeReviewCursor(string encoded, ExecutionReviewQuery query)
     {
         try
         {
             ReviewCursor cursor = JournalCodec.Deserialize<ReviewCursor>(Encoding.UTF8.GetString(Convert.FromBase64String(encoded)));
-            if (cursor.Version != 1 || cursor.TurnId == Guid.Empty) throw new FormatException();
+            if (cursor.Version != 2 || cursor.TurnId == Guid.Empty || cursor.ConversationId != query.ConversationId ||
+                !string.Equals(cursor.OwnerId, query.OwnerId, StringComparison.Ordinal) || cursor.Status != query.Status ||
+                cursor.IncludeReviewed != query.IncludeReviewed) throw new FormatException();
             return cursor with { UpdatedAt = cursor.UpdatedAt.ToUniversalTime() };
         }
         catch (Exception error) when (error is FormatException or JsonException)

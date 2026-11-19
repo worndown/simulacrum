@@ -13,7 +13,8 @@ namespace Simulacrum.AI.Execution
             ArgumentNullException.ThrowIfNull(store);
             this.Store = store;
             this.TimeProvider = timeProvider ?? TimeProvider.System;
-            this.Options = options ?? new();
+            this.Options = options is null ? new() : options with { };
+            this.Options.Validate();
         }
 
         internal IToolExecutionJournalStore Store { get; }

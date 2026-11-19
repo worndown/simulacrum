@@ -52,9 +52,9 @@ namespace Simulacrum.AI.Execution
     {
         internal static string ProcessOwnerId { get; } = Guid.NewGuid().ToString("D");
 
-        public bool Enabled { get; init; }
-        public TimeSpan CleanupTimeout { get; init; } = TimeSpan.FromSeconds(5);
-        public string? OwnerId { get; init; }
+        public bool Enabled { get; set; }
+        public TimeSpan CleanupTimeout { get; set; } = TimeSpan.FromSeconds(5);
+        public string? OwnerId { get; set; }
 
         internal string ResolveOwnerId()
         {

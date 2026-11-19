@@ -233,6 +233,14 @@ public sealed class JournalLedgerTests : SqliteStoreTestBase
             first.Records.Concat(second.Records).Select(r => r.TurnId).ToArray());
         Assert.IsNull(second.NextCursor);
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => store.Journal.QueryReviewsAsync(query with { ContinuationCursor = "invalid" }));
+        foreach (ExecutionReviewQuery changed in new[]
+        {
+            query with { ConversationId = Guid.NewGuid() }, query with { OwnerId = "OWNER" },
+            query with { Status = ExecutionTurnStatus.Active }, query with { IncludeReviewed = true },
+        })
+            await Assert.ThrowsExactlyAsync<ArgumentException>(() => store.Journal.QueryReviewsAsync(changed with { ContinuationCursor = first.NextCursor }));
+        ExecutionReviewPage resized = await store.Journal.QueryReviewsAsync(query with { PageSize = 1, ContinuationCursor = first.NextCursor });
+        Assert.AreEqual(second.Records[0].TurnId, resized.Records.Single().TurnId);
         ExecutionTurnRecord turn = turns[0];
         ExecutionReviewRecord original = (await store.Journal.GetReviewAsync(turn.Identity.TurnId))!;
         await store.Journal.AcknowledgeReviewAsync(original, "reviewer");
@@ -251,6 +259,34 @@ public sealed class JournalLedgerTests : SqliteStoreTestBase
         await store.Journal.PurgeAsync(staleAcknowledgement, true);
         Assert.IsNull(await store.Journal.GetReviewAsync(turn.Identity.TurnId));
         await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => store.Journal.PurgeAsync(staleAcknowledgement, true));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => ledger.SaveSnapshotAsync(this.Write(turn)));
+    }
+
+    [TestMethod]
+    public async Task OldActiveOtherOwner_DiscoveryAndReopenLeaveEvidenceUnchanged()
+    {
+        string path = this.NewDbPath();
+        using SqliteConversationStore owner = await this.CreateStoreAsync(path);
+        IToolExecutionJournalStore ledger = owner;
+        ExecutionTurnRecord turn = await this.Begin(ledger, owner: "another-live-owner");
+        ToolInvocationCheckpoint checkpoint = this.Checkpoint(turn);
+        turn = await ledger.CheckpointInvocationAsync(this.Write(turn), checkpoint);
+        Dictionary<string, string> before = await JournalTransactionTests.ReadRowsAsync(path);
+        this.Time.Advance(TimeSpan.FromDays(365));
+        using SqliteConversationStore reader = await this.CreateStoreAsync(path);
+        for (int i = 0; i < 2; i++)
+        {
+            ExecutionReviewRecord review = (await reader.Journal.QueryReviewsAsync(new())).Records.Single();
+            Assert.AreEqual(ExecutionTurnStatus.Active, review.Status);
+            Assert.AreEqual("another-live-owner", review.OwnerId);
+            Assert.AreEqual(turn.Version, review.ExecutionVersion);
+            Assert.AreEqual(turn.UpdatedAt, review.UpdatedAt);
+            Assert.AreEqual(ToolObservation.OutcomeUnknown, review.Attempts.Single().Observation);
+            Assert.AreEqual("A tool may already have run; check its outcome before requesting another execution.", review.Attempts.Single().Advisory);
+            Assert.IsNull(review.InterruptionReason);
+        }
+        Dictionary<string, string> after = await JournalTransactionTests.ReadRowsAsync(path);
+        foreach (string table in before.Keys) Assert.AreEqual(before[table], after[table]);
     }
 
     [TestMethod]

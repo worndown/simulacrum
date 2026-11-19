@@ -4,8 +4,8 @@
 
 | Package | Purpose |
 | --- | --- |
-| `Simulacrum.AI` | Unified `IChatClient` API, model catalogs, message helpers, tools, and conversation services; bundles the abstractions, core, clients, providers, and tools assemblies |
-| `Simulacrum.AI.Storage.Sqlite` | Optional SQLite + EF Core persistence for `IConversationStore` and `IConversationService` |
+| `Simulacrum.AI` | Unified `IChatClient` API, model catalogs, message helpers, tools, conversation services, and execution-journal scopes/review contracts; bundles the abstractions, core, clients, providers, and tools assemblies |
+| `Simulacrum.AI.Storage.Sqlite` | Optional SQLite + EF Core persistence for conversations and execution-journal evidence |
 
 Install from NuGet:
 
@@ -21,6 +21,12 @@ Build from source:
 dotnet restore Simulacrum.slnx
 dotnet build Simulacrum.slnx -c Release
 ```
+
+For persisted conversations, register `services.AddSqliteConversations("chats.db")`.
+Automatic execution journaling is opt-in via `services.AddToolExecutionJournaling()`;
+explicit manual/raw scopes can use the same SQLite facade with automatic mode disabled.
+Review and purge never replay tools. See [conversations](conversations.md),
+[SQLite storage](storage-sqlite.md), and the [execution-journal guide](tool-execution-journal.md).
 
 ## Platform Support
 

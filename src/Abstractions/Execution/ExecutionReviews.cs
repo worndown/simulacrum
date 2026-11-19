@@ -55,13 +55,24 @@ namespace Simulacrum.AI.Execution
             this.ResultCaptured = execution.Outcome?.ResultCaptured ?? false;
             this.Error = execution.Outcome?.Error;
             this.CaptureError = execution.Outcome?.CaptureError ?? execution.ReadError;
-            this.Advisory = this.Observation switch
+            string? advisory = this.Observation switch
             {
                 ToolObservation.OutcomeUnknown => UnknownOutcomeAdvisory,
+                ToolObservation.NotInvoked => this.NotInvokedReason switch
+                {
+                    Execution.NotInvokedReason.MissingTool => "The tool was not invoked because it was not available.",
+                    Execution.NotInvokedReason.CancelledBeforeDispatch => "The tool was not invoked because cancellation was observed before dispatch.",
+                    Execution.NotInvokedReason.LocalPreflightFailed => "The tool was not invoked because local preflight failed.",
+                    _ => null,
+                },
                 ToolObservation.Threw or ToolObservation.Cancelled => "External effects may still have occurred.",
-                _ when status != ExecutionTurnStatus.Completed => "The tool observation was recorded while the response or turn remained incomplete.",
                 _ => null,
             };
+            this.Advisory = status != ExecutionTurnStatus.Completed &&
+                this.Observation != ToolObservation.OutcomeUnknown
+                ? (advisory is null ? "" : advisory + " ") +
+                    "The tool observation was recorded while the response or turn was interrupted or remained incomplete."
+                : advisory;
         }
 
         internal static ToolExecutionReview FromRecord(ToolExecutionRecord execution, ExecutionTurnStatus status = ExecutionTurnStatus.Active)

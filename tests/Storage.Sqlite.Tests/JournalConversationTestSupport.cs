@@ -22,6 +22,7 @@ internal sealed class JournalConversationFaultStore(SqliteConversationStore inne
     public bool StaleFirstCommitRead { get; set; }
     public int CommitCalls { get; private set; }
     public int UsageCalls { get; private set; }
+    public Func<Task>? AfterAtomicCommit { get; set; }
     public JournalConversationFaultLedger Ledger { get; } = new(inner);
     public IToolExecutionJournalStore JournalStore => this.Ledger;
     private async Task<JournaledConversationCommitResult> Commit(Guid turnId, Func<Task<JournaledConversationCommitResult>> action)
@@ -30,6 +31,7 @@ internal sealed class JournalConversationFaultStore(SqliteConversationStore inne
         if (this.BeforeCommit is not null) throw this.BeforeCommit;
         ExecutionReviewRecord? stale = this.StaleFirstCommitRead ? await ((IToolExecutionJournalStore)inner).GetReviewAsync(turnId) : null;
         JournaledConversationCommitResult result = await action();
+        if (this.AfterAtomicCommit is not null) await this.AfterAtomicCommit();
         this.Ledger.ReadOverrideOnce = stale;
         if (this.AfterCommit is not null) throw this.AfterCommit;
         return result;
@@ -69,14 +71,28 @@ internal sealed class JournalConversationFaultLedger(IToolExecutionJournalStore 
     public Exception? OutcomeError { get; set; }
     public ExecutionReviewRecord? ReadOverrideOnce { get; set; }
     public int InterruptCalls { get; private set; }
+    public Func<Task>? AfterCheckpoint { get; set; }
+    public Func<Task>? BeforeOutcome { get; set; }
+    public Func<Task>? AfterOutcome { get; set; }
     public Task<ExecutionTurnRecord> BeginTurnAsync(BeginExecutionTurn request, CancellationToken cancellationToken = default) => inner.BeginTurnAsync(request, cancellationToken);
     public Task<ExecutionTurnRecord> SaveSnapshotAsync(ExecutionWrite write, CancellationToken cancellationToken = default) => inner.SaveSnapshotAsync(write, cancellationToken);
-    public Task<ExecutionTurnRecord> CheckpointInvocationAsync(ExecutionWrite write, ToolInvocationCheckpoint checkpoint, CancellationToken cancellationToken = default)
-        => this.CheckpointError is null ? inner.CheckpointInvocationAsync(write, checkpoint, cancellationToken) : Task.FromException<ExecutionTurnRecord>(this.CheckpointError);
+    public async Task<ExecutionTurnRecord> CheckpointInvocationAsync(ExecutionWrite write, ToolInvocationCheckpoint checkpoint, CancellationToken cancellationToken = default)
+    {
+        if (this.CheckpointError is not null) throw this.CheckpointError;
+        ExecutionTurnRecord result = await inner.CheckpointInvocationAsync(write, checkpoint, cancellationToken);
+        if (this.AfterCheckpoint is not null) await this.AfterCheckpoint();
+        return result;
+    }
     public Task<ExecutionTurnRecord> RecordNotInvokedAsync(ExecutionWrite write, FunctionCallContent call, ToolCallPosition position, ToolInvocationOutcome outcome, CancellationToken cancellationToken = default)
         => inner.RecordNotInvokedAsync(write, call, position, outcome, cancellationToken);
-    public Task<ExecutionTurnRecord> RecordOutcomeAsync(ExecutionWrite write, ToolInvocationOutcome outcome, CancellationToken cancellationToken = default)
-        => this.OutcomeError is null ? inner.RecordOutcomeAsync(write, outcome, cancellationToken) : Task.FromException<ExecutionTurnRecord>(this.OutcomeError);
+    public async Task<ExecutionTurnRecord> RecordOutcomeAsync(ExecutionWrite write, ToolInvocationOutcome outcome, CancellationToken cancellationToken = default)
+    {
+        if (this.OutcomeError is not null) throw this.OutcomeError;
+        if (this.BeforeOutcome is not null) await this.BeforeOutcome();
+        ExecutionTurnRecord result = await inner.RecordOutcomeAsync(write, outcome, cancellationToken);
+        if (this.AfterOutcome is not null) await this.AfterOutcome();
+        return result;
+    }
     public Task<ExecutionTurnRecord> InterruptTurnAsync(ExecutionWrite write, TurnInterruption interruption, IReadOnlyList<ToolErrorDiagnostic>? cleanupErrors = null, CancellationToken cancellationToken = default)
     {
         this.InterruptCalls++;

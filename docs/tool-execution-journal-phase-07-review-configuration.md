@@ -6,7 +6,7 @@ Prerequisites: [journal store](tool-execution-journal-phase-02-sqlite.md), [serv
 
 Finish typed review projections, explicit acknowledgement/purge behavior, dependency-injection registration, and public workflow documentation. Use the phase 01 journal query contract; do not add an opinionated UI, a hosted retry/expiry service, or an application message sender.
 
-Provide explicit bulk orphan cleanup through `IConversationJournalMaintenanceStore` in addition to the journal's single-turn purge. Conversation deletion still preserves evidence until the application calls one of these cleanup APIs.
+Expose explicit bulk orphan cleanup through `ToolExecutionJournal.PurgeOrphanedAsync` in addition to its single-turn purge. Conversation deletion still preserves evidence until the application calls one of these cleanup APIs.
 
 Planned changes are in proposed `src/Abstractions/Execution/` review/options types, existing AI/SQLite service-collection extensions and factory, existing conversation/storage/package guides, and a new execution-journal guide. Any sample changes demonstrate user-driven review and opt-in workflows without automatic replay.
 
@@ -14,7 +14,7 @@ Planned changes are in proposed `src/Abstractions/Execution/` review/options typ
 
 `ExecutionReviewRecord` includes identity/owner, persistence mode/status, created/updated times, all boundary snapshots, ordered attempt evidence, interruption diagnostics, capture errors, and acknowledgement freshness. Expose reviewable scalar evidence even when a payload cannot be decoded. A caller can distinguish active ownership from confirmed interruption without inferring cancellation from elapsed time.
 
-Add `ToolExecutionReviewState` with `NotInvoked`, `Returned`, `Threw`, `Cancelled`, `OutcomeUnknown`, and a plain `string? Advisory` per attempt. Projection rules:
+Use the existing single `ToolObservation` enum with `NotInvoked`, `Returned`, `Threw`, `Cancelled` and `OutcomeUnknown` on flattened `ToolExecutionReview`, with a plain `string? Advisory` per attempt. Do not add a second review-state enum or publish checkpoint/outcome/ledger wrappers. Projection rules:
 
 | Durable evidence | Application-facing classification/advisory |
 | --- | --- |
@@ -33,7 +33,7 @@ The package supplies data and stable advisory text, not a visual review componen
 
 ## Review query, acknowledgement, and purge
 
-Implement/document phase 01 signatures `GetReviewAsync`, `QueryReviewsAsync`, `AcknowledgeReviewAsync`, and `PurgeAsync`. Default review listing includes both interrupted records and active unfinished records whose latest execution revision is unreviewed. Completed records can be retrieved explicitly and included by status filter. Conversation/owner filters are optional; orphaned/new-creation records remain accessible without a conversation row.
+Implement/document the public `ToolExecutionJournal` methods already defined in phase 01. Acknowledge and single-turn purge consume a journal-issued `ExecutionReviewRecord`; the facade extracts both revisions and rejects records from a different backend. Applications refresh the record after acknowledgement or evidence changes. Do not add operation-specific public command DTOs. Default review listing includes both interrupted records and active unfinished records whose latest execution revision is unreviewed. Completed records can be retrieved explicitly and included by status filter. Conversation/owner filters are optional; orphaned/new-creation records remain accessible without a conversation row.
 
 Paging is deterministic by `(UpdatedAt, TurnId)` with bounded page size. Validate cursors/filter combinations and parameterize query inputs. A page cursor does not reserve an execution or freeze concurrent activity; applications refresh a detail record before acknowledging/purging.
 
@@ -41,11 +41,11 @@ Acknowledgement compares expected execution/review versions and records reviewer
 
 Purge is explicit and transactional for one turn's evidence. Compare execution/review revisions; active purge requires `AllowActiveTurn = true`. Explain that an active record may belong to a live owner, and purge neither cancels that execution nor rolls back its effects. A later write to purged evidence fails closed. Do not add automatic age checks, expiry, purge-on-acknowledge, purge-on-conversation-delete, or a bulk deletion hidden inside history cleanup.
 
-Applications can explicitly call `IConversationJournalMaintenanceStore.PurgeOrphanedAsync(OrphanedJournalPurgeRequest request, CancellationToken cancellationToken = default)` to remove all eligible orphaned conversation-backed turns and their attempts. The capability must use the authoritative conversation and journal tables in the same backend; a generic journal store cannot infer orphan status from its informational IDs.
+Applications can explicitly call `ToolExecutionJournal.PurgeOrphanedAsync(bool allowActiveTurns = false, DateTimeOffset? createdBefore = null, CancellationToken cancellationToken = default)` to remove all eligible orphaned conversation-backed turns and their attempts. The capability must use the authoritative conversation and journal tables in the same backend; a generic journal store cannot infer orphan status from its informational IDs.
 
-Orphan eligibility requires `ConversationStore` mode, non-null conversation ID, and no matching conversation row. With `CreatedBefore = null`, cleanup covers all eligible completed/interrupted orphans, including failed initial creation and unreviewed evidence. Raw/in-memory journals and journals for existing conversations are retained. `AllowActiveTurns = false` skips active turns and reports their count, even if they look old or lack a conversation row. A first turn is temporarily in this state before its conversation is atomically created.
+Orphan eligibility requires `ConversationStore` mode, non-null conversation ID, and no matching conversation row. With `createdBefore = null`, cleanup covers all eligible completed/interrupted orphans, including failed initial creation and unreviewed evidence. Raw/in-memory journals and journals for existing conversations are retained. `allowActiveTurns = false` skips active turns and reports their count, even if they look old or lack a conversation row. A first turn is temporarily in this state before its conversation is atomically created.
 
-For a full orphan cleanup including crash-left active records, the caller quiesces execution and opts into `AllowActiveTurns = true`; age alone is insufficient. A cutoff can limit an explicit sweep to turns created strictly before an instant. The operation returns purged turn/attempt counts and skipped-active count, reevaluates eligibility transactionally, and does not change surviving history or usage. It removes rows; database-file reset, secure erasure, and SQLite file compaction are separate operations. There is no scheduled/background cleanup or required acknowledgement step.
+For a full orphan cleanup including crash-left active records, the caller quiesces execution and opts into `allowActiveTurns = true`; age alone is insufficient. A cutoff can limit an explicit sweep to turns created strictly before an instant. The operation returns purged turn/attempt counts and skipped-active count, reevaluates eligibility transactionally, and does not change surviving history or usage. It removes rows; database-file reset, secure erasure, and SQLite file compaction are separate operations. There is no scheduled/background cleanup or required acknowledgement step.
 
 No automatic retention is enabled. Single/bulk conversation deletion and recursive folder deletion leave execution evidence and usage untouched. Completed journals also remain until explicit purge. Document that tool payloads may contain sensitive application data and that applications own storage/access policy; do not introduce a new warning/approval flow into tool execution.
 
@@ -63,14 +63,16 @@ Use a single resolved owner identifier across scopes from the same execution ins
 
 Proposed registrations:
 
-- `IServiceCollection AddToolExecutionJournaling(this IServiceCollection services, Action<ToolExecutionJournalOptions>? configure = null)` registers validated options, default executor/time provider, and enables automatic journaling by setting `Enabled = true` before applying overrides. It does not fabricate an atomic capability or replace a custom journal registration silently.
-- Existing `AddConversations()` uses `TryAdd` for the default `IToolExecutor`/journal options so explicit configuration is preserved; absent explicit configuration, automatic journaling is disabled. Keep the configured context builder and existing scoped conversation-service registration behavior.
-- Existing `AddSqliteConversations(...)` keeps automatic journaling disabled by default. Register one concrete singleton `SqliteConversationStore`, then alias `IConversationStore`, `IToolExecutionJournalStore`, `IJournaledConversationCommitStore`, and `IConversationJournalMaintenanceStore` to that same instance using `TryAdd` semantics. Do not create separate stores/factories for each port.
-- `SqliteConversationStoreFactory.CreateAsync(...)` retains its signature and returns the concrete store implementing all four capabilities. Raw scopes use it through the journal port; service scopes use its atomic capability; applications can call its orphan maintenance method directly or through the optional port.
+- `IServiceCollection AddToolExecutionJournaling(this IServiceCollection services, Action<ToolExecutionJournalOptions>? configure = null)` registers validated options and the internal default executor/time provider, enabling automatic journaling with `Enabled = true` before overrides. It does not fabricate an atomic backend or silently replace an existing facade registration.
+- Existing `AddConversations()` uses `TryAdd` for internal default `IToolExecutor` and journal options so explicit configuration is preserved; absent explicit configuration, automatic journaling is disabled. Keep the configured context builder and existing scoped conversation-service registration behavior.
+- Existing `AddSqliteConversations(...)` keeps automatic journaling disabled by default. Register one concrete singleton `SqliteConversationStore`; alias `IConversationStore` and internal journal/atomic/orphan capabilities to it with `TryAdd`, and register public `ToolExecutionJournal` as its cached `.Journal` facade. Do not construct separate backend instances for different roles.
+- `SqliteConversationStoreFactory.CreateAsync(...)` retains its signature. Applications pass the resulting `store.Journal` facade to raw scopes and use that facade for review/cleanup. Service internals resolve atomic capability on the same concrete backend; its protocol is not public.
 
-If custom stores/ports are already registered, validate that automatic journaled service execution uses the configured conversation store's atomic capability and its exact journal instance. Reject mixed stores before executing tools. Standalone raw scopes may use any journal store without a history capability. Explicit `BeginTurnAsync` can opt into the available capability even when `Enabled` is false; enabled automatic methods require valid configuration, while legacy streaming retains its separate request boundary.
+If a custom conversation store or separately configured facade is registered, validate that enabled service execution uses the bundled conversation backend's internal atomic capability and that the facade wraps its exact journal instance. Reject mixed backends before tool work. Custom conversation stores remain usable with journaling disabled; v1 does not support third-party journal backend implementations. Standalone raw scopes use the SQLite journal facade without requiring conversation-history commit. Explicit `BeginTurnAsync` can opt into the available capability even when `Enabled` is false; enabled automatic methods require valid configuration, while legacy streaming retains its separate request boundary.
 
 Options are consumed as immutable validated values by a scope. Do not change cleanup/owner semantics mid-turn through hot-reloaded options. Registration and service construction must not run schema-changing commands until normal store initialization; initialization applies the additive migration on first use.
+
+This phase adds no public backend interfaces, review wrappers or validation helpers. Preserve the phase 01 public API allowlist (plus the two phase 04 scope types). Public documentation and examples use the facade/scopes exclusively; internal protocol names belong only in contributor documentation.
 
 ## Documentation and sample deliverables
 

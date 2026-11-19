@@ -4,19 +4,21 @@ Prerequisites: [contracts](tool-execution-journal-phase-01-contracts.md), [SQLit
 
 ## Objective and implementation surface
 
-Add proposed `src/Core/Execution/JournaledTurnScope.cs` and supporting model-request capture types. The scope implements `IToolExecutionContext` and `IAsyncDisposable`, owns execution identity and a buffered current-turn transcript, and coordinates the shared executor. It works with an arbitrary `IChatClient` without requiring `IConversationStore`, `ConversationService`, or SQLite.
+Add proposed `src/Core/Execution/JournaledTurnScope.cs` and supporting model-request capture types. The public scope implements internal `IToolExecutionContext` explicitly and public `IAsyncDisposable`, owns execution identity and a buffered current-turn transcript, and coordinates the shared executor. It works with an arbitrary `IChatClient` without requiring `IConversationStore`, `ConversationService`, or SQLite.
 
-An in-memory application can use a durable journal with no conversation persistence. Durability depends on the supplied journal store; an in-memory test journal only proves orchestration, not restart recovery. Store-backed scopes use the same Core coordinator but require the atomic conversation adapter in phase 05.
+An in-memory application can use a durable journal with no conversation persistence. Applications obtain the durable journal facade from SQLite; an internal in-memory test journal only proves orchestration, not restart recovery. Store-backed scopes use the same Core coordinator but require the atomic conversation adapter in phase 05.
 
 ## Construction and public contract
 
 Proposed factory signature:
 
-`Task<JournaledTurnScope> BeginAsync(IToolExecutionJournalStore journalStore, IToolExecutor executor, JournaledTurnStart start, ToolExecutionJournalOptions? journalOptions = null, TimeProvider? timeProvider = null, CancellationToken cancellationToken = default)`.
+`Task<JournaledTurnScope> BeginAsync(ToolExecutionJournal journal, IReadOnlyList<ChatMessage> initialMessages, IReadOnlyList<ChatMessage>? history = null, ExecutionPersistenceMode mode = ExecutionPersistenceMode.Raw, Guid? conversationId = null, Guid? turnId = null, ToolExecutionJournalOptions? journalOptions = null, CancellationToken cancellationToken = default)`.
 
-`JournaledTurnStart` contains identity (optional caller-assigned turn ID resolved before the begin write), persistence mode, completed baseline history, outbound request history (defaults to baseline), initial current-turn messages, and optional base message count. Conversation IDs are informational for raw/in-memory mode. Constructor/factory validation rejects invalid identities/mode/counts before model/tool execution; `BeginAsync` persists the initial snapshot before returning the scope.
+Only `JournaledTurnScope` and `ModelRequestCapture` are new public execution types in this phase. Public begin accepts Raw/InMemory and rejects ConversationStore before execution. History is the outbound completed baseline; IDs are optional and nonempty when supplied. The owner resolves from the captured options. Resolve the internal default executor, time provider and backend from the bundled configuration/facade; do not expose executor/context injection. Service integration uses a distinct internal factory accepting its start data, executor and time provider. Update the exact API allowlist to include these two scope types.
 
-Properties: `JournaledTurnIdentity Identity`, `ExecutionPersistenceMode PersistenceMode`, `ExecutionTurnStatus Status`, `long JournalVersion`, `IReadOnlyList<ChatMessage> Transcript`, `IReadOnlyList<ChatResponse> Responses`, `IReadOnlyList<ToolCallReference> PendingToolCalls`, and `bool IsBusy`. Views are read-only; external mutation of supplied messages must not alter saved evidence. Identity is available to the application immediately after begin, before a model request or invocation.
+Internal `JournaledTurnStart` contains identity (optional caller-assigned turn ID resolved before the begin write), persistence mode, completed baseline history, outbound request history (defaults to baseline), initial current-turn messages, and optional base message count. Conversation IDs are informational for raw/in-memory mode. Constructor/factory validation rejects invalid identities/mode/counts before model/tool execution; `BeginAsync` persists the initial snapshot before returning the scope.
+
+Public properties: `Guid TurnId`, `Guid? ConversationId`, `string OwnerId`, `ExecutionPersistenceMode PersistenceMode`, `ExecutionTurnStatus Status`, `IReadOnlyList<ChatMessage> Transcript`, `IReadOnlyList<ChatResponse> Responses`, `IReadOnlyList<ToolCallReference> PendingToolCalls`, and `bool IsBusy`. Views are read-only; external mutation of supplied messages must not alter saved evidence. These identity fields are available immediately after begin, before generation/invocation. Internal `Identity` and `JournalVersion` remain coordinator details.
 
 | Proposed method signature | Behavior |
 | --- | --- |
@@ -25,14 +27,14 @@ Properties: `JournaledTurnIdentity Identity`, `ExecutionPersistenceMode Persiste
 | `ModelRequestCapture BeginModelRequest(ChatOptions? options = null)` | Start application-owned raw-client capture; assign next request index and provide composed `RequestMessages` |
 | `Task<FunctionResultContent> InvokeToolAsync(ToolCallReference call, ChatOptions? options = null, CancellationToken cancellationToken = default)` | Validate call belongs to this successfully collected response, invoke shared executor with this explicit context, append result once after durable outcome |
 | `Task CompleteAsync(CancellationToken cancellationToken = default)` | Complete a successful raw/in-memory exchange and final snapshot; reject conversation-store mode |
-| `PreparedTurnCompletion PrepareCommit()` | Freeze current transcript and expected journal version for the conversation adapter; no database mutation |
-| `void ApplyCommittedCompletion(ExecutionTurnRecord completedTurn)` | Adopt the authoritative completed record returned by the atomic commit adapter; validate identity/owner/mode/version and completed status |
-| `Task AbortAsync(TurnInterruption interruption, CancellationToken cancellationToken = default)` | Stop execution and capture interruption with independent bounded cleanup; does not delete evidence/history or roll back effects |
+| Internal `PreparedTurnCompletion PrepareCommit()` | Freeze current transcript and expected journal version for the conversation adapter; no database mutation |
+| Internal `void ApplyCommittedCompletion(ExecutionTurnRecord completedTurn)` | Adopt the authoritative completed record returned by the atomic commit adapter; validate identity/owner/mode/version and completed status |
+| `Task AbortAsync(TurnInterruptionReason reason = TurnInterruptionReason.ExplicitAbort, CancellationToken cancellationToken = default)` | Stop execution and capture interruption with independent bounded cleanup; does not delete evidence/history or roll back effects |
 | `ValueTask DisposeAsync()` | Idempotently capture abandoned active scope; terminal scopes release buffers/resources without rewriting journal state |
 
-`ToolCallReference` contains turn ID, `ToolCallPosition`, and original `FunctionCallContent`; it is issued only after successful response/stream collection. Correlation and registry keys use positions/occurrences, never provider call IDs. Selecting only some calls leaves the remaining exchange outstanding and prevents commit. Explicit repeat submissions allocate fresh attempts; do not silently suppress them. A new scope is required after interruption.
+`ToolCallReference` exposes turn ID, scalar position indices, and original `FunctionCallContent`; its constructor and position object are internal. It is issued only after successful response/stream collection. Correlation and registry keys use positions/occurrences, never provider call IDs. Selecting only some calls leaves the remaining exchange outstanding and prevents commit. Explicit repeat submissions allocate fresh attempts; do not silently suppress them. A new scope is required after interruption.
 
-`PreparedTurnCompletion` contains identity, expected journal version, detached final snapshot, current-turn messages, all response metadata, and exchange-complete validation result. It contains no SQLite entity or conversation-store dependency. The conversation commit result includes the authoritative `ExecutionTurnRecord` needed by `ApplyCommittedCompletion`.
+Internal `PreparedTurnCompletion` contains identity, expected journal version, detached final snapshot, current-turn messages, all response metadata, and exchange-complete validation result. It contains no SQLite entity or conversation-store dependency. The conversation commit result includes the authoritative `ExecutionTurnRecord` needed by `ApplyCommittedCompletion`.
 
 ## Application-owned raw-client capture
 
@@ -41,7 +43,7 @@ Properties: `JournaledTurnIdentity Identity`, `ExecutionPersistenceMode Persiste
 - `void AcceptResponse(ChatResponse response)` for a successfully completed non-streaming request. Appends exactly once and closes the capture.
 - `void AddUpdate(ChatResponseUpdate update)` for each streaming update in arrival order. It preserves call objects/metadata and partial output but does not make calls eligible.
 - `ChatResponse CompleteStream()` to aggregate and close a successfully consumed stream using `ToChatResponseWithRawRepresentation`. It is an explicit success assertion for application-owned enumeration.
-- `Task AbortAsync(TurnInterruption interruption, CancellationToken cancellationToken = default)` for a known failure/cancellation.
+- `Task AbortAsync(Exception error, TurnInterruptionReason reason = TurnInterruptionReason.ModelFailure, CancellationToken cancellationToken = default)` for a known failure/cancellation. Internally flatten the error and construct the interruption; no public interruption DTO.
 - `ValueTask DisposeAsync()` to record interruption if capture was not successfully closed.
 
 `BeginModelRequest` forbids another open capture, unfinished calls from the previous response, or an unresolved attempt. The convenience generation methods own the capture and prove successful stream exhaustion themselves. An application that drives a raw client must call `CompleteStream` only after full successful enumeration; the library cannot observe a stream executed entirely outside its wrapper. Disposed/failed captures never release collected calls for invocation.

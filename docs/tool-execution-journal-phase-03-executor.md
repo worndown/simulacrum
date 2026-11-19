@@ -4,9 +4,11 @@ Prerequisites: [contracts](tool-execution-journal-phase-01-contracts.md), [durab
 
 ## Objective and implementation surface
 
-Add proposed `src/Core/Execution/ToolExecutor.cs` implementing `IToolExecutor`. It is the shared boundary around `AIFunction.InvokeAsync`; MCP-backed tools already presented as `AIFunction` use the same path. Do not add a second MCP execution/journaling mechanism or change provider adapters.
+Add internal `src/Core/Execution/ToolExecutor.cs` implementing internal `IToolExecutor`. It is the shared boundary around `AIFunction.InvokeAsync`; MCP-backed tools already presented as `AIFunction` use the same path. Do not add a second MCP execution/journaling mechanism or change provider adapters.
 
-The public signature is `Task<FunctionResultContent> InvokeAsync(FunctionCallContent call, ChatOptions? options, ToolCallPosition position, IToolExecutionContext? context = null, CancellationToken cancellationToken = default)`. Constructor dependencies are `TimeProvider` and `ToolExecutionJournalOptions` (cleanup timeout); it owns no conversation store or ambient current turn. Logging/telemetry use safe identity/stage fields only.
+The internal signature is `Task<FunctionResultContent> InvokeAsync(FunctionCallContent call, ChatOptions? options, ToolCallPosition position, IToolExecutionContext? context = null, CancellationToken cancellationToken = default)`. Constructor dependencies are `TimeProvider` and `ToolExecutionJournalOptions` (cleanup timeout); it owns no conversation store or ambient current turn. Logging/telemetry use safe identity/stage fields only.
+
+This phase adds no public types or executor replacement API. Applications invoke through turn scopes and register ordinary `AIFunction` tools in `ChatOptions`; explicit executor/context access is only for the bundled coordinator and test spies. Preserve [phase 01's API allowlist](tool-execution-journal-phase-01-contracts.md#design-boundary-and-implementation-status).
 
 In this phase verify the executor independently with an explicit fake context; automatic conversation routing is changed in phase 05. The scope will implement the context in phase 04.
 

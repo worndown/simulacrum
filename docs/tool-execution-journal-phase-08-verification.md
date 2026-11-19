@@ -117,6 +117,8 @@ When implementation exists, run from repository root:
 - `dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj -c Release`.
 - `dotnet test tests/Chat.Tests/Chat.Tests.csproj -c Release` if sample/legacy streaming integration changes affect that application.
 
+Add public API boundary checks: the 18 phase 01 execution types plus only `JournaledTurnScope`/`ModelRequestCapture` from phase 04, and the 7 conversation types. Consumer fixtures must obtain `store.Journal`, use journal-issued reviews for acknowledgement/purge, and use scopes for invocation; no public backend/executor/context, command hierarchy or writable ledger record may be required. Internal failpoint/spy fixtures use friend-assembly access. Keep unknown projection separate from terminal database observations and verify wrong-backend review rejection before writes.
+
 The complete offline target suites are the release gate; focused filters may speed phase development. Native LLama acceptance and credentialed provider integration run only if implementation touches those paths or shared verification reveals an adapter concern. Do not require external state-changing tools to validate journaling.
 
 Check package assembly/dependency layout: Core/Abstractions changes remain bundled in `Simulacrum.AI`, SQLite uses the new core contracts and updates its minimum dependency deliberately at release, and EF design/runtimeconfig/native assets do not leak unexpectedly. Compile consumer fixtures using existing constructor/method signatures and a custom store/service implementation. Compile future guide examples for raw, automatic, manual streaming, query/acknowledge, and explicit purge.

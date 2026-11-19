@@ -1,141 +1,113 @@
-# Phase 01: Contracts, identities, and state invariants
+# Phase 01: Application API, internal contracts, and state invariants
 
 Prerequisite: [source assessment](tool-execution-journal-plan.md). Next: [SQLite implementation](tool-execution-journal-phase-02-sqlite.md). Parent: [roadmap](tool-execution-journal-implementation-plan.md).
 
-## Objective and implementation locations
+## Design boundary and implementation status
 
-Specify persistence-independent execution contracts under proposed `src/Abstractions/Execution/`, namespace `Simulacrum.AI.Execution`. Place the conversation-specific atomic commit capability and `IConversationTurn` under `src/AI/Chat/`. Core can then supply the raw executor/scope without referencing the conversation assembly or SQLite. SQLite references these contracts through its existing project dependencies.
+Phase 01 is implemented. The initial implementation published the backend write protocol and overlapping invocation representations. The revised design exposes application operations and review data; SQLite is the supported v1 backend. Third-party journal backends and executor/context implementations are not public extension points.
 
-Keep `IConversationStore` and `IConversation` unchanged. Preserve existing public constructors and methods when new overloads or collaborators are added. Add `IConversationService.BeginTurnAsync` with a default interface implementation that throws `NotSupportedException` for implementations that have not adopted scopes; `ConversationService` implements the capability. Document this compatibility choice and test an external implementation containing only the existing members.
+The persistence-independent implementation protocol remains under `src/Abstractions/Execution/`, shared with the bundled Core, AI and SQLite assemblies through explicit friend-assembly access. This does not add a Core dependency on AI or Storage. Atomic conversation commit adapters live in AI and are internal. An existing custom `IConversationStore` continues to work with journaling disabled; it is not required or promised to implement the internal journal protocol.
 
-## Identity and evidence model
+Current public surface: **18 execution types and 7 conversation types**, down from 41 and 15. Phases 02, 03, 05, 06 and 07 introduce no further execution protocol types into the public API. Phase 04 adds only the application-facing `JournaledTurnScope` and `ModelRequestCapture`. Update the API allowlist deliberately when implementing those two types; public mutation records, storage capability interfaces, serializer DTOs and validator helpers remain prohibited.
 
-The following are proposed immutable records. Names, types, nullability, and meaning form the implementation contract; none are executable implementations here.
+## Public application API
 
-| Record/type | Required members and semantics |
+`ToolExecutionJournal` is a sealed facade obtained from `SqliteConversationStore.Journal` or DI. Its constructor and backend access are internal. SQLite supplies one cached facade over the same store instance used for atomic conversation completion and maintenance. The facade exists in Phase 01; its SQLite integration is Phase 02, and DI integration is Phase 07.
+
+All methods have final `CancellationToken cancellationToken = default`:
+
+| Signature before cancellation | Behavior |
 | --- | --- |
-| `JournaledTurnIdentity` | `Guid TurnId`, `Guid? ConversationId`, `string OwnerId`. Generate a turn ID before executing tools; owner is an application-supplied execution-instance identifier, with a process-instance default. Reject empty IDs/owner values. |
-| `ExecutionPersistenceMode` | `Raw`, `InMemory`, `ConversationStore`. Mode distinguishes standalone journal completion from required atomic history completion; presence of a conversation ID alone is insufficient. |
-| `ExecutionTurnStatus` | `Active`, `Interrupted`, `Completed`. Active records on restart are unfinished evidence, not presumed cancelled. Interrupted records cannot resume execution in v1. |
-| `ToolCallPosition` | `int ModelRequestIndex`, `int MessageIndex`, `int ContentIndex`, `int CallOccurrenceIndex`, all zero-based. The first three locate content in the completed response; occurrence disambiguates repeated calls in collection order. Partial updates retain arrival positions separately. |
-| `ToolDispatchState` | `Checkpointed`, `NotInvoked`. `Checkpointed` means permission to enter the tool was durably recorded, not that dispatch is proven. A cancellation recheck after checkpoint but before entry can record terminal `NotInvoked` on that same attempt, retaining its checkpoint timestamp. |
-| `ToolObservation` | `NotInvoked`, `Returned`, `Threw`, `Cancelled`. Nullable on an invocation record; null after a checkpoint projects to `OutcomeUnknown` in review data. |
-| `NotInvokedReason` | `MissingTool`, `CancelledBeforeDispatch`, `LocalPreflightFailed`. Invalid scope/unfinished-stream usage is rejected before producing an attempt unless a completed call was actually submitted for invocation. |
-| `ToolErrorDiagnostic` | `string Type`, `string Message`, `string? StackTrace`, `string? Code`. Flatten exceptions; do not persist live exceptions or arbitrary `Exception.Data`. |
-| `EvidenceCaptureError` | `string Stage`, `string Type`, `string Message`, `string? ContentPath`. Identifies argument/result/transcript capture loss. Do not call arbitrary result `ToString()` as a fallback. |
-| `TurnInterruption` | `TurnInterruptionReason Reason`, `DateTimeOffset ObservedAt`, optional diagnostic and capture error. Reasons: `ModelFailure`, `ToolCancellation`, `RequestCancellation`, `StreamFailure`, `StreamDisposed`, `RoundtripLimit`, `OutstandingToolCalls`, `ExplicitAbort`, `Abandoned`, `JournalFailure`, `CommitFailure`. Preserve the first causal interruption; attach cleanup errors separately. |
-| `TurnTranscriptSnapshot` | `int PayloadVersion`, `long Sequence`, `DateTimeOffset CapturedAt`, current-turn `IReadOnlyList<ChatMessage> Messages`, optional active model-request index, `IReadOnlyList<ChatResponseUpdate> PartialUpdates`, `bool StreamCompleted`, capture diagnostics. Snapshots contain detached capture data; baseline completed history is not copied into every snapshot. |
-| `ToolInvocationCheckpoint` | `Guid AttemptId`, identity, position, provider `string? CallId`, `string ToolName`, structured arguments, `DateTimeOffset CheckpointedAt`. Arguments are captured before dispatch. |
-| `ToolInvocationOutcome` | `Guid AttemptId`, observation, optional `NotInvokedReason`, `DateTimeOffset? InvocationStartedAt`, `DateTimeOffset ObservedAt`, structured result or diagnostic, optional capture error. A returned null is distinguished from missing/uncaptured result by `bool ResultCaptured`. Confirmed non-dispatch after checkpoint requires reason and a null start time. |
-| `ToolExecutionRecord` | Checkpoint or definitive non-dispatch evidence, optional outcome, per-turn `long AttemptSequence`. Attempts are immutable after their terminal observation; `AttemptId` is globally unique independently of call IDs. |
-| `ExecutionTurnRecord` | Identity, mode, status, `long Version`, optional base message count, created/updated/completed timestamps, ordered snapshots, interruption, and review acknowledgement. `Version` governs execution mutations. |
-| `ExecutionReviewAcknowledgement` | `string ReviewerId`, `DateTimeOffset ReviewedAt`, `long ReviewedExecutionVersion`, optional plain note, `long ReviewVersion`. An acknowledgement applies only to the evidence revision reviewed. |
+| `Task<ExecutionReviewRecord?> GetReviewAsync(Guid turnId)` | Detached evidence or null. Never mutate execution or run tools. |
+| `Task<ExecutionReviewPage> QueryReviewsAsync(ExecutionReviewQuery query)` | Deterministic typed paging; default unfinished/unreviewed selection. |
+| `Task AcknowledgeReviewAsync(ExecutionReviewRecord review, string reviewerId, string? note = null)` | Mark exactly the supplied execution/review revision reviewed. Changes only review metadata. |
+| `Task PurgeAsync(ExecutionReviewRecord review, bool allowActiveTurn = false)` | Explicit atomic single-turn deletion with both revision checks. Active deletion requires opt-in. |
+| `Task<JournalPurgeResult> PurgeOrphanedAsync(bool allowActiveTurns = false, DateTimeOffset? createdBefore = null)` | Explicit same-backend orphan sweep with current transactional predicates and counts. |
 
-Preserve original message/content ordering, call IDs, author/message identifiers, structured arguments, result values, and supported provider metadata. Persist serializable provider strings/JSON, including replay properties when supported. Exclude live SDK raw representations and objects. Runtime requests retain the original provider data in memory; persisted review data is not promised to be a resumable provider request.
+Acknowledgement and single-turn purge consume journal-issued, read-only review records rather than command DTOs or caller-managed concurrency tokens. The facade binds detail and page records to its backend; a record from another backend is rejected before a write. Multiple facades over the exact same backend instance are compatible. A stale record causes `JournalConcurrencyConflictException`; refresh it before another review/purge operation. After acknowledgement, refresh to obtain the new review revision. A missing target on a write raises `KeyNotFoundException`.
 
-## Journal store port
+The 18 public execution types are:
 
-Proposed interface: `IToolExecutionJournalStore`. All methods return detached records and accept `CancellationToken cancellationToken = default` as their final parameter.
-
-| Method signature, before final cancellation parameter | Contract |
+| Purpose | Types |
 | --- | --- |
-| `Task<ExecutionTurnRecord> BeginTurnAsync(BeginExecutionTurn request, ...)` | Insert one active turn and its initial snapshot. Reject reuse of an existing turn ID; never overwrite it. |
-| `Task<ExecutionTurnRecord> SaveSnapshotAsync(SaveTurnSnapshot request, ...)` | Append a boundary snapshot atomically under expected version/owner; advance execution version and snapshot sequence. |
-| `Task<ExecutionTurnRecord> CheckpointInvocationAsync(CheckpointToolInvocation request, ...)` | Atomically append the supplied snapshot and insert a new unresolved attempt. The write must complete before invocation. |
-| `Task<ExecutionTurnRecord> RecordNotInvokedAsync(RecordNotInvokedTool request, ...)` | Atomically append evidence, snapshot, and terminal `NotInvoked` observation; never create an unresolved checkpoint for a known preflight rejection. |
-| `Task<ExecutionTurnRecord> RecordOutcomeAsync(RecordToolOutcome request, ...)` | Atomically set the unresolved attempt's observation and append the snapshot containing its correlated result when available. Allow terminal confirmed non-dispatch only when the owner observed cancellation after checkpoint and before entering the function; retain the original checkpoint. |
-| `Task<ExecutionTurnRecord> InterruptTurnAsync(InterruptExecutionTurn request, ...)` | Capture available transcript and mark active turn interrupted, even if unresolved attempts exist. Never change an attempt's observation to infer cancellation. |
-| `Task<ExecutionTurnRecord> CompleteTurnAsync(CompleteExecutionTurn request, ...)` | Final snapshot plus completion for `Raw`/`InMemory` only. Reject `ConversationStore` mode and unresolved exchanges. |
-| `Task<ExecutionReviewRecord?> GetReviewAsync(Guid turnId, ...)` | Fetch full evidence or null if absent, including active/completed status and acknowledgement. |
-| `Task<ExecutionReviewPage> QueryReviewsAsync(ExecutionReviewQuery query, ...)` | Typed, deterministic paging; default selects unfinished, unreviewed records. No state transitions during a query. |
-| `Task<ExecutionReviewAcknowledgement> AcknowledgeReviewAsync(AcknowledgeExecutionReview request, ...)` | Compare expected execution/review revisions and mark exactly that evidence reviewed. Keep execution version/status unchanged. |
-| `Task PurgeAsync(PurgeExecutionEvidence request, ...)` | Explicitly remove one turn and its attempts atomically. Check expected revisions; require an explicit `AllowActiveTurn` flag for active records. No background expiration. |
+| Application access/configuration | `ToolExecutionJournal`, `ToolExecutionJournalOptions` |
+| Read-only review data | `ExecutionReviewRecord`, `ToolExecutionReview`, `ExecutionSnapshot`, `ExecutionReviewQuery`, `ExecutionReviewPage` |
+| Call selection/maintenance result | `ToolCallReference`, `JournalPurgeResult` |
+| Observed state/reasons | `ExecutionPersistenceMode`, `ExecutionTurnStatus`, `ToolObservation`, `NotInvokedReason`, `TurnInterruptionReason` |
+| Diagnostics/failures | `ToolErrorDiagnostic`, `EvidenceCaptureError`, `JournalConcurrencyConflictException`, `ToolExecutionJournalException` |
 
-Command shapes:
+`ExecutionReviewRecord` exposes turn/conversation/owner IDs, mode/status, execution/review revisions, timestamps, ordered attempts/snapshots, flattened interruption and acknowledgement fields, cleanup errors and acknowledgement freshness. It does not expose the writable internal turn record. `ExecutionSnapshot` exposes ordered captured messages/partial updates, capture errors and stream completion information, without a payload-encoding version or write API.
 
-- `BeginExecutionTurn`: identity, mode, optional `BaseMessageCount`, initial snapshot, creation time. `ConversationStore` requires a conversation ID and base count (zero for new creation).
-- Execution mutations share `Guid TurnId`, `string OwnerId`, `long ExpectedVersion`; add snapshot and timestamp where applicable. The store validates active status and legal snapshot sequence. Outcome includes `AttemptId`; non-dispatch includes a fresh attempt ID and reason.
-- `CompleteExecutionTurn` includes final snapshot and `bool ExchangeComplete`, independently validated by the scope and persistence layer for unresolved attempts. Completion is allowed only after successful final generation and all executable call occurrences have correlated results.
-- `AcknowledgeExecutionReview`: turn ID, expected execution and review versions, reviewer ID, optional note. If evidence changes after acknowledgement, query projection reports the new revision as unreviewed.
-- `PurgeExecutionEvidence`: turn ID, expected execution/review versions, `bool AllowActiveTurn = false`. Deletion is explicit even for already acknowledged or completed evidence. A missing turn raises `KeyNotFoundException`.
-- `ExecutionReviewQuery`: optional conversation/owner/status filters, `bool IncludeReviewed = false`, `int PageSize = 50` (valid 1-500), opaque continuation cursor. Order by updated UTC timestamp then turn ID; a cursor is paging, not a long-lived database snapshot.
-- `ExecutionReviewRecord` contains turn data, ordered attempts, snapshots, derived evidence classifications, and acknowledgement freshness. `ExecutionReviewPage` contains records and an optional next cursor.
+`ToolExecutionReview` is the single public invocation representation. It exposes attempt ID/sequence, original call ID/name/arguments, four scalar response-position indices, checkpoint/start/observation timestamps, observed outcome/non-dispatch reason, result and `ResultCaptured`, diagnostics and advisory. Checkpoint/outcome/ledger objects and dispatch state are internal. There is no separate review-state enum: `ToolObservation.OutcomeUnknown` classifies a checkpoint without a terminal observation, and cannot be written as an observation. Returned null remains `Returned` with `ResultCaptured = true`.
 
-Use `JournalConcurrencyConflictException` for execution/review version or owner mismatch and a distinct invalid-transition error for terminal writes. Never translate these failures into tool-result text.
+`ToolCallReference` is issued only by a successful scope response collection. Its construction is internal; applications select a pending reference and submit it to the owning turn. It retains the original function call and scalar positions without exposing an internal position type.
 
-## Executor and explicit context contracts
+The 7 conversation types are `IConversationTurn`, `ConversationTurnRequest`, `ConversationTurnCommitResult`, `PostCommitDiagnostic`, `JournaledTurnIncompleteException`, `JournaledConversationCommitException`, and `JournaledConversationPostCommitException`. The commit result exposes turn/conversation IDs, completion time, responses and ancillary diagnostics; the authoritative internal turn record is used only by the scope/adapter.
 
-Proposed `IToolExecutor` signature:
+Keep `IConversationStore`, `IConversation` and existing constructors/methods unchanged. `IConversationService.BeginTurnAsync` has a compatibility default throwing `NotSupportedException`. The repository service inherits that rejection through the interface until its operational adapter is implemented in phase 06. The explicit entry point opts into journaling independently of the automatic-method option; legacy streaming remains request-scoped.
 
-`Task<FunctionResultContent> InvokeAsync(FunctionCallContent call, ChatOptions? options, ToolCallPosition position, IToolExecutionContext? context = null, CancellationToken cancellationToken = default)`.
+## Internal protocol and persistence obligations
 
-Proposed `IToolExecutionContext` exposes `JournaledTurnIdentity Identity` and these methods:
+The internal protocol has one shared `ExecutionWrite` token: turn ID, owner ID, expected execution version, next detached snapshot and update time. Operation-specific methods carry checkpoint, outcome, interruption or exchange-complete values as additional arguments. There is no mutation hierarchy, per-method command record, or catch-all operation enum.
 
-| Signature | Purpose |
+`IToolExecutionJournalStore` is internal. All methods return detached records and accept final optional cancellation:
+
+| Internal method inputs | Atomic obligation |
 | --- | --- |
-| `Task<ToolInvocationCheckpoint> CheckpointInvocationAsync(FunctionCallContent call, ToolCallPosition position, CancellationToken cancellationToken)` | Allocate a fresh attempt and persist current transcript plus arguments |
-| `Task RecordNotInvokedAsync(FunctionCallContent call, ToolCallPosition position, NotInvokedReason reason, FunctionResultContent? result, CancellationToken cancellationToken)` | Capture confirmed non-dispatch and any model-facing result |
-| `Task RecordOutcomeAsync(ToolInvocationOutcome outcome, FunctionResultContent? result, CancellationToken cancellationToken)` | Capture observation plus correlated result before execution can proceed |
+| `BeginTurnAsync(BeginExecutionTurn)` | Insert Active with identity/mode/base count/initial snapshot; reject turn ID reuse. |
+| `SaveSnapshotAsync(ExecutionWrite)` | Append the next boundary under active owner/version checks. |
+| `CheckpointInvocationAsync(ExecutionWrite, ToolInvocationCheckpoint)` | Append snapshot and a fresh unresolved attempt before entry. |
+| `RecordNotInvokedAsync(ExecutionWrite, FunctionCallContent, ToolCallPosition, ToolInvocationOutcome)` | Capture original call data and terminal known rejection, without inserting an unresolved checkpoint. |
+| `RecordOutcomeAsync(ExecutionWrite, ToolInvocationOutcome)` | Terminate one unresolved attempt and append its correlated-result snapshot. |
+| `InterruptTurnAsync(ExecutionWrite, TurnInterruption, cleanupErrors)` | Append available capture and first causal interruption, without inferring unresolved outcomes. |
+| `CompleteTurnAsync(ExecutionWrite, bool exchangeComplete)` | Final snapshot/completion for Raw/InMemory only. |
+| Read/query methods | Project public review data without transitions or execution. |
+| Acknowledge/purge methods | Take scalar IDs/revisions extracted by the facade and enforce both revisions transactionally. |
 
-The scope implements this context. All context calls are explicit. Do not use static current-turn state, `AsyncLocal`, or implicit `IChatClient` interception. Null context means journaling is disabled, preserving the existing invocation behavior.
+`JournaledTurnIdentity`, `ToolCallPosition`, `TurnInterruption`, `TurnTranscriptSnapshot`, `ToolInvocationCheckpoint`, `ToolInvocationOutcome`, `ToolExecutionRecord`, `ExecutionTurnRecord` and `ExecutionReviewAcknowledgement` are internal coordination/evidence records. Mutable AI content and nested values are detached by the versioned serializer in phase 02; a record wrapper alone does not deep-clone those objects.
 
-Define `ToolExecutionJournalException` with identity, optional attempt ID, operation/stage, `Exception JournalError`, optional original execution error, optional in-memory observation/result, `ExecutionTurnRecord? DurableTurn`, and `bool InvocationMayHaveStarted`. `DurableTurn` is supplied when a minimal capture-error marker was successfully committed before the operation failed; it is absent when durability is unknown. The scope can adopt its version for interruption cleanup while still latching failure. The journal error is primary when a required write fails; a tool exception or cancellation remains separately inspectable. Do not expose arguments/results through default exception text or telemetry.
+`IToolExecutor` and `IToolExecutionContext` are internal. The existing executor/context signatures retain explicit call/options/position/context/cancellation inputs and checkpoint/non-dispatch/outcome methods. Null context preserves disabled-mode behavior. Applications invoke tools through their turn scope, and customize functions through ordinary `ChatOptions.Tools`. No ambient turn state, implicit interception or public executor replacement is introduced.
 
-## Conversation commit capability
+`IJournaledConversationCommitStore` and its create/append/commit-result DTOs are internal, extending neither public conversation store nor journal facade. SQLite implements them explicitly over the same journal backend. The adapter validates conversation identity, loaded message count, final messages, owner/version and complete exchange, then commits ordinary history and journal completion in one transaction. The result supplies the authoritative completed record to Core without a Core-to-AI dependency. Internal configuration checks reject a journal backend other than the atomic adapter's exact instance before tool work.
 
-Proposed `IJournaledConversationCommitStore` extends neither `IConversationStore` nor the journal port. It exposes `IToolExecutionJournalStore JournalStore` and these signatures:
+`IJournalOrphanMaintenanceStore` and its request are internal in Abstractions. SQLite implements the predicate against its authoritative conversation table. The facade discovers maintenance on its own backend instance; there is no separately supplied maintenance backend or public maintenance capability interface.
 
-- `Task<JournaledConversationCommitResult> CommitCreateAsync(JournaledConversationCreate request, CancellationToken cancellationToken = default)`.
-- `Task<JournaledConversationCommitResult> CommitAppendAsync(JournaledConversationAppend request, CancellationToken cancellationToken = default)`.
+## Invariant matrix
 
-`JournaledConversationCreate` carries `ConversationData Conversation`, turn identity, expected journal version, and final snapshot. `JournaledConversationAppend` carries conversation ID, `IReadOnlyList<ChatMessage> NewMessages`, `int ExpectedNextOrderIndex`, turn identity, expected journal version, and final snapshot. `JournaledConversationCommitResult` carries `ExecutionTurnRecord CompletedTurn`, turn/conversation IDs, committed message count, and updated conversation timestamp. The completed record supplies the authoritative journal version to the Core scope without a Core-to-conversation dependency.
-
-The new service entry point is `Task<IConversationTurn> BeginTurnAsync(ConversationTurnRequest request, IChatClient client, CancellationToken cancellationToken = default)`. Its request/turn contracts and `ConversationTurnCommitResult` are detailed in phase 06. This explicit method opts into journaling even when automatic-method journaling is disabled.
-
-The capability's `JournalStore` supplies the journal used by the service. Reject a separately configured service journal unless it is that exact instance; a future backend identity abstraction can relax this. This avoids promising atomicity across unrelated databases. SQLite implements both ports on the same object. Preserve normal message-count append concurrency and missing-conversation errors.
-
-## Explicit orphan-journal maintenance capability
-
-Conversation deletion does not cascade into the journal. In addition to single-turn `PurgeAsync`, expose proposed `IConversationJournalMaintenanceStore` under `src/AI/Chat/` for applications that want to clean up all orphaned conversation-backed evidence. It is a separate optional capability: keep `IConversationStore` and the persistence-independent `IToolExecutionJournalStore` unchanged because a generic journal cannot determine whether a conversation exists.
-
-The capability exposes `IToolExecutionJournalStore JournalStore` and:
-
-`Task<JournalPurgeResult> PurgeOrphanedAsync(OrphanedJournalPurgeRequest request, CancellationToken cancellationToken = default)`.
-
-| Request/result | Members and semantics |
+| Condition | Allowed behavior / failure contract |
 | --- | --- |
-| `OrphanedJournalPurgeRequest` | `bool AllowActiveTurns = false`, `DateTimeOffset? CreatedBefore = null`. A cutoff, when supplied, matches turn creation strictly before that UTC instant. Null cutoff selects all eligible orphans; it does not enable automatic expiry. |
-| `JournalPurgeResult` | `long PurgedTurns`, `long PurgedToolExecutions`, `long SkippedActiveTurns`, reflecting the transaction's selection. Return zero counts when nothing matches. |
+| Identity/allocation | Turn and optional conversation GUIDs are nonempty; owner is nonblank and compared ordinally. Allocate a fresh global attempt GUID for every explicit submission, including identical call IDs/positions/arguments. Call ID is correlation only. |
+| Initial/mutation versions | Initial execution version and snapshot sequence are zero; first attempt sequence is zero. Each successful execution mutation advances execution version and snapshot sequence exactly once. New attempts advance their independent per-turn sequence. Review starts at version zero and advances independently. |
+| Timestamps | Compare UTC instants. Initial update time is the later of creation/capture. Update and snapshot capture times cannot regress; equal update times are allowed because versions govern concurrency. Paging order is ascending updated UTC time then ordinal canonical D-format turn GUID. |
+| Active, healthy, no unresolved attempt | Snapshot, checkpoint, definitive non-dispatch, interrupt, or complete a verified exchange. |
+| Checkpoint without outcome | Only observed outcome or interruption. Block another attempt, snapshot-only continuation and completion. A checkpoint proves durable permission, not entry or external effect. |
+| Known preflight rejection | Terminal NotInvoked with reason, null start time, no checkpoint timestamp. Capture any correlated model-facing result. Invalid scope/unfinished-stream usage is rejected before an attempt unless a completed call was submitted. |
+| Cancellation after checkpoint before entry | On the same attempt, retain checkpoint time and record NotInvoked/CancelledBeforeDispatch with null start time. Failed observation write leaves the checkpoint unknown. |
+| Returned/Threw/Cancelled | Post-entry observations require a start time. Return requires captured value (including explicit null) or capture-loss marker; throw/cancel require flattened diagnostics. None certifies external effects. |
+| Capture failure or observed cancellation | Only interruption follows. A minimal durable observation/capture-error marker can advance the scope's authoritative version while failure remains latched. |
+| Completion | Scope asserts successful final generation; persistence independently checks no active/failed stream, no unknown attempt/cancellation/capture loss, one preceding call occurrence per result, no outstanding calls, and final assistant response without calls. Raw/InMemory complete standalone; ConversationStore requires atomic history commit. |
+| Interrupted/Completed | Terminal execution state. Read, acknowledge, explicit purge only. No resume, replay, observation overwrite, history promotion, or completed-to-interrupted regression after ancillary failure. |
+| Owner/version conflict | Fail without mutation; no age-based takeover or automatic re-execution. Required journal errors are never converted to tool-result text. |
+| Review | Review uses its own version and never invalidates the live execution token. New evidence makes earlier acknowledgement stale. Reads/review/purge confer no effects guarantee or execution consent. |
+| Orphan maintenance | Only ConversationStore mode with non-null ID and no authoritative conversation row. Exclude raw/in-memory/unassociated records. Strict optional creation cutoff; skip Active regardless of age unless caller has quiesced execution and explicitly includes it. Delete selected turns/attempts atomically without changing surviving history/FTS/usage. |
 
-An orphan is a turn with `PersistenceMode = ConversationStore`, a non-null `ConversationId`, and no row with that ID in the same authoritative conversation database. This includes deleted conversations and failed initial creation. Raw/in-memory turns are excluded even if they have an informational conversation ID; null-ID turns are not orphans.
+Checkpoint and model operations use request cancellation. After function entry, outcome and related interruption cleanup share an independent bounded budget, default five seconds. Do not reset it in nested cleanup or abandon a still-running function that ignores cancellation. Configuration rejects nonpositive/infinite durations and values beyond the .NET timer limit.
 
-Default cleanup removes eligible completed/interrupted turns and their attempts, including unreviewed evidence, because the maintenance call explicitly requests deletion. Active turns are skipped regardless of age: a new conversation's first turn legitimately has no conversation row until commit, and an old active turn may still have a live owner. To remove every orphan including active crash remnants, applications first quiesce execution and explicitly set `AllowActiveTurns = true`. This flag neither cancels tools nor certifies that an owner stopped.
+`ToolExecutionJournalException` exposes IDs, operation/stage, primary journal error, original execution error, observed scalar outcome, provisional result, possible-entry flag and whether a minimal marker was persisted. Its constructor, internal observation and authoritative durable turn are not public. Default message/ToString omit payloads and inner diagnostic text. A typed journal conflict remains public for review races; illegal lifecycle transitions use InvalidOperationException through the internal subtype.
 
-SQLite reevaluates existence/status/cutoff and deletes parent/attempt rows inside one immediate write transaction. This bulk operation uses current database predicates rather than per-turn expected revisions; it never uses IDs from a stale client-side orphan scan. It affects no surviving conversations, ordinary messages, FTS rows, or usage records. Acknowledgement is not a prerequisite; no automatic sweep, conversation-delete cascade, database reset, or physical file compaction is implied.
+## Verification and revised exit gate
 
-## State transition and visibility rules
+[Contract tests](../tests/AI.Tests/Execution/ExecutionContractTests.cs) retain the original 42 state/identity/compatibility cases. [Application API tests](../tests/AI.Tests/Execution/JournalApplicationApiTests.cs) add six checks for the exact 18-type public allowlist, hidden construction/protocol types, flattened observation/null/capture-loss semantics, issued revision/backend provenance, cancellation forwarding, conflict propagation and same-backend orphan flags.
 
-| Current condition | Allowed next step | Disallowed inference/action |
-| --- | --- | --- |
-| Active, no unresolved attempt | Checkpoint, non-dispatch, snapshot, interrupt, or complete exchange | Completion while there are outstanding calls or a failed stream |
-| Active, checkpoint without outcome | Record observed outcome, confirmed pre-entry non-dispatch, or interrupt | Dispatch another tool, request continuation, infer cancellation from age/crash, or mark completed |
-| Outcome recorded | Next call/model continuation; interrupt; final completion | Treat return/exception/cancellation as proof of external effects |
-| Interrupted | Read, acknowledge, explicit purge | Resume, replay, mutate outcomes, or merge its messages into history |
-| Completed | Read, acknowledge, explicit purge | Rewrite status to interrupted because usage/naming later failed |
-| Owner differs or execution version is stale | Fail the mutation and expose conflict | Steal ownership based on age or automatically execute again |
+The test state model has test-only operation notation; those records are not production or package APIs. Production validation uses named operation methods and one shared write token. These tests establish semantics and API boundaries, not SQLite durability, detachment, commit atomicity or actual executor ordering; those remain later phase gates.
 
-Review changes use their own version and cannot invalidate a live owner's execution token. Single-turn `PurgeAsync` still compares both revisions; explicit bulk orphan maintenance reevaluates its database predicates transactionally. No successful checkpoint/outcome write is retried automatically at the tool layer after ambiguous storage acknowledgement.
+Validation on 2026-11-19:
 
-## Success verification criteria
+- `dotnet build Simulacrum.slnx --no-restore -v minimal`: all projects built with zero warnings/errors.
+- `dotnet test tests/AI.Tests/AI.Tests.csproj --no-restore -v minimal`: 131 passed, including 48 execution contract/API cases.
+- `dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --no-build --no-restore -v minimal`: 104 passed.
+- `dotnet test tests/Core.Tests/Core.Tests.csproj --no-build --no-restore --filter 'TestCategory=Unit|FullyQualifiedName~StreamingResponseExtensionsTests' -v minimal`: 347 offline checks passed.
+- Links and heading anchors resolve across all 10 journal documents; all 51 phase 08 failure cases remain. The API guard covers both execution and conversation declarations, excluding compiler-generated extension-block metadata types.
+- `git -c core.whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol diff --check`: passed, retaining the existing project-file BOM/CRLF convention.
 
-| Verification | Passing evidence |
-| --- | --- |
-| Contract completeness | Every signature references a defined DTO; command fields specify IDs, expected versions, snapshots, and cancellation behavior |
-| Identity tests | Same provider call ID across responses/turns and intentional repeated executor calls produce distinct attempt IDs and retain original correlation |
-| State tests | Illegal completion/resume/outcome overwrite and stale-owner/version writes fail without changing evidence |
-| Compatibility fixture | A custom `IConversationStore` compiles unchanged; an old `IConversationService` implementation still works for existing methods and rejects unsupported scopes explicitly |
-| Dependency review | Abstractions has no EF/SQLite/conversation implementation dependency; Core does not reference AI or Storage |
-| Failure contract review | Confirmed non-dispatch, unresolved checkpoint, observed cancellation, journal failure, and ancillary post-commit failure are distinguishable |
-| Orphan maintenance contract | Missing conversations qualify only in conversation-store mode; active turns are skipped by default; an explicit sweep deletes all eligible evidence without changing history/usage |
-
-Exit gate: approve the contracts and invariant matrix before adding the migration or executor. There must be no unresolved decision about uniqueness, ownership, completion eligibility, or journal/history atomicity.
+Revised exit gate is satisfied: public inventory is deliberate and allowlisted; no backend protocol or writable ledger type escapes through public signatures; original safety invariants and legacy compatibility pass; all later phase documents use the application facade and internal adapters. Phase 02 can implement SQLite against this internal protocol without publishing additional backend types.

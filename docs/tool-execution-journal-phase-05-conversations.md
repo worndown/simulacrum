@@ -4,7 +4,7 @@ Prerequisites: [contracts](tool-execution-journal-phase-01-contracts.md), [ledge
 
 ## Objective and existing boundaries
 
-Route the existing automatic conversation tool loop through `IToolExecutor`, and add a journal-enabled orchestration path in `ConversationService`. SQLite implements `IJournaledConversationCommitStore` so history and journal completion become visible together. Preserve `IConversationStore` and disabled-mode request behavior.
+Route the existing automatic conversation tool loop through internal `IToolExecutor`, and add a journal-enabled orchestration path in `ConversationService`. SQLite explicitly implements internal `IJournaledConversationCommitStore` so history and journal completion become visible together. Preserve `IConversationStore` and disabled-mode request behavior.
 
 The existing `Conversation.CompleteAsync` appends a user message, runs tools and model continuation, and rolls back its live messages on failure. `ConversationService` only then appends history/creates the conversation and writes usage. The journal-enabled path must preserve observed execution evidence independently of that rollback and must not persist unfinished messages.
 
@@ -32,7 +32,7 @@ Replace the legacy private invocation implementation with the shared executor us
 
 ## Service construction and compatibility
 
-Retain the existing `ConversationService` constructor signature exactly. Add a distinct overload accepting a `ConversationJournalDependencies` collaborator after the existing four required parameters, followed by optional summarizer/context builder. It contains executor, optional configured journal, and options; the old constructor delegates to disabled defaults. DI chooses an explicit factory, avoiding constructor-selection ambiguity.
+Retain the existing `ConversationService` constructor signature exactly. Add a distinct internal overload accepting an internal `ConversationJournalDependencies` collaborator after the existing four required parameters, followed by optional summarizer/context builder. It contains the internal executor, optional configured `ToolExecutionJournal` facade, and captured options; the old constructor delegates to disabled defaults. DI chooses an explicit factory, avoiding constructor-selection ambiguity.
 
 Do not add optional parameters to an existing compiled constructor and remove the old signature. Keep `CompleteAsync`, `CompleteStreamingAsync`, and `CreateConversationAsync` signatures unchanged. `IConversationService.BeginTurnAsync` is added as defined in phase 06 with the compatibility default described in phase 01.
 
@@ -41,7 +41,7 @@ When `ToolExecutionJournalOptions.Enabled` is false, existing methods follow the
 Before model/tool work, validate:
 
 - A store-backed journal adapter is available on the configured `IConversationStore`.
-- Its `JournalStore` is used; a separately supplied service journal must be the same instance. No best-effort two-store commit is permitted.
+- Its internal `JournalStore` is used; a separately configured `ToolExecutionJournal` must wrap that exact backend instance. No best-effort two-store commit is permitted.
 - Cleanup timeout and owner identifier are valid, path is canonical, supplied client/message are valid, and an existing conversation can be loaded.
 - Context shaping runs once over loaded completed history using the existing `IChatContextBuilder` and client/options metadata. Current-turn messages bypass shaping. Failure here dispatches no current-turn tools.
 
@@ -66,7 +66,7 @@ Roundtrip exhaustion or outstanding manual calls on the automatic journaled path
 
 ## Atomic SQLite commit implementation
 
-Implement these phase 01 signatures on `SqliteConversationStore`:
+Implement these phase 01 signatures explicitly through internal `IJournaledConversationCommitStore` on `SqliteConversationStore`; do not publish its request/result DTOs or protocol methods:
 
 - `Task<JournaledConversationCommitResult> CommitCreateAsync(JournaledConversationCreate request, CancellationToken cancellationToken = default)`.
 - `Task<JournaledConversationCommitResult> CommitAppendAsync(JournaledConversationAppend request, CancellationToken cancellationToken = default)`.
@@ -95,9 +95,11 @@ A commit can become durable before its acknowledgement is received. On an except
 
 Interruption writes use active-status/version checks, so cleanup can never rewrite a completed journal. Cleanup conflict after successful commit is resolved as completed-state observation, not an unfinished turn. No automatic append/create retry follows ambiguous commit acknowledgement.
 
-Usage recording and naming happen after history/journal commit. Usage failure cannot roll back either or change journal status. Proposed explicit scope result `ConversationTurnCommitResult` includes `ExecutionTurnRecord CompletedTurn`, `Guid ConversationId`, ordered responses, and `IReadOnlyList<PostCommitDiagnostic> Diagnostics`. `PostCommitDiagnostic` contains `string Stage` (such as usage or commit acknowledgement), `ToolErrorDiagnostic Error`, and optional affected model-request index. Explicit `CommitAsync` returns a committed result with usage diagnostics rather than reporting the exchange as interrupted. For existing automatic methods with journaling enabled, preserve failure visibility by throwing `JournaledConversationPostCommitException` with `HistoryCommitted = true`, turn/conversation IDs, responses, and original usage error. Applications can distinguish this from an uncommitted turn. Auto-naming retains its existing caught/logged failure behavior.
+Usage recording and naming happen after history/journal commit. Usage failure cannot roll back either or change journal status. Public scope result `ConversationTurnCommitResult` exposes turn/conversation IDs, completion time, ordered responses, and `IReadOnlyList<PostCommitDiagnostic> Diagnostics`. `PostCommitDiagnostic` contains `string Stage` (such as usage or commit acknowledgement), `ToolErrorDiagnostic Error`, and optional affected model-request index. Explicit `CommitAsync` returns a committed result with usage diagnostics rather than reporting the exchange as interrupted. For existing automatic methods with journaling enabled, preserve failure visibility by throwing `JournaledConversationPostCommitException` with `HistoryCommitted = true`, turn/conversation IDs, responses, and original usage error. Applications can distinguish this from an uncommitted turn. Auto-naming retains its existing caught/logged failure behavior.
 
 Usage uses the scope's turn ID and one row per completed model response. Assign stable usage row IDs before attempting writes; do not repeat history or tools to repair missing usage. v1 may leave partial usage rows after usage failure; automatic reconciliation of usage is out of scope.
+
+All collaborator, automatic-loop result and prepared/atomic-completion types remain internal. `ConversationTurnCommitResult.CompletedTurn` is internal for scope adoption; applications receive its flattened success metadata and diagnostics. The phase adds no public backend capabilities or construction dependencies. Preserve [phase 01's application API boundary](tool-execution-journal-phase-01-contracts.md).
 
 ## Success verification criteria
 

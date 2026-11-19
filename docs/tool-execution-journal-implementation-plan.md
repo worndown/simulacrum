@@ -1,12 +1,16 @@
 # Tool-execution journal: implementation roadmap
 
-This is the implementation plan for [Generic tool-execution journal for interrupted-turn recovery](tool-execution-journal-plan.md). It specifies future work only. Interface and method signatures in these documents are proposed contracts, not implemented APIs. The source assessment remains unchanged.
+This is the implementation plan for [Generic tool-execution journal for interrupted-turn recovery](tool-execution-journal-plan.md). Phase 01 contracts and persistence-independent invariants are implemented; its completion evidence is recorded in the [phase file](tool-execution-journal-phase-01-contracts.md#verification-and-revised-exit-gate). Phases 02-08 remain future work. Signatures for their concrete stores, executor and scopes are proposed APIs. The source assessment remains unchanged.
+
+## Public API boundary
+
+V1 supports application usage with SQLite as the journal backend. `ToolExecutionJournal` supplies review, acknowledgement and explicit purge operations; raw/manual callers invoke tools through their scopes. Backend writes, executor/context ports, atomic commit capabilities, serializer DTOs and validation helpers are internal. Phase 01 exposes 18 execution types and 7 conversation types, with an API allowlist test. Phase 04 adds only `JournaledTurnScope` and `ModelRequestCapture`; other phases do not publish additional protocol types. See [phase 01](tool-execution-journal-phase-01-contracts.md) for the definitive boundary. Existing custom conversation stores remain supported with journaling disabled; third-party journal backends are not a v1 extension promise.
 
 ## Phase files and dependencies
 
 | Phase | Deliverable | Prerequisites | Exit gate |
 | --- | --- | --- | --- |
-| [01: Contracts and invariants](tool-execution-journal-phase-01-contracts.md) | Execution identities, commands, records, store/executor ports, commit capability | Source assessment | Every state transition and failure has an unambiguous contract |
+| [01: Contracts and invariants](tool-execution-journal-phase-01-contracts.md) | Application facade/review API, internal write token/ports, state invariants | Source assessment | Every state transition and failure has an unambiguous contract |
 | [02: SQLite ledger and serialization](tool-execution-journal-phase-02-sqlite.md) | Additive migration, versioned evidence, durable store operations | 01 | Evidence survives reopening; transitions are atomic; existing data is preserved |
 | [03: Shared tool executor](tool-execution-journal-phase-03-executor.md) | One invocation boundary for local and MCP-backed `AIFunction` tools | 01, 02 | Checkpoint precedes invocation; outcome precedes further work; existing result behavior is preserved |
 | [04: Raw and in-memory turn scopes](tool-execution-journal-phase-04-turn-scope.md) | Explicit scope identity, transcript buffering, raw-client capture and cleanup | 01-03 | Failed/abandoned scopes remain reviewable and never replay tools |
@@ -25,7 +29,7 @@ The repository was inspected on 2026-11-19. The relevant existing boundaries are
 | --- | --- | --- |
 | [Conversation.cs](../src/AI/Chat/Conversation.cs) | `RunToolLoopAsync` invokes tools serially; exceptions become correlated results; cancellation rolls back messages | Use the shared executor and explicit turn context; capture evidence before rollback |
 | [ConversationService.cs](../src/AI/Chat/ConversationService.cs) | Runs completion before appending messages/creating history, then records usage | Own journaled conversation scopes and atomic commit; distinguish ancillary failure after commit |
-| [IConversationStore.cs](../src/AI/Chat/IConversationStore.cs) | Appends use message-count concurrency; metadata mutations use `UpdatedAt` | Keep the interface unchanged; add a separate optional atomic commit capability |
+| [IConversationStore.cs](../src/AI/Chat/IConversationStore.cs) | Appends use message-count concurrency; metadata mutations use `UpdatedAt` | Keep the interface unchanged; add an internal optional atomic commit capability |
 | [StreamingFunctionCallAccumulator.cs](../src/Core/StreamingFunctionCallAccumulator.cs) | Collects original calls, including duplicates; does not track successful stream completion | Reuse collection behavior; the new scope owns completion eligibility |
 | [StreamingResponseExtensions.cs](../src/Core/StreamingResponseExtensions.cs) | Aggregates updates while preserving provider reasoning and LLama replay data in memory | Reuse for live completed responses; sanitize separately for journal persistence |
 | [ConversationDbContext.cs](../src/Storage/Sqlite/ConversationDbContext.cs) | Normalized history plus usage; UTC timestamp conversion; search outside the EF model | Add two journal tables without history/search relationships |
@@ -47,13 +51,13 @@ The existing supported schema starts at `20261116221642_InitialCreate`. The new 
 8. Streaming remains manual. A stream must be fully and successfully consumed and assembled before its calls become eligible for execution. Early disposal is interruption, handled in `finally`.
 9. Review and acknowledgement never execute tools, certify effects, change history, or imply consent for another execution. There is no automatic retry, deduplication, recovery replay, effect rollback, retention expiry, or age-based ownership takeover.
 10. This is an invocation ledger with boundary snapshots, not token-level persistence or full event sourcing. Snapshots are ordered and versioned; process termination can lose output since the last persisted boundary.
-11. Conversation deletion preserves journal evidence. Applications can explicitly invoke a separate same-backend maintenance capability to purge conversation-backed journals whose conversation no longer exists. Bulk orphan cleanup skips active turns by default and excludes raw/in-memory/unassociated journals; quiesced callers can expressly include active orphans. No automatic cleanup or database-file reset is implied.
+11. Conversation deletion preserves journal evidence. Applications can explicitly invoke `ToolExecutionJournal.PurgeOrphanedAsync` over the same backend to purge conversation-backed journals whose conversation no longer exists. Bulk orphan cleanup skips active turns by default and excludes raw/in-memory/unassociated journals; quiesced callers can expressly include active orphans. No automatic cleanup or database-file reset is implied.
 
 ## Completion evidence
 
 | Source requirement | Implementation phases | Verification |
 | --- | --- | --- |
-| Independent journal/store/executor/scope contracts; unchanged conversation-store port | 01, 03-06 | V19, V28, V43, compatibility fixtures |
+| Internal journal/executor/commit protocol, public application scopes/facade; unchanged conversation-store port | 01, 03-06 | V19, V28, V43, compatibility fixtures |
 | Fresh attempt IDs, reused call IDs, serial checkpoint/outcome gating | 01-03 | V06-V15, V30 |
 | Raw/in-memory, automatic, and grouped manual streaming workflows | 04-06 | V01-V05, V19-V28 |
 | Cancellation cleanup, partial capture, early disposal, checkpoint-boundary crash loss | 03, 04, 06 | V07-V08, V16-V18, V22-V25, crash matrix |
@@ -65,4 +69,4 @@ The existing supported schema starts at `20261116221642_InitialCreate`. The new 
 
 Each phase file defines implementation targets, signatures, behavior, and success verification. The final release gate is the matrix in phase 08. The assessment's previously reported 24 conversation/tool checks and 23 SQLite/service checks are historical observations only; this documentation task does not rerun or claim those results.
 
-Acceptance for this planning deliverable: all eight phase files are present in `docs`, links between existing documents resolve, proposed contracts are consistent across phases, every source requirement maps to implementation and verification, and no source code, migrations, tests, or package files are changed.
+Original planning-deliverable acceptance: all eight phase files were present in `docs`, links between existing documents resolved, proposed contracts were consistent across phases, every source requirement mapped to implementation and verification, and that planning change modified no source code, migrations, tests, or package files. Subsequent implementation uses each phase's exit gate.

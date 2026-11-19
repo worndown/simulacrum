@@ -32,6 +32,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Simulacrum.AI.Storage.Sqlite" />
+    <InternalsVisibleTo Include="AI.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Core.Tests" />
+    <InternalsVisibleTo Include="Storage.Sqlite.Tests" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Anthropic" />
     <PackageReference Include="DocumentFormat.OpenXml" />
     <PackageReference Include="Google.GenAI" />

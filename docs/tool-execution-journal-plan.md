@@ -20,14 +20,16 @@ This feature records what was requested and observed. Exactly-once execution req
 
 ## Interfaces and integration
 
-- Add `IToolExecutionJournalStore`, independent of `IConversationStore`. It supports beginning turns, saving checkpoints and outcomes, finalizing turns, querying review records, acknowledging reviews, and explicitly purging evidence.
-- Add a shared `IToolExecutor` for `AIFunction` invocation, including MCP-backed functions. Route the automatic conversation loop through it; manual callers use it explicitly. Preserve existing tool-result correlation and exception behavior.
+- Add an internal `IToolExecutionJournalStore`, independent of `IConversationStore`, for the bundled SQLite ledger. Expose application review, acknowledgement and explicit single-turn/orphan cleanup through the sealed `ToolExecutionJournal` facade. The write protocol is not a third-party backend extension point in v1.
+- Add a shared internal `IToolExecutor` for `AIFunction` invocation, including MCP-backed functions. Route the automatic conversation loop through it; manual callers invoke explicitly through their turn scope. Preserve existing tool-result correlation and exception behavior.
 - Add `JournaledTurnScope` for raw-client and in-memory workflows. It exposes its identity before execution, buffers the current transcript, accepts responses or streaming updates, and coordinates invocation and completion. Use explicit scope references rather than ambient global state.
 - Add `IConversationService.BeginTurnAsync(...)`, returning an `IConversationTurn`. The scope provides manual response generation, streaming, tool invocation, `CommitAsync`, and `AbortAsync`. Invocation appends correlated results to its buffered transcript; subsequent model requests include that transcript.
-- Add an optional `IJournaledConversationCommitStore` capability for atomically creating or appending completed conversation history and marking its journal completed. SQLite implements it. Store-backed journaled scopes require this capability and validate configuration before executing tools.
+- Add an internal optional `IJournaledConversationCommitStore` capability for atomically creating or appending completed conversation history and marking its journal completed. SQLite implements it. Store-backed journaled scopes require this capability and validate configuration before executing tools.
 - Keep `IConversationStore` unchanged. Journaling is opt-in. Existing streaming methods retain their request-level persistence boundaries; grouped manual workflows use the new turn scope.
 
 The conversation domain retains responsibility for messages and model interaction. Persistence remains in the service and journal implementations.
+
+The [revised phase 01 design](tool-execution-journal-phase-01-contracts.md) defines the public API boundary: application configuration/scopes/review data only, SQLite as the supported backend, one public flattened invocation review, and an internal shared write token. The source findings and safety requirements below are unchanged.
 
 ## Execution and storage behavior
 

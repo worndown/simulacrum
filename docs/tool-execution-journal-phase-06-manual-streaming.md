@@ -4,9 +4,11 @@ Prerequisites: [raw scope](tool-execution-journal-phase-04-turn-scope.md), [conv
 
 ## Objective and change surface
 
-Add proposed `IConversationTurn`, `ConversationTurnRequest`, and `ConversationTurn` adapter under `src/AI/Chat/`. Implement `IConversationService.BeginTurnAsync` so collection, caller-selected invocation, model continuation, and final commit share one logical journaled turn. Reuse `JournaledTurnScope` rather than create an independent streaming journal implementation.
+Use public `IConversationTurn`/`ConversationTurnRequest` from phase 01 and add an internal `ConversationTurn` adapter under `src/AI/Chat/`. Implement `IConversationService.BeginTurnAsync` so collection, caller-selected invocation, model continuation, and final commit share one logical journaled turn. Reuse `JournaledTurnScope` rather than create an independent streaming journal implementation.
 
 Existing `CompleteStreamingAsync` methods remain manual and keep their existing request-level persistence boundaries. They do not acquire a scope spanning a later caller-owned tool invocation or another request. Grouped tool journaling is explicit through `BeginTurnAsync`/`IConversationTurn`; raw callers use phase 04. The automatic-method `Enabled` switch does not silently reinterpret legacy streaming calls as grouped turns.
+
+This phase implements the already-declared conversation API and adds no public adapter, executor, commit or request-state types. The public commit result is flattened success metadata/diagnostics; the internal authoritative turn record is used by the adapter only. See [phase 01](tool-execution-journal-phase-01-contracts.md).
 
 ## Service and turn contracts
 

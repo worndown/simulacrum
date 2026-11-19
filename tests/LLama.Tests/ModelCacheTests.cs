@@ -62,6 +62,38 @@ public sealed class ModelCacheTests
     }
 
     [TestMethod]
+    public void CaseOnlyModelRename_RefreshesCachedIdAndPath()
+    {
+        using GgufTestFiles files = new();
+        string path = files.Model("model-bf16.gguf");
+        long length = new FileInfo(path).Length;
+        DateTime lastWriteUtc = File.GetLastWriteTimeUtc(path);
+        using (LLamaProvider first = new(files.DirectoryPath, files.CacheDirectory))
+            Assert.AreEqual("model-bf16", first.SupportedModels.Single().Id);
+
+        string renamedPath = Path.Combine(files.DirectoryPath, "model-BF16.gguf");
+        string intermediatePath = Path.Combine(files.DirectoryPath, "renaming.gguf");
+        // Use an intermediate name so case-insensitive filesystems perform the rename.
+        File.Move(path, intermediatePath);
+        File.Move(intermediatePath, renamedPath);
+        File.SetLastWriteTimeUtc(renamedPath, lastWriteUtc);
+        Assert.AreEqual(length, new FileInfo(renamedPath).Length);
+        Assert.AreEqual(lastWriteUtc, File.GetLastWriteTimeUtc(renamedPath));
+
+        using (LLamaProvider second = new(files.DirectoryPath, files.CacheDirectory))
+        {
+            IModelInfo model = second.SupportedModels.Single();
+            Assert.AreEqual("model-BF16", model.Id);
+            Assert.AreEqual(renamedPath, model.Properties!["path"]);
+        }
+        // The refreshed casing must also survive a warm load without reading the GGUF.
+        using FileStream locked = new(renamedPath, FileMode.Open, FileAccess.Read, FileShare.None);
+        using LLamaProvider restored = new(files.DirectoryPath, files.CacheDirectory);
+        Assert.AreEqual("model-BF16", restored.SupportedModels.Single().Id);
+        Assert.AreEqual(renamedPath, restored.SupportedModels.Single().Properties!["path"]);
+    }
+
+    [TestMethod]
     public void RemovedModels_FailCreationAndPreserveCache()
     {
         using GgufTestFiles files = new();

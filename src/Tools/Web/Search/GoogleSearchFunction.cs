@@ -40,10 +40,15 @@ namespace Simulacrum.AI.Web.Search
         /// <param name="apiKey">Google custom search API key.</param>
         /// <param name="logger">Logger instance.</param>
         public GoogleSearchFunction(string searchEngineId, string apiKey, ILogger<GoogleSearchFunction>? logger)
+            : this(searchEngineId, new CustomSearchAPIService(new BaseClientService.Initializer { ApiKey = apiKey }), logger)
+        {
+        }
+
+        internal GoogleSearchFunction(string searchEngineId, CustomSearchAPIService customSearchService, ILogger<GoogleSearchFunction>? logger)
         {
             this.searchEngineId = searchEngineId;
             this.logger = logger;
-            this.customSearchService = new CustomSearchAPIService(new BaseClientService.Initializer { ApiKey = apiKey });
+            this.customSearchService = customSearchService;
             this.httpClient = CreateHttpClient();
         }
 

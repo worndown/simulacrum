@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Google.GenAI;
 using Google.GenAI.Types;
+using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 
@@ -12,6 +13,15 @@ internal static class GoogleTestSupport
     internal const string Error = """{"error":{"code":503,"message":"unavailable","status":"UNAVAILABLE"}}""";
 
     internal static Client OfflineFactory() => throw new AssertFailedException("A usable cache must not create an SDK client.");
+
+    internal static GoogleInteractionsChatClient ChatClient(ScriptedHttpHandler handler)
+        => new(Factory(handler)(), ModelRegistry.Google.Gemini4Argon);
+
+    internal static string Response(string parts) => $$$"""
+        {"responseId":"resp1","modelVersion":"gemini-test",
+         "candidates":[{"content":{"role":"model","parts":{{{parts}}}},"finishReason":"STOP"}],
+         "usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2,"totalTokenCount":12}}
+        """;
 
     internal static Func<Client> Factory(ScriptedHttpHandler handler, List<TrackingHttpClient>? clients = null, string apiKey = "test-key") => () => new Client(
         vertexAI: false,

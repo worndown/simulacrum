@@ -17,12 +17,12 @@ namespace Simulacrum.AI
         /// <summary>
         /// Activity source for the assembly's spans/traces.
         /// </summary>
-        public static readonly ActivitySource ActivitySource = new(Name);
+        public static readonly ActivitySource ActivitySource = Execution.ToolExecutionTelemetry.ActivitySource;
 
         /// <summary>
         /// Meter for the assembly's metrics.
         /// </summary>
-        public static readonly Meter Meter = new(Name);
+        public static readonly Meter Meter = Execution.ToolExecutionTelemetry.Meter;
 
         /// <summary>
         /// Counter of conversation turns completed.
@@ -40,7 +40,7 @@ namespace Simulacrum.AI
         /// Counter of tool calls invoked.
         /// </summary>
         public static readonly Counter<long> ToolCalls =
-            Meter.CreateCounter<long>("tool.calls", unit: "{call}", description: "Tool calls invoked.");
+            Execution.ToolExecutionTelemetry.ToolCalls;
 
         /// <summary>
         /// Histogram of FTS5 sync duration, in milliseconds.

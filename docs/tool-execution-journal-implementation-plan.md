@@ -1,6 +1,6 @@
 # Tool-execution journal: implementation roadmap
 
-This is the implementation plan for [Generic tool-execution journal for interrupted-turn recovery](tool-execution-journal-plan.md). Phases 01 and 02 are implemented; completion evidence is recorded in the [contracts phase](tool-execution-journal-phase-01-contracts.md#verification-and-revised-exit-gate) and [SQLite phase](tool-execution-journal-phase-02-sqlite.md#implementation-evidence-and-exit-gate). Phases 03-08 remain future work. Signatures for their executor, scopes and atomic conversation integration are proposed APIs. The source assessment remains unchanged.
+This is the implementation plan for [Generic tool-execution journal for interrupted-turn recovery](tool-execution-journal-plan.md). Phases 01-03 are implemented; completion evidence is recorded in the [contracts phase](tool-execution-journal-phase-01-contracts.md#verification-and-revised-exit-gate), [SQLite phase](tool-execution-journal-phase-02-sqlite.md#implementation-evidence-and-exit-gate), and [executor phase](tool-execution-journal-phase-03-executor.md#implementation-evidence-and-exit-gate). Phases 04-08 remain future work. Signatures for their scopes and atomic conversation integration are proposed APIs. The source assessment remains unchanged.
 
 ## Public API boundary
 

@@ -21,6 +21,13 @@ namespace Simulacrum.AI.Execution
     internal interface IToolExecutionContext
     {
         JournaledTurnIdentity Identity { get; }
+        /// <summary>
+        /// Starts an independent cleanup budget on first use, then returns that same token during
+        /// unwinding. The scope owns/disposes its source only after outcome and interruption cleanup;
+        /// successful invocation completion releases it before the next operation. Never link it to
+        /// request cancellation or reset it in a nested finally. The function await uses no such timer.
+        /// </summary>
+        CancellationToken GetCleanupToken(TimeSpan timeout, TimeProvider timeProvider);
         Task<ToolInvocationCheckpoint> CheckpointInvocationAsync(
             FunctionCallContent call, ToolCallPosition position, CancellationToken cancellationToken);
         Task RecordNotInvokedAsync(

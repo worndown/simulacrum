@@ -72,3 +72,50 @@ MCP transport retries, business success fields, and idempotency keys remain tool
 | Disabled context | Existing missing/throw/cancellation semantics preserved and no journal operation attempted |
 
 Exit gate: the executor's event ordering and failure behavior are proven by gates/spies, and real SQLite integration demonstrates checkpoint/outcome persistence without transactions held while the function runs.
+
+## Implementation evidence and exit gate
+
+Phase 03 is implemented in [ToolExecutor.cs](../src/Core/Execution/ToolExecutor.cs).
+Resolution uses the first ordinal name match and preserves provider IDs, argument types, result
+objects, nulls, and original tool exceptions. Every explicit submission calls the context's fresh
+checkpoint allocator. Journal operations are outside the function-error catch; failures retain the
+provisional observation/result and SQLite's authoritative revision when a minimal capture marker
+committed. Request cancellation is checked after checkpointing and again immediately before entry.
+
+The internal context now supplies `GetCleanupToken(TimeSpan timeout, TimeProvider timeProvider)`.
+Its owner keeps that independent token alive through outcome persistence and interruption cleanup,
+then disposes it after unwinding or successful operation completion. The budget starts when cleanup
+is needed, so it never times out the actual function await. Cleanup expiry has a distinct
+`CleanupTimeout` stage and cannot manufacture a tool cancellation observation.
+
+[ToolExecutionTelemetry.cs](../src/Core/Execution/ToolExecutionTelemetry.cs) owns the existing
+activity source, meter, and tool counter; AI's public `Telemetry` fields alias those same instances.
+Both the unchanged conversation path and the executor emit the existing activity/counter names
+once per submission. Executor tags contain only tool name, turn/attempt identity, and journal stage.
+There is no dependency from Core to AI and no added public execution type.
+
+Verification on 2026-11-19:
+
+- [Executor tests](../tests/Core.Tests/Execution/ToolExecutorTests.cs): **33 passed**. Explicit
+  context spies and deterministic gates prove checkpoint/entry/outcome ordering, serial outcome
+  gating, fresh attempts for reused IDs/positions, disabled behavior, original results/exceptions,
+  side effects followed by throw/cancellation, checkpoint and outcome failures, confirmed
+  cancellation on the same checkpoint, independent cleanup, shared remaining budget, timeout,
+  actual late return, non-dispatch, usage errors, safe telemetry, and the public API boundary.
+- [SQLite executor tests](../tests/Storage.Sqlite.Tests/JournalExecutorTests.cs): **15 passed**.
+  File-backed reopen checks preserve checkpoint/outcome/correlated snapshots, returned null,
+  structured SDK `CallToolResult` values (including `IsError = true`), throw/cancellation, confirmed
+  non-dispatch, and deliberate repeats. An independent connection commits another turn while the
+  function is paused, proving no SQLite write transaction spans its await. Faults injected after
+  actual writes roll back checkpoint/outcome evidence; result/transcript capture faults retain a
+  durable minimal observation. The explicit test coordinator retains provisional evidence and
+  latches failure through successful interruption cleanup.
+- `dotnet build Simulacrum.slnx --no-restore -v minimal`: all projects built with **zero warnings/errors**.
+- `dotnet test tests/Core.Tests/Core.Tests.csproj --no-build --no-restore --filter 'TestCategory=Unit|FullyQualifiedName~StreamingResponseExtensionsTests' -v minimal`: **380 passed**.
+- `dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --no-build --no-restore -v minimal`: **196 passed**.
+- `dotnet test tests/AI.Tests/AI.Tests.csproj --no-build --no-restore -v minimal`: **131 passed**, including the existing application API allowlist and conversation/tool suites.
+- Modified documentation links and `git diff --check` passed.
+
+Exit gate is satisfied for Phase 03: explicit-context ordering/failure tests and real SQLite
+persistence prove the invocation boundary. Operational scopes, automatic conversation routing,
+and model/history commit orchestration remain the gates of Phases 04-06.

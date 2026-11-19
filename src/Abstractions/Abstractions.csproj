@@ -13,6 +13,18 @@
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
   </ItemGroup>
 
+  <!-- The journal write protocol is shared only by the bundled implementation assemblies. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Simulacrum.AI.Core" />
+    <InternalsVisibleTo Include="Simulacrum.AI" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Storage.Sqlite" />
+    <InternalsVisibleTo Include="AI.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Core.Tests" />
+    <InternalsVisibleTo Include="Storage.Sqlite.Tests" />
+    <InternalsVisibleTo Include="JournalCrashHarness" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+  </ItemGroup>
+
   <ItemGroup>
     <Folder Include="Services\" />
   </ItemGroup>

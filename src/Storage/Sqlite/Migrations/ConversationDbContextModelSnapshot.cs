@@ -93,6 +93,93 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                     b.ToTable("Conversations", (string)null);
                 });
 
+            modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.ExecutionTurnEntity", b =>
+                {
+                    b.Property<Guid>("TurnId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("BaseMessageCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CompletedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ConversationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InterruptionJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("InterruptionReason")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("LatestSnapshotSequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .UseCollation("BINARY");
+
+                    b.Property<int>("PersistenceMode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ReviewNote")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ReviewVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ReviewedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("ReviewedExecutionVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ReviewerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("TranscriptPayloadVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TranscriptSnapshotsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("TurnId");
+
+                    b.HasIndex("ConversationId", "UpdatedAt", "TurnId");
+
+                    b.HasIndex("OwnerId", "UpdatedAt", "TurnId");
+
+                    b.HasIndex("Status", "UpdatedAt", "TurnId");
+
+                    b.ToTable("ExecutionTurns", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ExecutionTurns_Interruption", "InterruptionReason IS NULL OR InterruptionReason BETWEEN 0 AND 10");
+
+                            t.HasCheckConstraint("CK_ExecutionTurns_Mode", "PersistenceMode IN (0, 1, 2) AND (BaseMessageCount IS NULL OR BaseMessageCount >= 0) AND (PersistenceMode <> 2 OR (ConversationId IS NOT NULL AND BaseMessageCount IS NOT NULL))");
+
+                            t.HasCheckConstraint("CK_ExecutionTurns_Status", "Status IN (0, 1, 2) AND ((Status = 2 AND CompletedAt IS NOT NULL) OR (Status <> 2 AND CompletedAt IS NULL))");
+
+                            t.HasCheckConstraint("CK_ExecutionTurns_Versions", "Version >= 0 AND ReviewVersion >= 0 AND LatestSnapshotSequence >= 0 AND TranscriptPayloadVersion > 0 AND (ReviewedExecutionVersion IS NULL OR ReviewedExecutionVersion >= 0)");
+                        });
+                });
+
             modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.FolderEntity", b =>
                 {
                     b.Property<string>("Path")
@@ -150,6 +237,95 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                         .IsUnique();
 
                     b.ToTable("Messages", (string)null);
+                });
+
+            modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.ToolExecutionEntity", b =>
+                {
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ArgumentsJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("AttemptSequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CallId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CallOccurrenceIndex")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CaptureErrorJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CheckpointedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ContentIndex")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("DispatchState")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InvocationStartedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("MessageIndex")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ModelRequestIndex")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("NotInvokedReason")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("Observation")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ObservedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PayloadVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("ResultCaptured")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ToolName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TurnId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("AttemptId");
+
+                    b.HasIndex("TurnId", "AttemptSequence")
+                        .IsUnique();
+
+                    b.ToTable("ToolExecutions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ToolExecutions_Dispatch", "(DispatchState = 0 AND CheckpointedAt IS NOT NULL AND NotInvokedReason IS NULL AND (Observation IS NULL OR Observation IN (1, 2, 3))) OR (DispatchState = 1 AND NotInvokedReason IS NOT NULL AND NotInvokedReason BETWEEN 0 AND 2 AND Observation IS NOT NULL AND Observation = 0 AND ObservedAt IS NOT NULL AND InvocationStartedAt IS NULL AND (CheckpointedAt IS NULL OR NotInvokedReason = 1))");
+
+                            t.HasCheckConstraint("CK_ToolExecutions_Error", "Observation IS NULL OR Observation NOT IN (2, 3) OR ErrorJson IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_ToolExecutions_Observation", "(Observation IS NULL AND ObservedAt IS NULL) OR (Observation IS NOT NULL AND Observation BETWEEN 0 AND 3 AND ObservedAt IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ToolExecutions_Position", "AttemptSequence >= 0 AND ModelRequestIndex >= 0 AND MessageIndex >= 0 AND ContentIndex >= 0 AND CallOccurrenceIndex >= 0 AND PayloadVersion > 0");
+
+                            t.HasCheckConstraint("CK_ToolExecutions_Result", "Observation <> 1 OR ResultCaptured = 1 OR CaptureErrorJson IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_ToolExecutions_Start", "(Observation IS NULL AND InvocationStartedAt IS NULL) OR (Observation IS NOT NULL AND (Observation = 0 OR (Observation IN (1, 2, 3) AND InvocationStartedAt IS NOT NULL)))");
+                        });
                 });
 
             modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.UsageRecordEntity", b =>
@@ -256,9 +432,23 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                     b.Navigation("Conversation");
                 });
 
+            modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.ToolExecutionEntity", b =>
+                {
+                    b.HasOne("Simulacrum.AI.Storage.Sqlite.Entities.ExecutionTurnEntity", null)
+                        .WithMany("Attempts")
+                        .HasForeignKey("TurnId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.ConversationEntity", b =>
                 {
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.ExecutionTurnEntity", b =>
+                {
+                    b.Navigation("Attempts");
                 });
 
             modelBuilder.Entity("Simulacrum.AI.Storage.Sqlite.Entities.MessageEntity", b =>

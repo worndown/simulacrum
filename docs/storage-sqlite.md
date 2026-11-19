@@ -1,9 +1,10 @@
 # Simulacrum.AI.Storage.Sqlite
 
-`Simulacrum.AI.Storage.Sqlite` is the optional SQLite + Entity Framework Core persistence package for Simulacrum.AI conversations.
+`Simulacrum.AI.Storage.Sqlite` is the optional SQLite + Entity Framework Core persistence package for Simulacrum.AI conversations and tool-execution evidence.
 
 - Implements `IConversationStore`
 - Registers `IConversationService` through `AddSqliteConversations(...)`
+- Exposes the cached `ToolExecutionJournal` facade and atomic history/journal completion
 - Publishes as a separate NuGet package so EF Core and SQLite stay optional for consumers of `Simulacrum.AI`
 
 ## Install And Use
@@ -31,10 +32,10 @@ Manual construction:
 ```csharp
 using Simulacrum.AI.Storage.Sqlite;
 
-SqliteConversationStore store = await SqliteConversationStoreFactory.CreateAsync("chats.db");
+using SqliteConversationStore store = await SqliteConversationStoreFactory.CreateAsync("chats.db");
 ```
 
-The DI store migrates the schema on first use; `CreateAsync` initializes it before returning. Initialization also enables WAL journaling. It never silently deletes or replaces an existing database. Earlier development databases require an explicit reset; see [Migrations](#migrations). See the [conversation guide](conversations.md) for creating, continuing, streaming, and querying conversations.
+The DI store migrates the schema on first use; `CreateAsync` initializes it before returning. Initialization also enables WAL journaling. It never silently deletes or replaces an existing database. The current supported schema upgrades additively; historical pre-hierarchy databases require export/import or an explicit development reset; see [Migrations](#migrations). See the [conversation guide](conversations.md) for creating, continuing, streaming, and querying conversations.
 
 ## Package Layout
 
@@ -55,6 +56,7 @@ The schema persists:
 - conversation metadata with a required containing-folder `Path`
 - ordered messages and their content parts
 - append-only usage records
+- execution turns and ordered tool attempts, separate from model history and search
 - an FTS5 virtual table used for title and message-text search
 
 Each `AIContent` part is stored as its own row with a type discriminator and JSON payload. Plain text parts also keep extracted text for search. Provider runtime state held in `RawRepresentation` is not persisted.
@@ -65,7 +67,34 @@ Folder paths and parent references use case-sensitive `BINARY` collation. Conver
 reference their containing folder, and restricted foreign keys prevent dangling references.
 The `(Path, UpdatedAt)` index supports folder-scoped queries. Conversation deletion cascades
 to messages and content and cleans up FTS; usage records have no conversation foreign key
-and remain as history.
+and remain as history. Execution journals also have no conversation foreign key and survive
+single/bulk conversation deletion and recursive folder deletion until explicit purge.
+
+## Execution Journaling And Retention
+
+`AddSqliteConversations(...)` registers one singleton `SqliteConversationStore` and aliases its
+history and journal roles to that instance. Resolve `ToolExecutionJournal` from DI or obtain the
+cached `store.Journal` facade from `SqliteConversationStoreFactory.CreateAsync(...)`. Automatic
+journaling stays disabled until `AddToolExecutionJournaling(...)`; explicit service/manual and
+raw scopes can journal with that switch disabled.
+
+Successful store-backed turns commit ordinary messages, FTS changes, and journal completion in
+one SQLite transaction. No transaction spans model or tool awaits. Incomplete evidence never
+enters ordinary history/search. Raw/in-memory scopes complete only their evidence, without a
+history commit. Required journal writes fail closed; review and acknowledgement execute no tools.
+
+There is no automatic retention or purge on acknowledgement/deletion. Use `Journal.PurgeAsync`
+with a freshly issued review to delete one turn. Explicit `Journal.PurgeOrphanedAsync()` removes
+all non-active conversation-backed orphans (including failed creation) and reports turn/attempt
+and skipped-active counts. It excludes surviving conversations, raw/in-memory/unassociated
+evidence, and active turns regardless of age. Quiesce execution before opting into
+`allowActiveTurns: true`; an optional `createdBefore` cutoff is strict. The maintenance transaction
+reevaluates eligibility and preserves surviving history, search, and usage. Purge removes rows;
+SQLite compaction, secure erasure, and file reset are separate operations.
+
+Applications own access and storage policy for potentially sensitive tool payloads. See the
+[execution-journal guide](tool-execution-journal.md) for configuration, observed-outcome semantics,
+streaming capture obligations, typed review, acknowledgement races, and explicit cleanup examples.
 
 ## Paths, Queries, And Folders
 
@@ -105,7 +134,7 @@ await store.MoveFolderAsync("/projects", "/archive/projects");
 await store.DeleteFolderAsync("/archive/projects/empty");
 
 // Explicit opt-in: deletes folders, conversations, messages, and content in this subtree.
-// Usage records are preserved.
+// Usage records and execution journals are preserved.
 await store.DeleteFolderAsync("/archive/projects", recursive: true);
 ```
 
@@ -170,7 +199,7 @@ Usage recording is a separate append-only operation, as in other service flows.
 - `publish-simulacrum-ai.yml` publishes the main package
 - `publish-simulacrum-ai-storage-sqlite.yml` publishes the storage package
 - `StoragePackageVersion` controls the storage package version at pack time
-- `SimulacrumAiVersion` controls the minimum emitted dependency on `Simulacrum.AI`
+- `SimulacrumAiVersion` controls the minimum emitted dependency on `Simulacrum.AI`; the journal-bearing build defaults to **1.5.0**, which supplies its bundled journal contracts
 
 That lets the storage package rev independently while still expressing which core package version it requires.
 In the generated nuspec, a dependency version like `1.3.1` is already a NuGet lower bound, effectively
@@ -181,13 +210,25 @@ dependency asks for a higher one, so this does not make consumers auto-upgrade t
 
 ## Migrations
 
-The hierarchy schema has exactly one fresh initial migration, replacing both historical
+The supported schema starts at `20261116221642_InitialCreate`, replacing both historical
 migrations. It includes folders, conversation paths, publisher defaults/indexes, and all FTS5
 tables and triggers. `UsageRecords.Publisher` defaults to `"unknown"`; publishers are never
 inferred from provider names.
 
-**Existing development databases must be recreated.** There is no upgrade migration from
-the earlier schema. Initialization applies migrations but never silently deletes or replaces
+The additive `20261119144637_AddToolExecutionJournal` migration adds `ExecutionTurns` and
+`ToolExecutions`. Fresh databases apply both migrations; existing hierarchy databases apply
+the pending journal migration, preserving history, folders, content, usage and search rows.
+Journal evidence has no conversation foreign key or FTS integration. The cached
+`SqliteConversationStore.Journal` facade provides review,
+acknowledgement and explicit purge; execution uses raw scopes or conversation-service turns.
+Complete current-turn snapshots are appended at boundaries, so payloads grow with
+turn size and boundary count. Transcript and result payloads are not truncated; flattened
+diagnostic fields are capped at 4,096 characters with a truncation marker. Retention is explicit;
+evidence is not automatically removed when a conversation is deleted. See the
+[execution-journal guide](tool-execution-journal.md).
+
+**Pre-hierarchy development databases must be recreated or exported/imported.** There is no upgrade migration from
+that earlier schema. Initialization applies migrations but never silently deletes or replaces
 an existing database; an incompatible old database fails initialization with its data retained.
 
 To reset a development database:
@@ -195,8 +236,8 @@ To reset a development database:
 1. Stop the application and close every connection or store using the database.
 2. Back up any data you want to keep. Configure a new `DatabasePath` to retain the old file,
    or explicitly remove the old database and its `-wal` and `-shm` sidecars after closing it.
-3. Start the application with the new or cleared path. First use applies the single initial
-   migration and seeds exactly one root folder.
+3. Start the application with the new or cleared path. First use applies both supported
+   migrations and seeds exactly one root folder.
 
 Do not use this reset to discard data that needs to be retained; keep that database separately
 and arrange an explicit export/import before adopting the fresh schema.
@@ -226,6 +267,14 @@ The SQLite package has offline coverage in `tests/Storage.Sqlite.Tests/`, includ
 - end-to-end `ConversationService` flows over the real SQLite store
 - nested creation and reopening, snapshot paths, moves during continuation/streaming, and background naming after moves
 - fresh-schema initialization and preservation of incompatible existing databases
+- additive journal migration, detached payloads, corrupt-payload diagnostics, and reopen durability
+- journal revision races, atomic history completion, failure cleanup, manual streaming, and explicit retention
+- forced child-process termination/restart without tool replay and compiling public-API guide examples
+
+Run `./scripts/Test-ToolExecutionJournal.ps1` from the repository root for the offline
+verification matrix and both packed-package checks, including a fresh public-API consumer.
+The separate [live conversation integration suite](../tests/Integration.Tests/README.md)
+exercises cloud/native clients over SQLite and requires its documented credentials or models.
 
 The [conversation guide's public API changes](conversations.md#public-api-changes) lists the
 new path fields, changed constructor/creation signatures, and required custom-store methods.

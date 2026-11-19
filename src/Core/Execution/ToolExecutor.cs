@@ -1,0 +1,192 @@
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
+using Microsoft.Extensions.AI;
+
+namespace Simulacrum.AI.Execution;
+
+/// <summary>
+/// The single local/MCP AIFunction boundary; persistence never enters the tool-error catch.
+/// </summary>
+internal sealed class ToolExecutor : IToolExecutor
+{
+    private readonly TimeProvider timeProvider;
+    private readonly TimeSpan cleanupTimeout;
+
+    public ToolExecutor(TimeProvider timeProvider, ToolExecutionJournalOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(options);
+        options.Validate();
+        this.timeProvider = timeProvider;
+        this.cleanupTimeout = options.CleanupTimeout;
+    }
+
+    public async Task<FunctionResultContent> InvokeAsync(
+        FunctionCallContent call, ChatOptions? options, ToolCallPosition position,
+        IToolExecutionContext? context = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        ArgumentNullException.ThrowIfNull(position);
+        ArgumentException.ThrowIfNullOrWhiteSpace(call.Name);
+
+        using Activity? activity = ToolExecutionTelemetry.ActivitySource.StartActivity("Conversation.ToolCall");
+        activity?.SetTag("tool.name", call.Name);
+        if (context is not null) activity?.SetTag("turn.id", context.Identity.TurnId);
+        ToolExecutionTelemetry.ToolCalls.Add(1, new KeyValuePair<string, object?>("tool.name", call.Name));
+
+        AIFunction? tool = options?.Tools?.OfType<AIFunction>()
+            .FirstOrDefault(f => string.Equals(f.Name, call.Name, StringComparison.Ordinal));
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            OperationCanceledException cancelled = new(cancellationToken);
+            if (context is not null)
+            {
+                await this.PersistCleanupAsync(context, "RecordNotInvoked", null, null, null, cancelled,
+                    token => context.RecordNotInvokedAsync(call, position, NotInvokedReason.CancelledBeforeDispatch, null, token), activity)
+                    .ConfigureAwait(false);
+            }
+            throw cancelled;
+        }
+
+        if (tool is null)
+        {
+            FunctionResultContent missing = new(call.CallId, $"Tool not found: {call.Name}");
+            if (context is not null)
+            {
+                await PersistAsync(context, "RecordNotInvoked", null, null, missing, null,
+                    token => context.RecordNotInvokedAsync(call, position, NotInvokedReason.MissingTool, missing, token),
+                    cancellationToken, activity).ConfigureAwait(false);
+            }
+            return missing;
+        }
+
+        AIFunctionArguments arguments;
+        Exception? preflightError = null;
+        try { arguments = new AIFunctionArguments(call.Arguments); }
+        catch (Exception error)
+        {
+            preflightError = error;
+            arguments = null!;
+        }
+        if (preflightError is not null)
+        {
+            FunctionResultContent rejected = ErrorResult(call, preflightError);
+            if (context is not null)
+            {
+                await PersistAsync(context, "RecordNotInvoked", null, null, rejected, preflightError,
+                    token => context.RecordNotInvokedAsync(call, position, NotInvokedReason.LocalPreflightFailed, rejected, token),
+                    cancellationToken, activity).ConfigureAwait(false);
+            }
+            ExceptionDispatchInfo? cancellation = preflightError is OperationCanceledException ? ExceptionDispatchInfo.Capture(preflightError) : null;
+            cancellation?.Throw();
+            return rejected;
+        }
+
+        ToolInvocationCheckpoint? checkpoint = null;
+        if (context is not null)
+        {
+            await PersistAsync(context, "CheckpointInvocation", null, null, null, null,
+                async token => checkpoint = await context.CheckpointInvocationAsync(call, position, token).ConfigureAwait(false),
+                cancellationToken, activity).ConfigureAwait(false);
+        }
+
+        // A committed checkpoint still cannot prove entry. Confirm pre-entry cancellation on that same attempt.
+        await this.CheckCancellationBeforeEntryAsync(context, checkpoint, cancellationToken, activity).ConfigureAwait(false);
+
+        DateTimeOffset startedAt = this.timeProvider.GetUtcNow();
+        object? value = null;
+        Exception? executionError = null;
+        await this.CheckCancellationBeforeEntryAsync(context, checkpoint, cancellationToken, activity).ConfigureAwait(false);
+        // Await actual completion even if the function ignores cancellation. Cleanup's timer starts afterward.
+        try { value = await tool.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false); }
+        catch (Exception error) { executionError = error; }
+        DateTimeOffset observedAt = this.timeProvider.GetUtcNow();
+
+        ToolObservation observation = executionError switch
+        {
+            null => ToolObservation.Returned,
+            OperationCanceledException => ToolObservation.Cancelled,
+            _ => ToolObservation.Threw,
+        };
+        FunctionResultContent? result = observation == ToolObservation.Cancelled ? null
+            : executionError is null ? new(call.CallId, value) : ErrorResult(call, executionError);
+        if (context is not null)
+        {
+            ToolInvocationOutcome outcome = new(checkpoint!.AttemptId, observation, null, startedAt, observedAt,
+                result?.Result, result is not null,
+                executionError is null ? null : new(executionError.GetType().FullName ?? executionError.GetType().Name,
+                    executionError.Message, executionError.StackTrace));
+            await this.PersistCleanupAsync(context, "RecordOutcome", checkpoint.AttemptId, outcome, result, executionError,
+                token => context.RecordOutcomeAsync(outcome, result, token), activity).ConfigureAwait(false);
+        }
+
+        if (executionError is OperationCanceledException) ExceptionDispatchInfo.Capture(executionError).Throw();
+        // A late return remains Returned evidence; a cancelled request still cannot continue the turn.
+        cancellationToken.ThrowIfCancellationRequested();
+        return result!;
+    }
+
+    private static FunctionResultContent ErrorResult(FunctionCallContent call, Exception error)
+        => new(call.CallId, error.Message) { Exception = error };
+
+    private async Task CheckCancellationBeforeEntryAsync(IToolExecutionContext? context, ToolInvocationCheckpoint? checkpoint,
+        CancellationToken requestToken, Activity? activity)
+    {
+        if (!requestToken.IsCancellationRequested) return;
+        OperationCanceledException cancelled = new(requestToken);
+        if (context is not null)
+        {
+            ToolInvocationOutcome rejected = new(checkpoint!.AttemptId, ToolObservation.NotInvoked,
+                NotInvokedReason.CancelledBeforeDispatch, null, this.timeProvider.GetUtcNow());
+            await this.PersistCleanupAsync(context, "RecordOutcome", checkpoint.AttemptId, rejected, null, cancelled,
+                token => context.RecordOutcomeAsync(rejected, null, token), activity).ConfigureAwait(false);
+        }
+        throw cancelled;
+    }
+
+    private async Task PersistCleanupAsync(IToolExecutionContext context, string operation, Guid? attemptId,
+        ToolInvocationOutcome? outcome, FunctionResultContent? result, Exception? executionError,
+        Func<CancellationToken, Task> write, Activity? activity)
+    {
+        CancellationToken token;
+        try { token = context.GetCleanupToken(this.cleanupTimeout, this.timeProvider); }
+        catch (Exception error)
+        {
+            throw JournalFailure(context, operation, "CleanupBudget", attemptId, outcome, result, executionError, error);
+        }
+        await PersistAsync(context, operation, attemptId, outcome, result, executionError, write, token, activity, cleanup: true).ConfigureAwait(false);
+    }
+
+    private static async Task PersistAsync(IToolExecutionContext context, string operation, Guid? attemptId,
+        ToolInvocationOutcome? outcome, FunctionResultContent? result, Exception? executionError,
+        Func<CancellationToken, Task> write, CancellationToken token, Activity? activity, bool cleanup = false)
+    {
+        activity?.SetTag("journal.stage", operation);
+        if (attemptId is not null) activity?.SetTag("attempt.id", attemptId);
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            await write(token).ConfigureAwait(false);
+            // Do not reinterpret cleanup expiry as tool cancellation, even if a writer ignored its token.
+            if (operation != "CheckpointInvocation") token.ThrowIfCancellationRequested();
+        }
+        catch (Exception error) when (error is not ArgumentException and not JournalInvalidTransitionException)
+        {
+            throw JournalFailure(context, operation, cleanup && token.IsCancellationRequested ? "CleanupTimeout" : "Write", attemptId, outcome, result,
+                executionError ?? (!cleanup && token.IsCancellationRequested ? error as OperationCanceledException : null), error);
+        }
+    }
+
+    private static ToolExecutionJournalException JournalFailure(IToolExecutionContext context, string operation,
+        string stage, Guid? attemptId, ToolInvocationOutcome? outcome, FunctionResultContent? result,
+        Exception? executionError, Exception error)
+    {
+        // Preserve SQLite's authoritative revision when a minimal capture-error observation committed.
+        ToolExecutionJournalException? journal = error as ToolExecutionJournalException;
+        return new(context.Identity, journal?.AttemptId ?? attemptId, journal?.Operation ?? operation,
+            journal?.Stage ?? stage, journal?.JournalError ?? error,
+            journal?.InvocationMayHaveStarted == true || outcome?.InvocationStartedAt is not null,
+            executionError ?? journal?.ExecutionError, journal?.Observation ?? outcome, result ?? journal?.Result, journal?.DurableTurn);
+    }
+}

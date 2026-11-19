@@ -16,6 +16,9 @@ try {
     if (@($entries | Where-Object { $_ -match '^(content/|contentFiles/|runtimes/)' }).Count) {
         throw 'Native dependency content was repacked. Preserve the native dependencies and their runtime layouts.'
     }
+    if (@($entries | Where-Object { $_ -match '(runtimeconfig\.json$|\.deps\.json$|JournalCrashHarness|EntityFrameworkCore\.Design)' }).Count) {
+        throw 'Runtime configuration or test/design assembly leaked into unified package.'
+    }
     $reader = [System.IO.StreamReader]::new($zip.GetEntry('Simulacrum.AI.nuspec').Open())
     try { [xml]$nuspec = $reader.ReadToEnd() } finally { $reader.Dispose() }
     $dependencies = @($nuspec.SelectNodes('//*[local-name()="dependency"]'))

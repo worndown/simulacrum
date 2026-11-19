@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Context;
 using Simulacrum.AI.Services;
+using Simulacrum.AI.Execution;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -11,6 +12,31 @@ namespace Microsoft.Extensions.DependencyInjection;
 /// </summary>
 public static class ConversationServiceCollectionExtensions
 {
+    /// <summary>
+    /// Enables automatic non-streaming execution journaling before applying overrides. Requires a
+    /// conversation backend with atomic history/journal completion, such as AddSqliteConversations.
+    /// Existing facade, time provider and executor registrations are preserved; no store is created.
+    /// </summary>
+    public static IServiceCollection AddToolExecutionJournaling(
+        this IServiceCollection services, Action<ToolExecutionJournalOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ToolExecutionJournalOptions options = new() { Enabled = true };
+        configure?.Invoke(options);
+        options.Validate();
+        services.AddSingleton(options with { });
+        AddExecutionDefaults(services);
+        return services;
+    }
+
+    private static void AddExecutionDefaults(IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<ToolExecutionJournalOptions>();
+        services.TryAddSingleton<IToolExecutor>(sp => new ToolExecutor(
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ToolExecutionJournalOptions>()));
+    }
+
     extension(IServiceCollection services)
     {
         /// <summary>
@@ -22,19 +48,25 @@ public static class ConversationServiceCollectionExtensions
         /// </summary>
         public IServiceCollection AddConversations()
         {
-            services.TryAddSingleton(TimeProvider.System);
+            ArgumentNullException.ThrowIfNull(services);
+            AddExecutionDefaults(services);
 
             // Default outbound-context pipeline: drop prior-turn reasoning (no across-turn value, and
             // resending stale reasoning signatures risks provider errors). Overridable by the caller.
             services.TryAddSingleton<IChatContextBuilder>(_ => new ContextBuilder([new StripReasoningProcessor()]));
 
-            services.AddScoped<IConversationService>(sp => new ConversationService(
-                sp.GetRequiredService<IConversationStore>(),
-                sp.GetRequiredService<TimeProvider>(),
-                sp.GetRequiredService<IServiceScopeFactory>(),
-                sp.GetRequiredService<ILogger<ConversationService>>(),
-                sp.GetService<ISummarizer>(),
-                sp.GetService<IChatContextBuilder>()));
+            services.AddScoped<IConversationService>(sp =>
+            {
+                TimeProvider time = sp.GetRequiredService<TimeProvider>();
+                ToolExecutionJournalOptions options = sp.GetRequiredService<ToolExecutionJournalOptions>() with { };
+                options.Validate();
+                return new ConversationService(
+                    sp.GetRequiredService<IConversationStore>(), time,
+                    sp.GetRequiredService<IServiceScopeFactory>(),
+                    sp.GetRequiredService<ILogger<ConversationService>>(),
+                    new ConversationJournalDependencies(sp.GetRequiredService<IToolExecutor>(), sp.GetService<ToolExecutionJournal>(), options),
+                    sp.GetService<ISummarizer>(), sp.GetService<IChatContextBuilder>());
+            });
 
             return services;
         }

@@ -50,15 +50,25 @@ With a custom store:
 using Microsoft.Extensions.DependencyInjection;
 using Simulacrum.AI.Chat;
 
-var services = new ServiceCollection();
-services.AddLogging();
-services.AddSingleton<IConversationStore>(/* your store */);
-services.AddConversations();
-
-await using ServiceProvider app = services.BuildServiceProvider();
+static ServiceProvider ConfigureConversations(IConversationStore store)
+{
+    var services = new ServiceCollection();
+    services.AddLogging();
+    services.AddSingleton(store);
+    services.AddConversations();
+    return services.BuildServiceProvider();
+}
 ```
 
 `AddConversations()` registers `IConversationService` (scoped), `TimeProvider`, and the default outbound-context builder. Supply logging via `AddLogging()` (or your application's host), an `IConversationStore`, and the client used for each turn; the registration does not choose a client or register an `ISummarizer`.
+
+Automatic execution journaling is disabled by default. With SQLite, add
+`services.AddToolExecutionJournaling()` before or after `AddSqliteConversations(...)` to enable
+automatic non-streaming turn capture. The registration accepts an options callback for `Enabled`,
+`CleanupTimeout` (default five seconds), and `OwnerId` (default one process-instance ID).
+It preserves explicit facade, `TimeProvider`, and outbound context builder registrations; an enabled mixed backend is rejected before
+model/tool work. Custom stores remain supported with journaling disabled. See the
+[execution-journal guide](tool-execution-journal.md) for complete compiling examples and review/cleanup APIs.
 
 ## Creating And Continuing Conversations
 
@@ -100,6 +110,17 @@ await foreach (ChatResponseUpdate update in conversations.CompleteStreamingAsync
 }
 ```
 
+With automatic journaling enabled, non-streaming `CompleteAsync` and initial-message
+`CreateConversationAsync` commit ordinary history and journal completion atomically. Interrupted
+journaled exchanges retain separate evidence and append no messages. Ordinary tool errors can
+still be returned to the model for handling. Roundtrip exhaustion raises
+`JournaledTurnIncompleteException`; post-commit usage failure raises
+`JournaledConversationPostCommitException` while history/journal remain completed.
+Commit reconciliation can raise `JournaledConversationCommitException`; check its
+`CommitMayHaveSucceeded` flag and read the retained evidence before retrying application work.
+`CompleteStreamingAsync` retains the existing single-request behavior, including when automatic
+journaling is enabled; use `BeginTurnAsync` for a grouped journaled stream/tool/continuation exchange.
+
 ## Handling Streaming Tools
 
 Use `StreamingFunctionCallAccumulator` to collect typed function calls while displaying
@@ -126,7 +147,8 @@ foreach (var call in functions.Calls)
         continue;
 
     var arguments = new AIFunctionArguments(call.Arguments);
-    var function = options.Tools.OfType<AIFunction>().Single(f => f.Name == call.Name);
+    var function = options.Tools?.OfType<AIFunction>().SingleOrDefault(f => f.Name == call.Name)
+        ?? throw new InvalidOperationException($"Tool not found: {call.Name}");
     var result = await function.InvokeAsync(arguments, cancellationToken);
     // Submit new FunctionResultContent(call.CallId, result) in a ChatRole.Tool message.
 }
@@ -148,7 +170,69 @@ Raw `IChatClient` callers also retain the assistant transcript for continuation:
 updates separately, aggregate them with `updates.ToChatResponseWithRawRepresentation()`, and
 append the response's messages before the correlated tool results. The accumulator retains
 only function calls. The conversation layer retains the assistant transcript after successful
-stream completion; pass tool-result messages to `CompleteAsync` to continue.
+stream completion. With these legacy request-level APIs, pass tool-result messages to
+`CompleteAsync` to continue; that starts a separate persistence boundary.
+
+## Grouped Journaled Manual Turns
+
+Use `BeginTurnAsync` when call collection, invocation and model continuation should belong
+to one logical journaled exchange. This requires the bundled SQLite atomic capability and
+works even when automatic journaling is disabled. The client passed to begin serves every
+request; `Options` supplies the defaults, including live registered functions.
+
+```csharp
+await using IConversationTurn turn = await conversations.BeginTurnAsync(
+    new ConversationTurnRequest(id, new ChatMessage(ChatRole.User, "Use the available tools."), options),
+    client, cancellationToken);
+
+// Save turn.TurnId / turn.ConversationId if the application needs to locate evidence later.
+while (true)
+{
+    await foreach (ChatResponseUpdate update in turn.GenerateStreamingResponseAsync(
+        cancellationToken: cancellationToken))
+    {
+        Console.Write(update.Text);
+    }
+
+    // Calls become eligible only after the full stream, provider disposal and assembly succeed.
+    if (turn.PendingToolCalls.Count == 0) break;
+    foreach (var call in turn.PendingToolCalls)
+    {
+        await turn.InvokeToolAsync(call, cancellationToken: cancellationToken);
+    }
+    // Continue on this turn: its assistant calls and durable tool results are already buffered.
+}
+
+ConversationTurnCommitResult committed = await turn.CommitAsync(cancellationToken);
+// committed.Diagnostics reports ancillary failures after confirmed history/journal completion.
+```
+
+`GenerateResponseAsync` can replace either streamed request in the same exchange. Invocation
+uses the originating response's snapshotted registration unless explicit options override it.
+Tools run serially through the shared executor; generation itself never invokes them. Repeated
+provider call IDs remain separate occurrences, and deliberately submitting a reference again
+executes a new attempt.
+
+History is created/appended only on successful final commit. Null `ConversationId` in the
+request allocates an ID and defers creation; `Path` applies only to a new conversation.
+An existing-conversation request must use the default `/` path; move it through the store APIs instead.
+An outstanding call or active stream rejects commit without invoking anything. An unsuccessful
+stream, journal failure, abort or abandonment retains review evidence and contributes no grouped
+messages to ordinary history. A failed stream's calls cannot execute; a failed continuation can
+leave earlier tools' observed outcomes in the journal. Uncommitted disposal abandons the turn;
+successful repeated commit/disposal does not duplicate messages or usage. Start a new turn for
+any later exchange after interruption. Do not pass this turn's buffered calls/results to
+`CompleteAsync` for continuation.
+
+Serialize turn operations, including disposal. Disposal does not cancel an in-flight tool;
+cancel through the request token and wait for the operation to unwind before disposing.
+Manual workflows own their model-request limit and cancellation policy.
+
+Evidence is persisted at boundaries, not at every token. A process crash can lose output since
+the last durable boundary. Applications can read retained evidence through
+`SqliteConversationStore.Journal.GetReviewAsync(turnId)`; review never executes tools or resumes
+an interrupted turn. See the [execution-journal guide](tool-execution-journal.md) for raw scopes,
+typed review, acknowledgement, explicit purge, and lifecycle details.
 
 ## Conversation Paths
 
@@ -261,8 +345,8 @@ Empty source ancestors remain after subtree moves.
 
 SQLite serializes writes across store instances sharing one database. Cancellation before a
 transaction commits rolls back its folder and conversation changes, including message content
-and search-index updates. See the [SQLite guide](storage-sqlite.md#migrations) for the required
-development database reset when adopting this schema.
+and search-index updates. See the [SQLite guide](storage-sqlite.md#migrations) for supported
+additive upgrades and the reset/export requirements for older pre-hierarchy databases.
 
 ## Public API Changes
 
@@ -296,6 +380,13 @@ Guid createdId = await conversations.CreateConversationAsync(
     client, new ChatMessage(ChatRole.User, "Start planning."),
     options: null, path: "/trips/planning", cancellationToken: cancellationToken);
 ```
+
+The execution-journal APIs are optional additions: `IConversationService.BeginTurnAsync`
+has a default implementation that throws `NotSupportedException`, so external service
+implementations need no new method to preserve their existing behavior. The original
+`ConversationService` constructor remains available with automatic journaling disabled.
+The bundled SQLite store supplies the internal atomic capability needed by service-backed
+journaled turns; implementing `IConversationStore` alone does not opt a custom store into it.
 
 ## Usage Tracking And Auto Titling
 

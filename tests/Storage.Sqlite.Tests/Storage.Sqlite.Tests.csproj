@@ -19,6 +19,12 @@
     <ProjectReference Include="..\..\src\AI\AI.csproj" />
     <ProjectReference Include="..\..\src\Abstractions\Abstractions.csproj" />
     <ProjectReference Include="..\..\src\Core\Core.csproj" />
+    <ProjectReference Include="..\JournalCrashHarness\JournalCrashHarness.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
+  <Target Name="LocateJournalCrashHarness" AfterTargets="Build">
+    <WriteLinesToFile File="$(OutDir)JournalCrashHarness.path"
+      Lines="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../JournalCrashHarness/bin/$(Configuration)/$(TargetFramework)/JournalCrashHarness.dll'))"
+      Overwrite="true" />
+  </Target>
 </Project>

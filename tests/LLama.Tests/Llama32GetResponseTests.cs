@@ -14,7 +14,7 @@ public sealed class Llama32GetResponseTests : GetResponseTests
     [ClassInitialize]
     public static void Startup(TestContext _)
     {
-        client = Util.LoadModel("Llama-3.2-3B-Instruct-bf16", 4096);
+        client = Util.LoadModel("Llama-3.2-3B-Instruct-BF16", 4096);
     }
 
     [ClassCleanup]

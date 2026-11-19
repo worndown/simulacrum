@@ -60,8 +60,8 @@ See [providers and clients](docs/packages.md#providers-and-clients) for protocol
 
 | Package | What it gives you |
 | --- | --- |
-| `Simulacrum.AI` | Provider adapters, model registry, message-building helpers, tools, and conversation APIs |
-| `Simulacrum.AI.Storage.Sqlite` | Optional SQLite + EF Core implementation of `IConversationStore`, plus `AddSqliteConversations(...)` |
+| `Simulacrum.AI` | Provider adapters, model registry, message-building helpers, tools, conversation APIs, and execution-journal scopes and review contracts |
+| `Simulacrum.AI.Storage.Sqlite` | Optional SQLite + EF Core persistence for conversations and execution evidence, plus `AddSqliteConversations(...)` |
 
 For persistence, install `Simulacrum.AI.Storage.Sqlite` and register `services.AddSqliteConversations("chats.db")`. See the [conversation guide](docs/conversations.md) for setup and usage.
 
@@ -70,8 +70,10 @@ For persistence, install `Simulacrum.AI.Storage.Sqlite` and register `services.A
 - [Packages, providers and clients, credentials, model discovery, caching, and Azure](docs/packages.md)
 - [Conversation APIs and usage patterns](docs/conversations.md)
 - [SQLite storage package reference](docs/storage-sqlite.md)
+- [Opt-in tool-execution journaling, manual/raw scopes, review, and explicit cleanup](docs/tool-execution-journal.md)
 - [Local LLama configuration, images, PDFs, and function calling](docs/llama.md)
 - [LLama tests, fixtures, and package acceptance](tests/LLama.Tests/README.md)
+- [Live cloud and native conversation integration tests](tests/Integration.Tests/README.md)
 
 ## Build From Source
 

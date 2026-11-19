@@ -14,7 +14,7 @@ public sealed class GptOssGetResponseTests : GetResponseTests
     [ClassInitialize]
     public static void Startup(TestContext _)
     {
-        client = Util.LoadModel("gpt-oss-20b-bf16", 4096);
+        client = Util.LoadModel("gpt-oss-20b-BF16", 4096);
     }
 
     [ClassCleanup]

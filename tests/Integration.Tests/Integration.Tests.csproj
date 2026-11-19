@@ -54,6 +54,11 @@
     <ProjectReference Include="..\..\src\AI\AI.csproj" />
     <ProjectReference Include="..\..\src\Core\Core.csproj" />
     <ProjectReference Include="..\..\src\Providers\Providers.csproj" />
+    <ProjectReference Include="..\..\src\Storage\Sqlite\Sqlite.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\LLama.Tests\Fixtures\tool-profiles\models.json" Link="Fixtures\tool-profiles\models.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

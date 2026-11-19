@@ -19,8 +19,8 @@ public sealed class FreshSchemaTests : SqliteStoreTestBase
         await using ConversationDbContext db = new(options);
 
         Assert.IsFalse(db.Database.HasPendingModelChanges());
-        Assert.HasCount(1, db.Database.GetMigrations().ToArray());
-        Assert.HasCount(1, (await db.Database.GetAppliedMigrationsAsync()).ToArray());
+        Assert.HasCount(2, db.Database.GetMigrations().ToArray());
+        Assert.HasCount(2, (await db.Database.GetAppliedMigrationsAsync()).ToArray());
         Assert.HasCount(0, (await db.Database.GetPendingMigrationsAsync()).ToArray());
         Assert.AreEqual(1, await db.Folders.CountAsync());
         Assert.AreEqual("/", (await db.Folders.SingleAsync()).Path);

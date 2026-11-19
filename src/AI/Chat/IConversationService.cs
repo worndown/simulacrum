@@ -15,6 +15,17 @@ namespace Simulacrum.AI.Chat
         event EventHandler<ConversationRenamedEventArgs>? ConversationRenamed;
 
         /// <summary>
+        /// Begins an explicit journaled manual exchange, independently of automatic journaling options.
+        /// Existing external service implementations retain all legacy behavior and explicitly reject
+        /// scopes through this default implementation until they adopt the optional capability.
+        /// </summary>
+        Task<IConversationTurn> BeginTurnAsync(
+            ConversationTurnRequest request,
+            IChatClient client,
+            CancellationToken cancellationToken = default)
+            => throw new NotSupportedException("This conversation service does not support journaled turns.");
+
+        /// <summary>
         /// Loads the conversation, runs a turn with <paramref name="client"/>, persists the new
         /// messages, records one usage row per model call (shared <c>TurnId</c>), triggers auto-naming
         /// when needed, and returns every <see cref="ChatResponse"/> produced.
@@ -40,8 +51,9 @@ namespace Simulacrum.AI.Chat
 
         /// <summary>
         /// Creates a new conversation. With <paramref name="initialMessage"/>, runs the first turn
-        /// using <paramref name="client"/> (required) and persists atomically — a failed first turn
-        /// persists nothing. The containing folder defaults to root. Invalid paths are rejected before
+        /// using <paramref name="client"/> (required) and persists atomically. An interrupted first turn
+        /// creates no ordinary history; opt-in journaling retains separate execution evidence.
+        /// The containing folder defaults to root. Invalid paths are rejected before
         /// model invocation or persistence. Returns the new conversation ID.
         /// </summary>
         Task<Guid> CreateConversationAsync(

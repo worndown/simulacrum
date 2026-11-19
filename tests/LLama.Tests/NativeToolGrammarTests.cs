@@ -13,7 +13,7 @@ public sealed class NativeToolGrammarTests
     [TestMethod]
     public void GrammarSampler_EnforcesEnvelopeNamesAndArgumentShapes()
     {
-        using LLamaWeights weights = Util.LoadVocabulary("Llama-3.2-3B-Instruct-bf16");
+        using LLamaWeights weights = Util.LoadVocabulary("Llama-3.2-3B-Instruct-BF16");
         Verify(GenericFunctionTests.EmptySchema, "{}", true);
         Verify(GenericFunctionTests.EmptySchema, "{\"extra\":1}", false);
         Verify(GenericFunctionTests.CitySchema, "{\"city\":\"Seattle\"}", true);
@@ -55,7 +55,7 @@ public sealed class NativeToolGrammarTests
     [DataRow("gpt-oss-harmony")]
     public void RequiredNativeGrammars_EnforceFramingNamesAndArgumentShapes(string profile)
     {
-        using LLamaWeights weights = Util.LoadVocabulary("Llama-3.2-3B-Instruct-bf16");
+        using LLamaWeights weights = Util.LoadVocabulary("Llama-3.2-3B-Instruct-BF16");
         LlamaRequest request = LlamaRequest.Create(NativeFunctionTests.Model(profile), [new(ChatRole.User, "q")],
             new() { Tools = [GenericFunctionTests.Function()], ToolMode = ChatToolMode.RequireSpecific("weather"), AllowMultipleToolCalls = false });
         string grammar = request.Tools!.Grammar;

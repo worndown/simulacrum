@@ -32,6 +32,10 @@ internal sealed class ConversationDbContext : DbContext
 
     public DbSet<UsageRecordEntity> UsageRecords => this.Set<UsageRecordEntity>();
 
+    public DbSet<ExecutionTurnEntity> ExecutionTurns => this.Set<ExecutionTurnEntity>();
+
+    public DbSet<ToolExecutionEntity> ToolExecutions => this.Set<ToolExecutionEntity>();
+
     /// <inheritdoc />
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -120,6 +124,41 @@ internal sealed class ConversationDbContext : DbContext
             entity.HasIndex(u => u.Provider);
             entity.HasIndex(u => u.Publisher);
             entity.HasIndex(u => u.ModelId);
+        });
+
+        modelBuilder.Entity<ExecutionTurnEntity>(entity =>
+        {
+            entity.ToTable("ExecutionTurns", table =>
+            {
+                table.HasCheckConstraint("CK_ExecutionTurns_Versions", "Version >= 0 AND ReviewVersion >= 0 AND LatestSnapshotSequence >= 0 AND TranscriptPayloadVersion > 0 AND (ReviewedExecutionVersion IS NULL OR ReviewedExecutionVersion >= 0)");
+                table.HasCheckConstraint("CK_ExecutionTurns_Mode", "PersistenceMode IN (0, 1, 2) AND (BaseMessageCount IS NULL OR BaseMessageCount >= 0) AND (PersistenceMode <> 2 OR (ConversationId IS NOT NULL AND BaseMessageCount IS NOT NULL))");
+                table.HasCheckConstraint("CK_ExecutionTurns_Status", "Status IN (0, 1, 2) AND ((Status = 2 AND CompletedAt IS NOT NULL) OR (Status <> 2 AND CompletedAt IS NULL))");
+                table.HasCheckConstraint("CK_ExecutionTurns_Interruption", "InterruptionReason IS NULL OR InterruptionReason BETWEEN 0 AND 10");
+            });
+            entity.HasKey(t => t.TurnId);
+            entity.Property(t => t.TurnId).ValueGeneratedNever();
+            entity.Property(t => t.OwnerId).IsRequired().UseCollation("BINARY");
+            entity.HasIndex(t => new { t.Status, t.UpdatedAt, t.TurnId });
+            entity.HasIndex(t => new { t.ConversationId, t.UpdatedAt, t.TurnId });
+            entity.HasIndex(t => new { t.OwnerId, t.UpdatedAt, t.TurnId });
+            entity.HasMany(t => t.Attempts).WithOne().HasForeignKey(a => a.TurnId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ToolExecutionEntity>(entity =>
+        {
+            entity.ToTable("ToolExecutions", table =>
+            {
+                table.HasCheckConstraint("CK_ToolExecutions_Position", "AttemptSequence >= 0 AND ModelRequestIndex >= 0 AND MessageIndex >= 0 AND ContentIndex >= 0 AND CallOccurrenceIndex >= 0 AND PayloadVersion > 0");
+                table.HasCheckConstraint("CK_ToolExecutions_Observation", "(Observation IS NULL AND ObservedAt IS NULL) OR (Observation IS NOT NULL AND Observation BETWEEN 0 AND 3 AND ObservedAt IS NOT NULL)");
+                table.HasCheckConstraint("CK_ToolExecutions_Dispatch", "(DispatchState = 0 AND CheckpointedAt IS NOT NULL AND NotInvokedReason IS NULL AND (Observation IS NULL OR Observation IN (1, 2, 3))) OR (DispatchState = 1 AND NotInvokedReason IS NOT NULL AND NotInvokedReason BETWEEN 0 AND 2 AND Observation IS NOT NULL AND Observation = 0 AND ObservedAt IS NOT NULL AND InvocationStartedAt IS NULL AND (CheckpointedAt IS NULL OR NotInvokedReason = 1))");
+                table.HasCheckConstraint("CK_ToolExecutions_Start", "(Observation IS NULL AND InvocationStartedAt IS NULL) OR (Observation IS NOT NULL AND (Observation = 0 OR (Observation IN (1, 2, 3) AND InvocationStartedAt IS NOT NULL)))");
+                table.HasCheckConstraint("CK_ToolExecutions_Result", "Observation <> 1 OR ResultCaptured = 1 OR CaptureErrorJson IS NOT NULL");
+                table.HasCheckConstraint("CK_ToolExecutions_Error", "Observation IS NULL OR Observation NOT IN (2, 3) OR ErrorJson IS NOT NULL");
+            });
+            entity.HasKey(a => a.AttemptId);
+            entity.Property(a => a.AttemptId).ValueGeneratedNever();
+            entity.Property(a => a.ResultCaptured).HasDefaultValue(false);
+            entity.HasIndex(a => new { a.TurnId, a.AttemptSequence }).IsUnique();
         });
     }
 

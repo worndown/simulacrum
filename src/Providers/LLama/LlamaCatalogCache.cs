@@ -109,8 +109,9 @@ internal sealed class LlamaCatalogCache
             throw new JsonException("Invalid local model snapshot.");
         string[] externalPaths = snapshot.Models.Select(model => model.Configuration.Projector?.Path).OfType<string>().ToArray();
         FileStamp[] current = this.Manifest(externalPaths);
+        // Model IDs preserve filename casing, even on case-insensitive filesystems.
         if (snapshot.Manifest.Length != current.Length || snapshot.Manifest.Zip(current).Any(pair =>
-                !LlamaConfiguration.PathComparer.Equals(pair.First.Path, pair.Second.Path) ||
+                !StringComparer.Ordinal.Equals(pair.First.Path, pair.Second.Path) ||
                 pair.First.Exists != pair.Second.Exists || pair.First.Length != pair.Second.Length ||
                 pair.First.LastWriteUtcTicks != pair.Second.LastWriteUtcTicks))
             throw new JsonException("Local model inputs have changed.");

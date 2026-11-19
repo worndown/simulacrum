@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Querying;
+using Simulacrum.AI.Execution;
 using Simulacrum.AI.Storage.Sqlite.Entities;
 using Simulacrum.AI.Storage.Sqlite.Mapping;
 
@@ -16,7 +17,7 @@ namespace Simulacrum.AI.Storage.Sqlite;
 /// store is safe to use both per-request and from background scopes (e.g. auto-naming). The schema is
 /// migrated lazily on first use.
 /// </summary>
-public sealed class SqliteConversationStore : IConversationStore, IDisposable
+public sealed partial class SqliteConversationStore : IConversationStore, IDisposable, IToolExecutionJournalStore, IJournalOrphanMaintenanceStore
 {
     private static readonly Expression<Func<ConversationEntity, ConversationMetadata>> ToMetadata =
         c => new ConversationMetadata(c.Id, c.Name, c.Path, c.CreatedAt, c.UpdatedAt, c.IsFavorite, c.IsArchived);
@@ -34,7 +35,11 @@ public sealed class SqliteConversationStore : IConversationStore, IDisposable
     {
         this.contextFactory = contextFactory;
         this.timeProvider = timeProvider;
+        this.Journal = new ToolExecutionJournal(this, timeProvider);
     }
+
+    /// <summary>Review and explicitly maintain invocation evidence in this store's database.</summary>
+    public ToolExecutionJournal Journal { get; }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ConversationMetadata>> GetConversationsAsync(

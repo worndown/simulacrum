@@ -33,7 +33,7 @@
       local 'dotnet pack' without that global flag falls back to AI's own default version, so always pack
       via the workflow (or pass /p:SimulacrumAiVersion=x.y.z).
     -->
-    <SimulacrumAiVersion Condition="'$(SimulacrumAiVersion)' == ''">1.4.2</SimulacrumAiVersion>
+    <SimulacrumAiVersion Condition="'$(SimulacrumAiVersion)' == ''">1.5.0</SimulacrumAiVersion>
 
     <!--
       The EF Core Design package turns GenerateRuntimeConfigurationFiles on so 'dotnet ef' can run this
@@ -51,6 +51,7 @@
          SimulacrumAiVersion property (see above). -->
     <ProjectReference Include="..\..\AI\AI.csproj" />
     <ProjectReference Include="..\..\Abstractions\Abstractions.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\Core\Core.csproj" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
@@ -67,6 +68,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Storage.Sqlite.Tests" />
+    <InternalsVisibleTo Include="JournalCrashHarness" />
   </ItemGroup>
 
   <Target Name="ExcludeDependencyContentFromPackage" BeforeTargets="_GetPackageFiles">

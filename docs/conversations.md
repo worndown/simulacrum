@@ -100,6 +100,56 @@ await foreach (ChatResponseUpdate update in conversations.CompleteStreamingAsync
 }
 ```
 
+## Handling Streaming Tools
+
+Use `StreamingFunctionCallAccumulator` to collect typed function calls while displaying
+streaming output. It accepts updates from `IChatClient.GetStreamingResponseAsync` and
+`ConversationService.CompleteStreamingAsync` (including `IConversationService`).
+
+```csharp
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+
+var functions = new StreamingFunctionCallAccumulator();
+
+await foreach (var update in client.GetStreamingResponseAsync(
+    messages, options, cancellationToken))
+{
+    functions.Add(update);
+    Console.Write(update.Text);
+}
+
+// Execute selected calls after successful stream completion.
+foreach (var call in functions.Calls)
+{
+    if (call.InformationalOnly || call.Exception is not null)
+        continue;
+
+    var arguments = new AIFunctionArguments(call.Arguments);
+    var function = options.Tools.OfType<AIFunction>().Single(f => f.Name == call.Name);
+    var result = await function.InvokeAsync(arguments, cancellationToken);
+    // Submit new FunctionResultContent(call.CallId, result) in a ChatRole.Tool message.
+}
+```
+
+`FunctionCallContent.Arguments` already contains parsed parameters; reconstructing partial
+JSON is outside this helper's contract. Inspect `InformationalOnly` and `Exception` before
+execution, resolve the selected function, and correlate each result with its `CallId`.
+
+Use one accumulator per request. Its `Calls` property is a cached read-only live view of
+the original call objects in arrival order, preserving metadata and repeated entries without
+merging or deduplication. The accumulator is not thread-safe.
+
+Invoke tools only after successfully enumerating the full stream. If the stream fails or
+is cancelled, discard the accumulator without executing its collected calls. Execution and
+continuation remain under application control.
+
+Raw `IChatClient` callers also retain the assistant transcript for continuation: collect the
+updates separately, aggregate them with `updates.ToChatResponseWithRawRepresentation()`, and
+append the response's messages before the correlated tool results. The accumulator retains
+only function calls. The conversation layer retains the assistant transcript after successful
+stream completion; pass tool-result messages to `CompleteAsync` to continue.
+
 ## Conversation Paths
 
 `Path` is the containing folder; `Name` remains the conversation title. New conversations

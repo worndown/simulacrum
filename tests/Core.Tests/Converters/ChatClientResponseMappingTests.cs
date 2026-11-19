@@ -85,16 +85,21 @@ public sealed class ChatClientResponseMappingTests
             $$"""{"type":"response.output_item.done","sequence_number":2,"output_index":0,"item":{{FirstReasoning}}}""",
             """{"type":"response.reasoning_summary_text.delta","sequence_number":3,"item_id":"rs2","output_index":1,"summary_index":0,"delta":"second"}""",
             $$"""{"type":"response.output_item.done","sequence_number":4,"output_index":1,"item":{{SecondReasoning}}}""",
-            $$"""{"type":"response.output_item.done","sequence_number":5,"output_index":2,"item":{{FunctionCall}}}""",
-            $$"""{"type":"response.completed","sequence_number":6,"response":{{initial}}}""");
+            """{"type":"response.output_item.added","sequence_number":5,"output_index":2,"item":{"type":"function_call","id":"fc1","call_id":"call1","name":"lookup","arguments":""}}""",
+            """{"type":"response.function_call_arguments.delta","sequence_number":6,"item_id":"fc1","output_index":2,"delta":"{\"query\":\"North"}""",
+            """{"type":"response.function_call_arguments.delta","sequence_number":7,"item_id":"fc1","output_index":2,"delta":" Bend\"}"}""",
+            """{"type":"response.function_call_arguments.done","sequence_number":8,"item_id":"fc1","output_index":2,"arguments":"{\"query\":\"North Bend\"}"}""",
+            $$"""{"type":"response.output_item.done","sequence_number":9,"output_index":2,"item":{{FunctionCall}}}""",
+            $$"""{"type":"response.completed","sequence_number":10,"response":{{initial}}}""");
         int requests = 0;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
             ? streaming ? EventStream(sse) : ScriptedHttpHandler.JsonResponse(initial)
             : ScriptedHttpHandler.JsonResponse(ResponseEnvelope($"[{AnswerMessage}]"))));
         using HttpClient http = new(handler);
         using OpenAIResponsesChatClient client = new(Sdk(http).GetResponsesClient(), ModelRegistry.OpenAI.Gpt61Sol);
+        StreamingFunctionCallAccumulator functions = new();
         ChatResponse response = streaming
-            ? (await CollectUpdatesAsync(client)).ToChatResponseWithRawRepresentation()
+            ? (await CollectUpdatesAsync(client, functions)).ToChatResponseWithRawRepresentation()
             : await client.GetResponseAsync([new(ChatRole.User, "Look up the weather.")]);
 
         Assert.HasCount(1, response.Messages);
@@ -105,6 +110,7 @@ public sealed class ChatClientResponseMappingTests
         Assert.AreEqual("call1", call.CallId);
         Assert.AreEqual("lookup", call.Name);
         Assert.AreEqual("North Bend", call.Arguments!["query"]);
+        if (streaming) AssertCollectedCallsMatch(functions, response);
         TextReasoningContent[] signed = assistant.Contents.OfType<TextReasoningContent>()
             .Where(content => content.ProtectedData is not null).ToArray();
         CollectionAssert.AreEqual(new[] { "signature-one", "signature-two" },
@@ -148,7 +154,9 @@ public sealed class ChatClientResponseMappingTests
         using HttpClient http = new(handler);
         IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
         using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
-        ChatResponse response = (await CollectUpdatesAsync(client)).ToChatResponseWithRawRepresentation();
+        StreamingFunctionCallAccumulator functions = new();
+        ChatResponse response = (await CollectUpdatesAsync(client, functions)).ToChatResponseWithRawRepresentation();
+        AssertCollectedCallsMatch(functions, response);
 
         Assert.HasCount(1, response.Messages);
         ChatMessage assistant = response.Messages[0];
@@ -193,7 +201,8 @@ public sealed class ChatClientResponseMappingTests
             """{"type":"content_block_delta","index":1,"delta":{"type":"signature_delta","signature":"signature-two"}}""",
             """{"type":"content_block_stop","index":1}""",
             """{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"call1","name":"lookup","input":{}}}""",
-            """{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"North Bend\"}"}}""",
+            """{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"North"}}""",
+            """{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":" Bend\"}"}}""",
             """{"type":"content_block_stop","index":2}""",
             """{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"input_tokens":10,"output_tokens":2}}""",
             """{"type":"message_stop"}""");
@@ -210,7 +219,9 @@ public sealed class ChatClientResponseMappingTests
         {
             ApiKey = "test-key", HttpClient = http, MaxRetries = 0
         }, ModelRegistry.Anthropic.ClaudeHaiku55);
-        ChatResponse response = (await CollectUpdatesAsync(client)).ToChatResponseWithRawRepresentation();
+        StreamingFunctionCallAccumulator functions = new();
+        ChatResponse response = (await CollectUpdatesAsync(client, functions)).ToChatResponseWithRawRepresentation();
+        AssertCollectedCallsMatch(functions, response);
 
         Assert.HasCount(1, response.Messages);
         ChatMessage assistant = response.Messages[0];
@@ -218,6 +229,9 @@ public sealed class ChatClientResponseMappingTests
         Assert.AreEqual(" first second", assistant.ReasoningText);
         Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
         FunctionCallContent call = assistant.Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("call1", call.CallId);
+        Assert.AreEqual("lookup", call.Name);
+        Assert.AreEqual("North Bend", call.Arguments!["query"]);
         ChatResponse final = await client.GetResponseAsync([
             new(ChatRole.User, "Look up the weather."), assistant,
             new(ChatRole.Tool, [new FunctionResultContent(call.CallId, "Cloudy, 16 C.")])]);
@@ -262,11 +276,24 @@ public sealed class ChatClientResponseMappingTests
     private static OpenAIClient Sdk(HttpClient http)
         => new(new ApiKeyCredential("test-key"), new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(http) });
 
-    private static async Task<List<ChatResponseUpdate>> CollectUpdatesAsync(IChatClient client)
+    private static void AssertCollectedCallsMatch(StreamingFunctionCallAccumulator functions, ChatResponse response)
+    {
+        FunctionCallContent[] aggregated = response.Messages.SelectMany(message => message.Contents)
+            .OfType<FunctionCallContent>().ToArray();
+        Assert.HasCount(aggregated.Length, functions.Calls);
+        for (int i = 0; i < aggregated.Length; i++)
+            Assert.AreSame(aggregated[i], functions.Calls[i]);
+    }
+
+    private static async Task<List<ChatResponseUpdate>> CollectUpdatesAsync(
+        IChatClient client, StreamingFunctionCallAccumulator? functions = null)
     {
         List<ChatResponseUpdate> updates = [];
         await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "Look up the weather.")]))
+        {
+            functions?.Add(update);
             updates.Add(update);
+        }
         return updates;
     }
 }

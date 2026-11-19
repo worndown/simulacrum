@@ -14,7 +14,7 @@ public sealed class MistralSmallGetResponseTests : GetResponseTests
     [ClassInitialize]
     public static void Startup(TestContext _)
     {
-        client = Util.LoadModel("Mistral-Small-24B-Instruct-2501-bf16", 4096);
+        client = Util.LoadModel("Mistral-Small-24B-Instruct-2501-BF16", 4096);
     }
 
     [ClassCleanup]

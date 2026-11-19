@@ -15,7 +15,7 @@ public sealed class NativeTokenizationTests
     [TestMethod]
     public void GptAssistantHistory_DoesNotNestMessageFrames()
     {
-        using LLamaWeights weights = Util.LoadVocabulary("gpt-oss-20b-bf16");
+        using LLamaWeights weights = Util.LoadVocabulary("gpt-oss-20b-BF16");
         using LlamaNativeGenerationBackend backend = new(weights, new ModelParams(""), new DefaultSamplingPipeline(), true);
         const string raw = "<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>final<|message|>answer";
         ChatMessage assistant = LlamaConverter.ResponseToChatMessage(raw, LlamaTestSupport.Model("gpt-oss"));
@@ -29,7 +29,7 @@ public sealed class NativeTokenizationTests
     [TestMethod]
     public void UnicodePiecesAndEogTokens_UseRealVocabulary()
     {
-        using LLamaWeights weights = Util.LoadVocabulary("Llama-3.2-3B-Instruct-bf16");
+        using LLamaWeights weights = Util.LoadVocabulary("Llama-3.2-3B-Instruct-BF16");
         const string text = "café 😊 中文 𓀀";
         LLamaToken[] tokens = weights.NativeHandle.Tokenize(text, false, false, Encoding.UTF8);
         StreamingTokenDecoder decoder = new(Encoding.UTF8, weights);

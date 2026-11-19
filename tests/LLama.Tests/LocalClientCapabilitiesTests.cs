@@ -14,7 +14,7 @@ public sealed class LocalClientCapabilitiesTests
     {
         Util.ConfigureLogging();
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
-        IModelInfo discovery = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-bf16");
+        IModelInfo discovery = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         IReadOnlyList<IModelInfo> oldCatalog = provider.SupportedModels;
         using IChatClient client = provider.GetChatClient(discovery, 4096, gpuLayerCount: -1);
         IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
@@ -44,7 +44,7 @@ public sealed class LocalClientCapabilitiesTests
     {
         Util.ConfigureLogging();
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
-        IModelInfo model = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-bf16");
+        IModelInfo model = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         using IChatClient client = provider.GetChatClient(model, 4096, gpuLayerCount: -1);
         ChatMessage attachment = new(ChatRole.User,
         [
@@ -89,7 +89,7 @@ public sealed class LocalClientCapabilitiesTests
     {
         Util.ConfigureLogging();
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
-        IModelInfo model = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-bf16");
+        IModelInfo model = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         using IChatClient client = provider.GetChatClient(model, 4096, gpuLayerCount: -1);
         const string question = "What is the delivery city? Answer with the city name only. ";
         ChatMessage attachment = new(ChatRole.User, [new TextContent(question), PdfTestSupport.Pdf(new[] { 1 }, PdfTestSupport.Fixture())]);

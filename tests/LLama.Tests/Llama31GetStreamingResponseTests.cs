@@ -14,7 +14,7 @@
         [ClassInitialize]
         public static void Startup(TestContext _)
         {
-            client = Util.LoadModel("Llama-3.1-8B-Instruct-bf16", 4096);
+            client = Util.LoadModel("Llama-3.1-8B-Instruct-BF16", 4096);
         }
 
         [ClassCleanup]

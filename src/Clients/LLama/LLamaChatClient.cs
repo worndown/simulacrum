@@ -22,7 +22,7 @@ namespace Simulacrum.AI.Clients.LLama
         }
 
         private LLamaChatClient(LoadedModel loaded, int contextSize)
-            : base(loaded.ModelInfo)
+            : base(loaded.ModelInfo, Provider.LLama)
         {
             this.contextSize = contextSize;
             this.modelResource = new LlamaModelResources(loaded.Weights, loaded.Projector);
@@ -36,7 +36,7 @@ namespace Simulacrum.AI.Clients.LLama
         }
 
         internal LLamaChatClient(IModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILlamaGenerationBackend> createBackend, IDisposable? modelResource = null)
-            : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Simulacrum.AI.Provider.LLama)
+            : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Provider.LLama)
         {
             ValidateContextSize(modelInfo, contextSize);
             this.contextSize = contextSize;

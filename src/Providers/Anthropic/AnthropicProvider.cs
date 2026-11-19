@@ -101,7 +101,7 @@ namespace Simulacrum.AI.Providers
         public IChatClient GetChatClient(IModelInfo modelInfo)
         {
             EnsureModelPublisher(modelInfo, ModelPublishers.Anthropic);
-            return new AnthropicMessagesChatClient(new Uri(this.client.BaseUrl), this.apiKey, modelInfo);
+            return new AnthropicMessagesChatClient(new Uri(this.client.BaseUrl), this.apiKey, modelInfo, Provider.Anthropic);
         }
 
         /// <summary>

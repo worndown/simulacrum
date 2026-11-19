@@ -13,8 +13,8 @@ public sealed class NativeToolRoundTripTests
     [TestMethod]
     [DataRow("qwen-json", "Qwen3-1.7B-Q8_0")]
     [DataRow("qwen-xml", "Qwen3.5-4B-Q4_K_M")]
-    [DataRow("llama3-json", "Llama-3.2-3B-Instruct-bf16")]
-    [DataRow("gpt-oss-harmony", "gpt-oss-20b-bf16")]
+    [DataRow("llama3-json", "Llama-3.2-3B-Instruct-BF16")]
+    [DataRow("gpt-oss-harmony", "gpt-oss-20b-BF16")]
     public async Task MatchingModel_CompletesNativeToolRoundTrip(string profile, string modelId)
     {
         Util.ConfigureLogging();

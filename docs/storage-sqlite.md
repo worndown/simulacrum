@@ -181,13 +181,22 @@ dependency asks for a higher one, so this does not make consumers auto-upgrade t
 
 ## Migrations
 
-The hierarchy schema has exactly one fresh initial migration, replacing both historical
+The supported schema starts at `20261116221642_InitialCreate`, replacing both historical
 migrations. It includes folders, conversation paths, publisher defaults/indexes, and all FTS5
 tables and triggers. `UsageRecords.Publisher` defaults to `"unknown"`; publishers are never
 inferred from provider names.
 
-**Existing development databases must be recreated.** There is no upgrade migration from
-the earlier schema. Initialization applies migrations but never silently deletes or replaces
+The additive `20261119144637_AddToolExecutionJournal` migration adds `ExecutionTurns` and
+`ToolExecutions`. Fresh and supported existing databases apply two migrations, preserving
+history, folders, content, usage and search rows. Journal evidence has no conversation foreign
+key or FTS integration. The cached `SqliteConversationStore.Journal` facade provides review,
+acknowledgement and explicit purge; operational turn scopes arrive in later implementation
+phases. Complete current-turn snapshots are appended at boundaries, so payloads grow with
+turn size and boundary count. Retention is explicit; evidence is neither truncated nor
+automatically removed when a conversation is deleted. See [Phase 02](tool-execution-journal-phase-02-sqlite.md).
+
+**Pre-hierarchy development databases must be recreated or exported/imported.** There is no upgrade migration from
+that earlier schema. Initialization applies migrations but never silently deletes or replaces
 an existing database; an incompatible old database fails initialization with its data retained.
 
 To reset a development database:
@@ -195,8 +204,8 @@ To reset a development database:
 1. Stop the application and close every connection or store using the database.
 2. Back up any data you want to keep. Configure a new `DatabasePath` to retain the old file,
    or explicitly remove the old database and its `-wal` and `-shm` sidecars after closing it.
-3. Start the application with the new or cleared path. First use applies the single initial
-   migration and seeds exactly one root folder.
+3. Start the application with the new or cleared path. First use applies both supported
+   migrations and seeds exactly one root folder.
 
 Do not use this reset to discard data that needs to be retained; keep that database separately
 and arrange an explicit export/import before adopting the fresh schema.

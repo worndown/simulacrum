@@ -54,7 +54,7 @@ namespace Simulacrum.AI.Execution
             this.Result = execution.Outcome?.Result;
             this.ResultCaptured = execution.Outcome?.ResultCaptured ?? false;
             this.Error = execution.Outcome?.Error;
-            this.CaptureError = execution.Outcome?.CaptureError;
+            this.CaptureError = execution.Outcome?.CaptureError ?? execution.ReadError;
             this.Advisory = this.Observation switch
             {
                 ToolObservation.OutcomeUnknown => UnknownOutcomeAdvisory,

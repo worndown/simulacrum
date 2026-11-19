@@ -2,47 +2,47 @@ namespace Simulacrum.AI.Execution
 {
     public enum ExecutionPersistenceMode
     {
-        Raw,
-        InMemory,
-        ConversationStore
+        Raw = 0,
+        InMemory = 1,
+        ConversationStore = 2
     }
 
     public enum ExecutionTurnStatus
     {
-        Active,
-        Interrupted,
-        Completed
+        Active = 0,
+        Interrupted = 1,
+        Completed = 2
     }
 
     public enum ToolObservation
     {
-        NotInvoked,
-        Returned,
-        Threw,
-        Cancelled,
-        OutcomeUnknown
+        NotInvoked = 0,
+        Returned = 1,
+        Threw = 2,
+        Cancelled = 3,
+        OutcomeUnknown = 4
     }
 
     public enum NotInvokedReason
     {
-        MissingTool,
-        CancelledBeforeDispatch,
-        LocalPreflightFailed
+        MissingTool = 0,
+        CancelledBeforeDispatch = 1,
+        LocalPreflightFailed = 2
     }
 
     public enum TurnInterruptionReason
     {
-        ModelFailure,
-        ToolCancellation,
-        RequestCancellation,
-        StreamFailure,
-        StreamDisposed,
-        RoundtripLimit,
-        OutstandingToolCalls,
-        ExplicitAbort,
-        Abandoned,
-        JournalFailure,
-        CommitFailure,
+        ModelFailure = 0,
+        ToolCancellation = 1,
+        RequestCancellation = 2,
+        StreamFailure = 3,
+        StreamDisposed = 4,
+        RoundtripLimit = 5,
+        OutstandingToolCalls = 6,
+        ExplicitAbort = 7,
+        Abandoned = 8,
+        JournalFailure = 9,
+        CommitFailure = 10,
     }
 
     /// <summary>
@@ -82,8 +82,8 @@ namespace Simulacrum.AI.Execution
     /// </summary>
     internal enum ToolDispatchState
     {
-        Checkpointed,
-        NotInvoked
+        Checkpointed = 0,
+        NotInvoked = 1
     }
 
     /// <summary>

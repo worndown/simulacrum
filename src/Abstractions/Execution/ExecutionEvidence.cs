@@ -90,7 +90,7 @@ namespace Simulacrum.AI.Execution
         Guid AttemptId, JournaledTurnIdentity Identity, ToolCallPosition Position, string? CallId,
         string ToolName, IReadOnlyDictionary<string, object?>? Arguments,
         ToolDispatchState DispatchState, DateTimeOffset? CheckpointedAt, DateTimeOffset RecordedAt,
-        long AttemptSequence, ToolInvocationOutcome? Outcome = null);
+        long AttemptSequence, ToolInvocationOutcome? Outcome = null, EvidenceCaptureError? ReadError = null);
 
     internal sealed record ExecutionReviewAcknowledgement(
         string ReviewerId, DateTimeOffset ReviewedAt, long ReviewedExecutionVersion,

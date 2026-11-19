@@ -4,7 +4,7 @@ Prerequisite: [phase 01 contracts](tool-execution-journal-phase-01-contracts.md)
 
 ## Objective and change surface
 
-Implement internal `IToolExecutionJournalStore` and `IJournalOrphanMaintenanceStore` explicitly on `SqliteConversationStore`, with the same database and short-lived context factory already used for history. Add proposed entity files `ExecutionTurnEntity.cs` and `ToolExecutionEntity.cs`, journal mapping/codec files under `src/Storage/Sqlite/Mapping/`, and an additive `AddToolExecutionJournal` migration plus model snapshot updates. Atomic history completion is implemented in [phase 05](tool-execution-journal-phase-05-conversations.md); this phase supplies its storage prerequisites.
+Phase 02 is implemented. Internal `IToolExecutionJournalStore` and `IJournalOrphanMaintenanceStore` are implemented explicitly on `SqliteConversationStore`, with the same database and short-lived context factory already used for history. Entity files `ExecutionTurnEntity.cs` and `ToolExecutionEntity.cs`, journal mapping/codec files under `src/Storage/Sqlite/Mapping/`, and the additive `20261119144637_AddToolExecutionJournal` migration supply the ledger. Atomic history completion remains [phase 05](tool-execution-journal-phase-05-conversations.md); this phase supplies its storage prerequisites.
 
 Do not rewrite `20261116221642_InitialCreate`, reset databases, add journal payloads to `ContentParts`, or add journal text to FTS triggers. Existing conversation, folder, message, usage, and search rows must survive the upgrade exactly.
 
@@ -82,7 +82,7 @@ Failure policy:
 1. A checkpoint requires arguments and available current-turn transcript to be captured and persisted successfully. Serialization failure prevents invocation and raises a journal failure. Interruption cleanup may persist a minimal diagnostic snapshot, but cannot turn an uncaptured request into permission to dispatch.
 2. An unserializable outcome must still write scalar observation, timestamps, attempt identity, `ResultCaptured = false`, and `CaptureErrorJson` in a short transaction. Append a safe diagnostic snapshot that does not contain the unserializable object. Once the marker is durable, raise `ToolExecutionJournalException` with `DurableTurn` set to the newly committed record and stop the turn. This lets cleanup use the correct version without treating capture loss as successful execution completion.
 3. A required outcome database write failure leaves the existing checkpoint unresolved. Expose the in-memory observation separately; do not claim that it was durable or automatically retry execution.
-4. Corrupt or unsupported-version payloads return typed capture/read diagnostics alongside scalar identity/observation evidence in review records. Never discard the whole review list because one payload cannot be decoded. Do not interpret unsupported payloads as resumable history.
+4. Corrupt or unsupported-version payloads return typed capture/read diagnostics alongside scalar identity/observation evidence in review records, including unresolved attempts. Never discard the whole review list because one payload cannot be decoded. Do not interpret unsupported payloads as resumable history. Execution writes reject unreadable stored transcripts without replacing their original bytes; review, acknowledgement and explicit purge remain available.
 5. Diagnostic fallback consists only of known scalar values and preconstructed error fields. Bound diagnostic string lengths with an explicit truncation marker; do not truncate ordinary arguments/results silently or invoke user-defined object formatting.
 
 ## Atomic operations and version checking
@@ -128,3 +128,48 @@ Project internal turn/attempt/snapshot records into `ExecutionReviewRecord`, fla
 | Orphan sweep concurrency/cancellation | Current existence/status is checked under the immediate transaction; cancelled sweep deletes neither parent nor attempts; repeat after successful cleanup returns zero unless new eligible orphans exist |
 
 Exit gate: all ledger operations pass deterministic transaction tests and reopen tests against a real file-backed SQLite database. Journal schema must have no conversation/message deletion cascade or FTS integration.
+
+## Implementation evidence and exit gate
+
+The implementation keeps the backend protocol explicit/internal and adds only the cached public
+`SqliteConversationStore.Journal` property. Persisted enums now have explicit numeric assignments.
+The codec detaches AI content, arguments and results through AI JSON, omits runtime SDK/exception
+graphs, retains safe JSON/string replay metadata, and reports bounded capture/read diagnostics.
+Snapshot, attempt and version changes commit together under the existing immediate SQLite write
+transaction. Outcome capture loss commits a minimal observation and diagnostic snapshot before
+raising `ToolExecutionJournalException` with the authoritative durable turn revision.
+
+Verification on 2026-11-19:
+
+- [Journal ledger tests](../tests/Storage.Sqlite.Tests/JournalLedgerTests.cs) cover reopen boundaries,
+  detached payloads, repeated provider IDs/positions, non-dispatch, terminal guards, capture loss,
+  independent review revisions, paging/provenance, and corrupt/unsupported evidence.
+- [Transaction tests](../tests/Storage.Sqlite.Tests/JournalTransactionTests.cs) inject cancellation
+  and faults after actual writes for all ten ledger/review/maintenance mutations. Every table is
+  unchanged after rollback. Five coordinated overlapping-writer cases prove one successful revision
+  mutation without duplicate snapshots or overwritten outcomes; failed outcome persistence keeps
+  the checkpoint unknown and exposes the provisional observation separately.
+- [Maintenance tests](../tests/Storage.Sqlite.Tests/JournalMaintenanceTests.cs) cover explicit child
+  purge, single/bulk/recursive conversation deletion, failed-create orphans, strict cutoffs, default
+  active exclusion, raw/in-memory exclusions, repeat sweeps, and existence/status changes under
+  the write lock. Surviving history, usage and search rows remain unchanged.
+- [Schema tests](../tests/Storage.Sqlite.Tests/JournalSchemaTests.cs) apply only the initial migration,
+  seed representative rows, initialize normally, and compare every prior row and FTS result.
+  They verify nullable UTC timestamps at tick precision and 26 invalid-scalar constraint cases.
+  [Fresh schema tests](../tests/Storage.Sqlite.Tests/FreshSchemaTests.cs) require two migrations,
+  no pending model changes, one root, and retained rejection of incompatible/invalid databases.
+- `dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --no-restore -v minimal`:
+  **181 passed**, including **77 new Phase 02 cases**.
+- `dotnet test tests/AI.Tests/AI.Tests.csproj --no-restore -v minimal`: **131 passed**,
+  including the existing application API allowlist and execution invariants.
+- `dotnet test tests/Core.Tests/Core.Tests.csproj --no-restore --filter 'TestCategory=Unit|FullyQualifiedName~StreamingResponseExtensionsTests' -v minimal`:
+  **347 offline checks passed**.
+- `dotnet build Simulacrum.slnx --no-restore -v minimal`: all projects built with
+  **zero warnings/errors**. Generated upgrade SQL adds only the two journal tables, their indexes
+  and the migration-history entry; it alters no history/search schema or data.
+- Modified documentation links and `git diff --check` passed.
+
+Exit gate is satisfied for Phase 02: file-backed SQLite ledger operations are durable and atomic,
+the additive migration preserves supported existing data, and the only journal cascade runs from
+an explicitly purged journal parent to its attempts. Executor/model sequencing, operational scopes,
+and atomic history completion remain their later phase gates.

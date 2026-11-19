@@ -25,6 +25,7 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
     private readonly List<ChatResponse> responses = [];
     private readonly List<int> responseOffsets = [];
     private readonly List<ToolCallReference> calls = [];
+    private readonly Dictionary<int, ChatOptions?> requestOptions = [];
     private readonly HashSet<ToolCallPosition> outstanding = [];
     private readonly List<ToolExecutionRecord> attempts = [];
     private readonly List<ChatResponseUpdate> partialUpdates = [];
@@ -130,7 +131,8 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
                 throw new InvalidOperationException("Resolve every collected call before requesting a continuation.");
             this.partialUpdates.Clear();
             this.streamCompleted = false;
-            this.capture = new(this, this.nextRequestIndex++, LiveMessages(this.requestHistory.Concat(this.messages)));
+            this.capture = new(this, this.nextRequestIndex++, LiveMessages(this.requestHistory.Concat(this.messages)),
+                ToolRequestOptions.Snapshot(options));
             return this.capture;
         }
         catch { this.ExitOperation(); throw; }
@@ -144,7 +146,8 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            ChatResponse response = await client.GetResponseAsync(request.RequestMessages, options, cancellationToken).ConfigureAwait(false);
+            ChatResponse response = await client.GetResponseAsync(request.RequestMessages,
+                ToolRequestOptions.Snapshot(request.Options), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             request.AcceptResponse(response);
             return response;
@@ -170,7 +173,8 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                enumerator = client.GetStreamingResponseAsync(request.RequestMessages, options, cancellationToken).GetAsyncEnumerator(cancellationToken);
+                enumerator = client.GetStreamingResponseAsync(request.RequestMessages,
+                    ToolRequestOptions.Snapshot(request.Options), cancellationToken).GetAsyncEnumerator(cancellationToken);
             }
             catch (Exception error) { primary = error; throw; }
             while (true)
@@ -229,7 +233,8 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
             this.invocation = call;
             try
             {
-                return await this.executor.InvokeAsync(call.Call, options, call.Position, this, cancellationToken).ConfigureAwait(false);
+                ChatOptions? selected = ToolRequestOptions.Snapshot(options ?? this.requestOptions[call.ModelRequestIndex]);
+                return await this.executor.InvokeAsync(call.Call, selected, call.Position, this, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception error)
             {
@@ -304,6 +309,15 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         finally { this.ExitOperation(); }
     }
 
+    // Manual callers may resolve outstanding calls after a rejected commit. Keep validation separate
+    // from freezing/capture so an ordinary incomplete exchange does not trigger interruption cleanup.
+    internal void ValidateCommitEligibility()
+    {
+        this.EnterOperation();
+        try { this.ValidateComplete(); }
+        finally { this.ExitOperation(); }
+    }
+
     internal void ApplyCommittedCompletion(ExecutionTurnRecord completedTurn)
     {
         ArgumentNullException.ThrowIfNull(completedTurn);
@@ -369,6 +383,7 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
             this.responses.Clear();
             this.responseOffsets.Clear();
             this.calls.Clear();
+            this.requestOptions.Clear();
             this.outstanding.Clear();
             this.attempts.Clear();
             this.partialUpdates.Clear();
@@ -404,6 +419,7 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         this.messages.AddRange(LiveMessages(response.Messages));
         this.responses.Add(LiveResponse(response));
         this.calls.AddRange(collected);
+        this.requestOptions.Add(request.ModelRequestIndex, request.Options);
         foreach (ToolCallReference call in collected) this.outstanding.Add(call.Position);
         this.streamCompleted = streaming;
         this.capture = null;
@@ -415,7 +431,10 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         this.ValidateCapture(request);
         if (this.partialUpdates.Any(u => u.Contents.Any(c => c is null)))
             throw new ArgumentException("Observed stream content must not contain null entries.");
-        return this.partialUpdates.ToChatResponseWithRawRepresentation();
+        ChatResponse response = this.partialUpdates.ToChatResponseWithRawRepresentation();
+        if (response.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Count() != request.Calls.Count)
+            throw new InvalidOperationException("Stream assembly lost collected call occurrences.");
+        return response;
     }
 
     internal async Task AbortCaptureAsync(ModelRequestCapture request, Exception? error, TurnInterruptionReason reason)

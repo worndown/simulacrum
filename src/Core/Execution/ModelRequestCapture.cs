@@ -11,13 +11,18 @@ public sealed class ModelRequestCapture : IAsyncDisposable
     private readonly JournaledTurnScope scope;
     private int operation;
     private bool streaming;
+    private readonly StreamingFunctionCallAccumulator calls = new();
     internal bool IsClosed { get; private set; }
+    internal ChatOptions? Options { get; }
+    internal IReadOnlyList<FunctionCallContent> Calls => this.calls.Calls;
 
-    internal ModelRequestCapture(JournaledTurnScope scope, int modelRequestIndex, IReadOnlyList<ChatMessage> requestMessages)
+    internal ModelRequestCapture(JournaledTurnScope scope, int modelRequestIndex, IReadOnlyList<ChatMessage> requestMessages,
+        ChatOptions? options)
     {
         this.scope = scope;
         this.ModelRequestIndex = modelRequestIndex;
         this.RequestMessages = requestMessages;
+        this.Options = options;
     }
 
     public int ModelRequestIndex { get; }
@@ -41,7 +46,12 @@ public sealed class ModelRequestCapture : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(update);
         this.Enter();
-        try { this.streaming = true; this.scope.AddUpdate(this, update); }
+        try
+        {
+            this.streaming = true;
+            this.scope.AddUpdate(this, update);
+            this.calls.Add(update);
+        }
         catch (Exception error) { this.scope.CaptureFailed(error, TurnInterruptionReason.StreamFailure); throw; }
         finally { this.Exit(); }
     }

@@ -164,63 +164,43 @@ namespace Simulacrum.AI.Chat
             ArgumentNullException.ThrowIfNull(userMessage);
 
             int rollbackCount = this.messages.Count;
-            List<ChatResponseUpdate> updates = new List<ChatResponseUpdate>();
-
-            this.messages.Add(userMessage);
-
-            // Drive the enumerator manually so we can both yield updates and roll back on
-            // failure/cancellation (you cannot yield from inside a catch clause).
-            IAsyncEnumerator<ChatResponseUpdate> enumerator;
+            List<ChatResponseUpdate> updates = [];
+            bool succeeded = false;
             try
             {
+                this.messages.Add(userMessage);
                 IReadOnlyList<ChatMessage>? history = await this.ShapeHistoryAsync(rollbackCount, options, cancellationToken).ConfigureAwait(false);
-                enumerator = this.ChatClient
+                IAsyncEnumerator<ChatResponseUpdate> enumerator = this.ChatClient
                     .GetStreamingResponseAsync(this.ComposeRequest(history, rollbackCount), options, cancellationToken)
                     .GetAsyncEnumerator(cancellationToken);
-            }
-            catch
-            {
-                this.TruncateTo(rollbackCount);
-                throw;
-            }
-
-            try
-            {
-                while (true)
+                try
                 {
-                    ChatResponseUpdate update;
-                    try
+                    while (await enumerator.MoveNextAsync().ConfigureAwait(false))
                     {
-                        if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
-                        {
-                            break;
-                        }
-
-                        update = enumerator.Current;
+                        cancellationToken.ThrowIfCancellationRequested();
+                        ChatResponseUpdate update = enumerator.Current;
+                        updates.Add(update);
+                        yield return update;
                     }
-                    catch
-                    {
-                        // Discard partial content and roll back the user message.
-                        this.TruncateTo(rollbackCount);
-                        throw;
-                    }
-
-                    updates.Add(update);
-                    yield return update;
                 }
+                finally
+                {
+                    await enumerator.DisposeAsync().ConfigureAwait(false);
+                }
+
+                // Success includes provider disposal and assembly. Streaming stays manual.
+                cancellationToken.ThrowIfCancellationRequested();
+                ChatResponse finalResponse = updates.ToChatResponseWithRawRepresentation();
+                this.AppendResponseMessages(finalResponse);
+                this.UpdatedAt = this.timeProvider.GetUtcNow();
+                this.lastTurnResponses = [finalResponse];
+                succeeded = true;
             }
             finally
             {
-                await enumerator.DisposeAsync().ConfigureAwait(false);
+                // Also runs for an early break/explicit disposal, setup, disposal or assembly failure.
+                if (!succeeded) this.TruncateTo(rollbackCount);
             }
-
-            // Stream completed successfully: reassemble the final response (possibly multiple
-            // messages) and append each in order. Streaming is always manual tool mode, so any
-            // tool calls are surfaced to the caller, not invoked here.
-            ChatResponse finalResponse = updates.ToChatResponseWithRawRepresentation();
-            this.AppendResponseMessages(finalResponse);
-            this.UpdatedAt = this.timeProvider.GetUtcNow();
-            this.lastTurnResponses = [finalResponse];
         }
 
         /// <summary>

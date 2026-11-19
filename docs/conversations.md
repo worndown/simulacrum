@@ -148,7 +148,64 @@ Raw `IChatClient` callers also retain the assistant transcript for continuation:
 updates separately, aggregate them with `updates.ToChatResponseWithRawRepresentation()`, and
 append the response's messages before the correlated tool results. The accumulator retains
 only function calls. The conversation layer retains the assistant transcript after successful
-stream completion; pass tool-result messages to `CompleteAsync` to continue.
+stream completion. With these legacy request-level APIs, pass tool-result messages to
+`CompleteAsync` to continue; that starts a separate persistence boundary.
+
+## Grouped Journaled Manual Turns
+
+Use `BeginTurnAsync` when call collection, invocation and model continuation should belong
+to one logical journaled exchange. This requires the bundled SQLite atomic capability and
+works even when automatic journaling is disabled. The client passed to begin serves every
+request; `Options` supplies the defaults, including live registered functions.
+
+```csharp
+await using IConversationTurn turn = await conversations.BeginTurnAsync(
+    new ConversationTurnRequest(id, new ChatMessage(ChatRole.User, "Use the available tools."), options),
+    client, cancellationToken);
+
+// Save turn.TurnId / turn.ConversationId if the application needs to locate evidence later.
+while (true)
+{
+    await foreach (ChatResponseUpdate update in turn.GenerateStreamingResponseAsync(
+        cancellationToken: cancellationToken))
+    {
+        Console.Write(update.Text);
+    }
+
+    // Calls become eligible only after the full stream, provider disposal and assembly succeed.
+    if (turn.PendingToolCalls.Count == 0) break;
+    foreach (var call in turn.PendingToolCalls)
+    {
+        await turn.InvokeToolAsync(call, cancellationToken: cancellationToken);
+    }
+    // Continue on this turn: its assistant calls and durable tool results are already buffered.
+}
+
+ConversationTurnCommitResult committed = await turn.CommitAsync(cancellationToken);
+// committed.Diagnostics reports ancillary failures after confirmed history/journal completion.
+```
+
+`GenerateResponseAsync` can replace either streamed request in the same exchange. Invocation
+uses the originating response's snapshotted registration unless explicit options override it.
+Tools run serially through the shared executor; generation itself never invokes them. Repeated
+provider call IDs remain separate occurrences, and deliberately submitting a reference again
+executes a new attempt.
+
+History is created/appended only on successful final commit. Null `ConversationId` in the
+request allocates an ID and defers creation; `Path` applies only to a new conversation.
+An outstanding call or active stream rejects commit without invoking anything. An unsuccessful
+stream, journal failure, abort or abandonment retains review evidence and contributes no grouped
+messages to ordinary history. A failed stream's calls cannot execute; a failed continuation can
+leave earlier tools' observed outcomes in the journal. Uncommitted disposal abandons the turn;
+successful repeated commit/disposal does not duplicate messages or usage. Start a new turn for
+any later exchange after interruption. Do not pass this turn's buffered calls/results to
+`CompleteAsync` for continuation.
+
+Evidence is persisted at boundaries, not at every token. A process crash can lose output since
+the last durable boundary. Applications can read retained evidence through
+`SqliteConversationStore.Journal.GetReviewAsync(turnId)`; review never executes tools or resumes
+an interrupted turn. See [Phase 06](tool-execution-journal-phase-06-manual-streaming.md) for
+the lifecycle and verification details.
 
 ## Conversation Paths
 

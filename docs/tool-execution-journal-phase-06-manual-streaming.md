@@ -12,7 +12,7 @@ This phase implements the already-declared conversation API and adds no public a
 
 ## Service and turn contracts
 
-Proposed service signature:
+Implemented service signature:
 
 `Task<IConversationTurn> BeginTurnAsync(ConversationTurnRequest request, IChatClient client, CancellationToken cancellationToken = default)`.
 
@@ -23,7 +23,7 @@ Proposed service signature:
 - `Guid TurnId`, `Guid ConversationId`, `string OwnerId`, `ExecutionTurnStatus Status`.
 - `IReadOnlyList<ChatMessage> Transcript`, `IReadOnlyList<ChatResponse> Responses`, `IReadOnlyList<ToolCallReference> PendingToolCalls`.
 
-| Proposed method signature | Meaning |
+| Method signature | Meaning |
 | --- | --- |
 | `Task<ChatResponse> GenerateResponseAsync(ChatOptions? options = null, CancellationToken cancellationToken = default)` | One manual non-streaming model response against the buffered transcript |
 | `IAsyncEnumerable<ChatResponseUpdate> GenerateStreamingResponseAsync(ChatOptions? options = null, CancellationToken cancellationToken = default)` | One manual streamed response; emits updates but invokes nothing |
@@ -93,3 +93,67 @@ Applications render review data themselves; a manual turn API does not automatic
 | Existing streaming APIs | Existing request-level successful persistence and manual behavior retained; early-disposal rollback meets documentation |
 
 Exit gate: a real SQLite manual streamed exchange completes atomically, and interruption at every collection/execution/continuation boundary preserves evidence without adding grouped messages to ordinary history.
+
+## Implementation evidence and exit gate
+
+Phase 06 is implemented. [ConversationTurn.cs](../src/AI/Chat/ConversationTurn.cs) is the
+internal manual adapter over `JournaledTurnScope`. The repository service implements
+`BeginTurnAsync` through the same begin/atomic-commit orchestration as automatic turns.
+An explicit turn works with automatic journaling disabled, validates the exact backend
+capability before generation, shapes completed history once, and defers new conversation
+creation. No public types or legacy constructors/store signatures were added.
+
+Generation uses the begin client and request defaults, buffers the full current exchange,
+and never invokes tools. The shared scope snapshots option containers and tool lists while
+retaining live functions; null invocation options select the originating request's
+registration, and explicit invocation options override it. Each model request has its own
+accumulator. Only successful provider exhaustion, disposal and assembly register its calls;
+assembly checks that every collected occurrence survived. Repeated provider IDs and
+deliberate repeated submissions retain distinct positions and fresh attempt IDs.
+
+The adapter serializes operations across streaming, execution, commit and ancillary usage.
+Commit validation rejects outstanding calls, missing final continuation and active streams
+before freezing or writing history. A healthy incomplete turn can still finish its exchange.
+Atomic commit failures reuse Phase 05 reconciliation; confirmed completion returns flattened
+diagnostics for acknowledgement/usage failures. Repeated successful commit, including after
+disposal, returns the cached result without repeating history or usage. Disposal releases
+buffers, registrations and adapter references to the client/commit collaborators without
+disposing the caller's client.
+
+Unsuccessful streams latch interruption and capture partial updates in `finally`; their
+collected calls never become eligible. Earlier tool observations survive continuation
+failure and SQLite reopening, with no grouped messages or usage in ordinary history.
+Malformed content that cannot be serialized retains the existing capture-error marker and
+earlier durable boundaries. [Conversation.cs](../src/AI/Chat/Conversation.cs) also rolls back
+legacy streaming in an enclosing `finally`, covering early disposal, provider disposal
+failure and assembly failure while preserving successful request-level persistence.
+
+Verification on 2026-11-19:
+
+- [SQLite manual turn tests](../tests/Storage.Sqlite.Tests/JournalManualTurnTests.cs):
+  **44 passed**. They cover streamed/non-streamed/mixed creation and append, one-time
+  history/usage and stable message IDs, originating/override registration snapshots,
+  duplicate IDs and deliberate repeated submissions, serial invocation with independent
+  durable reads, active-stream rejection, abandonment/explicit abort, and validation before
+  journal allocation. Failure cases cover stream setup, iteration, cancellation, early break,
+  explicit/provider disposal, assembly, checkpoint/outcome writes, tool cancellation/late
+  return, commit rejection, lost acknowledgement, ambiguous reconciliation and usage failure.
+  Collection and continuation cases reopen SQLite and verify retained evidence, unchanged
+  completed history, no unfinished search results, and cleanup exactly once. Legacy service
+  streaming remains manual with its original successful request boundary under both settings
+  of the automatic journaling switch.
+- `dotnet test tests/AI.Tests/AI.Tests.csproj --no-build --no-restore --verbosity quiet`:
+  **139 passed**, including four new live-view streaming cleanup cases, explicit manual
+  custom-store rejection, public API allowlist and external-service/constructor compatibility.
+- `dotnet test tests/Core.Tests/Core.Tests.csproj --no-build --no-restore --verbosity quiet`:
+  **617 passed**, including shared executor, raw/in-memory scopes and aggregation regressions.
+- `dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --no-build --no-restore --verbosity quiet`:
+  **320 passed**, including existing real atomic-transaction rollback, independent-reader and
+  commit-reconciliation coverage reused by the manual adapter.
+- `dotnet build Simulacrum.slnx --no-restore --verbosity minimal`: **zero warnings/errors**.
+- Modified documentation links and `git -c core.whitespace=cr-at-eol diff --check` passed.
+
+Exit gate is satisfied for Phase 06: a real SQLite manual streamed exchange completes through
+the atomic history/journal capability with one logical turn ID. Interruptions across collection,
+execution and continuation retain review evidence without promoting grouped messages to
+ordinary history. The manual continuation example is in [the conversation guide](conversations.md#grouped-journaled-manual-turns).

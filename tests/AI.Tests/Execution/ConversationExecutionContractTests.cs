@@ -82,6 +82,15 @@ namespace AI.Tests.Execution
         }
 
         [TestMethod]
+        public async Task CustomStore_ExplicitManualTurnRequiresAtomicCapabilityEvenWhenAutomaticJournalingIsDisabled()
+        {
+            using var client = new Chat.FakeChatClient();
+            using var harness = Chat.ConversationServiceHarness.Create(withSummarizer: false);
+            await Assert.ThrowsAsync<NotSupportedException>(() => harness.Service.BeginTurnAsync(new(null, new(ChatRole.User, "question")), client));
+            Assert.AreEqual(0, client.CallCount);
+        }
+
+        [TestMethod]
         public void AtomicCapability_RequiresExactJournalInstance()
         {
             var journal = new Mock<IToolExecutionJournalStore>().Object;

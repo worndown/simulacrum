@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Normalize Gemini function-call arguments in streaming and non-streaming responses to CLR primitives, matching the OpenAI and Anthropic clients. Preserve nested JSON values and provider replay data so custom tools, including Google web search, can consume SDK-deserialized arguments.
+- Added `StreamingFunctionCallAccumulator` for collecting typed function calls while displaying streaming output.
 
 ## [1.4.2] - 2026-11-16
 

@@ -25,16 +25,18 @@ Set `LLAMA_MODELS_PATH` to a directory containing the test models, then run:
 dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCategory=NativeIntegration"
 ```
 
-The full suite expects `Llama-3.1-8B-Instruct-bf16`, `Llama-3.2-3B-Instruct-bf16`,
-`Mistral-Small-24B-Instruct-2501-bf16`, `gpt-oss-20b-bf16`, `Qwen3.8-27B-Q8_0`,
-`Qwen3-1.7B-Q8_0`, and `Qwen3.5-4B-Q4_K_M` GGUF files. It requests full GPU offloading
+The full suite expects `Llama-3.1-8B-Instruct-BF16.gguf`, `Llama-3.2-3B-Instruct-BF16.gguf`,
+`Mistral-Small-24B-Instruct-2501-BF16.gguf`, `gpt-oss-20b-BF16.gguf`, `Qwen3.8-27B-Q8_0.gguf`,
+`Qwen3-1.7B-Q8_0.gguf`, and `Qwen3.5-4B-Q4_K_M.gguf` files. Model ID lookup in this suite
+is case-sensitive, including on Windows. It requests full GPU offloading
 and sufficient memory; vocabulary-only checks use zero GPU layers. Models are not downloaded
 by tests. Run selected classes with `FullyQualifiedName` filters when only their fixtures
 are available.
 
-Native tool round trips use the filenames, lengths, SHA-256 hashes, and available source
-revisions in [tool-profiles/models.json](Fixtures/tool-profiles/models.json). Vision and
-combined media/tool checks use the model/projector pair in
+Native tool round trips select the fixture by profile and verify lengths and SHA-256 hashes
+from [tool-profiles/models.json](Fixtures/tool-profiles/models.json). Its historical source
+filenames can use lowercase `bf16`; use the current test filenames above without changing
+the pinned bytes. Vision and combined media/tool checks use the model/projector pair in
 [qwen3.5-4b.json](Fixtures/qwen3.5-4b.json). Keep that pair together; set
 `LLAMA_VISION_FIXTURE_PATH` to its directory to override the vision fixture search.
 Missing or mismatched pinned files fail the relevant checks.

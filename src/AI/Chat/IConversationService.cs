@@ -51,8 +51,9 @@ namespace Simulacrum.AI.Chat
 
         /// <summary>
         /// Creates a new conversation. With <paramref name="initialMessage"/>, runs the first turn
-        /// using <paramref name="client"/> (required) and persists atomically — a failed first turn
-        /// persists nothing. The containing folder defaults to root. Invalid paths are rejected before
+        /// using <paramref name="client"/> (required) and persists atomically. An interrupted first turn
+        /// creates no ordinary history; opt-in journaling retains separate execution evidence.
+        /// The containing folder defaults to root. Invalid paths are rejected before
         /// model invocation or persistence. Returns the new conversation ID.
         /// </summary>
         Task<Guid> CreateConversationAsync(

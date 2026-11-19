@@ -10,10 +10,10 @@ namespace Simulacrum.AI.Tests
     /// <see cref="AIProviderFactory.CreateProvider(Provider)"/> overload, which reads
     /// credentials from environment variables, without storing any secret in Git.
     ///
-    /// Real environment variables always win: a value already present in the Process,
-    /// User, or Machine scope is never overwritten. Locally the <c>.env</c> file fills
-    /// in the gaps; in CI the values are supplied as environment variables (e.g. from
-    /// GitHub Actions secrets) and the file is simply absent.
+    /// Each file entry overwrites the current process value, including empty values.
+    /// Omit entries that should retain values inherited from the environment. An
+    /// existing file selected by SIMULACRUM_TEST_ENV_FILE takes precedence over the
+    /// nearest .env found above the test output directory. In CI the file can be absent.
     ///
     /// The variables are set with the Process target, so they are non-persistent and
     /// disappear when the test host exits.

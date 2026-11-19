@@ -32,7 +32,7 @@ Review and purge never replay tools. See [conversations](conversations.md),
 
 The packages target `net10.0` and are intended to run on Windows, Linux, and macOS.
 
-Most features are cross-platform. The notable exception is image conversion for non-`JPEG`/`PNG`/`WebP` inputs, which uses `System.Drawing` and is Windows-only. On Linux and macOS, keep local and URL-fetched image inputs in `JPEG`, `PNG`, or `WebP` format.
+Most features are cross-platform. When acquiring images with `MessageBuilder`, conversion of non-`JPEG`/`PNG`/`WebP` inputs uses `System.Drawing` and is Windows-only. On Linux and macOS, use those three formats with that helper. The local LLama client processes supplied `DataContent` images separately through SkiaSharp; see its [attachment support](llama.md#attachments-and-pdfs).
 
 For local LLama backend and media requirements, see the [LLama reference](llama.md#setup).
 
@@ -44,7 +44,7 @@ A provider's main responsibility is discovering its supported models and exposin
 
 Azure and local LLama are exceptions: Azure exposes the bundled registry and requires a resource endpoint for chat, while LLama discovers GGUF metadata in a configured local directory. Neither performs remote model discovery.
 
-`IAIProvider.GetChatClient(model)` also selects the chat protocol and configures credentials and the endpoint for a model hosted by that provider. For example, DeepSeek creates `OpenAICompletionsChatClient`, and OpenRouter creates `AnthropicMessagesChatClient`. The model's `Provider` identifies the host, while the client class identifies the protocol.
+`IAIProvider.GetChatClient(model)` also selects the chat protocol and configures credentials and the endpoint for a model hosted by that provider. For example, DeepSeek creates `OpenAICompletionsChatClient`, and OpenRouter creates `AnthropicMessagesChatClient`. `IAIProvider.Type` identifies the host, `IModelInfo.Publisher` identifies the model developer, and the client class identifies the protocol. Models have no `Provider` property; client hosting metadata is available through `ChatClientMetadata`.
 
 ### Clients
 
@@ -205,7 +205,7 @@ The main package also includes:
 src/
   Abstractions/   Shared interfaces and capability types
   AI/             Packaged entry point, conversation services, and DI registration
-  Core/           Model registry, message helpers, converters, utilities
+  Core/           Model registry, message helpers, converters, execution scopes, utilities
   Clients/        Chat protocol implementations and local LLama inference
   Providers/      Provider creation, discovery, and catalog adapters
   Samples/        Interactive Chat console and LLama package acceptance
@@ -215,7 +215,9 @@ tests/
   AI.Tests/             Conversation-service coverage
   Chat.Tests/           Chat console configuration and session coverage
   Core.Tests/           Offline core, client, and cloud-provider coverage
-  Integration.Tests/    Live cloud-provider coverage
+  Integration.Tests/    Live cloud-provider and cloud/native conversation coverage
+  JournalCrashHarness/  Child-process journal durability checks
+  JournalPackageConsumer/ Fresh packed-package public API checks (outside the solution)
   LLama.Tests/          Offline and native local-provider coverage
   Storage.Sqlite.Tests/ Offline storage coverage
 ```
@@ -233,7 +235,9 @@ dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj
 
 Cloud-provider unit tests live under `tests/Core.Tests/Providers/<Provider>/`. They use scripted transports and temporary caches. Shared cache mechanics and Azure registry caching are covered by `ModelCatalogCacheTests`.
 
-`tests/Integration.Tests` calls live APIs and requires matching credentials in environment variables. It includes shared chat tests and discovery tests for OpenAI, Anthropic, Google, DeepSeek, and OpenRouter. Discovery tests explicitly refresh an isolated catalog, check provider-specific cloud metadata and filtering, and restore the cache offline. Azure currently uses registry models and has no cloud discovery test.
+`tests/Integration.Tests` includes live cloud chat/discovery tests and cloud/native conversation scenarios over SQLite. Cloud cases need matching credentials; native cases need the pinned GGUF fixtures. Discovery tests for OpenAI, Anthropic, Google, DeepSeek, and OpenRouter explicitly refresh an isolated catalog, check cloud metadata and filtering, and restore the cache offline. Azure uses registry models and has no cloud discovery test. See the [conversation integration guide](../tests/Integration.Tests/README.md) for selecting cloud or native rows and their prerequisites.
+
+The shared test initializer loads the nearest `.env` above the test output directory, or an existing file selected by `SIMULACRUM_TEST_ENV_FILE`. Its entries overwrite process environment values, including empty values. Omit or comment out entries that should retain their existing environment values. Application provider construction does not load `.env` files itself.
 
 Run only live discovery tests with:
 
@@ -245,3 +249,9 @@ Discovery tests report an inconclusive result when their provider's API key is m
 
 The [LLama test guide](../tests/LLama.Tests/README.md) contains offline/native test
 commands, fixture setup and provenance, and fresh-package acceptance instructions.
+
+Run `./scripts/Test-ToolExecutionJournal.ps1` for the offline journal failure matrix,
+forced process exit/restart checks, and packed-package consumer verification. The script
+builds the solution, runs the Core, AI, SQLite, and Chat suites, checks all 51 mapped
+verification cases, and validates both package layouts and dependency boundaries.
+NuGet restore may fetch dependencies; test execution needs no cloud credentials or GGUF models.

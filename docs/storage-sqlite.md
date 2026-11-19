@@ -1,9 +1,10 @@
 # Simulacrum.AI.Storage.Sqlite
 
-`Simulacrum.AI.Storage.Sqlite` is the optional SQLite + Entity Framework Core persistence package for Simulacrum.AI conversations.
+`Simulacrum.AI.Storage.Sqlite` is the optional SQLite + Entity Framework Core persistence package for Simulacrum.AI conversations and tool-execution evidence.
 
 - Implements `IConversationStore`
 - Registers `IConversationService` through `AddSqliteConversations(...)`
+- Exposes the cached `ToolExecutionJournal` facade and atomic history/journal completion
 - Publishes as a separate NuGet package so EF Core and SQLite stay optional for consumers of `Simulacrum.AI`
 
 ## Install And Use
@@ -31,7 +32,7 @@ Manual construction:
 ```csharp
 using Simulacrum.AI.Storage.Sqlite;
 
-SqliteConversationStore store = await SqliteConversationStoreFactory.CreateAsync("chats.db");
+using SqliteConversationStore store = await SqliteConversationStoreFactory.CreateAsync("chats.db");
 ```
 
 The DI store migrates the schema on first use; `CreateAsync` initializes it before returning. Initialization also enables WAL journaling. It never silently deletes or replaces an existing database. The current supported schema upgrades additively; historical pre-hierarchy databases require export/import or an explicit development reset; see [Migrations](#migrations). See the [conversation guide](conversations.md) for creating, continuing, streaming, and querying conversations.
@@ -133,7 +134,7 @@ await store.MoveFolderAsync("/projects", "/archive/projects");
 await store.DeleteFolderAsync("/archive/projects/empty");
 
 // Explicit opt-in: deletes folders, conversations, messages, and content in this subtree.
-// Usage records are preserved.
+// Usage records and execution journals are preserved.
 await store.DeleteFolderAsync("/archive/projects", recursive: true);
 ```
 
@@ -215,13 +216,16 @@ tables and triggers. `UsageRecords.Publisher` defaults to `"unknown"`; publisher
 inferred from provider names.
 
 The additive `20261119144637_AddToolExecutionJournal` migration adds `ExecutionTurns` and
-`ToolExecutions`. Fresh and supported existing databases apply two migrations, preserving
-history, folders, content, usage and search rows. Journal evidence has no conversation foreign
-key or FTS integration. The cached `SqliteConversationStore.Journal` facade provides review,
+`ToolExecutions`. Fresh databases apply both migrations; existing hierarchy databases apply
+the pending journal migration, preserving history, folders, content, usage and search rows.
+Journal evidence has no conversation foreign key or FTS integration. The cached
+`SqliteConversationStore.Journal` facade provides review,
 acknowledgement and explicit purge; execution uses raw scopes or conversation-service turns.
 Complete current-turn snapshots are appended at boundaries, so payloads grow with
-turn size and boundary count. Retention is explicit; evidence is neither truncated nor
-automatically removed when a conversation is deleted. See the [execution-journal guide](tool-execution-journal.md).
+turn size and boundary count. Transcript and result payloads are not truncated; flattened
+diagnostic fields are capped at 4,096 characters with a truncation marker. Retention is explicit;
+evidence is not automatically removed when a conversation is deleted. See the
+[execution-journal guide](tool-execution-journal.md).
 
 **Pre-hierarchy development databases must be recreated or exported/imported.** There is no upgrade migration from
 that earlier schema. Initialization applies migrations but never silently deletes or replaces
@@ -263,6 +267,14 @@ The SQLite package has offline coverage in `tests/Storage.Sqlite.Tests/`, includ
 - end-to-end `ConversationService` flows over the real SQLite store
 - nested creation and reopening, snapshot paths, moves during continuation/streaming, and background naming after moves
 - fresh-schema initialization and preservation of incompatible existing databases
+- additive journal migration, detached payloads, corrupt-payload diagnostics, and reopen durability
+- journal revision races, atomic history completion, failure cleanup, manual streaming, and explicit retention
+- forced child-process termination/restart without tool replay and compiling public-API guide examples
+
+Run `./scripts/Test-ToolExecutionJournal.ps1` from the repository root for the offline
+verification matrix and both packed-package checks, including a fresh public-API consumer.
+The separate [live conversation integration suite](../tests/Integration.Tests/README.md)
+exercises cloud/native clients over SQLite and requires its documented credentials or models.
 
 The [conversation guide's public API changes](conversations.md#public-api-changes) lists the
 new path fields, changed constructor/creation signatures, and required custom-store methods.

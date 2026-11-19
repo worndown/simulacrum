@@ -76,9 +76,10 @@ a scan with no GGUF files throws.
 
 Snapshots use the [shared catalog cache](packages.md#catalog-caching), scoped to the
 canonical model directory, model overrides, and input options. On provider creation,
-the cache checks file presence, lengths, and modification timestamps for GGUFs, sidecars,
+the cache checks exact path casing, file presence, lengths, and modification timestamps for GGUFs, sidecars,
 and configured projectors, including projectors outside the model directory. Changes
-trigger rediscovery. This is a metadata cache; it does not contain weights or persist
+trigger rediscovery, including case-only model filename changes on case-insensitive filesystems.
+IDs preserve filename casing. This is a metadata cache; it does not contain weights or persist
 runtime-verified capabilities, and it does not watch for file changes during use.
 Call `await provider.RefreshModelsAsync()` to rescan an existing provider. A failed or
 cancelled refresh preserves the prior catalog; cache-write failures do not block a
@@ -205,8 +206,10 @@ await conversation.CompleteAsync(new(ChatRole.Tool, [new FunctionResultContent(c
 await conversation.CompleteAsync(new(ChatRole.User, "What shape did you record?"));
 ```
 
-For streaming, use `CompleteStreamingAsync(...).ToChatResponseAsync()` and invoke
-returned calls manually.
+For streaming, collect the updates from `CompleteStreamingAsync(...)`, aggregate them
+with `updates.ToChatResponseWithRawRepresentation()`, and invoke returned calls manually
+after successful exhaustion and disposal. For grouped journaled streaming, use
+[`IConversationService.BeginTurnAsync`](conversations.md#grouped-journaled-manual-turns).
 For automatic non-streaming invocation, use `AutoInvokeTools = true` with `Auto` mode.
 A required mode also applies to subsequent calls in the automatic loop; manual
 continuation allows changing it to `None` after the result.

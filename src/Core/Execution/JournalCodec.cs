@@ -2,9 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Execution;
 
-namespace Simulacrum.AI.Storage.Sqlite.Mapping;
+namespace Simulacrum.AI.Execution;
 
 internal sealed record JournalCapture<T>(T? Value, bool Captured, IReadOnlyList<EvidenceCaptureError> Errors);
 

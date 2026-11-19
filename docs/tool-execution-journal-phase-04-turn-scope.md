@@ -4,13 +4,13 @@ Prerequisites: [contracts](tool-execution-journal-phase-01-contracts.md), [SQLit
 
 ## Objective and implementation surface
 
-Add proposed `src/Core/Execution/JournaledTurnScope.cs` and supporting model-request capture types. The public scope implements internal `IToolExecutionContext` explicitly and public `IAsyncDisposable`, owns execution identity and a buffered current-turn transcript, and coordinates the shared executor. It works with an arbitrary `IChatClient` without requiring `IConversationStore`, `ConversationService`, or SQLite.
+Implemented in [JournaledTurnScope.cs](../src/Core/Execution/JournaledTurnScope.cs) and [ModelRequestCapture.cs](../src/Core/Execution/ModelRequestCapture.cs). The public scope implements internal `IToolExecutionContext` explicitly and public `IAsyncDisposable`, owns execution identity and a buffered current-turn transcript, and coordinates the shared executor. It works with an arbitrary `IChatClient` without requiring `IConversationStore`, `ConversationService`, or SQLite.
 
 An in-memory application can use a durable journal with no conversation persistence. Applications obtain the durable journal facade from SQLite; an internal in-memory test journal only proves orchestration, not restart recovery. Store-backed scopes use the same Core coordinator but require the atomic conversation adapter in phase 05.
 
 ## Construction and public contract
 
-Proposed factory signature:
+Public factory signature:
 
 `Task<JournaledTurnScope> BeginAsync(ToolExecutionJournal journal, IReadOnlyList<ChatMessage> initialMessages, IReadOnlyList<ChatMessage>? history = null, ExecutionPersistenceMode mode = ExecutionPersistenceMode.Raw, Guid? conversationId = null, Guid? turnId = null, ToolExecutionJournalOptions? journalOptions = null, CancellationToken cancellationToken = default)`.
 
@@ -20,7 +20,7 @@ Internal `JournaledTurnStart` contains identity (optional caller-assigned turn I
 
 Public properties: `Guid TurnId`, `Guid? ConversationId`, `string OwnerId`, `ExecutionPersistenceMode PersistenceMode`, `ExecutionTurnStatus Status`, `IReadOnlyList<ChatMessage> Transcript`, `IReadOnlyList<ChatResponse> Responses`, `IReadOnlyList<ToolCallReference> PendingToolCalls`, and `bool IsBusy`. Views are read-only; external mutation of supplied messages must not alter saved evidence. These identity fields are available immediately after begin, before generation/invocation. Internal `Identity` and `JournalVersion` remain coordinator details.
 
-| Proposed method signature | Behavior |
+| Method signature | Behavior |
 | --- | --- |
 | `Task<ChatResponse> GenerateResponseAsync(IChatClient client, ChatOptions? options = null, CancellationToken cancellationToken = default)` | Manual single model request; append response, register calls and positions, record response/usage metadata in memory |
 | `IAsyncEnumerable<ChatResponseUpdate> GenerateStreamingResponseAsync(IChatClient client, ChatOptions? options = null, CancellationToken cancellationToken = default)` | Manual stream wrapper; buffer observed updates before yielding; only successful end/disposal/assembly registers executable calls |
@@ -102,3 +102,71 @@ If a caller stops at outstanding calls or a roundtrip limit, abort/dispose leave
 | Standalone versus store-backed completion | Raw/in-memory completes directly; store-backed scope rejects direct completion and requires authoritative atomic commit record |
 
 Exit gate: both convenience wrappers and application-owned capture demonstrate one coherent scope across response collection, invocation, continuation, and interruption with no ambient state.
+
+## Implementation evidence and exit gate
+
+Phase 04 is implemented. Public begin is explicit opt-in, regardless of the automatic-method
+`Enabled` option. The facade supplies its backend, time provider and captured default options;
+only the internal service factory accepts an executor and `JournaledTurnStart`. Raw/InMemory
+turns complete directly. ConversationStore mode is rejected publicly; the internal coordinator
+can freeze a detached `PreparedTurnCompletion` and validate/adopt an authoritative completion.
+The actual conversation service and atomic SQLite commit writer remain Phase 05 work.
+
+The scope keeps outbound completed history separate from current-turn messages, retains live
+provider replay objects, and registers original calls by response position and occurrence.
+Explicit repeats allocate fresh attempts and append each durable result once. Completion still
+requires a final successful model continuation, every call occurrence's result, and no unresolved
+attempt or latched failure. Duplicate provider IDs alone never permit extra results.
+
+[JournalCodec.cs](../src/Core/Execution/JournalCodec.cs) now lives in Core so both the coordinator's
+prepared capture and SQLite's required writes use the existing versioned sanitization. The SQLite
+project references Core privately; this introduces no public serializer or backend protocol.
+Detached initial evidence is reused at later boundaries so mutation of caller-owned initial
+messages cannot rewrite it. Response metadata and message containers are copied independently;
+live SDK content/replay objects remain available for requests.
+
+Wrapper streaming buffers before yielding and registers calls only after exhaustion, provider
+disposal, cancellation checks and successful assembly. Early disposal, provider failure/disposal
+exceptions and failed assembly interrupt without releasing calls. Application-owned streaming
+uses `CompleteStream` as the caller's explicit success assertion; unfinished capture disposal
+records interruption. Both scope and capture reject overlapping operations. Scope disposal never
+cancels an owned tool, clears runtime buffers after cleanup, and does not rewrite terminal evidence.
+
+Outcome persistence and interruption unwinding retain one independent cleanup token. Successful
+invocations release that budget before the next operation. Required write failures latch locally
+even when interruption cleanup succeeds; a committed minimal capture marker supplies the only
+authoritative revision advance after capture failure. Ambiguous acknowledgements retain the last
+known revision and never cause execution or write retries within the failing operation. Cleanup
+failure reports a separate journal exception while retaining the original model/tool error.
+
+Model updates and pure text responses are not persisted continuously. A process crash can lose
+all observed output since the last initial/tool/interruption/completion boundary. Review evidence
+does not become completed outbound history or cause tool replay.
+
+Verification on 2026-11-19:
+
+- [Core scope tests](../tests/Core.Tests/Execution/JournaledTurnScopeTests.cs): **3 passed** using
+  only an internal in-memory test journal. They verify raw/in-memory capture, isolated interleaved
+  identities, runtime replay, detached response metadata and standalone completion/interruption.
+  These tests claim orchestration, not restart durability.
+- [SQLite scope tests](../tests/Storage.Sqlite.Tests/JournalScopeTests.cs): **41 passed**. They
+  cover both convenience wrappers and application-owned capture, complete exchanges on one turn,
+  ordered duplicate calls/results, deliberate repeats, identity before model/tool entry, file
+  reopening without ordinary history, original initial evidence, shaped outbound history,
+  abandonment and repeated disposal, failed/partial streams and assembly, cancellation during
+  provider disposal, foreign/copied references, concurrency, all tool cancellation boundaries,
+  missing/throw/null results, final model failures, checkpoint/outcome/completion/capture failures,
+  authoritative minimal markers, ambiguous outcome acknowledgement, final capture failure,
+  shared/reset cleanup budgets, late returns, disposal-only journal failure, and internal commit
+  preparation/adoption validation.
+- `dotnet build Simulacrum.slnx --no-restore -v minimal`: all projects built with **zero warnings/errors**.
+- `dotnet test tests/Core.Tests/Core.Tests.csproj --no-build --no-restore --filter 'TestCategory=Unit|FullyQualifiedName~StreamingResponseExtensionsTests' -v minimal`: **383 passed**.
+- `dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --no-build --no-restore -v minimal`: **237 passed**.
+- `dotnet test tests/AI.Tests/AI.Tests.csproj --no-build --no-restore -v minimal`: **131 passed**,
+  including the exact 20-type execution API allowlist and existing conversation/invariant checks.
+- Modified documentation links and whitespace checks passed (preserving the existing CRLF Core project file).
+
+Exit gate is satisfied for Phase 04: convenience and application-owned workflows demonstrate one
+explicit coherent scope through collection, durable invocation, continuation and interruption.
+Failed/abandoned evidence survives SQLite reopening without any automatic replay. Conversation
+history integration and grouped service-level manual workflows remain the Phase 05/06 gates.

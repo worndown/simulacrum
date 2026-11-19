@@ -284,6 +284,8 @@ namespace AI.Tests.Execution
             Assert.Throws<JournalInvalidTransitionException>(() => journal.Apply(Complete(turn) with { ExchangeComplete = false }));
             Assert.Throws<JournalInvalidTransitionException>(() => journal.Apply(Complete(turn) with { Snapshot = Snapshot(1, [new(ChatRole.User, "hi")]) }));
             var complete = incomplete with { Messages = [.. incomplete.Messages.Take(3), oneResult, incomplete.Messages[^1]] };
+            var extraResult = complete with { Messages = [.. complete.Messages.Take(4), oneResult, complete.Messages[^1]] };
+            Assert.Throws<JournalInvalidTransitionException>(() => journal.Apply(Complete(turn) with { Snapshot = extraResult }));
             turn = journal.Apply(Complete(turn) with { Snapshot = complete });
             Assert.AreEqual(ExecutionTurnStatus.Completed, turn.Status);
         }

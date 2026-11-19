@@ -51,6 +51,7 @@
          SimulacrumAiVersion property (see above). -->
     <ProjectReference Include="..\..\AI\AI.csproj" />
     <ProjectReference Include="..\..\Abstractions\Abstractions.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\Core\Core.csproj" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

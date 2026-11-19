@@ -434,11 +434,12 @@ public sealed class ToolExecutorTests
     }
 
     [TestMethod]
-    public void ExecutorAndTelemetry_AddNoPublicExecutionTypes()
+    public void ExecutorAndTelemetry_RemainInternalAlongsideApplicationScopes()
     {
         Assert.IsFalse(typeof(ToolExecutor).IsPublic);
         Assert.IsFalse(typeof(ToolExecutionTelemetry).IsPublic);
-        Assert.IsEmpty(typeof(ToolExecutor).Assembly.GetExportedTypes().Where(t => t.Namespace == "Simulacrum.AI.Execution"));
+        CollectionAssert.AreEquivalent(new[] { typeof(JournaledTurnScope), typeof(ModelRequestCapture) },
+            typeof(ToolExecutor).Assembly.GetExportedTypes().Where(t => t.Namespace == "Simulacrum.AI.Execution").ToArray());
     }
 
     [TestMethod]

@@ -20,11 +20,13 @@ namespace AI.Tests.Execution
                 nameof(ToolErrorDiagnostic), nameof(EvidenceCaptureError), nameof(ToolCallReference), nameof(ExecutionSnapshot),
                 nameof(ToolExecutionReview), nameof(ExecutionReviewRecord), nameof(ExecutionReviewQuery), nameof(ExecutionReviewPage),
                 nameof(JournalPurgeResult), nameof(JournalConcurrencyConflictException), nameof(ToolExecutionJournalException),
+                nameof(JournaledTurnScope), nameof(ModelRequestCapture),
             ];
-            string[] actual = typeof(ToolExecutionJournal).Assembly.GetExportedTypes()
+            string[] actual = new[] { typeof(ToolExecutionJournal).Assembly, typeof(JournaledTurnScope).Assembly }
+                .SelectMany(a => a.GetExportedTypes())
                 .Where(t => t.Namespace == "Simulacrum.AI.Execution").Select(t => t.Name).Order().ToArray();
             CollectionAssert.AreEqual(expected.Order().ToArray(), actual);
-            Assert.HasCount(18, actual);
+            Assert.HasCount(20, actual);
 
             string[] expectedChat =
             [
@@ -51,6 +53,8 @@ namespace AI.Tests.Execution
             Assert.HasCount(0, typeof(ToolExecutionJournal).GetConstructors());
             Assert.HasCount(0, typeof(ExecutionReviewRecord).GetConstructors());
             Assert.HasCount(0, typeof(ToolCallReference).GetConstructors());
+            Assert.HasCount(0, typeof(JournaledTurnScope).GetConstructors());
+            Assert.HasCount(0, typeof(ModelRequestCapture).GetConstructors());
             Assert.HasCount(0, typeof(ConversationTurnCommitResult).GetConstructors());
         }
 

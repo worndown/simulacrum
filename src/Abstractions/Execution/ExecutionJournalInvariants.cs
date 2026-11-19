@@ -205,7 +205,7 @@ namespace Simulacrum.AI.Execution
             }
         }
 
-        private static void ValidateExchangeComplete(
+        internal static void ValidateExchangeComplete(
             ExecutionTurnRecord turn, TurnTranscriptSnapshot snapshot, bool exchangeComplete, IReadOnlyList<ToolExecutionRecord> attempts)
         {
             Require(exchangeComplete && attempts.All(a => a.Outcome is not null), turn,
@@ -218,16 +218,27 @@ namespace Simulacrum.AI.Execution
                 attempts.All(a => a.Outcome?.CaptureError is null), turn,
                 "Capture failure prevents completion.");
 
-            // Match each result to one preceding call occurrence. Repeated provider IDs are retained.
+            // Each occurrence needs a result. Additional results require explicit, durable repeat
+            // submissions at that same occurrence; a reused provider ID alone grants no credit.
+            List<string?> repeatResults = attempts.Where(a => a.Outcome?.ResultCaptured == true)
+                .GroupBy(a => (a.Position, a.CallId))
+                .SelectMany(g => g.Skip(1).Select(a => a.CallId)).ToList();
+            List<string?> precedingCalls = [];
             List<FunctionCallContent> outstanding = [];
             foreach (AIContent content in snapshot.Messages.SelectMany(m => m.Contents))
             {
-                if (content is FunctionCallContent call) { outstanding.Add(call); }
+                if (content is FunctionCallContent call) { outstanding.Add(call); precedingCalls.Add(call.CallId); }
                 if (content is FunctionResultContent result)
                 {
                     int index = outstanding.FindIndex(c => string.Equals(c.CallId, result.CallId, StringComparison.Ordinal));
-                    Require(index >= 0, turn, "A tool result has no preceding call occurrence.");
-                    outstanding.RemoveAt(index);
+                    if (index >= 0) outstanding.RemoveAt(index);
+                    else
+                    {
+                        int repeat = repeatResults.FindIndex(id => string.Equals(id, result.CallId, StringComparison.Ordinal));
+                        Require(repeat >= 0 && precedingCalls.Contains(result.CallId), turn,
+                            "A tool result has no preceding call occurrence or durable repeat submission.");
+                        repeatResults.RemoveAt(repeat);
+                    }
                 }
             }
 

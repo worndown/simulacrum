@@ -7,13 +7,18 @@ namespace Simulacrum.AI.Execution
     /// </summary>
     public sealed class ToolExecutionJournal
     {
-        internal ToolExecutionJournal(IToolExecutionJournalStore store)
+        internal ToolExecutionJournal(IToolExecutionJournalStore store, TimeProvider? timeProvider = null,
+            ToolExecutionJournalOptions? options = null)
         {
             ArgumentNullException.ThrowIfNull(store);
             this.Store = store;
+            this.TimeProvider = timeProvider ?? TimeProvider.System;
+            this.Options = options ?? new();
         }
 
         internal IToolExecutionJournalStore Store { get; }
+        internal TimeProvider TimeProvider { get; }
+        internal ToolExecutionJournalOptions Options { get; }
 
         public async Task<ExecutionReviewRecord?> GetReviewAsync(Guid turnId, CancellationToken cancellationToken = default)
         {

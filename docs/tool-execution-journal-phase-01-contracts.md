@@ -8,7 +8,7 @@ Phase 01 is implemented. The initial implementation published the backend write 
 
 The persistence-independent implementation protocol remains under `src/Abstractions/Execution/`, shared with the bundled Core, AI and SQLite assemblies through explicit friend-assembly access. This does not add a Core dependency on AI or Storage. Atomic conversation commit adapters live in AI and are internal. An existing custom `IConversationStore` continues to work with journaling disabled; it is not required or promised to implement the internal journal protocol.
 
-Current public surface: **18 execution types and 7 conversation types**, down from 41 and 15. Phases 02, 03, 05, 06 and 07 introduce no further execution protocol types into the public API. Phase 04 adds only the application-facing `JournaledTurnScope` and `ModelRequestCapture`. Update the API allowlist deliberately when implementing those two types; public mutation records, storage capability interfaces, serializer DTOs and validator helpers remain prohibited.
+Phase 01 public surface: **18 execution types and 7 conversation types**, down from 41 and 15. Implemented Phase 04 adds only the application-facing `JournaledTurnScope` and `ModelRequestCapture`, bringing the current execution total to **20** across Abstractions and Core. Phases 02, 03, 05, 06 and 07 introduce no further execution protocol types into the public API. The API allowlist covers both assemblies; public mutation records, storage capability interfaces, serializer DTOs and validator helpers remain prohibited.
 
 ## Public application API
 

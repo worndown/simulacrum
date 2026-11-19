@@ -20,6 +20,7 @@
     <InternalsVisibleTo Include="Simulacrum.AI.Clients" />
     <InternalsVisibleTo Include="Simulacrum.AI" />
     <InternalsVisibleTo Include="Storage.Sqlite.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Storage.Sqlite" />
     <InternalsVisibleTo Include="Simulacrum.AI.Providers" />
     <InternalsVisibleTo Include="Simulacrum.AI.Core.Tests" />
     <InternalsVisibleTo Include="Simulacrum.AI.LLama.Tests" />

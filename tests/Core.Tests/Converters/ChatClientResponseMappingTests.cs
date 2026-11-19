@@ -8,6 +8,8 @@ using OpenAI;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Clients.Anthropic.Messages;
+using Simulacrum.AI.Clients.Google.Interactions;
+using Simulacrum.AI.Tests.Providers;
 using Simulacrum.AI.Tests.Utilities;
 
 #pragma warning disable OPENAI001
@@ -253,6 +255,118 @@ public sealed class ChatClientResponseMappingTests
     private const string CreatedEvent = """
         {"type":"response.created","sequence_number":0,"response":{"id":"resp1","object":"response","created_at":1700000000,"status":"in_progress","model":"test-model","output":[]}}
         """;
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Google_NormalizesFunctionArgumentsAndPreservesSignedReplay(bool streaming)
+    {
+        const string args = """
+            {"query":"weather","pastDays":7,"sort":"date","numResults":3,"fraction":1.25,
+             "enabled":true,"disabled":false,"empty":null,
+             "options":{"region":"US","days":[1,2]},"items":["a",{"value":false},null]}
+            """;
+        string initial = GoogleTestSupport.Response($$"""
+            [{"functionCall":{"id":"call1","name":"lookup","args":{{args}}},"thoughtSignature":"c2lnbmF0dXJl"}]
+            """);
+        int requests = 0;
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
+            ? streaming ? EventStream(Sse(initial)) : ScriptedHttpHandler.JsonResponse(initial)
+            : ScriptedHttpHandler.JsonResponse(GoogleTestSupport.Response("""[{"text":"Cloudy, 16 C."}]"""))));
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
+        StreamingFunctionCallAccumulator functions = new();
+
+        ChatResponse response = streaming
+            ? (await CollectUpdatesAsync(client, functions)).ToChatResponseWithRawRepresentation()
+            : await client.GetResponseAsync([new(ChatRole.User, "Look up the weather.")]);
+
+        ChatMessage assistant = response.Messages.Single();
+        Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
+        FunctionCallContent call = assistant.Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("call1", call.CallId);
+        Assert.AreEqual("lookup", call.Name);
+        Assert.IsNotNull(call.Arguments);
+        Assert.AreEqual("weather", call.Arguments["query"]);
+        Assert.AreEqual("date", call.Arguments["sort"]);
+        Assert.AreEqual(7d, call.Arguments["pastDays"]);
+        Assert.AreEqual(3d, call.Arguments["numResults"]);
+        Assert.AreEqual(1.25d, call.Arguments["fraction"]);
+        Assert.AreEqual(true, call.Arguments["enabled"]);
+        Assert.AreEqual(false, call.Arguments["disabled"]);
+        Assert.IsNull(call.Arguments["empty"]);
+        JsonElement options = (JsonElement)call.Arguments["options"]!;
+        Assert.AreEqual("US", options.GetProperty("region").GetString());
+        Assert.AreEqual(2, options.GetProperty("days")[1].GetInt32());
+        JsonElement items = (JsonElement)call.Arguments["items"]!;
+        Assert.AreEqual("a", items[0].GetString());
+        Assert.IsFalse(items[1].GetProperty("value").GetBoolean());
+        Assert.AreEqual(JsonValueKind.Null, items[2].ValueKind);
+        if (streaming) AssertCollectedCallsMatch(functions, response);
+
+        global::Google.GenAI.Types.Part raw = (global::Google.GenAI.Types.Part)call.RawRepresentation!;
+        Assert.IsNotNull(raw.FunctionCall!.Args);
+        Assert.AreNotSame<object>(raw.FunctionCall.Args, call.Arguments);
+        Assert.IsInstanceOfType<JsonElement>(raw.FunctionCall.Args["query"]);
+        Assert.AreEqual("weather", ((JsonElement)raw.FunctionCall.Args["query"]).GetString());
+        Assert.AreEqual("c2lnbmF0dXJl", assistant.Contents.OfType<TextReasoningContent>().Single().ProtectedData);
+        CollectionAssert.AreEqual(Encoding.UTF8.GetBytes("signature"), raw.ThoughtSignature!);
+
+        ChatResponse final = await client.GetResponseAsync([
+            new(ChatRole.User, "Look up the weather."), assistant,
+            new(ChatRole.Tool, [new FunctionResultContent(call.CallId, "Cloudy, 16 C.")])]);
+        Assert.AreEqual("Cloudy, 16 C.", final.Text);
+        Assert.HasCount(2, handler.Requests);
+        using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
+        JsonElement[] contents = request.RootElement.GetProperty("contents").EnumerateArray().ToArray();
+        JsonElement[] replayedParts = contents.Single(content => content.GetProperty("role").GetString() == "model")
+            .GetProperty("parts").EnumerateArray().ToArray();
+        Assert.HasCount(1, replayedParts, "The signature must stay attached to the original function-call part.");
+        Assert.AreEqual("c2lnbmF0dXJl", replayedParts[0].GetProperty("thoughtSignature").GetString());
+        JsonElement replayedCall = replayedParts[0].GetProperty("functionCall");
+        Assert.AreEqual("call1", replayedCall.GetProperty("id").GetString());
+        Assert.AreEqual("lookup", replayedCall.GetProperty("name").GetString());
+        Assert.IsTrue(JsonElement.DeepEquals(JsonElement.Parse(args), replayedCall.GetProperty("args")));
+        JsonElement result = contents.SelectMany(content => content.GetProperty("parts").EnumerateArray())
+            .Single(part => part.TryGetProperty("functionResponse", out _)).GetProperty("functionResponse");
+        Assert.AreEqual("call1", result.GetProperty("id").GetString());
+        Assert.AreEqual("lookup", result.GetProperty("name").GetString());
+        Assert.AreEqual("Cloudy, 16 C.", result.GetProperty("response").GetProperty("result").GetString());
+    }
+
+    [TestMethod]
+    [DataRow(false, null)]
+    [DataRow(true, null)]
+    [DataRow(false, "null")]
+    [DataRow(true, "null")]
+    [DataRow(false, "{}")]
+    [DataRow(true, "{}")]
+    public async Task Google_PreservesNullAndEmptyFunctionArguments(bool streaming, string? args)
+    {
+        string argsProperty = args is null ? string.Empty : $",\"args\":{args}";
+        string json = GoogleTestSupport.Response("""[{"functionCall":{"name":"lookup"ARGS}}]"""
+            .Replace("ARGS", argsProperty, StringComparison.Ordinal));
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(streaming
+            ? EventStream(Sse(json)) : ScriptedHttpHandler.JsonResponse(json)));
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
+
+        ChatResponse response = streaming
+            ? (await CollectUpdatesAsync(client)).ToChatResponseWithRawRepresentation()
+            : await client.GetResponseAsync([new(ChatRole.User, "Look up the weather.")]);
+
+        FunctionCallContent call = response.Messages.Single().Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual(string.Empty, call.CallId);
+        Assert.AreEqual("lookup", call.Name);
+        Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
+        if (args == "{}")
+        {
+            Assert.IsNotNull(call.Arguments);
+            Assert.IsEmpty(call.Arguments);
+        }
+        else
+        {
+            Assert.IsNull(call.Arguments);
+        }
+    }
 
     private static string ResponseEnvelope(string output) => """
         {"id":"resp1","object":"response","created_at":1700000000,"status":"completed","model":"test-model","output":OUTPUT,

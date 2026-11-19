@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Normalize Gemini function-call arguments in streaming and non-streaming responses to CLR primitives, matching the OpenAI and Anthropic clients. Preserve nested JSON values and provider replay data so custom tools, including Google web search, can consume SDK-deserialized arguments.
+
 ## [1.4.2] - 2026-11-16
 
 - This release contains breaking changes to conversation constructors, data records, `IConversationService.CreateConversationAsync`, and `IConversationStore`. Positional creation calls must supply the new path argument immediately before the cancellation token; no compatibility overloads are provided.

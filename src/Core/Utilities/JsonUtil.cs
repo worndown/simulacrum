@@ -63,6 +63,30 @@ namespace Simulacrum.AI.Utilities
         }
 
         /// <summary>
+        /// Copies function arguments, unboxing top-level JSON primitives using the same rules as
+        /// <see cref="ExtractArguments"/> and cloning JSON objects and arrays. Other CLR values are preserved.
+        /// </summary>
+        /// <param name="arguments">Provider argument values, or <see langword="null"/>.</param>
+        /// <returns>A normalized copy, or <see langword="null"/> when arguments are null.</returns>
+        public static IDictionary<string, object?>? NormalizeArguments(IDictionary<string, object?>? arguments)
+        {
+            if (arguments is null)
+            {
+                return null;
+            }
+
+            Dictionary<string, object?> normalized = new Dictionary<string, object?>();
+            foreach (KeyValuePair<string, object?> argument in arguments)
+            {
+                normalized[argument.Key] = argument.Value is JsonElement element
+                    ? GetElementValue(element)
+                    : argument.Value;
+            }
+
+            return normalized;
+        }
+
+        /// <summary>
         /// Parses a JSON schema and extracts list of required properties, if any.
         /// </summary>
         /// <param name="schema">JSON schema.</param>

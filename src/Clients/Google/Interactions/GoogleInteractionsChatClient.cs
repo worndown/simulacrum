@@ -4,6 +4,7 @@ using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Services;
+using Simulacrum.AI.Utilities;
 using Type = System.Type;
 
 namespace Simulacrum.AI.Clients.Google.Interactions
@@ -14,6 +15,12 @@ namespace Simulacrum.AI.Clients.Google.Interactions
     public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     {
         private readonly Client client;
+
+        internal GoogleInteractionsChatClient(Client client, IModelInfo modelInfo)
+            : base(modelInfo, Provider.Google, new Uri("https://generativelanguage.googleapis.com/"))
+        {
+            this.client = client;
+        }
 
         /// <summary>
         /// Initializes a new instance of the GoogleInteractionsChatClient class.
@@ -221,7 +228,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                             content = new FunctionCallContent(
                                 functionCall.Id ?? string.Empty,
                                 functionCall.Name,
-                                functionCall.Args!);
+                                JsonUtil.NormalizeArguments(functionCall.Args!));
                             responseDetails.FinishReason = ChatFinishReason.ToolCalls;
                         }
                         else if (part.FunctionResponse is { } functionResponse)

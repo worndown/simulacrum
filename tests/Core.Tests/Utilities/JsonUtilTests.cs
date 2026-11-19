@@ -259,6 +259,90 @@ namespace Simulacrum.AI.Tests.Utilities
 
         #endregion
 
+        #region NormalizeArguments Tests
+
+        [TestMethod]
+        public void NormalizeArguments_SdkValues_MatchExtractArgumentsWithoutMutatingSource()
+        {
+            const string json = """
+                {"query":"weather","count":7,"fraction":1.25,"enabled":true,"disabled":false,"empty":null,
+                 "options":{"region":"US","days":[1,2]},"items":["a",{"value":false},null]}
+                """;
+            var sdkCall = global::Google.GenAI.Types.FunctionCall.FromJson(
+                $$"""{"id":"call1","name":"lookup","args":{{json}}}""", null)!;
+            Dictionary<string, object> source = sdkCall.Args!;
+            Assert.IsInstanceOfType<JsonElement>(source["query"]);
+
+            IDictionary<string, object?> normalized = JsonUtil.NormalizeArguments(source!)!;
+            IDictionary<string, object?> extracted = JsonUtil.ExtractArguments(json)!;
+
+            Assert.AreNotSame<object>(source, normalized);
+            CollectionAssert.AreEqual(extracted.Keys.ToArray(), normalized.Keys.ToArray());
+            foreach (string key in extracted.Keys)
+            {
+                if (extracted[key] is JsonElement expected)
+                {
+                    Assert.IsInstanceOfType<JsonElement>(normalized[key]);
+                    Assert.IsTrue(JsonElement.DeepEquals(expected, (JsonElement)normalized[key]!));
+                }
+                else
+                {
+                    Assert.AreEqual(extracted[key], normalized[key], key);
+                }
+            }
+            Assert.IsInstanceOfType<JsonElement>(source["query"]);
+            Assert.IsInstanceOfType<JsonElement>(source["count"]);
+            normalized["query"] = "changed";
+            Assert.AreEqual("weather", ((JsonElement)source["query"]).GetString());
+        }
+
+        [TestMethod]
+        public void NormalizeArguments_NestedJson_RemainsUsableAfterSourceDocumentIsDisposed()
+        {
+            IDictionary<string, object?> normalized;
+            using (JsonDocument document = JsonDocument.Parse("""
+                {"options":{"region":"US","days":[1,2]},"items":["a",{"value":false},null]}
+                """))
+            {
+                Dictionary<string, object?> source = document.RootElement.EnumerateObject()
+                    .ToDictionary(property => property.Name, property => (object?)property.Value);
+                normalized = JsonUtil.NormalizeArguments(source)!;
+            }
+
+            JsonElement options = (JsonElement)normalized["options"]!;
+            Assert.AreEqual(JsonValueKind.Object, options.ValueKind);
+            Assert.AreEqual("US", options.GetProperty("region").GetString());
+            Assert.AreEqual(2, options.GetProperty("days")[1].GetInt32());
+            JsonElement items = (JsonElement)normalized["items"]!;
+            Assert.AreEqual(JsonValueKind.Array, items.ValueKind);
+            Assert.AreEqual("a", items[0].GetString());
+            Assert.IsFalse(items[1].GetProperty("value").GetBoolean());
+            Assert.AreEqual(JsonValueKind.Null, items[2].ValueKind);
+            Assert.IsTrue(JsonElement.DeepEquals(JsonElement.Parse("""["a",{"value":false},null]"""),
+                JsonElement.Parse(JsonUtil.ArgumentsToJson(normalized)).GetProperty("items")));
+        }
+
+        [TestMethod]
+        public void NormalizeArguments_NullEmptyAndClrValues_ArePreserved()
+        {
+            Assert.IsNull(JsonUtil.NormalizeArguments(null));
+            var sdkCall = global::Google.GenAI.Types.FunctionCall.FromJson("""{"name":"lookup","args":{}}""", null)!;
+            Assert.IsEmpty(JsonUtil.NormalizeArguments(sdkCall.Args!)!);
+            object opaque = new();
+            sdkCall.Args!["opaque"] = opaque;
+            sdkCall.Args["count"] = 7m;
+            sdkCall.Args["undefined"] = default(JsonElement);
+
+            IDictionary<string, object?> normalized = JsonUtil.NormalizeArguments(sdkCall.Args!)!;
+
+            Assert.AreSame(opaque, normalized["opaque"]);
+            Assert.AreEqual(7m, normalized["count"]);
+            Assert.IsNull(normalized["undefined"]);
+            Assert.IsInstanceOfType<JsonElement>(sdkCall.Args["undefined"]);
+        }
+
+        #endregion
+
         #region ArgumentsToJson Tests
 
         [TestMethod]

@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <PackageReference Include="Moq" />
+    <InternalsVisibleTo Include="AI.Tests" />
     <None Update="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
@@ -32,6 +33,7 @@
     <ProjectReference Include="..\..\src\AI\AI.csproj" />
     <ProjectReference Include="..\..\src\Core\Core.csproj" />
     <ProjectReference Include="..\..\src\Providers\Providers.csproj" />
+    <ProjectReference Include="..\..\src\Tools\Tools.csproj" />
   </ItemGroup>
 
 </Project>

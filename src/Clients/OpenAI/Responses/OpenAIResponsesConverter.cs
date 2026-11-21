@@ -261,6 +261,15 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
             foreach (AIContent content in aiContents)
             {
+                // Canonical results are authoritative even when callers supply an old SDK output.
+                // Regenerate without caching so subsequent result changes reach the next request.
+                if (content is FunctionResultContent functionResult)
+                {
+                    result.Add(ResponseItem.CreateFunctionCallOutputItem(
+                        functionResult.CallId, OpenAIResponsesToolResultRenderer.Render(functionResult)));
+                    continue;
+                }
+
                 if (content.RawRepresentation is ResponseItem item)
                 {
                     result.Add(item);
@@ -276,12 +285,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                             BinaryData.FromString(JsonUtil.ArgumentsToJson(fcc.Arguments)));
                         content.RawRepresentation = call;
                         result.Add(call);
-                        break;
-
-                    case FunctionResultContent { Result: not null } frc:
-                        FunctionCallOutputResponseItem output = ResponseItem.CreateFunctionCallOutputItem(frc.CallId, frc.Result.ToString());
-                        content.RawRepresentation = output;
-                        result.Add(output);
                         break;
                 }
             }

@@ -82,6 +82,41 @@ Despite its name, `GoogleInteractionsChatClient` currently calls Gemini `generat
 
 New hosts that support an existing protocol can reuse its client immediately. Adding provider support separately supplies model discovery, metadata conversion, and the convenience of provider-configured client creation. Direct construction does not discover models; supply an `IModelInfo` whose ID, capabilities, and limits describe the target host's model.
 
+#### OpenAI Responses tool results
+
+Both request methods rebuild each `FunctionResultContent` as exactly one
+`function_call_output` using its current `CallId` and `Result`. Cached SDK outputs in
+`RawRepresentation` are ignored, including outputs restored from older histories.
+Conversion does not modify the result, its contents, annotations, exception, metadata,
+or raw representation. Function-call and signed/encrypted reasoning SDK replay remains
+unchanged.
+
+The string-valued output uses this rendering contract:
+
+| Result | Output string |
+| --- | --- |
+| `string`, or a single `TextContent` | Original string or `Text`, without extra JSON quoting |
+| String-valued `JsonElement` | Decoded string |
+| Other defined `JsonElement`, or `JsonDocument` | JSON value text |
+| Successful null | Literal JSON text `null`, retaining the call ID |
+| Null with an exception | Exception message |
+| Nonempty `IEnumerable<AIContent>` containing only text | Texts joined by a newline, preserving order and duplicates |
+| Empty `IEnumerable<AIContent>` | Literal JSON text `[]` |
+| Other single `AIContent`, or mixed content | Polymorphic JSON using the declared `AIContent` type and `AIJsonUtilities.DefaultOptions` |
+| Other supported objects, primitives, dictionaries, or collections | JSON using `AIJsonUtilities.DefaultOptions` |
+
+Content enumerables are materialized once per conversion. Undefined JSON, enumeration
+errors, and serialization failures raise a descriptive preparation error before the
+request is dispatched. A supplied non-null error result keeps its value; an exception
+message supplies the output only when the result is null. The converter preserves
+tool-supplied order and duplicates and does not interpret application-specific metadata
+such as `chatterbox.structuredResult`.
+
+OpenAI SDK 2.15.0 accepts a string-valued function output. Mixed text/media results
+therefore preserve their supported text, media data/URIs, and other content properties
+as **JSON text**. This fallback does not provide native image or file input to the
+model. Native multimodal function output requires separate SDK/client work.
+
 ## Supported Providers
 
 | Provider enum | Environment variables | Chat API |
@@ -234,6 +269,14 @@ dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj
 ```
 
 Cloud-provider unit tests live under `tests/Core.Tests/Providers/<Provider>/`. They use scripted transports and temporary caches. Shared cache mechanics and Azure registry caching are covered by `ModelCatalogCacheTests`.
+
+OpenAI Responses tool-result tests assert the serialized HTTP request in both request
+modes without live credentials. Run `./scripts/Test-OpenAIResponsesPackage.ps1
+-PackagePath path/to/Simulacrum.AI.VERSION.nupkg` to qualify a produced package in a
+fresh consumer and private package cache. It runs the same payload regressions against
+the NuGet binary, verifies the loaded client assembly's SHA-256, and checks package,
+symbols, dependency, and restored native-asset layouts through `Test-Package.ps1`.
+The release workflow runs this check against the package it will publish.
 
 `tests/Integration.Tests` includes live cloud chat/discovery tests and cloud/native conversation scenarios over SQLite. Cloud cases need matching credentials; native cases need the pinned GGUF fixtures. Discovery tests for OpenAI, Anthropic, Google, DeepSeek, and OpenRouter explicitly refresh an isolated catalog, check cloud metadata and filtering, and restore the cache offline. Azure uses registry models and has no cloud discovery test. See the [conversation integration guide](../tests/Integration.Tests/README.md) for selecting cloud or native rows and their prerequisites.
 

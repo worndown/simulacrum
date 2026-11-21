@@ -592,7 +592,8 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
 
             foreach (ChatMessage input in inputs)
             {
-                if (input.RawRepresentation is global::OpenAI.Chat.ChatMessage raw)
+                if (input.RawRepresentation is global::OpenAI.Chat.ChatMessage raw &&
+                    !(input.Role == ChatRole.Tool && input.Contents.Any(content => content is FunctionResultContent)))
                 {
                     messages.Add(raw);
                     continue;
@@ -616,19 +617,8 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                     {
                         if (item is FunctionResultContent resultContent)
                         {
-                            string? result = resultContent.Result as string;
-                            if (result is null && resultContent.Result is not null)
-                            {
-                                try
-                                {
-                                    result = JsonSerializer.Serialize(resultContent.Result, AIJsonUtilities.DefaultOptions.GetTypeInfo(typeof(object)));
-                                }
-                                catch (NotSupportedException)
-                                {
-                                }
-                            }
-
-                            ToolChatMessage toolChatMessage = new ToolChatMessage(resultContent.CallId, result ?? string.Empty);
+                            ToolChatMessage toolChatMessage = new ToolChatMessage(resultContent.CallId,
+                                ToolResultRenderer.Render(resultContent, "OpenAI Chat Completions"));
                             messages.Add(toolChatMessage);
                         }
                     }

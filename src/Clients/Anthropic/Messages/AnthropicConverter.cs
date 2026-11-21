@@ -187,6 +187,19 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
 
                 foreach (AIContent aiContent in message.Contents)
                 {
+                    // Results must reflect the canonical value, including explicit nulls.
+                    // Signed thinking and other SDK blocks still follow the replay path below.
+                    if (aiContent is FunctionResultContent functionResult)
+                    {
+                        contentBlocks.Add(new ContentBlockParam(new ToolResultBlockParam
+                        {
+                            ToolUseID = functionResult.CallId,
+                            IsError = functionResult.Exception is not null,
+                            Content = new ToolResultBlockParamContent(ToolResultRenderer.Render(functionResult, "Anthropic Messages"))
+                        }));
+                        continue;
+                    }
+
                     if (aiContent.RawRepresentation is ContentBlockParam block)
                     {
                         contentBlocks.Add(block);
@@ -305,16 +318,6 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                             aiContent.RawRepresentation = block;
                             break;
 
-                        case FunctionResultContent frc:
-                            block = new ContentBlockParam(new ToolResultBlockParam
-                            {
-                                ToolUseID = frc.CallId,
-                                IsError = frc.Exception is not null,
-                                Content = new ToolResultBlockParamContent(JsonSerializer.Serialize(frc.Result, AIJsonUtilities.DefaultOptions))
-                            });
-                            contentBlocks.Add(block);
-                            aiContent.RawRepresentation = block;
-                            break;
                     }
                 }
 

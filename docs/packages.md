@@ -117,6 +117,25 @@ therefore preserve their supported text, media data/URIs, and other content prop
 as **JSON text**. This fallback does not provide native image or file input to the
 model. Native multimodal function output requires separate SDK/client work.
 
+#### Other cloud tool results
+
+`AnthropicMessagesChatClient` and `OpenAICompletionsChatClient` use the same string
+rendering contract above. Anthropic regenerates tool-result blocks before consulting
+cached SDK content and retains `is_error`. Chat Completions regenerates canonical tool
+messages even when the containing message supplies a cached SDK message. Null errors
+keep the exception message, and unsupported values stop dispatch with a preparation
+error. Mixed content is polymorphic JSON text in these clients.
+
+`GoogleInteractionsChatClient` regenerates `functionResponse` from the canonical
+result. Text-only lists become newline-joined text; successful null and empty results
+are explicit JSON `null` and `[]` under `response.result`. Failed results use
+`response.error`, retaining a supplied non-null value or the exception message for a
+null result. Objects and JSON values remain structured JSON. Supported image, PDF,
+and plain-text media still use native `functionResponse.parts`; accompanying non-media
+content uses the shared renderer, with text and media each retaining their own order.
+Other content uses polymorphic JSON. Content enumerables are consumed once, and
+preparation failures stop dispatch before HTTP requests are sent.
+
 ## Supported Providers
 
 | Provider enum | Environment variables | Chat API |
@@ -270,10 +289,11 @@ dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj
 
 Cloud-provider unit tests live under `tests/Core.Tests/Providers/<Provider>/`. They use scripted transports and temporary caches. Shared cache mechanics and Azure registry caching are covered by `ModelCatalogCacheTests`.
 
-OpenAI Responses tool-result tests assert the serialized HTTP request in both request
+Cloud tool-result tests assert the serialized HTTP request in both request
 modes without live credentials. Run `./scripts/Test-OpenAIResponsesPackage.ps1
 -PackagePath path/to/Simulacrum.AI.VERSION.nupkg` to qualify a produced package in a
-fresh consumer and private package cache. It runs the same payload regressions against
+fresh consumer and private package cache. It runs the Responses, Anthropic, Google,
+and Chat Completions payload regressions against
 the NuGet binary, verifies the loaded client assembly's SHA-256, and checks package,
 symbols, dependency, and restored native-asset layouts through `Test-Package.ps1`.
 The release workflow runs this check against the package it will publish.

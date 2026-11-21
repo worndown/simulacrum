@@ -266,7 +266,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 if (content is FunctionResultContent functionResult)
                 {
                     result.Add(ResponseItem.CreateFunctionCallOutputItem(
-                        functionResult.CallId, OpenAIResponsesToolResultRenderer.Render(functionResult)));
+                        functionResult.CallId, ToolResultRenderer.Render(functionResult, "OpenAI Responses")));
                     continue;
                 }
 

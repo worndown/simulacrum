@@ -1,9 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [1.5.1] - 2026-11-21
 
 - Fixed OpenAI Responses tool-result output in both request modes: text and JSON retain their usable values, content lists preserve order and duplicates, other supported values use JSON, and null results retain call correlation. Mixed media uses polymorphic JSON text with the current SDK.
 - Regenerate function outputs from the canonical result instead of replaying cached SDK outputs; preserve function-call and signed reasoning replay. Preparation failures stop dispatch without mutating the supplied result.
+- Fixed related Anthropic, Gemini, and OpenAI Chat Completions tool-result issues: regenerate canonical results instead of replaying stale SDK outputs, retain null/error diagnostics, and stop dispatch on unsupported or unserializable values. Share text/JSON rendering with Responses while preserving Gemini's native media output and structured values; added payload regressions in both request modes and package-consumer coverage.
 - Added deterministic HTTP payload regressions and a fresh NuGet consumer qualification that verifies the loaded client binary against the package, integrated into the release workflow.
 
 ## [1.5.0] - 2026-11-19

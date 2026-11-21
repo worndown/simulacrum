@@ -1,0 +1,22 @@
+<Project Sdk="MSTest.Sdk/4.0.2">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseVSTest>true</UseVSTest>
+    <IsPackable>false</IsPackable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <!-- Reuse the existing friend assembly name to exercise the shipped SDK-client constructor. -->
+    <AssemblyName>Simulacrum.AI.Core.Tests</AssemblyName>
+    <DefineConstants>$(DefineConstants);OPENAI_RESPONSES_PACKAGE_CONSUMER</DefineConstants>
+    <ToolResultTestSources Condition="'$(ToolResultTestSources)' == ''">../Core.Tests</ToolResultTestSources>
+  </PropertyGroup>
+  <!-- Qualified in an isolated directory by Test-OpenAIResponsesPackage.ps1, with no project references. -->
+  <ItemGroup>
+    <PackageReference Include="Simulacrum.AI" Version="$(SimulacrumPackageVersion)" />
+    <Compile Include="$(ToolResultTestSources)/Converters/OpenAIResponsesToolResultTests.cs" Link="OpenAIResponsesToolResultTests.cs" />
+    <Compile Include="$(ToolResultTestSources)/Converters/CloudToolResultTests.cs" Link="CloudToolResultTests.cs" />
+    <Compile Include="$(ToolResultTestSources)/Utilities/HttpTestSupport.cs" Link="HttpTestSupport.cs" />
+    <Compile Include="$(ToolResultTestSources)/MSTestSettings.cs" Link="MSTestSettings.cs" />
+  </ItemGroup>
+</Project>

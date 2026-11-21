@@ -1,5 +1,6 @@
 ﻿using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
+using System.Text.Json;
 
 namespace Simulacrum.AI.Clients.Google.Interactions
 {
@@ -334,7 +335,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 Part? part = null;
                 switch (content)
                 {
-                    case AIContent aic when aic.RawRepresentation is Part rawPart:
+                    case AIContent aic when aic is not FunctionResultContent && aic.RawRepresentation is Part rawPart:
                         part = rawPart;
                         break;
 
@@ -399,56 +400,67 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                             funcResponse.Name = functionName;
                         }
 
-                        switch (functionResultContent.Result)
+                        string responseKey = functionResultContent.Exception is null ? "result" : "error";
+                        try
                         {
-                            case null:
-                                break;
+                            switch (functionResultContent.Result)
+                            {
+                                case null:
+                                    break;
 
-                            case AIContent aic when ToFunctionResponsePart(aic) is { } singleContentBlob:
-                                funcResponse.Parts = new() { singleContentBlob };
-                                break;
+                                case AIContent aic when ToFunctionResponsePart(aic) is { } singleContentBlob:
+                                    funcResponse.Parts = new() { singleContentBlob };
+                                    break;
 
-                            case IEnumerable<AIContent> aiContents:
-                                List<AIContent>? nonBlobContent = null;
-                                foreach (var aiContent in aiContents)
-                                {
-                                    if (ToFunctionResponsePart(aiContent) is { } contentBlob)
+                                case IEnumerable<AIContent> aiContents:
+                                    List<AIContent> nonBlobContent = [];
+                                    // Snapshot the tool's enumerable once, retaining the native media path.
+                                    foreach (AIContent aiContent in aiContents.ToArray())
                                     {
-                                        (funcResponse.Parts ??= new()).Add(contentBlob);
+                                        if (ToFunctionResponsePart(aiContent) is { } contentBlob)
+                                        {
+                                            (funcResponse.Parts ??= new()).Add(contentBlob);
+                                        }
+                                        else
+                                        {
+                                            nonBlobContent.Add(aiContent);
+                                        }
                                     }
-                                    else
+
+                                    if (nonBlobContent.Count > 0 || funcResponse.Parts is null)
                                     {
-                                        (nonBlobContent ??= new()).Add(aiContent);
+                                        funcResponse.Response = new()
+                                        {
+                                            [responseKey] = ToolResultRenderer.NormalizeValue(nonBlobContent, functionResultContent.Exception)!
+                                        };
                                     }
-                                }
+                                    break;
 
-                                if (nonBlobContent is not null)
-                                {
-                                    funcResponse.Response = new() { ["result"] = nonBlobContent };
-                                }
-                                break;
+                                default:
+                                    funcResponse.Response = new()
+                                    {
+                                        [responseKey] = ToolResultRenderer.NormalizeValue(functionResultContent.Result, functionResultContent.Exception)!
+                                    };
+                                    break;
+                            }
 
-                            case TextContent textContent:
-                                funcResponse.Response = new() { ["result"] = textContent.Text };
-                                break;
-
-                            default:
-                                funcResponse.Response = new() { ["result"] = functionResultContent.Result };
-                                break;
+                            // An explicit response makes null, media-only, and failed results correlated
+                            // and usable while retaining Gemini's native FunctionResponse.Parts.
+                            funcResponse.Response ??= new()
+                            {
+                                [responseKey] = ToolResultRenderer.NormalizeValue(null, functionResultContent.Exception) ?? JsonElement.Parse("null")
+                            };
+                            part = new() { FunctionResponse = funcResponse };
                         }
-
-                        part = new()
+                        catch (Exception exception)
                         {
-                            FunctionResponse = funcResponse,
-                        };
+                            throw ToolResultRenderer.PreparationError("Google Gemini", functionResultContent.CallId, exception);
+                        }
 
                         static FunctionResponsePart? ToFunctionResponsePart(AIContent content)
                         {
                             switch (content)
                             {
-                                case AIContent when content.RawRepresentation is FunctionResponsePart functionResponsePart:
-                                    return functionResponsePart;
-
                                 case DataContent dc when IsSupportedMediaType(dc.MediaType):
                                     FunctionResponseBlob dataBlob = new()
                                     {
@@ -472,6 +484,9 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                                             FileUri = uc.Uri.AbsoluteUri,
                                         }
                                     };
+
+                                case AIContent when content is not TextContent && content.RawRepresentation is FunctionResponsePart functionResponsePart:
+                                    return functionResponsePart;
 
                                 default:
                                     return null;

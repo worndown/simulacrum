@@ -27,7 +27,6 @@
     <PackageReference Include="OpenAI" />
     <PackageReference Include="Anthropic" />
     <PackageReference Include="Google.GenAI" />
-    <PackageReference Include="Tiktoken" />
     <PackageReference Include="LLamaSharp" />
     <PackageReference Include="LLamaSharp.Backend.Cuda13" />
     <PackageReference Include="SkiaSharp" />

@@ -1,7 +1,7 @@
 # Simulacrum.AI
 
 [![NuGet](https://img.shields.io/nuget/v/Simulacrum.AI?logo=nuget&label=Simulacrum.AI)](https://www.nuget.org/packages/Simulacrum.AI/)
-[![NuGet](https://img.shields.io/nuget/v/Simulacrum.AI.Storage.Sqlite?logo=nuget&label=Storage.Sqlite)](https://www.nuget.org/packages/Simulacrum.AI.Storage.Sqlite/)
+[![NuGet](https://img.shields.io/nuget/v/Simulacrum.AI.Storage.Sqlite?logo=nuget&label=Simulacrum.AI.Storage.Sqlite)](https://www.nuget.org/packages/Simulacrum.AI.Storage.Sqlite/)
 [![License](https://img.shields.io/badge/license-GNU%20GPLv3-brightgreen)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-net10.0-512BD4)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 

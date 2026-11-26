@@ -1,12 +1,8 @@
 # Changelog
 
-## [1.5.2] - 2026-11-23
+## [1.5.3] - 2026-11-25
 
-- Expanded `ITokenizer` with additional methods. This is a breaking interface change; existing implementations must add the new members.
-- Removed the `Tiktoken` dependency from the Clients project and central package versions.
-- Updated `JsonSchema.Net` to 9.7.0, `ModelContextProtocol` to 2.4.0, and `System.Drawing.Common` to 10.0.15.
-- Pinned EF Core Design and SQLite, `Microsoft.Extensions.DependencyInjection.Abstractions`, and `System.Drawing.Common` to exactly 10.0.15.
-- Updated the README's SQLite NuGet badge to display the full `Simulacrum.AI.Storage.Sqlite` package name.
+- Fixed a bug when failing to handle `JsonElement` containing numeric function argument leads to exception and function call failure.
 
 ## [1.5.1] - 2026-11-21
 

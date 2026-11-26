@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Google.Apis.CustomSearchAPI.v1;
 using Google.Apis.Http;
 using Google.Apis.Services;
@@ -28,15 +29,57 @@ public sealed class GoogleSearchFunctionTests
         object? result = await search.InvokeAsync(arguments, CancellationToken.None);
 
         Assert.IsEmpty((List<WebContent>)result!);
-        RecordedRequest request = handler.Requests.Single();
-        Dictionary<string, string> query = request.Uri!.Query.TrimStart('?').Split('&')
-            .Select(part => part.Split('=', 2))
-            .ToDictionary(pair => Uri.UnescapeDataString(pair[0]), pair => Uri.UnescapeDataString(pair[1].Replace('+', ' ')));
-        Assert.AreEqual("weather", query["q"]);
-        Assert.AreEqual("test-engine", query["cx"]);
-        Assert.AreEqual(num, query["num"]);
-        Assert.AreEqual(dateRestrict, query.GetValueOrDefault("dateRestrict"));
-        Assert.AreEqual(sort, query.GetValueOrDefault("sort"));
+        AssertSearchRequest(handler.Requests.Single(), dateRestrict, sort, num);
+    }
+
+    [TestMethod]
+    [DataRow(0, 3, null, "3")]
+    [DataRow(7, 3, "w1", "3")]
+    [DataRow(30, 3, "m1", "3")]
+    [DataRow(365, 3, "y1", "3")]
+    [DataRow(0, 0, null, "1")]
+    [DataRow(0, -3, null, "1")]
+    [DataRow(0, 99, null, "10")]
+    public async Task InvokeAsync_JsonNumericArguments_PreserveSearchOptionsAndLimits(
+        int pastDays, int numResults, string? dateRestrict, string num)
+    {
+        AIFunctionArguments arguments = new()
+        {
+            ["query"] = " weather ",
+            ["pastDays"] = JsonSerializer.SerializeToElement(pastDays),
+            ["sort"] = "date",
+            ["numResults"] = JsonSerializer.SerializeToElement(numResults)
+        };
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"items":[]}""");
+        using GoogleSearchFunction search = CreateSearch(handler);
+
+        object? result = await search.InvokeAsync(arguments, CancellationToken.None);
+
+        Assert.IsEmpty((List<WebContent>)result!);
+        AssertSearchRequest(handler.Requests.Single(), dateRestrict, "date", num);
+    }
+
+    [TestMethod]
+    [DataRow(1, 0)]
+    [DataRow(1, -3)]
+    [DataRow(10, 99)]
+    public async Task InvokeAsync_ClampedJsonResultCount_ReusesCachedQuery(int clampedCount, int requestedCount)
+    {
+        AIFunctionArguments arguments = new()
+        {
+            ["query"] = "weather",
+            ["numResults"] = clampedCount
+        };
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"items":[]}""", """{"items":[]}""");
+        using GoogleSearchFunction search = CreateSearch(handler);
+        await search.InvokeAsync(arguments, CancellationToken.None);
+        arguments["numResults"] = JsonSerializer.SerializeToElement(requestedCount);
+
+        object? result = await search.InvokeAsync(arguments, CancellationToken.None);
+
+        Assert.IsEmpty((List<WebContent>)result!);
+        Assert.HasCount(1, handler.Requests);
+        AssertSearchRequest(handler.Requests.Single(), null, null, clampedCount.ToString());
     }
 
     [TestMethod]
@@ -58,6 +101,18 @@ public sealed class GoogleSearchFunctionTests
         Assert.AreEqual("arguments", error.ParamName);
         StringAssert.StartsWith(error.Message, "Missing search query value.");
         Assert.IsEmpty(handler.Requests);
+    }
+
+    private static void AssertSearchRequest(RecordedRequest request, string? dateRestrict, string? sort, string num)
+    {
+        Dictionary<string, string> query = request.Uri!.Query.TrimStart('?').Split('&')
+            .Select(part => part.Split('=', 2))
+            .ToDictionary(pair => Uri.UnescapeDataString(pair[0]), pair => Uri.UnescapeDataString(pair[1].Replace('+', ' ')));
+        Assert.AreEqual("weather", query["q"]);
+        Assert.AreEqual("test-engine", query["cx"]);
+        Assert.AreEqual(num, query["num"]);
+        Assert.AreEqual(dateRestrict, query.GetValueOrDefault("dateRestrict"));
+        Assert.AreEqual(sort, query.GetValueOrDefault("sort"));
     }
 
     private static async Task<AIFunctionArguments> MapArgumentsAsync(string json)

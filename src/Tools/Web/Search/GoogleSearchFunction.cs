@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using Google.Apis.CustomSearchAPI.v1;
 using Google.Apis.CustomSearchAPI.v1.Data;
 using Google.Apis.Services;
@@ -36,14 +37,20 @@ namespace Simulacrum.AI.Web.Search
         /// <summary>
         /// Initializes a new instance of the GoogleSearchFunction class.
         /// </summary>
-        /// <param name="searchEngineId">Google custom search engine id.</param>
-        /// <param name="apiKey">Google custom search API key.</param>
-        /// <param name="logger">Logger instance.</param>
+        /// <param name="searchEngineId">The Google Custom Search engine id.</param>
+        /// <param name="apiKey">The Google Custom Search API key.</param>
+        /// <param name="logger">The Logger instance.</param>
         public GoogleSearchFunction(string searchEngineId, string apiKey, ILogger<GoogleSearchFunction>? logger)
             : this(searchEngineId, new CustomSearchAPIService(new BaseClientService.Initializer { ApiKey = apiKey }), logger)
         {
         }
 
+        /// <summary>
+        /// Initializes a new instance of the GoogleSearchFunction class.
+        /// </summary>
+        /// <param name="searchEngineId">The Google Custom Search engine ID.</param>
+        /// <param name="customSearchService">The service used to access the Custom Search API.</param>
+        /// <param name="logger">The logger instance.</param>
         internal GoogleSearchFunction(string searchEngineId, CustomSearchAPIService customSearchService, ILogger<GoogleSearchFunction>? logger)
         {
             this.searchEngineId = searchEngineId;
@@ -61,7 +68,9 @@ namespace Simulacrum.AI.Web.Search
             this.httpClient.Dispose();
         }
 
-        /// <summary>Invokes the function and returns its result.</summary>
+        /// <summary>
+        /// Invokes the function and returns its result.
+        /// </summary>
         protected override async ValueTask<object?> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -73,7 +82,7 @@ namespace Simulacrum.AI.Web.Search
             }
 
             int pastDays = searchArgs.TryGetValue("pastDays", out object? pastDaysArg) && pastDaysArg is not null
-                ? Convert.ToInt32(pastDaysArg)
+                ? ConvertArgumentToInt32(pastDaysArg)
                 : 0;
 
             string? sort = searchArgs.TryGetValue("sort", out object? sortArg) ? sortArg as string : null;
@@ -81,7 +90,7 @@ namespace Simulacrum.AI.Web.Search
             int numResults = DefaultResultCount;
             if (searchArgs.TryGetValue("numResults", out object? numResultsArg) && numResultsArg is not null)
             {
-                numResults = Math.Clamp(Convert.ToInt32(numResultsArg), 1, MaxCustomSearchResults);
+                numResults = Math.Clamp(ConvertArgumentToInt32(numResultsArg), 1, MaxCustomSearchResults);
             }
 
             return await this.SearchWebAsync(searchQuery.Trim(), pastDays, sort, numResults, cancellationToken).ConfigureAwait(false);
@@ -357,6 +366,16 @@ namespace Simulacrum.AI.Web.Search
             }
 
             return $"d{pastDays}";
+        }
+
+        /// <summary>
+        /// Converts a numeric JSON element or CLR argument value into an integer.
+        /// </summary>
+        private static int ConvertArgumentToInt32(object value)
+        {
+            return value is JsonElement { ValueKind: JsonValueKind.Number } element
+                ? element.GetInt32()
+                : Convert.ToInt32(value);
         }
 
         /// <summary>

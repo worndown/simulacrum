@@ -32,7 +32,7 @@ public sealed class FreshSchemaTests : SqliteStoreTestBase
 
         Guid id = Guid.NewGuid();
         await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO UsageRecords (Id, ConversationId, TurnId, Provider, ModelId, ModelName, Timestamp, InputTokens) VALUES ({id}, {Guid.NewGuid()}, {Guid.NewGuid()}, {"Azure"}, {"deployment"}, {"Model"}, {"2026-01-01T00:00:00.0000000+00:00"}, {12})");
-        UsageRecord usage = (await store.GetUsageAsync(new() { Publisher = "unknown" })).Single();
+        UsageRecord usage = (await store.GetUsageAsync(new() { Publisher = "Unknown" })).Single();
         Assert.AreEqual(id, usage.Id);
         Assert.AreEqual(12, usage.InputTokens);
         await store.RecordUsageAsync(new() { Provider = "Azure", Publisher = "openai", ModelId = "new-deployment" });

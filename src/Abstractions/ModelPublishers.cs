@@ -5,9 +5,9 @@ namespace Simulacrum.AI;
 /// </summary>
 public static class ModelPublishers
 {
-    public const string OpenAI = "openai";
-    public const string Anthropic = "anthropic";
-    public const string Google = "google";
-    public const string DeepSeek = "deepseek";
-    public const string Unknown = "unknown";
+    public const string OpenAI = "OpenAI";
+    public const string Anthropic = "Anthropic";
+    public const string Google = "Google";
+    public const string DeepSeek = "DeepSeek";
+    public const string Unknown = "Unknown";
 }

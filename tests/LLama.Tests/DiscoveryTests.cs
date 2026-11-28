@@ -35,14 +35,14 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void AuthorMetadata_IsPreservedByCacheAndRuntimeCapabilitySnapshots()
+    public void OrganizationMetadata_IsPreservedByCacheAndRuntimeCapabilitySnapshots()
     {
         using GgufTestFiles files = new();
         files.Write("authored.gguf", String("general.architecture", "llama"), Int("llama.context_length", 4096),
-            String("general.author", "Example Developer"), String("tokenizer.chat_template", "{{ messages }}"));
+            String("general.organization", "Example Developer"), String("tokenizer.chat_template", "{{ messages }}"));
         using (LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory))
         {
-            Assert.AreEqual("example developer", provider.SupportedModels.Single().Publisher);
+            Assert.AreEqual("Example Developer", provider.SupportedModels.Single().Publisher);
         }
         using LLamaProvider restored = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
         IModelInfo model = restored.SupportedModels.Single();
@@ -57,9 +57,9 @@ public sealed class DiscoveryTests
     {
         using GgufTestFiles files = new();
         files.Write("authored.gguf", String("general.architecture", "llama"), Int("llama.context_length", 4096),
-            String("general.author", "Example Developer"));
+            String("general.organization", "Example Developer"));
         using (LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory))
-            Assert.AreEqual("example developer", provider.SupportedModels.Single().Publisher);
+            Assert.AreEqual("Example Developer", provider.SupportedModels.Single().Publisher);
 
         string cacheFile = Directory.GetFiles(files.CacheDirectory, "*.models.json").Single();
         JsonNode envelope = JsonNode.Parse(File.ReadAllText(cacheFile))!;
@@ -69,7 +69,7 @@ public sealed class DiscoveryTests
         File.WriteAllText(cacheFile, envelope.ToJsonString());
 
         using LLamaProvider restored = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
-        Assert.AreEqual("example developer", restored.SupportedModels.Single().Publisher);
+        Assert.AreEqual("Example Developer", restored.SupportedModels.Single().Publisher);
     }
 
     [TestMethod]

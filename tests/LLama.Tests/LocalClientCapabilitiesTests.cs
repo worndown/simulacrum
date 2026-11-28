@@ -10,6 +10,38 @@ namespace Llama.Tests;
 public sealed class LocalClientCapabilitiesTests
 {
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task PhiReasoning_SeparatesReasoningAndAnswer(bool streaming)
+    {
+        Util.ConfigureLogging();
+        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        IModelInfo discovery = provider.SupportedModels.Single(m => m.Id == "Phi-4-mini-reasoning-BF16");
+        using IChatClient client = provider.GetChatClient(discovery, 8192, gpuLayerCount: -1);
+        IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
+        Assert.AreEqual("phi3", effective.Properties!["arch"]);
+
+        ChatMessage[] messages = [new(ChatRole.User, "There are three sisters in the room: Mary, Kathy and Kim. Mary is reading a book. Kathy is playing chess. What Kim is doing?")];
+        ChatOptions options = new() { MaxOutputTokens = discovery.MaxTokens, Seed = 42 };
+
+        ChatResponse response = streaming
+            ? (await Collect(client.GetStreamingResponseAsync(messages, options))).ToChatResponseWithRawRepresentation()
+            : await client.GetResponseAsync(messages, options);
+        Assert.HasCount(1, response.Messages);
+        ChatMessage message = response.Messages[0];
+        Assert.HasCount(2, message.Contents);
+        Assert.IsInstanceOfType<TextReasoningContent>(message.Contents[0]);
+        Assert.IsInstanceOfType<TextContent>(message.Contents[1]);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(message.ReasoningText));
+        Assert.IsFalse(string.IsNullOrWhiteSpace(message.Text));
+        Assert.IsFalse(message.Text.Contains("<think>", StringComparison.OrdinalIgnoreCase));
+        Assert.IsFalse(message.Text.Contains("</think>", StringComparison.OrdinalIgnoreCase));
+        string raw = (string)message.RawRepresentation!;
+        StringAssert.Contains(raw, "<think>");
+        StringAssert.Contains(raw, "</think>");
+    }
+
+    [TestMethod]
     public async Task LoadedTextClient_VerifiesCapabilitiesAndGeneratesInBothModes()
     {
         Util.ConfigureLogging();

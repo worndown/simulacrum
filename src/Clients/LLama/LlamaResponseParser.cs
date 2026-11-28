@@ -31,7 +31,7 @@ internal sealed class LlamaResponseParser
         this.emit = emit;
         this.onSectionCompleted = onSectionCompleted;
         string architecture = LlamaConverter.GetArchitecture(modelInfo);
-        this.mode = architecture.StartsWith("qwen", StringComparison.OrdinalIgnoreCase) ? Mode.QwenStart :
+        this.mode = LlamaConverter.UsesThinkTags(architecture) ? Mode.ThinkStart :
             architecture.Equals("gpt-oss", StringComparison.OrdinalIgnoreCase) ? Mode.GptStart : Mode.Plain;
     }
 
@@ -58,38 +58,38 @@ internal sealed class LlamaResponseParser
                     this.pending = string.Empty;
                     if (complete) this.onSectionCompleted?.Invoke(false);
                     return;
-                case Mode.QwenStart:
+                case Mode.ThinkStart:
                     this.pending = this.pending.TrimStart('\r', '\n');
                     if (this.pending.Length == 0) return;
                     if (this.pending.StartsWith("<think>", StringComparison.OrdinalIgnoreCase))
                     {
                         this.pending = this.pending[7..];
-                        this.mode = Mode.QwenReasoning;
+                        this.mode = Mode.ThinkReasoning;
                     }
                     else if (!complete && "<think>".StartsWith(this.pending, StringComparison.OrdinalIgnoreCase)) return;
                     else this.mode = this.assistantPrefix.TrimEnd().EndsWith("<think>", StringComparison.OrdinalIgnoreCase)
-                        ? Mode.QwenReasoning : Mode.QwenText;
-                    this.reasoning = this.mode == Mode.QwenReasoning;
+                        ? Mode.ThinkReasoning : Mode.ThinkText;
+                    this.reasoning = this.mode == Mode.ThinkReasoning;
                     continue;
-                case Mode.QwenReasoning:
+                case Mode.ThinkReasoning:
                     int end = this.pending.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
                     if (end >= 0)
                     {
-                        EmitQwen(this.pending[..end], final: true);
+                        EmitThinkText(this.pending[..end], final: true);
                         this.onSectionCompleted?.Invoke(true);
                         this.pending = this.pending[(end + 8)..];
                         ResetBody();
                         this.reasoning = false;
-                        this.mode = Mode.QwenText;
+                        this.mode = Mode.ThinkText;
                         continue;
                     }
-                    int qwenLength = complete ? this.pending.Length : SafeLength(this.pending, ["</think>"], StringComparison.OrdinalIgnoreCase);
-                    EmitQwen(this.pending[..qwenLength], final: complete);
-                    this.pending = this.pending[qwenLength..];
+                    int thinkLength = complete ? this.pending.Length : SafeLength(this.pending, ["</think>"], StringComparison.OrdinalIgnoreCase);
+                    EmitThinkText(this.pending[..thinkLength], final: complete);
+                    this.pending = this.pending[thinkLength..];
                     if (complete) this.onSectionCompleted?.Invoke(true);
                     return;
-                case Mode.QwenText:
-                    EmitQwen(this.pending, final: complete);
+                case Mode.ThinkText:
+                    EmitThinkText(this.pending, final: complete);
                     this.pending = string.Empty;
                     if (complete) this.onSectionCompleted?.Invoke(false);
                     return;
@@ -181,7 +181,7 @@ internal sealed class LlamaResponseParser
         }
     }
 
-    private void EmitQwen(string text, bool final)
+    private void EmitThinkText(string text, bool final)
     {
         string value = this.lineBreaks + text;
         if (!this.bodyStarted) value = value.TrimStart('\r', '\n');
@@ -235,5 +235,5 @@ internal sealed class LlamaResponseParser
         return text.Length - held;
     }
 
-    private enum Mode { Plain, QwenStart, QwenReasoning, QwenText, GptStart, GptHeader, GptBody, GptBetween }
+    private enum Mode { Plain, ThinkStart, ThinkReasoning, ThinkText, GptStart, GptHeader, GptBody, GptBetween }
 }

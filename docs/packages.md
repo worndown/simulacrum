@@ -28,6 +28,35 @@ explicit manual/raw scopes can use the same SQLite facade with automatic mode di
 Review and purge never replay tools. See [conversations](conversations.md),
 [SQLite storage](storage-sqlite.md), and the [execution-journal guide](tool-execution-journal.md).
 
+## Release Versions
+
+The two packages version independently. `SimulacrumAiVersion` sets the NuGet version and DLL
+metadata for all six assemblies bundled in `Simulacrum.AI`. `StoragePackageVersion` sets them
+for the SQLite DLL. Its `SimulacrumAiVersion` also supplies the minimum AI package dependency.
+
+For example, package `1.7.2-beta.1` has assembly and file versions `1.7.2.0`, and product
+(`InformationalVersion`) version `1.7.2-beta.1+<commit>`. Assembly identity changes on every
+release. The SDK appends the Git commit when source-control information is available;
+builds without release properties retain the `1.0.0` default.
+
+Pack an AI release locally:
+
+```bash
+dotnet pack src/AI/AI.csproj -c Release -o artifacts/pack /p:SimulacrumAiVersion=1.7.2
+```
+
+Pack an independently versioned SQLite release targeting that AI version:
+
+```bash
+dotnet pack src/Storage/Sqlite/Sqlite.csproj -c Release -o artifacts/pack /p:StoragePackageVersion=1.3.4 /p:SimulacrumAiVersion=1.7.2
+```
+
+These commands build before packing. When using separate restore/build/test/pack commands,
+pass the same version properties throughout; `pack --no-build` cannot update DLLs compiled
+with another version. Use `SimulacrumAiVersion` instead of a pack-only `PackageVersion` override.
+The publish workflows derive versions from tags or manual inputs and validate packaged DLL
+metadata against the release version and checkout commit before publishing.
+
 ## Platform Support
 
 The packages target `net10.0` and are intended to run on Windows, Linux, and macOS.

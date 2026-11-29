@@ -55,13 +55,13 @@ jobs:
           "package_version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Restore
-        run: dotnet restore Simulacrum.slnx
+        run: dotnet restore Simulacrum.slnx /p:SimulacrumAiVersion=${{ steps.version.outputs.package_version }}
 
       - name: Build
-        run: dotnet build Simulacrum.slnx -c Release --no-restore /p:ContinuousIntegrationBuild=true
+        run: dotnet build Simulacrum.slnx -c Release --no-restore /p:SimulacrumAiVersion=${{ steps.version.outputs.package_version }} /p:ContinuousIntegrationBuild=true
 
       - name: Run core tests
-        run: dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build --logger "trx;LogFileName=Core.Tests.trx"
+        run: dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build /p:SimulacrumAiVersion=${{ steps.version.outputs.package_version }} --logger "trx;LogFileName=Core.Tests.trx"
 
       - name: Pack Simulacrum.AI
         run: >
@@ -69,13 +69,13 @@ jobs:
           -c Release
           --no-build
           -o artifacts/pack
-          /p:PackageVersion=${{ steps.version.outputs.package_version }}
+          /p:SimulacrumAiVersion=${{ steps.version.outputs.package_version }}
           /p:ContinuousIntegrationBuild=true
 
       - name: Validate package contents
         shell: pwsh
         run: |
-          ./scripts/Test-Package.ps1 -PackagePath "artifacts/pack/Simulacrum.AI.${{ steps.version.outputs.package_version }}.nupkg"
+          ./scripts/Test-Package.ps1 -PackagePath "artifacts/pack/Simulacrum.AI.${{ steps.version.outputs.package_version }}.nupkg" -ExpectedPackageVersion "${{ steps.version.outputs.package_version }}" -ExpectedCommit "${{ github.sha }}"
 
       - name: Validate fresh package consumer and native assets
         shell: pwsh

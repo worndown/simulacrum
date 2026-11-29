@@ -17,11 +17,10 @@
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <!--
-      Lets a dependent package (e.g. Simulacrum.AI.Storage.Sqlite) pin the dependency version it emits
-      for Simulacrum.AI, independently of its own version. Inert during this package's own publish, which
-      sets PackageVersion (PackageVersion overrides Version) and leaves SimulacrumAiVersion unset.
+      Directory.Build.props maps the global SimulacrumAiVersion property to Version for this project
+      and every bundled assembly. Supply it during build and pack for a release. SQLite also uses it
+      to set its minimum emitted dependency on Simulacrum.AI, independently of its own version.
     -->
-    <Version Condition="'$(SimulacrumAiVersion)' != ''">$(SimulacrumAiVersion)</Version>
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeBundledProjectOutputs</TargetsForTfmSpecificBuildOutput>
     <TargetsForTfmSpecificDebugSymbolsInPackage>$(TargetsForTfmSpecificDebugSymbolsInPackage);IncludeBundledProjectSymbols</TargetsForTfmSpecificDebugSymbolsInPackage>
   </PropertyGroup>

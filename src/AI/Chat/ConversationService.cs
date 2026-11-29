@@ -405,7 +405,9 @@ namespace Simulacrum.AI.Chat
             return activity;
         }
 
-        /// <summary>Increments the turns-completed and model-calls counters for a completed turn.</summary>
+        /// <summary>
+        /// Increments the turns-completed and model-calls counters for a completed turn.
+        /// </summary>
         private static void RecordTurnMetrics(int modelCalls)
         {
             Telemetry.TurnsCompleted.Add(1);
@@ -415,7 +417,9 @@ namespace Simulacrum.AI.Chat
             }
         }
 
-        /// <summary>Reads the provider name and default model ID from the client's metadata, with fallbacks.</summary>
+        /// <summary>
+        /// Reads the provider name and default model ID from the client's metadata, with fallbacks.
+        /// </summary>
         private static (string Provider, string? DefaultModel) GetClientInfo(IChatClient client)
         {
             ChatClientMetadata? metadata = client.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata;

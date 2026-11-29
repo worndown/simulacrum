@@ -2,7 +2,9 @@
 param(
     [Parameter(Mandatory)][string]$PackagePath,
     [string]$AssetsFile,
-    [string]$PublishDirectory
+    [string]$PublishDirectory,
+    [string]$ExpectedPackageVersion,
+    [string]$ExpectedCommit
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -21,6 +23,9 @@ try {
     }
     $reader = [System.IO.StreamReader]::new($zip.GetEntry('Simulacrum.AI.nuspec').Open())
     try { [xml]$nuspec = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    & "$PSScriptRoot/Test-PackageAssemblyVersions.ps1" -PackageArchive $zip `
+        -PackageVersion $nuspec.SelectSingleNode('//*[local-name()="version"]').InnerText `
+        -AssemblyNames $assemblies -ExpectedPackageVersion $ExpectedPackageVersion -ExpectedCommit $ExpectedCommit
     $dependencies = @($nuspec.SelectNodes('//*[local-name()="dependency"]'))
     if (@($dependencies | Where-Object { $_.id -like 'Simulacrum.AI*' }).Count) { throw 'Unified package has internal package dependencies.' }
     # Keep the validator aligned with the existing explicit dependency packaging scheme.

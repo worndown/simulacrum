@@ -1,0 +1,13 @@
+<Project>
+  <!-- One AI release versions every assembly bundled in the unified package. Keep this
+       scoped to its projects so SQLite, samples, and tests retain their own versions. -->
+  <PropertyGroup Condition="'$(SimulacrumAiVersion)' != '' and
+                            ('$(MSBuildProjectName)' == 'AI' or
+                             '$(MSBuildProjectName)' == 'Abstractions' or
+                             '$(MSBuildProjectName)' == 'Core' or
+                             '$(MSBuildProjectName)' == 'Tools' or
+                             '$(MSBuildProjectName)' == 'Clients' or
+                             '$(MSBuildProjectName)' == 'Providers')">
+    <Version>$(SimulacrumAiVersion)</Version>
+  </PropertyGroup>
+</Project>

@@ -35,7 +35,7 @@
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxTokens, nameof(maxTokens));
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextLength, nameof(contextLength));
 
-            this.Publisher = publisher.Trim().ToLowerInvariant();
+            this.Publisher = publisher.Trim();
             this.Id = id;
             this.Name = name;
             this.MaxTokens = maxTokens;

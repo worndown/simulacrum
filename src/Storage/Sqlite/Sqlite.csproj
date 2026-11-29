@@ -17,7 +17,7 @@
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
 
     <!--
-      This package versions independently of Simulacrum.AI. Its own version is supplied at pack time via
+      This package versions independently of Simulacrum.AI. Its own version is supplied at build and pack via
       the custom 'StoragePackageVersion' property (the reserved Version/PackageVersion are deliberately
       NOT used globally, so they cannot leak into the referenced AI project and force lockstep versions).
     -->
@@ -27,13 +27,14 @@
       The minimum published Simulacrum.AI version this package depends on. In the emitted nuspec, a bare
       version like "1.3.1" is NuGet's lower-bound syntax (equivalent to "[1.3.1,)"), not an exact pin.
       Single source of truth; bump deliberately when adopting a newer core. As a GLOBAL MSBuild property it
-      propagates into the referenced AI project's evaluation at pack time, where AI.csproj's conditional
-      Version picks it up — that is what sets the emitted dependency version. The publish workflow reads this
+      propagates into the AI projects at build and pack, where Directory.Build.props maps it to Version
+      for all bundled assemblies — that also sets the emitted dependency version. The publish workflow reads this
       default (msbuild getProperty:SimulacrumAiVersion) and passes it back as /p:SimulacrumAiVersion. A
       local 'dotnet pack' without that global flag falls back to AI's own default version, so always pack
-      via the workflow (or pass /p:SimulacrumAiVersion=x.y.z).
+      via the workflow (or pass both /p:StoragePackageVersion=x.y.z and /p:SimulacrumAiVersion=a.b.c
+      during build and pack). Packing without a rebuild must use the same versions as the preceding build.
     -->
-    <SimulacrumAiVersion Condition="'$(SimulacrumAiVersion)' == ''">1.5.0</SimulacrumAiVersion>
+    <SimulacrumAiVersion Condition="'$(SimulacrumAiVersion)' == ''">1.5.4</SimulacrumAiVersion>
 
     <!--
       The EF Core Design package turns GenerateRuntimeConfigurationFiles on so 'dotnet ef' can run this

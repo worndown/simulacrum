@@ -75,7 +75,7 @@ public sealed class PublisherRoutingTests
         using HttpClient http = new(handler);
         using ModelCacheTestDirectory cache = new();
         using OpenRouterProvider provider = new("test-key", http, cache.Path);
-        Assert.AreEqual(ModelPublishers.OpenAI, provider.SupportedModels[0].Publisher);
+        Assert.AreEqual("openai", provider.SupportedModels[0].Publisher);
         Assert.AreEqual("openai/custom-model", provider.SupportedModels[0].Id);
         Assert.AreEqual(ModelPublishers.Unknown, provider.SupportedModels[1].Publisher);
         IModelInfo custom = Model("new-publisher", "new-publisher/outside-catalog");

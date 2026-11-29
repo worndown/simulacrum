@@ -27,11 +27,17 @@ dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCatego
 
 The full suite expects `Llama-3.1-8B-Instruct-BF16.gguf`, `Llama-3.2-3B-Instruct-BF16.gguf`,
 `Mistral-Small-24B-Instruct-2501-BF16.gguf`, `gpt-oss-20b-BF16.gguf`, `Qwen3.8-27B-Q8_0.gguf`,
-`Qwen3-1.7B-Q8_0.gguf`, and `Qwen3.5-4B-Q4_K_M.gguf` files. Model ID lookup in this suite
-is case-sensitive, including on Windows. It requests full GPU offloading
+`Qwen3-1.7B-Q8_0.gguf`, `Qwen3.5-4B-Q4_K_M.gguf`, and `Phi-4-reasoning-BF16.gguf` files.
+Model ID lookup in this suite is case-sensitive, including on Windows. It requests full GPU offloading
 and sufficient memory; vocabulary-only checks use zero GPU layers. Models are not downloaded
 by tests. Run selected classes with `FullyQualifiedName` filters when only their fixtures
 are available.
+
+Run the Phi reasoning regression in both response modes with:
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~LocalClientCapabilitiesTests.PhiReasoning_SeparatesReasoningAndAnswer"
+```
 
 Native tool round trips select the fixture by profile and verify lengths and SHA-256 hashes
 from [tool-profiles/models.json](Fixtures/tool-profiles/models.json). Its historical source

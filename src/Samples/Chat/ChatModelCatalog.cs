@@ -1,4 +1,3 @@
-using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 
 namespace Chat;

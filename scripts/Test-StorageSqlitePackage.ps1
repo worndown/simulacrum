@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$PackagePath,
-    [Parameter(Mandatory)][string]$AiVersion
+    [Parameter(Mandatory)][string]$AiVersion,
+    [string]$ExpectedPackageVersion,
+    [string]$ExpectedCommit
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -18,6 +20,9 @@ try {
     }
     $reader = [System.IO.StreamReader]::new($zip.GetEntry('Simulacrum.AI.Storage.Sqlite.nuspec').Open())
     try { [xml]$nuspec = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    & "$PSScriptRoot/Test-PackageAssemblyVersions.ps1" -PackageArchive $zip `
+        -PackageVersion $nuspec.SelectSingleNode('//*[local-name()="version"]').InnerText `
+        -AssemblyNames @('Simulacrum.AI.Storage.Sqlite') -ExpectedPackageVersion $ExpectedPackageVersion -ExpectedCommit $ExpectedCommit
     $dependencies = @($nuspec.SelectNodes('//*[local-name()="dependency"]'))
     $ai = @($dependencies | Where-Object { $_.id -eq 'Simulacrum.AI' })
     if ($ai.Count -ne 1 -or $ai[0].version -ne $AiVersion) { throw "Incorrect AI lower-bound dependency: expected $AiVersion" }

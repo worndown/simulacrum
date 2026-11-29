@@ -35,6 +35,13 @@ internal static class LlamaConverter
             ? architecture : string.Empty;
 
     /// <summary>
+    /// Identifies architectures whose responses frame reasoning with think tags.
+    /// </summary>
+    internal static bool UsesThinkTags(string architecture) =>
+        architecture.StartsWith("qwen", StringComparison.OrdinalIgnoreCase) ||
+        architecture.StartsWith("phi", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Snapshots and renders supported chat content into a LLamaSharp text history.
     /// </summary>
     /// <param name="modelInfo">The model used to validate request options and attachment limits.</param>
@@ -257,7 +264,7 @@ internal static class LlamaConverter
     /// <param name="assistantPrefix">The template's assistant prefix used to restore omitted reasoning or Harmony framing.</param>
     /// <returns>An assistant message containing parsed content and the restored raw text as its raw representation.</returns>
     /// <remarks>
-    /// Qwen reasoning blocks and GPT-OSS analysis channels become reasoning content. Other architectures
+    /// Qwen and Phi reasoning blocks and GPT-OSS analysis channels become reasoning content. Other architectures
     /// and unrecognized GPT-OSS channels remain plain text. Empty responses produce empty text without prompt framing.
     /// </remarks>
     public static ChatMessage ResponseToChatMessage(string response, IModelInfo modelInfo, string assistantPrefix = "")
@@ -295,7 +302,7 @@ internal static class LlamaConverter
         if (response.Length == 0)
             return string.Empty;
         string architecture = GetArchitecture(modelInfo);
-        if (architecture.StartsWith("qwen", StringComparison.OrdinalIgnoreCase) &&
+        if (UsesThinkTags(architecture) &&
             !response.TrimStart('\r', '\n').StartsWith("<think>", StringComparison.OrdinalIgnoreCase) &&
             assistantPrefix.TrimEnd().EndsWith("<think>", StringComparison.OrdinalIgnoreCase))
             return "<think>\n" + response;

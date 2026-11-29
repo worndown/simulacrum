@@ -198,8 +198,20 @@ Usage recording is a separate append-only operation, as in other service flows.
 
 - `publish-simulacrum-ai.yml` publishes the main package
 - `publish-simulacrum-ai-storage-sqlite.yml` publishes the storage package
-- `StoragePackageVersion` controls the storage package version at pack time
-- `SimulacrumAiVersion` controls the minimum emitted dependency on `Simulacrum.AI`; the journal-bearing build defaults to **1.5.0**, which supplies its bundled journal contracts
+- `StoragePackageVersion` controls the storage NuGet version and DLL metadata during build and pack
+- `SimulacrumAiVersion` versions all AI assemblies built from source and controls the minimum emitted dependency on `Simulacrum.AI`; the default dependency is **1.5.0**, which supplies its bundled journal contracts
+
+Pass both properties during compilation and packing, for example:
+
+```bash
+dotnet pack src/Storage/Sqlite/Sqlite.csproj -c Release -o artifacts/pack /p:StoragePackageVersion=1.3.4 /p:SimulacrumAiVersion=1.7.2
+```
+
+The SQLite DLL receives assembly/file version `1.3.4.0` and product version `1.3.4+<commit>`;
+the AI assemblies keep their separate `1.7.2` release identity. For prereleases, assembly/file
+versions omit the prerelease label while product versions retain it. If packing with `--no-build`,
+supply these same properties to the preceding restore, build, and test commands. See
+[release versions](packages.md#release-versions) for the shared policy and AI packing commands.
 
 That lets the storage package rev independently while still expressing which core package version it requires.
 In the generated nuspec, a dependency version like `1.3.1` is already a NuGet lower bound, effectively

@@ -9,6 +9,7 @@ $resultsDirectory = Join-Path $artifacts 'results'
 # Unique local-only versions exercise the deliberate release-time dependency override without publishing.
 $aiVersion = "1.5.0-phase08-$runId"
 $storageVersion = "1.3.0-phase08-$runId"
+$buildVersionProperties = @("/p:SimulacrumAiVersion=$aiVersion", "/p:StoragePackageVersion=$storageVersion")
 function Invoke-Dotnet([string[]]$Arguments) {
     & dotnet @Arguments
     if ($LASTEXITCODE -ne 0) { throw "dotnet $($Arguments -join ' ') failed ($LASTEXITCODE)." }
@@ -16,10 +17,10 @@ function Invoke-Dotnet([string[]]$Arguments) {
 Push-Location -LiteralPath $repository
 try {
     New-Item -ItemType Directory -Path $packDirectory, $resultsDirectory -Force | Out-Null
-    Invoke-Dotnet -Arguments @('build', 'Simulacrum.slnx', '-c', 'Release')
+    Invoke-Dotnet -Arguments (@('build', 'Simulacrum.slnx', '-c', 'Release') + $buildVersionProperties)
     foreach ($suite in @('Core.Tests', 'AI.Tests', 'Storage.Sqlite.Tests', 'Chat.Tests')) {
-        Invoke-Dotnet -Arguments @('test', "tests/$suite/$suite.csproj", '-c', 'Release', '--no-build',
-            '--results-directory', $resultsDirectory, '--logger', "trx;LogFileName=$suite.trx")
+        Invoke-Dotnet -Arguments (@('test', "tests/$suite/$suite.csproj", '-c', 'Release', '--no-build',
+            '--results-directory', $resultsDirectory, '--logger', "trx;LogFileName=$suite.trx") + $buildVersionProperties)
     }
     $passing = @{}
     foreach ($trx in Get-ChildItem -LiteralPath $resultsDirectory -Filter '*.trx') {
@@ -42,11 +43,10 @@ try {
             if (!$passing.ContainsKey($test)) { throw "$id has no passing named assertion: $test" }
         }
     }
-    Invoke-Dotnet -Arguments @('pack', 'src/AI/AI.csproj', '-c', 'Release', '--no-build', '-o', $packDirectory, "/p:PackageVersion=$aiVersion")
-    Invoke-Dotnet -Arguments @('pack', 'src/Storage/Sqlite/Sqlite.csproj', '-c', 'Release', '--no-build', '-o', $packDirectory,
-        "/p:StoragePackageVersion=$storageVersion", "/p:SimulacrumAiVersion=$aiVersion")
-    & "$PSScriptRoot/Test-Package.ps1" -PackagePath "$packDirectory/Simulacrum.AI.$aiVersion.nupkg"
-    & "$PSScriptRoot/Test-StorageSqlitePackage.ps1" -PackagePath "$packDirectory/Simulacrum.AI.Storage.Sqlite.$storageVersion.nupkg" -AiVersion $aiVersion
+    Invoke-Dotnet -Arguments (@('pack', 'src/AI/AI.csproj', '-c', 'Release', '--no-build', '-o', $packDirectory) + $buildVersionProperties)
+    Invoke-Dotnet -Arguments (@('pack', 'src/Storage/Sqlite/Sqlite.csproj', '-c', 'Release', '--no-build', '-o', $packDirectory) + $buildVersionProperties)
+    & "$PSScriptRoot/Test-Package.ps1" -PackagePath "$packDirectory/Simulacrum.AI.$aiVersion.nupkg" -ExpectedPackageVersion $aiVersion
+    & "$PSScriptRoot/Test-StorageSqlitePackage.ps1" -PackagePath "$packDirectory/Simulacrum.AI.Storage.Sqlite.$storageVersion.nupkg" -AiVersion $aiVersion -ExpectedPackageVersion $storageVersion
     $consumer = 'tests/JournalPackageConsumer/JournalPackageConsumer.csproj'
     $versionProperties = @("/p:JournalAiVersion=$aiVersion", "/p:JournalStorageVersion=$storageVersion")
     $configuration = Join-Path $artifacts 'NuGet.Config'

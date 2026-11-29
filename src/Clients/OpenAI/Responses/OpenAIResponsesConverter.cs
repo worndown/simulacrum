@@ -155,9 +155,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
             if (chatOptions.Tools is not null && chatOptions.Tools.Count > 0)
             {
-                // TODO: why it is here? we overwrite it below
-                result.ToolChoice = ResponseToolChoice.CreateWebSearchChoice();
-
                 foreach (AITool tool in chatOptions.Tools)
                 {
                     if (tool is AIFunctionDeclaration function)

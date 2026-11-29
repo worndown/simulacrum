@@ -46,7 +46,7 @@ public sealed class StoreUsageTests : SqliteStoreTestBase
         Assert.AreNotEqual(Guid.Empty, stored[0].Id);
         Assert.AreEqual(this.Time.GetUtcNow(), stored[0].Timestamp);
         Assert.AreEqual(5, stored[0].InputTokens);
-        Assert.AreEqual("unknown", stored[0].Publisher);
+        Assert.AreEqual("Unknown", stored[0].Publisher);
     }
 
     [TestMethod]

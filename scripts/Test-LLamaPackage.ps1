@@ -16,7 +16,7 @@ function Invoke-Dotnet([string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "dotnet failed: $($Arguments -join ' ')" }
 }
 # A unique version and a new directory prevent using a stale package or repository project outputs.
-Invoke-Dotnet @('pack', (Join-Path $repo 'src/AI/AI.csproj'), '-c', 'Release', '-o', $feed, "/p:PackageVersion=$version", '/p:TreatWarningsAsErrors=true')
+Invoke-Dotnet @('pack', (Join-Path $repo 'src/AI/AI.csproj'), '-c', 'Release', '-o', $feed, "/p:SimulacrumAiVersion=$version", '/p:TreatWarningsAsErrors=true')
 $package = Join-Path $feed "Simulacrum.AI.$version.nupkg"
 Copy-Item -LiteralPath (Join-Path $repo 'src/Samples/LLamaAcceptance/LLamaAcceptance.csproj'),
     (Join-Path $repo 'src/Samples/LLamaAcceptance/Program.cs'), (Join-Path $repo 'src/Samples/LLamaAcceptance/AcceptanceScenario.cs') -Destination $sample

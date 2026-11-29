@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.5.4] - 2026-11-29
+
+- Added Phi-family `<think>` block parsing to the LLama client in streaming and non-streaming responses, separating reasoning from answer text while preserving raw framing for replay. Added regression coverage for template-supplied opening tags, split markers, and output limits.
+- Improved local LLama model publisher discovery to use GGUF `general.organization`, falling back to `general.base_model.0.organization` and then `Unknown`, instead of using the model author.
+- Preserved publisher capitalization in model metadata and updated built-in publisher identifiers to `OpenAI`, `Anthropic`, `Google`, `DeepSeek`, and `Unknown`. Updated the SQLite schema's default publisher to `Unknown`; callers using case-sensitive publisher comparisons or filters should use the current identifiers.
+- Updated Anthropic to 13.14.0, Google.GenAI to 2.2.0, and Microsoft.Extensions.AI.Abstractions to 11.0.1; pinned SkiaSharp to 4.150.1.
+- Fixed release versioning so `SimulacrumAiVersion` sets the NuGet version and assembly, file, and informational versions for all six bundled AI assemblies, while `StoragePackageVersion` versions SQLite independently. Updated release workflows and package checks to validate DLL metadata against the package version and Git commit, and documented passing consistent version properties through build and pack.
+- Raised the SQLite package's default minimum `Simulacrum.AI` dependency to **1.5.4**.
+
 ## [1.5.3] - 2026-11-25
 
 - Fixed a bug when failing to handle `JsonElement` containing numeric function argument leads to exception and function call failure.

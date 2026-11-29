@@ -194,5 +194,6 @@ internal static class GgufMetadataReader
     private static bool IsRelevant(string key) 
         => key is "general.architecture" or "general.name" or "general.author" or "general.type" or "general.file_type" or
         "tokenizer.chat_template" or "clip.has_vision_encoder" or "clip.has_audio_encoder" ||
-        key.EndsWith(".context_length", StringComparison.Ordinal);
+        key.EndsWith(".context_length", StringComparison.Ordinal) ||
+        key.EndsWith(".organization", StringComparison.Ordinal);
 }

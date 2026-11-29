@@ -39,7 +39,7 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                     TurnId = table.Column<Guid>(type: "TEXT", nullable: false),
                     MessageId = table.Column<Guid>(type: "TEXT", nullable: true),
                     Provider = table.Column<string>(type: "TEXT", nullable: false),
-                    Publisher = table.Column<string>(type: "TEXT", nullable: false, defaultValue: "unknown"),
+                    Publisher = table.Column<string>(type: "TEXT", nullable: false, defaultValue: "Unknown"),
                     ModelId = table.Column<string>(type: "TEXT", nullable: false),
                     ModelName = table.Column<string>(type: "TEXT", nullable: false),
                     Timestamp = table.Column<string>(type: "TEXT", nullable: false),

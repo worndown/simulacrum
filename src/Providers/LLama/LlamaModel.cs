@@ -119,9 +119,19 @@ namespace Simulacrum.AI.Providers
                 properties[LlamaToolProfile.ProfileKey] = toolProfile.Id;
             }
 
+            string publisher = ModelPublishers.Unknown;
+            if (metadata.TryGetValue("general.organization", out string? value1))
+            {
+                publisher = value1;
+            }
+            else if (metadata.TryGetValue("general.base_model.0.organization", out string? value2))
+
+            {
+                publisher = value2;
+            }
+
             return new ModelInfo(
-                string.IsNullOrWhiteSpace(metadata.GetValueOrDefault("general.author"))
-                    ? ModelPublishers.Unknown : metadata["general.author"],
+                publisher,
                 id,
                 $"{name} : {label}",
                 contextLength,

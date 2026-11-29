@@ -276,6 +276,8 @@ public sealed class StreamingGenerationTests
 
     [TestMethod]
     [DataRow("qwen35", "<think>\n", "reason</think>answer", "<think>\nreason</think>answer")]
+    [DataRow("phi3", "", "<think>reason</think>answer", "<think>reason</think>answer")]
+    [DataRow("phi3", "<|assistant|>\n<think>\n", "reason</think>answer", "<think>\nreason</think>answer")]
     [DataRow("gpt-oss", "<|start|>assistant<|channel|>analysis<|message|>", "reason<|end|><|start|>assistant<|channel|>final<|message|>answer", "<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>final<|message|>answer")]
     public async Task ReassembledReasoning_PreservesRawHistory(string architecture, string prefix, string generated, string expectedRaw)
     {

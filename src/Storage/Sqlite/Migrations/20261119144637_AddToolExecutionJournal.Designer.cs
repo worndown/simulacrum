@@ -367,7 +367,7 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT")
-                        .HasDefaultValue("unknown");
+                        .HasDefaultValue("Unknown");
 
                     b.Property<int?>("ReasoningTokens")
                         .HasColumnType("INTEGER");

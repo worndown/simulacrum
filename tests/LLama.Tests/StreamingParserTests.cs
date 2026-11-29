@@ -12,18 +12,39 @@ public sealed class StreamingParserTests
     {
         yield return ["llama", "", "User: Alice\nAssistant: Bob", "User: Alice\nAssistant: Bob",
             new AIContent[] { new TextContent("User: Alice\nAssistant: Bob") }];
-        yield return ["qwen35", "<think>\n", "", "",
-            new AIContent[] { new TextContent("") }];
+        const string literalTags = "<think>reason</think>answer";
+        yield return ["llama", "", literalTags, literalTags,
+            new AIContent[] { new TextContent(literalTags) }];
         yield return ["gpt-oss", "<|start|>assistant", "", "",
             new AIContent[] { new TextContent("") }];
-        yield return ["qwen35", "<think>\n", "reason\n</think>\nanswer\n", "<think>\nreason\n</think>\nanswer\n",
-            new AIContent[] { new TextReasoningContent("reason"), new TextContent("answer") }];
-        yield return ["qwen35", "<think>\n", "<THINK>reason</THINK>answer", "<THINK>reason</THINK>answer",
-            new AIContent[] { new TextReasoningContent("reason"), new TextContent("answer") }];
-        yield return ["qwen35", "", "<think>\n \n</think>\n", "<think>\n \n</think>\n",
-            new AIContent[] { new TextContent("") }];
-        yield return ["qwen35", "", "<think>reason</thi\n", "<think>reason</thi\n",
-            new AIContent[] { new TextReasoningContent("reason</thi"), new TextContent("") }];
+        foreach (string architecture in new[] { "qwen35", "phi3", "PHI3", "phi4" })
+        {
+            yield return [architecture, "<think>\n", "", "",
+                new AIContent[] { new TextContent("") }];
+            const string sample = "<think>Reasoning text goes here</think>The final response is here.";
+            yield return [architecture, "", sample, sample,
+                new AIContent[] { new TextReasoningContent("Reasoning text goes here"), new TextContent("The final response is here.") }];
+            yield return [architecture, "<think>\n", "reason\n</think>\nanswer\n", "<think>\nreason\n</think>\nanswer\n",
+                new AIContent[] { new TextReasoningContent("reason"), new TextContent("answer") }];
+            yield return [architecture, "<think>\n", literalTags, literalTags,
+                new AIContent[] { new TextReasoningContent("reason"), new TextContent("answer") }];
+            yield return [architecture, "<THINK>\n", "reason</think>answer", "<think>\nreason</think>answer",
+                new AIContent[] { new TextReasoningContent("reason"), new TextContent("answer") }];
+            yield return [architecture, "<think>\n", "<THINK>reason</THINK>answer", "<THINK>reason</THINK>answer",
+                new AIContent[] { new TextReasoningContent("reason"), new TextContent("answer") }];
+            yield return [architecture, "", "\r\n<think>\nreason\n</think>\nanswer\n", "\r\n<think>\nreason\n</think>\nanswer\n",
+                new AIContent[] { new TextReasoningContent("reason"), new TextContent("answer") }];
+            yield return [architecture, "", "<think>\n \n</think>\nanswer\n", "<think>\n \n</think>\nanswer\n",
+                new AIContent[] { new TextContent("answer") }];
+            yield return [architecture, "", "<think>\n \n</think>\n", "<think>\n \n</think>\n",
+                new AIContent[] { new TextContent("") }];
+            yield return [architecture, "", "<think>reason</thi\n", "<think>reason</thi\n",
+                new AIContent[] { new TextReasoningContent("reason</thi"), new TextContent("") }];
+            yield return [architecture, "", "<think>still thinking", "<think>still thinking",
+                new AIContent[] { new TextReasoningContent("still thinking"), new TextContent("") }];
+            yield return [architecture, "", "\nanswer\nwith lines\n", "\nanswer\nwith lines\n",
+                new AIContent[] { new TextContent("answer\nwith lines") }];
+        }
         const string analysisFrames = "<|start|>assistant<|channel|>analysis<|message|>first<|end|><|start|>assistant<|channel|>analysis<|message|>second<|end|>";
         yield return ["gpt-oss", "", analysisFrames, analysisFrames,
             new AIContent[] { new TextReasoningContent("first"), new TextReasoningContent("second"), new TextContent("") }];
@@ -75,6 +96,7 @@ public sealed class StreamingParserTests
 
     [TestMethod]
     [DataRow("qwen35", "", "<think>reason</thi", "</thi")]
+    [DataRow("phi3", "", "<think>reason</thi", "</thi")]
     [DataRow("gpt-oss", "<|start|>assistant<|channel|>analysis<|message|>", "reason<|sta", "<|sta")]
     public void SectionCompletion_FollowsBufferedMarkerFlush(string architecture, string prefix, string generated, string heldSuffix)
     {

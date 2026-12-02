@@ -197,6 +197,30 @@ The citation reproduction preserves `"  answer  "`, title, URL, and span `[2,8)`
 
 References: [Core text regressions](../tests/Core.Tests/Converters/GoogleInteractionsTextPreservationTests.cs), [conversation text regressions](../tests/AI.Tests/Chat/ConversationGoogleTextPreservationTests.cs), and [shared JSON/SSE fixtures](../tests/Core.Tests/Utilities/GoogleInteractionsTestSupport.cs). All verification uses fixed credentials and local fixtures without live API calls. Aggregation implementations, public signatures, dependencies, storage formats, and presentation code were unchanged. Broader citation association, metadata-only citations, grounding offsets, and request-side reasoning replay remain outside finding #4.
 
+### Usage retention verification
+
+Finding #5 remains **closed**. On December 2, 2026, two targeted regression additions passed against unchanged production code. The Core regression sends a content-free `STOP` with populated usage, followed by usage-only `{}`, explicit-null usage, and omitted usage. Both `ToChatResponse()` and `ToChatResponseWithRawRepresentation()` retain the replacement empty object: input, output, total, cached input, reasoning, and additional counts are all absent. The stream emits exactly one terminal update containing one `UsageContent`.
+
+The new conversation regression covers usage before finish and trailing usage with `AutoInvokeTools` enabled and disabled. The first sequence sends text with usage **10 / 2 / 12** and no finish, a content-free `STOP`, null usage, and omitted usage. The second sends text with `STOP` and usage **3 / 1 / 4**, usage-only **10 / 2 / 12**, null usage, and omitted usage. All four cases deliver and commit exactly `"  answer\n"`, retain `Stop` and final usage **10 / 2 / 12** in `LastTurnResponses`, and preserve cached input **3**, reasoning **4**, and tool-use prompt **5**. Each case emits one terminal `UsageContent` and makes one HTTP request.
+
+The focused suites and the two approved Core/AI selections under **Text preservation verification** above passed with zero failures or skips:
+
+| Test group | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| `GoogleInteractionsUsageTests` | 20 | 0 | 0 |
+| `ConversationGoogleUsageTests` | 4 | 0 | 0 |
+| Approved Core selection (467 retained plus 1 new) | 468 | 0 | 0 |
+| Approved AI selection (169 retained plus 4 new) | 173 | 0 | 0 |
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~GoogleInteractionsUsageTests'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogleUsageTests'
+```
+
+The broader selections retain successful content-free, blocked-response, continuation, cancellation, read-failure, and early-disposal checks. Both continuation response paths still report cumulative usage **15 / 5 / 20**, confirming no double counting. Missing-usage defaults and partial/zero-count conversion remain successful. All verification uses the installed Google SDK, fixed test credentials, and local JSON/SSE fixtures without live API calls. Public interfaces, dependencies, token-count conversion, and conversation production code remain unchanged; reasoning-token normalization remains separate finding #6.
+
+References: [Core usage regressions](../tests/Core.Tests/Converters/GoogleInteractionsUsageTests.cs), [conversation usage regressions](../tests/AI.Tests/Chat/ConversationGoogleUsageTests.cs), and [shared JSON/SSE fixtures](../tests/Core.Tests/Utilities/GoogleInteractionsTestSupport.cs).
+
 Future regressions for the open findings remain thinking-token normalization, attribution, code-result correlation, and finish classification.
 
 ## Boundaries and defaults

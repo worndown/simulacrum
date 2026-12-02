@@ -101,6 +101,30 @@ public sealed class GoogleInteractionsUsageTests
     }
 
     [TestMethod]
+    public async Task Streaming_EmptyUsageObjectReplacesEarlierCountsAndMissingEventsDoNotEraseIt()
+    {
+        using ScriptedHttpHandler handler = Handler(true,
+            Envelope(Candidate("{}", "STOP"), usage: Usage()),
+            Envelope(usage: "{}"), Envelope(usage: "null"), Envelope());
+        using var client = GoogleTestSupport.ChatClient(handler);
+        CapturedResponses captured = await Capture(client, true);
+        foreach (ChatResponse response in captured.Responses)
+        {
+            Assert.IsNotNull(response.Usage);
+            Assert.IsNull(response.Usage.InputTokenCount);
+            Assert.IsNull(response.Usage.OutputTokenCount);
+            Assert.IsNull(response.Usage.TotalTokenCount);
+            Assert.IsNull(response.Usage.CachedInputTokenCount);
+            Assert.IsNull(response.Usage.ReasoningTokenCount);
+            Assert.IsNull(response.Usage.AdditionalCounts);
+            AssertEmptyAssistant(response, ChatFinishReason.Stop);
+        }
+        AssertTerminal(captured, ChatFinishReason.Stop);
+        Assert.HasCount(1, captured.Updates);
+        Assert.HasCount(1, handler.Requests);
+    }
+
+    [TestMethod]
     [DataRow(false, "omitted")]
     [DataRow(true, "omitted")]
     [DataRow(false, "null")]

@@ -25,7 +25,11 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
     /// <c>openai.responses.item_id</c>, <c>openai.responses.call_id</c>, <c>openai.responses.function_name</c>,
     /// <c>openai.responses.function_arguments</c> and <c>openai.responses.function_call_status</c>.
     /// Missing IDs and statuses are omitted. These diagnostics remain in history but are skipped on replay.
-    /// Incomplete responses finish with <see cref="ChatFinishReason.Length"/>, including when calls completed.
+    /// Incomplete responses caused by content filtering finish with <see cref="ChatFinishReason.ContentFilter"/>.
+    /// Token exhaustion and missing or unrecognized incomplete reasons finish with <see cref="ChatFinishReason.Length"/>.
+    /// These reasons take precedence over completed calls. Other or absent response statuses finish with
+    /// <see cref="ChatFinishReason.ToolCalls"/> when executable calls are present, otherwise <see cref="ChatFinishReason.Stop"/>.
+    /// Incomplete reasons use case-insensitive SDK equality; retained metadata is not trimmed or normalized.
     /// Response-scoped additional properties retain native details under <c>openai.responses.incomplete_details</c>
     /// and the exact supplied reason under <c>openai.responses.incomplete_reason</c>; unavailable values are omitted.
     /// Streaming defers function-call conversion until a completed or incomplete terminal response and merges
@@ -160,7 +164,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 ModelId = response.Value.Model,
                 ResponseId = response.Value.Id,
                 Usage = OpenAIResponsesConverter.ToUsageDetails(response.Value.Usage),
-                FinishReason = OpenAIResponsesConverter.ToChatFinishReason(response.Value.Status, hasFunctionCalls),
+                FinishReason = OpenAIResponsesConverter.ToChatFinishReason(response.Value, hasFunctionCalls),
                 AdditionalProperties = OpenAIResponsesConverter.ToAdditionalProperties(response.Value)
             };
         }
@@ -416,7 +420,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             return new ChatResponseUpdate
             {
                 Role = ChatRole.Assistant,
-                FinishReason = OpenAIResponsesConverter.ToChatFinishReason(response.Status, hasFunctionCalls),
+                FinishReason = OpenAIResponsesConverter.ToChatFinishReason(response, hasFunctionCalls),
                 Contents = contents,
                 AdditionalProperties = OpenAIResponsesConverter.ToAdditionalProperties(response),
                 CreatedAt = createdAt,

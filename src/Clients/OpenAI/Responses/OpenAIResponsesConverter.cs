@@ -166,29 +166,25 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         }
 
         /// <summary>
-        /// Converts an OpenAI <see cref="ResponseStatus"/> to a <see cref="ChatFinishReason"/>.
-        /// </summary>
-        /// <param name="responseStatus">The response status to convert.</param>
-        /// <returns>The corresponding chat finish reason.</returns>
-        public static ChatFinishReason ToChatFinishReason(ResponseStatus? responseStatus)
-        {
-            if (responseStatus is ResponseStatus.Incomplete)
-            {
-                return ChatFinishReason.Length;
-            }
-
-            return ChatFinishReason.Stop;
-        }
-
-        /// <summary>
         /// Chooses the finish reason, giving incomplete response status precedence over executable calls.
         /// </summary>
-        /// <param name="responseStatus">The response status.</param>
+        /// <param name="source">The response containing the status and native incomplete reason.</param>
         /// <param name="hasFunctionCalls">Whether executable function calls were returned.</param>
-        /// <returns>Length for incomplete responses, otherwise ToolCalls for executable calls or Stop.</returns>
-        public static ChatFinishReason ToChatFinishReason(ResponseStatus? responseStatus, bool hasFunctionCalls)
-            => responseStatus == ResponseStatus.Incomplete || !hasFunctionCalls
-                ? ToChatFinishReason(responseStatus) : ChatFinishReason.ToolCalls;
+        /// <returns>
+        /// ContentFilter for content-filtered incomplete responses; Length for token exhaustion or missing or
+        /// unrecognized incomplete reasons. Otherwise ToolCalls for executable calls, or Stop.
+        /// </returns>
+        /// <remarks>SDK reason equality is case-insensitive. Retained metadata is not trimmed or normalized.</remarks>
+        public static ChatFinishReason ToChatFinishReason(ResponseResult source, bool hasFunctionCalls)
+        {
+            if (source.Status == ResponseStatus.Incomplete)
+            {
+                return source.IncompleteStatusDetails?.Reason == ResponseIncompleteStatusReason.ContentFilter
+                    ? ChatFinishReason.ContentFilter : ChatFinishReason.Length;
+            }
+
+            return hasFunctionCalls ? ChatFinishReason.ToolCalls : ChatFinishReason.Stop;
+        }
 
         /// <summary>
         /// Converts an OpenAI <see cref="ResponseTokenUsage"/> to <see cref="UsageDetails"/>.

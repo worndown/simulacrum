@@ -1,10 +1,14 @@
+using System.ClientModel;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
+using OpenAI.Responses;
 using Simulacrum.AI;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Tests.Utilities;
 using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
+
+#pragma warning disable OPENAI001
 
 namespace AI.Tests.Chat;
 
@@ -101,7 +105,7 @@ public sealed class ConversationIncompleteTests
         else await conversation.CompleteAsync(Chat.User("question"), Tools.With(tool));
 
         ChatResponse first = conversation.LastTurnResponses[0];
-        Assert.AreEqual(ChatFinishReason.Length, first.FinishReason);
+        Assert.AreEqual(ChatFinishReason.ContentFilter, first.FinishReason);
         Assert.AreEqual("content_filter", first.AdditionalProperties!["openai.responses.incomplete_reason"]);
         Assert.AreSame(first.Messages.Single(), conversation.Messages[1]);
         FunctionCallContent call = first.Messages.Single().Contents.OfType<FunctionCallContent>().Single();
@@ -136,6 +140,70 @@ public sealed class ConversationIncompleteTests
             Assert.IsFalse(handler.Requests[1].Body!.Contains("partial-", StringComparison.Ordinal));
         }
         Assert.IsEmpty(replies);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task FilteredPartialText_CommitsTurnAndMetadataWithoutRetry(bool streaming)
+    {
+        const string text = "filtered partial";
+        string item = TextItem(text);
+        string envelope = Envelope("incomplete", output: $"[{item}]", incompleteDetails: IncompleteDetails("content_filter"));
+        string sse = Sse(ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)),
+            TextDelta("filtered "), TextDelta("partial"), ItemDone(item), ResponseEvent("response.incomplete", envelope));
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(
+            streaming ? SseResponse(sse) : ScriptedHttpHandler.JsonResponse(envelope)));
+        using HttpClient http = new(handler);
+        using var client = Client(http);
+        FakeTimeProvider time = Clock();
+        Conversation conversation = new(client, time) { AutoInvokeTools = true };
+        DateTimeOffset priorUpdatedAt = conversation.UpdatedAt;
+        ChatMessage userMessage = Chat.User("question");
+        List<ChatResponseUpdate> updates = [];
+        time.Advance(TimeSpan.FromMinutes(1));
+
+        if (streaming) await Collect(conversation.CompleteStreamingAsync(userMessage), updates);
+        else
+        {
+            IReadOnlyList<ChatResponse> returned = await conversation.CompleteAsync(userMessage);
+            Assert.AreSame(returned, conversation.LastTurnResponses);
+        }
+
+        Assert.HasCount(2, conversation.Messages);
+        Assert.AreSame(userMessage, conversation.Messages[0]);
+        ChatResponse response = conversation.LastTurnResponses.Single();
+        Assert.AreSame(response.Messages.Single(), conversation.Messages[1]);
+        Assert.AreEqual(ChatRole.Assistant, conversation.Messages[1].Role);
+        Assert.AreEqual(text, conversation.Messages[1].Text);
+        Assert.AreEqual(text, response.Text);
+        Assert.HasCount(1, conversation.Messages[1].Contents);
+        Assert.AreEqual(ChatFinishReason.ContentFilter, response.FinishReason);
+        Assert.AreEqual("content_filter", response.AdditionalProperties!["openai.responses.incomplete_reason"]);
+        Assert.IsInstanceOfType<ResponseIncompleteStatusDetails>(response.AdditionalProperties["openai.responses.incomplete_details"]);
+        Assert.AreEqual(10L, response.Usage!.InputTokenCount);
+        Assert.AreEqual(2L, response.Usage.OutputTokenCount);
+        Assert.AreEqual(12L, response.Usage.TotalTokenCount);
+        Assert.AreEqual(0L, response.Usage.CachedInputTokenCount);
+        Assert.AreEqual(1L, response.Usage.ReasoningTokenCount);
+        Assert.AreEqual(time.GetUtcNow(), conversation.UpdatedAt);
+        Assert.IsTrue(conversation.UpdatedAt > priorUpdatedAt);
+        Assert.HasCount(1, handler.Requests);
+        if (streaming)
+        {
+            ChatResponseUpdate terminal = updates.Last();
+            Assert.AreEqual(ChatFinishReason.ContentFilter, terminal.FinishReason);
+            Assert.IsTrue(updates.SkipLast(1).All(update => update.FinishReason is null));
+            Assert.AreEqual(text, string.Concat(updates.Select(update => update.Text)));
+            Assert.AreEqual(12L, updates.SelectMany(update => update.Contents).OfType<UsageContent>().Single().Details.TotalTokenCount);
+            Assert.AreSame(terminal.AdditionalProperties!["openai.responses.incomplete_details"],
+                response.AdditionalProperties["openai.responses.incomplete_details"]);
+        }
+        else
+        {
+            ResponseResult raw = ((ClientResult<ResponseResult>)response.Messages.Single().RawRepresentation!).Value;
+            Assert.AreSame(raw.IncompleteStatusDetails, response.AdditionalProperties["openai.responses.incomplete_details"]);
+        }
     }
 
     [TestMethod]

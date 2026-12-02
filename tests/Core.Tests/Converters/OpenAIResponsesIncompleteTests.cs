@@ -42,7 +42,7 @@ public sealed class OpenAIResponsesIncompleteTests
 
         ErrorContent error = (ErrorContent)response.Messages.Single().Contents.Single();
         AssertDiagnostic(error, status, arguments);
-        AssertMetadata(response, "max_output_tokens");
+        AssertMetadata(response, "max_output_tokens", ChatFinishReason.Length);
         if (!streaming)
         {
             ResponseResult raw = ((ClientResult<ResponseResult>)response.Messages.Single().RawRepresentation!).Value;
@@ -123,8 +123,8 @@ public sealed class OpenAIResponsesIncompleteTests
         StreamingFunctionCallAccumulator accumulator = new();
         foreach (ChatResponseUpdate update in updates) accumulator.Add(update);
         Assert.AreSame(call, accumulator.Calls.Single());
-        AssertMetadata(response, "content_filter");
-        Assert.AreSame(updates.Last().AdditionalProperties![DetailsKey], response.AdditionalProperties![DetailsKey]);
+        AssertMetadata(response, "content_filter", ChatFinishReason.ContentFilter);
+        AssertTerminalMetadata(updates, response, ChatFinishReason.ContentFilter);
     }
 
     [TestMethod]
@@ -156,7 +156,7 @@ public sealed class OpenAIResponsesIncompleteTests
         Assert.AreEqual("authoritative", ((FunctionCallContent)calls[0]).Arguments!["value"]);
         AssertDiagnostic((ErrorContent)calls[1], "in_progress", "{\"query\":\"Pa", "fc2", "call2", "search");
         Assert.AreEqual("call3", ((FunctionCallContent)calls[2]).CallId);
-        AssertMetadata(updates.Take(2).ToChatResponse(), "max_output_tokens");
+        AssertMetadata(updates.Take(2).ToChatResponse(), "max_output_tokens", ChatFinishReason.Length);
     }
 
     [TestMethod]
@@ -179,28 +179,63 @@ public sealed class OpenAIResponsesIncompleteTests
 
     public static IEnumerable<object?[]> ReasonCases()
     {
+        (string? Reason, string FinishReason)[] reasons =
+        [
+            ("max_output_tokens", "length"), ("content_filter", "content_filter"),
+            ("CONTENT_FILTER", "content_filter"), (" content_filter ", "length"),
+            ("unknown_reason", "length"), ("", "length"), (" \t🧪\r\n ", "length"), (null, "length")
+        ];
         foreach (bool streaming in new[] { false, true })
-        foreach (string? reason in new[] { "max_output_tokens", "content_filter", "", " \t🧪\r\n ", null })
-        foreach (string kind in new[] { "none", "completed", "incomplete" })
-            yield return [streaming, reason, kind];
+        foreach (var (reason, finishReason) in reasons)
+        foreach (string kind in new[] { "none", "text", "completed", "incomplete", "mixed" })
+            yield return [streaming, reason, kind, finishReason];
     }
 
     [TestMethod]
     [DynamicData(nameof(ReasonCases))]
-    public async Task IncompleteReasons_AreExactAndIndependentOfCallContent(bool streaming, string? reason, string kind)
+    public async Task IncompleteReasons_AreExactAndIndependentOfCallContent(bool streaming, string? reason, string kind, string finishReason)
     {
-        string[] items = kind == "none" ? [] : [FunctionItem(kind)];
+        string[] items = kind switch
+        {
+            "none" => [], "text" => [TextItem("filtered partial")],
+            "mixed" => [FunctionItem(), FunctionItem("incomplete", "{", "fc2", "call2")],
+            _ => [FunctionItem(kind)]
+        };
         string envelope = Envelope("incomplete", output: $"[{string.Join(',', items)}]",
             incompleteDetails: reason is null ? null : IncompleteDetails(reason));
-        using ScriptedHttpHandler handler = Reply(streaming, envelope, items);
+        string sse = Sse([ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)),
+            .. kind == "text" ? new[] { TextDelta("filtered "), TextDelta("partial") } : [],
+            .. items.Select((item, index) => ItemDone(item, index)), ResponseEvent("response.incomplete", envelope)]);
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(
+            streaming ? SseResponse(sse) : ScriptedHttpHandler.JsonResponse(envelope)));
         using HttpClient http = new(handler);
         using var client = Client(http);
+        List<ChatResponseUpdate> updates = [];
 
-        ChatResponse response = await Read(client, streaming, []);
+        ChatResponse response = await Read(client, streaming, updates);
 
-        AssertMetadata(response, reason, hasDetails: reason is not null);
-        Assert.AreEqual(kind == "completed" ? 1 : 0, response.Messages.SelectMany(message => message.Contents).OfType<FunctionCallContent>().Count());
-        Assert.AreEqual(kind == "incomplete" ? 1 : 0, response.Messages.SelectMany(message => message.Contents).OfType<ErrorContent>().Count());
+        ChatFinishReason expected = new(finishReason);
+        AssertMetadata(response, reason, expected, hasDetails: reason is not null);
+        Assert.AreEqual(kind == "text" ? "filtered partial" : "", response.Text);
+        AIContent[] contents = response.Messages.SelectMany(message => message.Contents).ToArray();
+        Assert.AreEqual(kind is "completed" or "mixed" ? 1 : 0, contents.OfType<FunctionCallContent>().Count());
+        Assert.AreEqual(kind is "incomplete" or "mixed" ? 1 : 0, contents.OfType<ErrorContent>().Count());
+        if (streaming)
+        {
+            AssertTerminalMetadata(updates, response, expected);
+            ChatResponse ordinary = updates.ToChatResponse();
+            AssertMetadata(ordinary, reason, expected, hasDetails: reason is not null);
+            Assert.AreEqual(response.Text, ordinary.Text);
+            CollectionAssert.AreEqual(contents.Where(content => content is FunctionCallContent or ErrorContent).ToArray(),
+                ordinary.Messages.SelectMany(message => message.Contents).Where(content => content is FunctionCallContent or ErrorContent).ToArray());
+            Assert.AreEqual(response.Text, string.Concat(updates.Select(update => update.Text)));
+        }
+        else if (reason is not null)
+        {
+            ResponseResult raw = ((ClientResult<ResponseResult>)response.Messages.Single().RawRepresentation!).Value;
+            Assert.AreSame(raw.IncompleteStatusDetails, response.AdditionalProperties![DetailsKey]);
+        }
+        Assert.HasCount(1, handler.Requests);
     }
 
     [TestMethod]
@@ -211,7 +246,54 @@ public sealed class OpenAIResponsesIncompleteTests
         using ScriptedHttpHandler handler = Reply(streaming, Envelope("incomplete", incompleteDetails: IncompleteDetails(null)));
         using HttpClient http = new(handler);
         using var client = Client(http);
-        AssertMetadata(await Read(client, streaming, []), null);
+        List<ChatResponseUpdate> updates = [];
+        ChatResponse response = await Read(client, streaming, updates);
+        AssertMetadata(response, null, ChatFinishReason.Length);
+        if (streaming)
+        {
+            AssertTerminalMetadata(updates, response, ChatFinishReason.Length);
+            AssertMetadata(updates.ToChatResponse(), null, ChatFinishReason.Length);
+        }
+        else
+        {
+            ResponseResult raw = ((ClientResult<ResponseResult>)response.Messages.Single().RawRepresentation!).Value;
+            Assert.AreSame(raw.IncompleteStatusDetails, response.AdditionalProperties![DetailsKey]);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false, "completed", false, "stop")]
+    [DataRow(true, "completed", false, "stop")]
+    [DataRow(false, "completed", true, "tool_calls")]
+    [DataRow(true, "completed", true, "tool_calls")]
+    [DataRow(false, null, false, "stop")]
+    [DataRow(true, null, false, "stop")]
+    [DataRow(false, null, true, "tool_calls")]
+    [DataRow(true, null, true, "tool_calls")]
+    public async Task OtherStatuses_IgnoreStrayIncompleteDetails(bool streaming, string? status, bool hasCalls, string finishReason)
+    {
+        string[] items = hasCalls ? [FunctionItem()] : [];
+        using ScriptedHttpHandler handler = Reply(streaming,
+            Envelope(status, output: $"[{string.Join(',', items)}]", incompleteDetails: IncompleteDetails("content_filter")), items);
+        using HttpClient http = new(handler);
+        using var client = Client(http);
+        List<ChatResponseUpdate> updates = [];
+
+        ChatResponse response = await Read(client, streaming, updates);
+
+        ChatFinishReason expected = new(finishReason);
+        AssertMetadata(response, "content_filter", expected);
+        Assert.AreEqual(hasCalls ? 1 : 0, response.Messages.SelectMany(message => message.Contents).OfType<FunctionCallContent>().Count());
+        if (streaming)
+        {
+            AssertTerminalMetadata(updates, response, expected);
+            AssertMetadata(updates.ToChatResponse(), "content_filter", expected);
+        }
+        else
+        {
+            ResponseResult raw = ((ClientResult<ResponseResult>)response.Messages.Single().RawRepresentation!).Value;
+            Assert.AreSame(raw.IncompleteStatusDetails, response.AdditionalProperties![DetailsKey]);
+        }
     }
 
     [TestMethod]
@@ -378,9 +460,29 @@ public sealed class OpenAIResponsesIncompleteTests
         }, raw.Status!.Value);
     }
 
-    private static void AssertMetadata(ChatResponse response, string? reason, bool hasDetails = true)
+    private static void AssertTerminalMetadata(List<ChatResponseUpdate> updates, ChatResponse response, ChatFinishReason finishReason)
     {
-        Assert.AreEqual(ChatFinishReason.Length, response.FinishReason);
+        ChatResponseUpdate terminal = updates.Last();
+        Assert.AreEqual(finishReason, terminal.FinishReason);
+        Assert.IsTrue(updates.SkipLast(1).All(update => update.FinishReason is null));
+        Assert.IsEmpty(updates.SkipLast(1).SelectMany(update => update.Contents)
+            .Where(content => content is FunctionCallContent or ErrorContent or UsageContent));
+        UsageContent usage = updates.SelectMany(update => update.Contents).OfType<UsageContent>().Single();
+        Assert.AreEqual(response.Usage!.InputTokenCount, usage.Details.InputTokenCount);
+        Assert.AreEqual(response.Usage.OutputTokenCount, usage.Details.OutputTokenCount);
+        Assert.AreEqual(response.Usage.TotalTokenCount, usage.Details.TotalTokenCount);
+        Assert.AreEqual(response.Usage.CachedInputTokenCount, usage.Details.CachedInputTokenCount);
+        Assert.AreEqual(response.Usage.ReasoningTokenCount, usage.Details.ReasoningTokenCount);
+        if (response.AdditionalProperties?.ContainsKey(DetailsKey) == true)
+        {
+            Assert.AreSame(terminal.AdditionalProperties![DetailsKey], response.AdditionalProperties[DetailsKey]);
+            Assert.AreSame(terminal.AdditionalProperties[DetailsKey], updates.ToChatResponse().AdditionalProperties![DetailsKey]);
+        }
+    }
+
+    private static void AssertMetadata(ChatResponse response, string? reason, ChatFinishReason finishReason, bool hasDetails = true)
+    {
+        Assert.AreEqual(finishReason, response.FinishReason);
         Assert.AreEqual("resp1", response.ResponseId);
         Assert.AreEqual("test-model", response.ModelId);
         Assert.AreEqual(DateTimeOffset.FromUnixTimeSeconds(1700000000), response.CreatedAt);

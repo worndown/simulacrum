@@ -3,7 +3,7 @@
 ## Summary
 
 The review is complete. This document records the original findings and closure
-plans, followed by implementation and verification records for issues #1–#3 and
+plans, followed by implementation and verification records for issues #1–#3 and #5 and
 a [separate issue #4 record](openai-responses-citations-implementation.md).
 The historical review evidence is preserved below.
 
@@ -102,6 +102,9 @@ prevents follow-up requests from failing; metadata preservation belongs in the
 same correction.
 
 ### 5. Content filtering is reported as token exhaustion
+
+**Status:** Closed by the [issue #5 implementation](#issue-5-implementation-and-verification--2026-12-02).
+The following conditions describe the original reviewed behavior.
 
 **Conditions and evidence:** A response is incomplete with
 `incomplete_details.reason: content_filter`. Both paths return `Length` because
@@ -532,8 +535,132 @@ The original review's **94 passing targeted tests**, with zero failures or
 skips, remain separate historical evidence, as do the earlier issue #1 and #2
 implementation totals. The counts above belong to this implementation.
 
-This change closes only issue #3. Issues #1 and #2 remain closed by their earlier
-implementations; issues #4–#8 remain open. In particular, `content_filter` still
-maps to `Length` under issue #5, and null usage, hosted-search status handling,
-and premature EOF remain issues #6–#8. Native preservation covers returned
-messages and in-memory history; no persistence migration is included.
+At issue #3 acceptance, that change closed only issue #3. Issues #1 and #2 were
+already closed, and issues #4–#8 remained open. In particular, `content_filter`
+still mapped to `Length` under issue #5. Later issue #4 and #5 records document
+their closure separately. Null usage, hosted-search status handling, and
+premature EOF remain issues #6–#8. Native preservation covers returned messages
+and in-memory history; no persistence migration is included.
+
+## Issue #5 implementation and verification — 2026-12-02
+
+Issue #5 is implemented in
+[OpenAIResponsesConverter](../src/Clients/OpenAI/Responses/OpenAIResponsesConverter.cs)
+and [OpenAIResponsesChatClient](../src/Clients/OpenAI/Responses/OpenAIResponsesChatClient.cs).
+Both non-streaming conversion and streaming terminal conversion pass the full
+SDK `ResponseResult` to the shared `ToChatFinishReason(ResponseResult source,
+bool hasFunctionCalls)` method, replacing the internal status-only overloads.
+Public interfaces and dependency versions remain unchanged; OpenAI SDK is
+**2.15.0**. Client and converter XML documentation describe the mapping and
+fallback.
+
+### Implementation contract and SDK references
+
+After the existing provider-failure checks, both response paths apply:
+
+| Response status | Incomplete reason | Finish reason |
+|---|---|---|
+| `Incomplete` | `ContentFilter` | `ContentFilter` |
+| `Incomplete` | `MaxOutputTokens` | `Length` |
+| `Incomplete` | Missing or unrecognized | `Length` |
+| Other or absent | Any; executable calls present | `ToolCalls` |
+| Other or absent | Any; no executable calls | `Stop` |
+
+The comparison uses the SDK `ResponseIncompleteStatusReason.ContentFilter`
+constant and its equality operator. SDK equality is case-insensitive:
+`CONTENT_FILTER` maps to `ContentFilter`, while ` content_filter ` remains
+unrecognized and falls back to `Length`. Metadata is never trimmed or normalized.
+`openai.responses.incomplete_details` retains the native
+`ResponseIncompleteStatusDetails` object by reference, and
+`openai.responses.incomplete_reason` retains the exact supplied string; absent
+values remain omitted. Completed and statusless responses retain stray details
+without using them to select a finish reason.
+
+Incomplete status still takes precedence over executable completed calls.
+Function-call executability, diagnostic conversion, and the conversation tool
+loop retain their existing behavior. Completed calls can still run in the
+non-streaming automatic loop, while streaming tool handling remains manual.
+Filtered partial text commits a completed conversation turn with one request
+and no automatic retry. Provider failures continue to throw before completion
+mapping and call finalization.
+
+Relevant SDK sources at revision `df2ac26b0f466aa022d5418833cdf70d86cfd40a`:
+
+- [ResponseResult: nullable response status](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseResult.cs)
+- [ResponseResult: native IncompleteStatusDetails property](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Custom/ResponseResult.cs)
+- [ResponseIncompleteStatusReason: constants, equality, and exact ToString value](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseIncompleteStatusReason.cs)
+- [ResponseIncompleteStatusDetails: nullable Reason](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseIncompleteStatusDetails.cs)
+- [ResponseIncompleteStatusDetails: wire deserialization](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseIncompleteStatusDetails.Serialization.cs)
+
+### Regression evidence and exact commands
+
+[OpenAIResponsesIncompleteTests](../tests/Core.Tests/Converters/OpenAIResponsesIncompleteTests.cs)
+now contains **154 cases**, adding **58** to the prior 96. Its reason matrix
+supplies explicit expected finish reasons and covers empty output, partial text,
+completed calls, unfinished calls, and mixed calls. Token exhaustion, absent
+details, details without a reason, empty strings, unknown reasons, and padded
+reasons retain `Length`; uppercase content filtering retains its exact metadata
+string while mapping to `ContentFilter`. Completed and statusless responses
+select `Stop` or `ToolCalls` despite stray incomplete details. Terminal updates
+and both aggregation methods preserve finish reasons, all usage fields, and
+native metadata references. Earlier updates have no finish reason, and text,
+calls, diagnostics, and usage appear once.
+
+[ConversationIncompleteTests](../tests/AI.Tests/Chat/ConversationIncompleteTests.cs)
+now contains **14 cases**, adding **2** filtered partial-text cases. Both
+completion methods verify committed messages, `LastTurnResponses`, usage,
+metadata, and `UpdatedAt`, with one request and no automatic retry. Existing
+filtered mixed-call cases now expect `ContentFilter` and continue to verify
+the established automatic and manual tool behavior.
+
+Regressions were written and run before production edits. Every failure below
+reported expected `content_filter` and actual `length`; all other cases passed.
+Fixtures use the real SDK and adapter with injected HTTP JSON/SSE, without live
+API requests.
+
+| Before-fix regression selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core incomplete cases | 132 | 22 | 0 |
+| AI conversation incomplete cases | 10 | 4 | 0 |
+
+Commands ran sequentially from the repository root. TRX evidence is outside the
+repository in `C:\Users\Vadim\AppData\Local\Temp\simulacrum-openai-responses-content-filter`:
+
+```powershell
+# Before changing production code:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter FullyQualifiedName~OpenAIResponsesIncompleteTests --logger 'trx;LogFileName=core-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-content-filter" --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter FullyQualifiedName~ConversationIncompleteTests --logger 'trx;LogFileName=ai-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-content-filter" --verbosity quiet
+
+# After implementation, rerun both incomplete classes:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter FullyQualifiedName~OpenAIResponsesIncompleteTests --logger 'trx;LogFileName=core-targeted-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-content-filter" --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter FullyQualifiedName~ConversationIncompleteTests --logger 'trx;LogFileName=ai-targeted-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-content-filter" --verbosity quiet
+
+# Rerun the approved planning baseline selections, including the added cases:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAIResponsesIncompleteTests|FullyQualifiedName~OpenAIResponsesFailureTests|FullyQualifiedName~OpenAIResponsesRefusalTests|FullyQualifiedName~OpenAIResponsesCitationTests|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~ReasoningResponseTests|FullyQualifiedName~ReasoningConverterTests|FullyQualifiedName~OpenAIResponsesToolResultTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests' --logger 'trx;LogFileName=core-baseline-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-content-filter" --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationIncompleteTests|FullyQualifiedName~ConversationRefusalTests|FullyQualifiedName~ConversationCitationTests|FullyQualifiedName~ConversationTests|FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests' --logger 'trx;LogFileName=ai-baseline-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-content-filter" --verbosity quiet
+
+git -c core.whitespace=cr-at-eol diff --check
+```
+
+Fresh post-implementation results:
+
+| Selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core incomplete cases | 154 | 0 | 0 |
+| AI conversation incomplete cases | 14 | 0 | 0 |
+| Core.Tests, all eleven selected classes | 492 | 0 | 0 |
+| AI.Tests, all seven selected classes | 70 | 0 | 0 |
+
+The broad selections contain the approved planning baseline of **434 Core** and
+**68 AI** cases plus **58 Core** and **2 AI** added regressions. Targeted reruns
+are subsets of those totals. The whitespace check passed. Acceptance is satisfied.
+
+### Historical verification and scope
+
+The original review's **94 passing targeted tests**, with zero failures or skips,
+remain separate historical evidence, as do the earlier issue implementation
+results. The before/after counts above belong only to this implementation.
+
+This change closes only issue #5. Issues #1–#4 remain closed by their earlier
+implementations; issues #6–#8 remain open. Null usage, hosted-search statuses,
+premature EOF, and persistence changes remain outside this implementation.

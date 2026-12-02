@@ -109,6 +109,8 @@ The typed SDK consumes `[DONE]` internally, so a finish-bearing choice is the av
 
 **Worth the effort:** **Yes.** A small lifecycle guard prevents incomplete output from being persisted as successful. Production frequency is unknown.
 
+**Status:** Closed by the [issue #6 implementation](#issue-6-implementation-and-verification--2026-12-02).
+
 ## Coverage and boundaries
 
 Document behavior that already works, including ordinary text streaming, interleaved argument accumulation by tool index, message-level non-streaming refusals, and usage-only terminal chunks with empty `choices`. No missing `include_usage` request setting exists: the SDK supplies it automatically.
@@ -602,3 +604,107 @@ normalization is unchanged. Citation rebasing, clamping, validation, multipart
 reassignment, streaming citation support, and the other review findings remain
 outside this change. The original findings and reproduction evidence above are
 retained as historical context.
+
+## Issue #6 implementation and verification — 2026-12-02
+
+Normal Chat Completions stream exhaustion now requires an SDK update with a
+non-null finish reason. In
+[OpenAICompletionsChatClient.cs](../src/Clients/OpenAI/Completions/OpenAICompletionsChatClient.cs),
+`GetStreamingResponseAsync` initializes `receivedFinishReason` for each enumeration
+at line 206 and sets it at line 268. Later null finish reasons cannot clear it.
+After SDK enumeration, the guard at line 304 checks cancellation first and then
+throws `SimulacrumChatException` with the model, hosting provider, null inner
+exception, and exact message:
+
+> OpenAI Chat Completions stream ended before receiving a finish reason.
+
+The guard runs before tool-call finalization, refusal conversion, usage emission,
+and the synthetic final update. Already-delivered text and reasoning remain
+available to callers. Intentional early disposal skips the guard and releases the
+body. SDK enumeration continues after finish evidence to collect trailing usage
+and observe subsequent failures. The streaming method documents these behaviors
+and cancellation precedence.
+
+The existing rollback in
+[Conversation.CompleteStreamingAsync](../src/AI/Chat/Conversation.cs) removes the
+attempted turn when enumeration fails. No production Conversation changes were
+needed. OpenAI SDK **2.15.0**, public signatures, request settings, finish mappings,
+tool eligibility, content ordering, and missing-usage behavior remain unchanged.
+
+The new suites use the existing injected SDK client, scripted HTTP handler, SSE
+helpers, and controlled stream. All fixtures are local; **no live API calls were
+made**:
+
+- [OpenAICompletionsStreamTerminationTests.cs](../tests/Core.Tests/Converters/OpenAICompletionsStreamTerminationTests.cs)
+  covers partial text followed by EOF, empty/role/reasoning/refusal/tool/usage
+  streams, unusable calls and mixed buffered content, with and without `[DONE]`.
+  It checks exception context, retained updates, body disposal, and absence of a
+  synthetic final update. `[DONE]` alone is insufficient; the SDK still ignores
+  events after that marker. Finish-bearing streams succeed without the marker.
+- The Core suite also verifies `stop`, `tool_calls`, `length`, and `content_filter`
+  with present or absent usage, exact content ordering and metadata, and both
+  `ToChatResponse` and `ToChatResponseWithRawRepresentation`. Controlled bodies
+  demonstrate pending reads before EOF and finalization delayed until trailing
+  usage and exhaustion. Cancellation during reads and at EOF, transport/parsing
+  failures before or after finish evidence, disposal failures, early break,
+  explicit disposal, and alternating repeated enumerations are covered.
+- [ConversationCompletionsStreamTerminationTests.cs](../tests/AI.Tests/Chat/ConversationCompletionsStreamTerminationTests.cs)
+  covers fresh and populated history with partial, empty, and mixed output. Failure
+  preserves prior message identities, `LastTurnResponses`, the usage reference,
+  `UpdatedAt`, and delivered updates. Streaming and non-streaming recovery requests
+  are inspected to prove they replay only completed history and recovery input.
+  Valid finish-bearing streams commit, including empty output and delayed usage;
+  interruption, early break, and explicit disposal still roll back.
+
+### Before the production change
+
+The approved baseline was **320 Core tests and 172 AI tests passed**, with no
+failures or skips and a clean working tree. Both new reported reproductions ran
+before changing production code:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletionsStreamTerminationTests.ReportedReproduction' --verbosity quiet
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationCompletionsStreamTerminationTests.ReportedReproduction' --verbosity quiet --logger 'console;verbosity=normal'
+```
+
+Each run reported **0 passed, 1 failed, 0 skipped**. The Core reproduction expected
+`SimulacrumChatException`, but enumeration completed normally. The Conversation
+reproduction failed `CollectionAssert.AreEqual` at test line 36 with a different
+number of history messages: the incomplete attempted turn had been committed.
+
+### After the production change
+
+The first expanded Core run reported **45 passed, 2 failed, 0 skipped** using the
+focused Core command below with `--logger 'console;verbosity=normal'`. Those two
+fixtures incorrectly expected reference identity between the body's cancellation
+exception and the SDK's propagated cancellation exception. The assertions now
+check cancellation propagation and requested cancellation without requiring SDK
+exception identity. The first expanded AI run failed compilation because its
+fixture accessed the internal `HostingProvider` property; it now checks the
+injected client's known `Provider.OpenAI` context. These fixture corrections
+required no further production changes.
+
+Both focused suites then passed: **47 Core cases and 40 AI cases**, with **0
+failures and 0 skips**, including both reported reproductions:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletionsStreamTerminationTests' --verbosity quiet
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationCompletionsStreamTerminationTests' --verbosity quiet --logger 'console;verbosity=normal'
+```
+
+The approved regression selections and whitespace check ran sequentially:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletions|FullyQualifiedName~ChatClientResponseMappingTests.StreamingCompletions|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests|FullyQualifiedName~JsonUtilTests' --verbosity quiet
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationCompletions|FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests|FullyQualifiedName~StreamingFunctionCallAccumulatorCallerTests|FullyQualifiedName~ConversationManualModeTests|FullyQualifiedName~ConversationToolLoopTests' --verbosity quiet
+
+git -c core.whitespace=cr-at-eol diff --check
+```
+
+Results: **367 Core tests and 212 AI tests passed**, with **0 failures and 0
+skips**. The whitespace check passed with no output. The increases over the
+approved baseline are the 47 Core and 40 AI cases added here. Issue **#6 is
+closed**; the original findings and reproduction evidence are retained above.

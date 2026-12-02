@@ -129,7 +129,9 @@ public sealed class ConversationGoogleTextPreservationTests
         {
             Assert.AreEqual(padded, updates[0].Contents.OfType<TextContent>().Single().Text);
             Assert.AreEqual(reasoning, updates[0].Contents.OfType<TextReasoningContent>().Single().Text);
-            Assert.AreSame(annotation, updates[0].Contents.OfType<TextContent>().Single().Annotations!.Single());
+            Assert.IsNull(updates[0].Contents.OfType<TextContent>().Single().Annotations);
+            Assert.AreSame(annotation, updates.SelectMany(update => update.Contents).OfType<TextContent>()
+                .Single(content => content.Annotations is { Count: > 0 }).Annotations!.Single());
             AssertTerminal(new([response], updates), ChatFinishReason.Stop);
         }
         Assert.HasCount(1, handler.Requests);

@@ -25,7 +25,13 @@ namespace Simulacrum.AI.Clients.Google.Interactions
     /// Content-level <c>google.function_call_id</c> retains the original nullable provider ID for replay
     /// after serialization; callers use the internal <see cref="FunctionCallContent.CallId"/> for results.
     /// Nonempty ordinary and reasoning text parts are preserved exactly, including whitespace-only
-    /// parts and whitespace at stream boundaries. Citation indices retain their original coordinates.
+    /// parts and whitespace at stream boundaries. Grounding and citation snapshots, including supplied
+    /// empty objects, are retained in ordered <c>google.grounding_metadata</c> and
+    /// <c>google.citation_metadata</c> response properties. Google Search queries and web sources use
+    /// informational search content; the latest non-null entry point is retained verbatim under
+    /// <c>google.search_entry_point</c> on the search result. Grounding byte offsets become UTF-16
+    /// spans on the referenced ordinary text; legacy answer indices are rebased per affected part.
+    /// Invalid or ambiguous associations retain spanless citations and original serializable metadata.
     /// </remarks>
     public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     {
@@ -83,7 +89,10 @@ namespace Simulacrum.AI.Clients.Google.Interactions
 
             // Convert response
             List<AIContent> aiContents = [];
-            ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents);
+            GoogleAttributionAccumulator attribution = new(streaming: false);
+            ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents, attribution);
+            AdditionalPropertiesDictionary? properties = responseDetails.AdditionalProperties;
+            attribution.Complete(aiContents, ref properties);
 
             // Return response
             return new ChatResponse(new ChatMessage(ChatRole.Assistant, aiContents))
@@ -93,7 +102,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 ResponseId = generatedResponse.ResponseId,
                 FinishReason = responseDetails.FinishReason,
                 Usage = responseDetails.UsageDetails,
-                AdditionalProperties = responseDetails.AdditionalProperties
+                AdditionalProperties = properties
             };
         }
 
@@ -110,6 +119,11 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         /// update retains the existing empty <see cref="UsageDetails"/> behavior.
         /// Normal SDK exhaustion requires a native terminal finish reason or prompt feedback without
         /// candidates; otherwise the stream throws <see cref="SimulacrumChatException"/> after any delivered content.
+        /// Text is delivered immediately. After successful SDK exhaustion and disposal, attribution is
+        /// published in empty completion carriers followed by one informational search pair and the
+        /// terminal usage update. Use <see cref="StreamingResponseExtensions.ToChatResponseWithRawRepresentation"/>
+        /// (also used by Conversation) for exact fragment association and replay. Standard SDK aggregation
+        /// preserves display text and attribution content. Previously delivered updates are never mutated.
         /// </remarks>
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,
@@ -134,6 +148,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             DateTimeOffset? createdAt = null;
             UsageDetails? usageDetails = null;
             AdditionalPropertiesDictionary? additionalProperties = null;
+            GoogleAttributionAccumulator attribution = new(streaming: true);
 
             // Process streaming updates
             await foreach (GenerateContentResponse generatedResponse in contentStream)
@@ -146,7 +161,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 }
 
                 List<AIContent> aiContents = new List<AIContent>();
-                ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents);
+                ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents, attribution);
                 if (responseDetails.UsageDetails is { } suppliedUsage)
                 {
                     usageDetails = suppliedUsage;
@@ -185,6 +200,18 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                     null, this.HostingProvider);
             }
 
+            List<AIContent> completedAttribution = [];
+            attribution.Complete(completedAttribution, ref additionalProperties);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (completedAttribution.Count > 0)
+                yield return new ChatResponseUpdate(ChatRole.Assistant, completedAttribution)
+                {
+                    ResponseId = responseId,
+                    ModelId = modelId,
+                    CreatedAt = createdAt
+                };
+
+            cancellationToken.ThrowIfCancellationRequested();
             // When we have a tool call(s) Gemini would return tool use finish reason, but the last update still has stop reason.
             yield return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(usageDetails ?? new UsageDetails())])
             {
@@ -240,9 +267,11 @@ namespace Simulacrum.AI.Clients.Google.Interactions
 
         private ResponseDetails PopulateResponseContents(
             GenerateContentResponse googleResponse,
-            IList<AIContent> responseContents)
+            IList<AIContent> responseContents,
+            GoogleAttributionAccumulator attribution)
         {
             ResponseDetails responseDetails = new ResponseDetails();
+            attribution.Observe(googleResponse);
 
             AddDiagnosticIfPresent("google.prompt_feedback", googleResponse.PromptFeedback);
             if (googleResponse.UsageMetadata is { } usageMetadata)
@@ -264,8 +293,9 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 // Convert all the response content parts to AIContent
                 if (candidate.Content?.Parts is { } parts)
                 {
-                    foreach (Part part in parts)
+                    for (int partIndex = 0; partIndex < parts.Count; partIndex++)
                     {
+                        Part part = parts[partIndex];
                         AIContent? content = null;
 
                         if (!string.IsNullOrEmpty(part.Text))
@@ -335,6 +365,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                             };
                         }
 
+                        attribution.AddPart(part, partIndex, content);
                         if (content is not null)
                         {
                             content.RawRepresentation = part;
@@ -348,32 +379,6 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                                 ProtectedData = Convert.ToBase64String(thoughtSignature),
                             });
                         }
-                    }
-                }
-
-                // Add any citation metadata
-                if (candidate.CitationMetadata is { Citations: { Count: > 0 } citations } &&
-                    responseContents.OfType<TextContent>().FirstOrDefault() is { } textContent)
-                {
-                    foreach (Citation citation in citations)
-                    {
-                        textContent.Annotations ??= new List<AIAnnotation>();
-
-                        var annotation = new CitationAnnotation
-                        {
-                            Title = citation.Title,
-                            Url = Uri.TryCreate(citation.Uri, UriKind.Absolute, out Uri? uri) ? uri : null,
-                            AnnotatedRegions = new List<AnnotatedRegion>
-                                {
-                                    new TextSpanAnnotatedRegion
-                                    {
-                                        StartIndex = citation.StartIndex,
-                                        EndIndex = citation.EndIndex,
-                                    }
-                                },
-                        };
-
-                        textContent.Annotations.Add(annotation);
                     }
                 }
             }

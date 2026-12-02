@@ -231,7 +231,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 content.Parts ??= new();
                 AddPartsForAIContents(outstandingCalls, message.Contents, content.Parts);
 
-                contents.Add(content);
+                if (content.Parts.Count > 0) contents.Add(content);
             }
 
             // Make sure the request contains at least one content part (the request would always fail if empty).
@@ -311,6 +311,10 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             for (int i = 0; i < contents.Count; i++)
             {
                 var content = contents[i];
+                if (content is WebSearchToolCallContent or WebSearchToolResultContent ||
+                    content is TextContent { Text.Length: 0 } &&
+                    content.AdditionalProperties?.ContainsKey(GoogleAttributionAccumulator.AttributionOnlyProperty) == true)
+                    continue;
                 byte[]? thoughtSignature = null;
 
                 if (content is not TextReasoningContent { ProtectedData: not null } &&

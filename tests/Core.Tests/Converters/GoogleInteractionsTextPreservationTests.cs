@@ -188,7 +188,10 @@ public sealed class GoogleInteractionsTextPreservationTests
         }
         else nonStreamingResponse = await client.GetResponseAsync([new(ChatRole.User, "question")]);
         TextContent emitted = streaming ? (TextContent)updates[0].Contents.Single() : (TextContent)nonStreamingResponse!.Messages.Single().Contents.Single();
-        IList<AIAnnotation> annotations = emitted.Annotations!;
+        TextContent attributed = streaming
+            ? updates.SelectMany(update => update.Contents).OfType<TextContent>().Single(content => content.Annotations is { Count: > 0 })
+            : emitted;
+        IList<AIAnnotation> annotations = attributed.Annotations!;
         CitationAnnotation annotation = (CitationAnnotation)annotations.Single();
         Part native = (Part)emitted.RawRepresentation!;
 
@@ -205,10 +208,12 @@ public sealed class GoogleInteractionsTextPreservationTests
             TextSpanAnnotatedRegion span = (TextSpanAnnotatedRegion)annotation.AnnotatedRegions!.Single();
             Assert.AreEqual(2, span.StartIndex);
             Assert.AreEqual(8, span.EndIndex);
-            Assert.AreEqual("answer", annotated.Text[span.StartIndex.GetValueOrDefault()..span.EndIndex.GetValueOrDefault()]);
+            if (!streaming || response == responses[^1])
+                Assert.AreEqual("answer", annotated.Text[span.StartIndex.GetValueOrDefault()..span.EndIndex.GetValueOrDefault()]);
         }
-        Assert.AreSame(annotations, emitted.Annotations);
-        Assert.AreSame(annotation, emitted.Annotations!.Single());
+        Assert.AreSame(annotations, attributed.Annotations);
+        Assert.AreSame(annotation, attributed.Annotations!.Single());
+        if (streaming) Assert.IsNull(emitted.Annotations);
         Assert.AreSame(native, emitted.RawRepresentation);
         Assert.AreEqual(PaddedAnswer, emitted.Text);
         Assert.AreEqual(PaddedAnswer, native.Text);

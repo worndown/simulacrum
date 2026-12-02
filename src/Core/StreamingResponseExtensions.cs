@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI;
@@ -12,6 +13,9 @@ public static class StreamingResponseExtensions
     private const string OpenAIOutputIndexProperty = "openai.responses.output_index";
     private const string OpenAIContentIndexProperty = "openai.responses.content_index";
     private const string OpenAICompletedTextProperty = "openai.responses.completed_text";
+    private const string GoogleFragmentIdProperty = "google.fragment_id";
+    private const string GoogleCompletedTextProperty = "google.completed_text";
+    private const string GoogleAttributionOnlyProperty = "google.attribution_only";
 
     /// <summary>
     /// Combines streaming updates into a response and preserves raw reasoning, completed text blocks, and Llama message framing.
@@ -32,6 +36,12 @@ public static class StreamingResponseExtensions
     /// exact completed text at the carrier's position, retaining native objects and annotation references.
     /// Duplicate carriers do not repeat text or citations. Ordinary SDK aggregation supports display;
     /// exact OpenAI part association and replay require this helper, also used by in-memory Conversation.
+    /// Google fragments use opaque <c>google.fragment_id</c> identities. Empty carriers supply exact
+    /// <c>google.completed_text</c>, annotations and native parts, restoring each fragment at its original
+    /// position without moving intervening reasoning or media. These identities and completed strings
+    /// are also recognized after JSON/SQLite capture. Attribution-only carriers without a fragment
+    /// remain empty; informational search content is retained. Google replay skips those empty carriers
+    /// and search entries. Protected reasoning signatures remain separate entries after native data is lost.
     /// Incomplete blocks retain their original fragments. Other content retains the SDK's aggregation behavior.
     /// </remarks>
     public static ChatResponse ToChatResponseWithRawRepresentation(this IEnumerable<ChatResponseUpdate> updates)
@@ -63,7 +73,7 @@ public static class StreamingResponseExtensions
     {
         foreach (ChatResponseUpdate update in updates)
         {
-            if (!update.Contents.Any(content => content is TextReasoningContent { RawRepresentation: not null } ||
+            if (!update.Contents.Any(content => ShouldPreserveReasoning(content) ||
                 TryGetTextPartKey(content, update.ResponseId, out _)))
             {
                 yield return update;
@@ -73,7 +83,7 @@ public static class StreamingResponseExtensions
             ChatResponseUpdate copy = update.Clone();
             copy.Contents = update.Contents.Select(content =>
             {
-                if (content is TextReasoningContent { RawRepresentation: not null } reasoning)
+                if (content is TextReasoningContent reasoning && ShouldPreserveReasoning(content))
                     return (AIContent)new PreservedReasoningContent(reasoning);
                 if (TryGetTextPartKey(content, update.ResponseId, out TextPartKey key))
                     return new PreservedTextContent((TextContent)content, key);
@@ -85,6 +95,12 @@ public static class StreamingResponseExtensions
 
     private static bool TryGetTextPartKey(AIContent content, string? responseId, out TextPartKey key)
     {
+        if (content is TextContent &&
+            content.AdditionalProperties?.TryGetValue(GoogleFragmentIdProperty, out object? fragment) == true && GetString(fragment) is { } fragmentId)
+        {
+            key = new(TextProvider.Google, responseId, 0, 0, fragmentId);
+            return true;
+        }
         if (content is TextContent &&
             content.AdditionalProperties?.TryGetValue(OpenAIOutputIndexProperty, out object? output) == true && output is int outputIndex &&
             content.AdditionalProperties.TryGetValue(OpenAIContentIndexProperty, out object? part) && part is int contentIndex)
@@ -143,14 +159,23 @@ public static class StreamingResponseExtensions
             }
             else if (i == (preserved.Key.Provider == TextProvider.OpenAI ? group.CompletionPosition : group.FirstPosition))
             {
-                string text = preserved.Key.Provider == TextProvider.OpenAI
-                    ? (string)completion.AdditionalProperties![OpenAICompletedTextProperty]!
-                    : group.Text.ToString();
+                string text = preserved.Key.Provider switch
+                {
+                    TextProvider.OpenAI => (string)completion.AdditionalProperties![OpenAICompletedTextProperty]!,
+                    TextProvider.Google => GetString(completion.AdditionalProperties![GoogleCompletedTextProperty])!,
+                    _ => group.Text.ToString()
+                };
+                AdditionalPropertiesDictionary? properties = completion.AdditionalProperties?.Clone();
+                if (preserved.Key.Provider == TextProvider.Google)
+                {
+                    properties?.Remove(GoogleAttributionOnlyProperty);
+                    properties?.Remove(GoogleCompletedTextProperty);
+                }
                 contents.Add(new TextContent(text)
                 {
                     Annotations = completion.Annotations,
                     RawRepresentation = completion.RawRepresentation,
-                    AdditionalProperties = completion.AdditionalProperties?.Clone()
+                    AdditionalProperties = properties
                 });
             }
         }
@@ -158,17 +183,20 @@ public static class StreamingResponseExtensions
     }
 
     // These wrappers intentionally depend only on the common AI types, not any provider SDK.
-    private enum TextProvider { Anthropic, OpenAI }
+    private enum TextProvider { Anthropic, OpenAI, Google }
 
-    private readonly record struct TextPartKey(TextProvider Provider, string? ResponseId, long OutputIndex, long ContentIndex);
+    private readonly record struct TextPartKey(TextProvider Provider, string? ResponseId, long OutputIndex, long ContentIndex, string? FragmentId = null);
 
     private sealed class PreservedTextContent(TextContent content, TextPartKey key) : AIContent
     {
         internal TextContent Content { get; } = content;
         internal TextPartKey Key { get; } = key;
-        internal bool IsCompletion => this.Key.Provider == TextProvider.OpenAI
-            ? this.Content.AdditionalProperties?.TryGetValue(OpenAICompletedTextProperty, out object? text) == true && text is string
-            : this.Content.Text.Length == 0 && this.Content.RawRepresentation is not null;
+        internal bool IsCompletion => this.Key.Provider switch
+        {
+            TextProvider.OpenAI => this.Content.AdditionalProperties?.TryGetValue(OpenAICompletedTextProperty, out object? text) == true && text is string,
+            TextProvider.Google => this.Content.AdditionalProperties?.TryGetValue(GoogleCompletedTextProperty, out object? text) == true && GetString(text) is not null,
+            _ => this.Content.Text.Length == 0 && this.Content.RawRepresentation is not null
+        };
     }
 
     private sealed class TextBlockGroup(int firstPosition)
@@ -183,4 +211,15 @@ public static class StreamingResponseExtensions
     {
         internal TextReasoningContent Content { get; } = content;
     }
+
+    private static bool ShouldPreserveReasoning(AIContent content) => content is TextReasoningContent reasoning &&
+        (reasoning.RawRepresentation is not null || reasoning.ProtectedData is not null ||
+         reasoning.AdditionalProperties?.ContainsKey(GoogleFragmentIdProperty) == true);
+
+    private static string? GetString(object? value) => value switch
+    {
+        string text => text,
+        JsonElement { ValueKind: JsonValueKind.String } element => element.GetString(),
+        _ => null
+    };
 }

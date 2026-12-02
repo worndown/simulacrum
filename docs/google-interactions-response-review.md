@@ -9,7 +9,7 @@ Reviewed revisions:
 - Simulacrum: `815a64509941a5f79684055615d56dc2936e84c0`
 - Google SDK: `d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb`, exactly matching the installed Google.GenAI 2.2.0 package.
 
-Findings **#1, #2, #3, #4, #5, and #6 are closed** by the approved implementations, verified on December 2, 2026. Findings #7, #8, and #9 remain open. The original evidence and remaining closure proposals are recorded below.
+Findings **#1, #2, #3, #4, #5, #6, and #7 are closed** by the approved implementations, verified on December 2, 2026. Findings #8 and #9 remain open. The original evidence and remaining closure proposals are recorded below.
 
 ## Findings to document
 
@@ -48,8 +48,8 @@ Findings **#1, #2, #3, #4, #5, and #6 are closed** by the approved implementatio
    **Worthwhile:** **Yes.** Small correction affecting thinking models and downstream usage reporting.
 
 7. **Attribution handling omits Google Search grounding and some citation responses.**  
-   Hosted web search is already enabled by request conversion. Recorded Google Search responses contain sources, queries, supporting spans, and a search entry point in `GroundingMetadata`; the adapter ignores all of it. Existing citation conversion additionally requires text in the same response event and attaches every citation to its first text part. A metadata-only citation probe emitted no attribution content.  
-   **Closure:** Preserve grounding metadata and expose source annotations and search information through existing AI content types. Associate spans with the correct text and part; grounding segments explicitly use byte offsets and provide `PartIndex`. Accumulate citation metadata independently of whether its event contains text.  
+   Hosted web search is already enabled by request conversion. Recorded Google Search responses contain sources, queries, supporting spans, and a search entry point in `GroundingMetadata`; before this implementation, the adapter ignored all of it. Legacy citation conversion additionally required text in the same response event and attached every citation to its first text part. A metadata-only citation probe emitted no attribution content.
+   **Closed:** An invocation-local accumulator preserves every supplied first-candidate grounding/citation object, including empty snapshots. Google Search queries, web sources, titles, and entry points use informational search content. Valid grounding byte spans and legacy answer spans are attached to the correct ordinary parts/fragments; invalid or ambiguous associations retain spanless attribution and original metadata. Streaming publishes attribution only after successful SDK exhaustion and disposal. The repository aggregation helper restores original fragment positions, annotations, native parts, reasoning and signatures without mutating delivered updates. JSON and SQLite capture preserve attribution after native objects disappear, and follow-up requests omit search and attribution-only artifacts. The contract and verification below close finding #7.
    **Worthwhile:** **Yes for Google Search usage.** Moderate effort with recorded evidence. Metadata-only and multipart citation handling has lower demonstrated exposure and should accompany attribution work.
 
 8. **Hosted code execution loses identifiers and output-free results.**  
@@ -253,10 +253,70 @@ SDK continuation in both completion modes, plus checkpoint EOF and explicit stre
 
 References: [Core usage regressions](../tests/Core.Tests/Converters/GoogleInteractionsUsageTests.cs), [SDK recovery regressions](../tests/Core.Tests/Converters/GoogleInteractionsStreamTerminationTests.cs), [Google conversation usage regressions](../tests/AI.Tests/Chat/ConversationGoogleUsageTests.cs), [conversation-service usage regressions](../tests/AI.Tests/Chat/ConversationServiceUsageTests.cs), and [shared JSON/SSE fixtures](../tests/Core.Tests/Utilities/GoogleInteractionsTestSupport.cs). All verification uses local fixtures and fixed credentials without live API calls. The correction applies to newly converted responses; historical usage is not backfilled. Public signatures, dependencies, schemas, and conversation production code are unchanged.
 
-Future regressions for the open findings remain attribution, code-result correlation, and finish classification.
+### Attribution contract
+
+The adapter collects attribution independently of content, finish reason, and usage, selecting only the first candidate. Response properties contain ordered lists of every non-null object supplied by the SDK:
+
+| Property | Value |
+|---|---|
+| `google.grounding_metadata` | Native `List<GroundingMetadata>`, including supplied empty objects |
+| `google.citation_metadata` | Native `List<CitationMetadata>`, including supplied empty objects |
+
+Absent/null events do not erase previous objects. JSON serialization retains their SDK property names and values after native references are discarded. Non-streaming automatic continuation exposes the SDK's merged response; the adapter retains the metadata supplied in that merged object. Streaming retains each supplied event snapshot.
+
+A response containing Google Search information has one `WebSearchToolCallContent` / `WebSearchToolResultContent` pair sharing one opaque internal `CallId`. Queries retain first-seen order with exact repeated strings suppressed. Web sources retain first-seen order with only identical URI/title pairs suppressed; different titles for the same URI remain distinct. Valid sources become `UriContent` outputs with the existing `"title"` property. Search-result `CitationAnnotation` entries retain source titles, URLs when valid, native chunks, and serializable `google.grounding_chunk` data. Missing/invalid URLs do not discard usable answer text or source attribution. Retrieval, Maps, image grounding, and other fields remain in native snapshots without web-search normalization.
+
+The result's `google.search_entry_point` holds the latest supplied non-null native `SearchEntryPoint`, including exact `RenderedContent` HTML and `SdkBlob` bytes. A supplied empty object replaces an earlier entry; null does not. Earlier entries remain available in the snapshot history. The entry point is informational data and is never injected into answer text or outbound history. Search content does not become an executable function call or alter finish classification.
+
+Grounding supports use `Segment.PartIndex`, with omitted part/start indices defaulting to zero. Only valid UTF-8 byte boundaries convert to UTF-16 indices. The ledger includes every native part, including reasoning, media, and omitted text, plus each emitted ordinary fragment's exact text, event position, and response identity. Resolution considers native part indices, accumulated stream parts, event-local parts, and continuation text. Supplied segment text verifies the selected substring. Distinct plausible associations remain spanless; offsets are never guessed or clipped into a valid region. Resolved spans split across affected fragments and rebase to each fragment's own text.
+
+Legacy citation indices retain their existing UTF-16 convention over ordered ordinary answer text. Reasoning and nontext content are excluded from that answer coordinate space. Valid cross-part/fragment citations split and rebase; missing ends, invalid ranges, and ambiguous continuation associations remain spanless. Support annotations keep native `GroundingSupport` objects and serializable `google.grounding_support` / `google.grounding_chunk` properties. Legacy annotations keep native `Citation` objects and serializable `google.citation` properties, including original offsets, licenses, and publication dates. Confidence scores and all supplied support/chunk fields remain available. Identical normalized attributions to the same fragments are suppressed across repeated snapshots, while every native snapshot remains in the history.
+
+Attribution without resolvable text is retained on an empty `TextContent` tagged with `google.attribution_only`. Streaming text remains immediate and unchanged; annotation carriers are published only after normal SDK enumeration/disposal and the existing completion guard succeed. Each affected fragment has an opaque `google.fragment_id`; its empty completion carrier supplies `google.completed_text`, final annotations, and its native part. Search content is emitted once, followed by the existing single terminal finish/usage update. Cancellation, read/transport failure, incomplete exhaustion, and early disposal publish no completed attribution.
+
+`ToChatResponseWithRawRepresentation()` restores affected Google fragments at their original positions, preserving uncited fragments, intervening reasoning/media, signatures, and native parts. It recognizes fragment identities/completed text after JSON or SQLite journal capture, enumerates once, and never mutates input objects. `Conversation` already uses this helper. Standard `ToChatResponse()` retains display text and attribution content; exact span-to-fragment association and replay require the repository helper. Unresolved attribution carriers remain empty in both paths. Request conversion skips informational search entries and attribution-only carriers before native replay, without adding empty model parts/messages. Follow-up requests retain answer fragments and signatures after native objects disappear.
+
+### Attribution verification
+
+Finding #7 is **closed**. New regressions ran before production edits on December 2, 2026: the initial Core suite had **4 passed / 33 failed**, conversation suite **0 passed / 6 failed**, and SQLite suite **0 passed / 2 failed**. The completed suites were also copied into an isolated checkout of original revision `f4589ff` and compared with the implementation:
+
+| Test group | Original revision passed / failed | Implemented passed / failed |
+|---|---:|---:|
+| `GoogleInteractionsAttributionTests` | 4 / 69 | 73 / 0 |
+| `ConversationGoogleAttributionTests` | 0 / 12 | 12 / 0 |
+| `GoogleAttributionPersistenceTests` | 0 / 2 | 2 / 0 |
+| Broader Core selection | — | 914 / 0 |
+| Broader AI selection | — | 296 / 0 |
+| SQLite CRUD and journal selection | — | 261 / 0 |
+
+All runs had zero skips. TRX files and logs are retained locally in `artifacts/google-attribution-verification`, including `core-before.trx`, `ai-before.trx`, `storage-before.trx`, the `*-final-baseline.trx` comparisons, `core-focused-final.trx`, `ai-focused-final.trx`, `storage-focused.trx`, and `*-broad-final.trx` results.
+
+Repository-owned [Gemini/Vertex Search fixtures](../tests/Core.Tests/Fixtures/GoogleSearch/README.md) copy only response bodies from Google.GenAI 2.2.0's matching source commit `d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb`. Both ordinary and streaming recordings verify exact answer text, recorded queries/sources/entry points, and supporting spans, including supports spanning multiple delivered fragments. All tests use the installed SDK, `ScriptedHttpHandler`, fixed credentials, and local JSON/SSE bodies without live API calls.
+
+Synthetic fixtures verify metadata before/after text and metadata-only responses, empty/null/absent snapshots, source/query deduplication, multiple sources per span, nonzero/omitted indices, reasoning/media before cited text, multipart and cross-fragment legacy citations, whitespace, accented text, CJK, emoji, combining characters, missing ends, negative/reversed/out-of-range offsets, byte offsets inside UTF-8 sequences, invalid chunk references/URLs, unsupported grounding, and ambiguous associations. Native metadata survives invalid normalization; usable text remains exact.
+
+Streaming and conversation tests verify one search pair and one terminal usage update, original mixed-content order, exact text once, rebased spans, unchanged delivered content/annotations/native parts, and single enumeration. Actual SDK explicit continuation, checkpoint EOF recovery, and recoverable read failure retain attribution until successful completion without repeating normalized citations. Cancellation/read failure/early disposal suppress completed attribution; conversation rollback and subsequent recovery retain clean history. Captured follow-up requests contain committed answer fragments and signatures without search HTML, source URLs, or empty attribution parts.
+
+JSON response/update round trips retain normalized spans and all attribution extension properties after native objects disappear. SQLite create, append, reopen, and journal snapshot/reopen checks retain search outputs, titles, entry-point HTML/blob, grounding supports, legacy licenses/publication dates, unresolved citations, and signatures. Journal checks aggregate the persisted streaming updates through the repository helper. CRUD preserves message content and message extension properties; response metadata is separately verified in JSON and journal terminal updates.
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~GoogleInteractionsAttributionTests'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogleAttributionTests'
+dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --filter 'FullyQualifiedName~GoogleAttributionPersistenceTests'
+
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~GoogleInteractions|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~JsonUtilTests|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests|FullyQualifiedName~AnthropicCitation|FullyQualifiedName~OpenAIResponsesCitation|FullyQualifiedName~OpenAIResponsesHostedSearch|FullyQualifiedName~AnthropicHostedWebSearch'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogle|FullyQualifiedName~ConversationUsageTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationToolLoopTests|FullyQualifiedName~StreamingFunctionCallAccumulatorCallerTests|FullyQualifiedName~ConversationServiceUsageTests|FullyQualifiedName~ConversationCitation|FullyQualifiedName~ConversationHostedSearch|FullyQualifiedName~ConversationRollback'
+dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --filter 'FullyQualifiedName~GoogleAttributionPersistenceTests|FullyQualifiedName~StoreCrudTests|FullyQualifiedName~Journal'
+```
+
+The focused suites ran before the broader selections; each command also used `--logger 'trx;LogFileName=<run>.trx' --results-directory artifacts/google-attribution-verification`. Existing Google converter/conversation, response mapping, cloud tool-result, streaming aggregation, Anthropic/OpenAI citation, hosted-search, tool-loop/disposal, and SQLite CRUD/journal checks remain successful.
+
+References: [attribution accumulator](../src/Clients/Google/Interactions/GoogleAttributionAccumulator.cs), [streaming aggregation](../src/Core/StreamingResponseExtensions.cs), [Core regressions](../tests/Core.Tests/Converters/GoogleInteractionsAttributionTests.cs), [conversation regressions](../tests/AI.Tests/Chat/ConversationGoogleAttributionTests.cs), and [persistence regressions](../tests/Storage.Sqlite.Tests/GoogleAttributionPersistenceTests.cs). Rendering, historical backfill, and findings #8–#9 are outside this implementation.
+
+Future regressions for the open findings remain code-result correlation and finish classification.
 
 ## Boundaries and defaults
 
-These implementations close findings #1, #2, #3, #4, #5, and #6. Public signatures, dependencies, schemas, non-streaming completion mapping, and conversation production code remain unchanged; diagnostics and function-call provider IDs use existing extension properties. Normalized output includes known candidate and thought counts for newly converted responses, preserving prompt-dependent defaults when both are missing and retaining native provider totals; historical usage is not backfilled. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming mapping remains unchanged. Genuine terminal reasons, including unknown values, retain the existing first-candidate selection and finish classification. Broader attribution, code-result correlation, and finish-reason reclassification remain separate findings #7–#9.
+These implementations close findings #1, #2, #3, #4, #5, #6, and #7. Public signatures, dependencies (Google.GenAI 2.2.0 and Microsoft.Extensions.AI 11.0.1), schemas, non-streaming completion mapping, and conversation production code remain unchanged. Attribution, diagnostics, and function-call provider IDs use existing content types and extension properties. Exact streaming attribution association/replay uses `ToChatResponseWithRawRepresentation()` and `Conversation`; standard SDK aggregation supports display and attribution retention. Normalized output includes known candidate and thought counts for newly converted responses, preserving prompt-dependent defaults when both are missing and retaining native provider totals; historical usage and attribution are not backfilled. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming mapping remains unchanged. Genuine terminal reasons, including unknown values, retain the existing first-candidate selection and finish classification. Code-result correlation and finish-reason reclassification remain separate findings #8–#9.
 
 Existing null/empty function arguments and signed function-call replay remain successful. Interactions API events, multiple requested candidates, incremental function arguments, and server tool transcripts remain capability boundaries: this adapter does not enable those protocols or options. Existing HTTP errors, malformed SSE segments, and SDK exception propagation are unchanged.

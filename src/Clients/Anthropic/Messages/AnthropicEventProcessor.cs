@@ -35,6 +35,8 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             }
             else if (startEvent.ContentBlock.TryPickThinking(out this.thinkingBlock))
             {
+                this.contentBuilder.Append(this.thinkingBlock.Thinking);
+                this.signatureBuilder.Append(this.thinkingBlock.Signature);
             }
             else if (startEvent.ContentBlock.TryPickRedactedThinking(out this.redactedThinkingBlock))
             {
@@ -213,18 +215,18 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         }
 
         /// <summary>
-        /// Gets the complete accumulated content from all processed delta events.
+        /// Gets the initial content followed by all processed content deltas.
         /// </summary>
-        /// <returns>The complete content string built from all delta events.</returns>
+        /// <returns>The complete content string, preserving arrival order and whitespace.</returns>
         public string GetContent()
         {
             return this.contentBuilder.ToString();
         }
 
         /// <summary>
-        /// Gets the complete accumulated signature from all processed delta events.
+        /// Gets the initial signature followed by all processed signature deltas.
         /// </summary>
-        /// <returns>The complete signature string built from all delta events.</returns>
+        /// <returns>The complete signature string, or null if no signature was supplied.</returns>
         public string? GetSignature()
         {
             return this.signatureBuilder.Length == 0 ? null : this.signatureBuilder.ToString();

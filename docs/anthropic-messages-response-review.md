@@ -254,6 +254,11 @@ Automatic paused-turn continuation is a larger feature and can be deferred.
 
 ### 8. Content supplied in block-start events is ignored
 
+**Status.** Closed on 2026-12-02; see [closure verification for finding 8](#closure-verification-for-finding-8).
+Initial text and client-tool input were already preserved and covered by regression
+tests. This correction completes initial thinking and signature handling. The
+conditions below describe the original reviewed revision.
+
 **Conditions and behavior.** A text or thinking block begins with content already
 present in `content_block_start`. Builders start empty, and the client emits only
 delta content. An initial-only text fixture returned an empty response.
@@ -517,6 +522,70 @@ Verification made no live API calls. Automatic paused-turn continuation,
 hosted-tool transcript repair under finding 5, and conversation completion-policy
 changes remain separate work.
 
+## Closure verification for finding 8
+
+Verified on 2026-12-02 in the uncommitted working tree based on Simulacrum commit
+`5c0c44ec149590e150ce6055f84a59972f586421`, using the resolved Anthropic SDK
+13.15.0 and Microsoft.Extensions.AI.Abstractions 11.0.1 packages. The verified
+implementation changes are in
+[AnthropicEventProcessor](../src/Clients/Anthropic/Messages/AnthropicEventProcessor.cs)
+and [AnthropicMessagesChatClient](../src/Clients/Anthropic/Messages/AnthropicMessagesChatClient.cs),
+with new [AnthropicBlockStartTests](../tests/Core.Tests/Converters/AnthropicBlockStartTests.cs).
+Finding 8 is closed. Public types, method signatures, metadata keys, package
+versions, and the existing aggregation and replay helpers are unchanged.
+
+**Implemented behavior.** Thinking accumulation starts with `ThinkingBlock.Thinking`
+and `ThinkingBlock.Signature`; subsequent thinking and signature deltas append in
+arrival order, preserving whitespace exactly. A nonempty initial thinking string
+emits one assistant `TextReasoningContent` update at `content_block_start`, with
+the current response ID, model ID, and creation time. The length check includes
+whitespace-only thinking. Initial display content has neither `ProtectedData` nor
+`RawRepresentation`.
+
+At `content_block_stop`, the existing signed completion update carries the exact
+initial-plus-delta thinking and signature in its native replay block and the full
+signature in `ProtectedData`. Its display text remains empty, avoiding duplicate
+reasoning. Empty thinking starts emit no initial display update; signature-only
+starts retain their signed completion representation. Each completed signed block
+remains independent through repository aggregation and outbound replay.
+
+Initial text display and citation completion markers retain their existing
+behavior. Client-tool input remains unchanged: absent or empty fragments retain
+start input, usable JSON-object fragments replace it, and unusable fragments
+return diagnostic errors alongside completion metadata.
+
+**Regression coverage.** `AnthropicBlockStartTests` adds **14 cases** using the
+actual adapter and SDK with local HTTP/SSE fixtures. Regressions were added and
+observed failing before the production correction. They verify initial-only signed
+thinking, ordinary and Unicode whitespace-only thinking, thinking and signature
+deltas appended to initial values, empty starts, signature-only starts, and empty
+starts followed by deltas. Assertions cover unsigned display updates, empty signed
+completion text, exact native thinking/signature JSON, both standard SDK and
+repository aggregation, response metadata, terminal usage, and finish reasons.
+
+Mixed-block fixtures verify multiple thinking blocks, text, redacted thinking,
+signature-only thinking, and a client tool retaining its start input. Captured
+follow-up requests prove each completed signed block replays once in order with
+its own thinking and signature. An actual streamed `Conversation` turn verifies
+the same behavior through conversation history and a tool-result follow-up.
+Controlled SSE delivery proves initial reasoning arrives before further deltas
+or block completion, and signed completion arrives at block stop before terminal
+metadata is supplied. Existing citation and tool-input tests verify the
+already-correct behavior remains intact.
+
+**Verification results.** The approved Core command passed **245 tests**, including
+all 14 new cases, and the approved AI command passed **17 tests**. Both runs had
+zero failures or skips:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --no-restore --filter 'FullyQualifiedName~AnthropicBlockStartTests|FullyQualifiedName~AnthropicStopReasonTests|FullyQualifiedName~AnthropicCitationTests|FullyQualifiedName~AnthropicHostedWebSearchErrorTests|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~ReasoningConverterTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~AnthropicUsageAccountingTests|FullyQualifiedName~StreamingResponseExtensionsTests' --verbosity quiet
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --no-restore --filter 'FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests' --verbosity quiet
+```
+
+Verification made no live API calls. Hosted server-tool transcript repair remains
+finding 5, and premature-stream termination remains finding 9.
+
 ## Covered behavior and exclusions
 
 - Normal tool-argument assembly and signed streaming-thinking replay are covered
@@ -524,6 +593,8 @@ changes remain separate work.
   through `ToChatResponseWithRawRepresentation`; it should not be reported as
   missing.
 - Redacted thinking has explicit handling in both response paths.
+- Initial thinking and signatures are preserved through display, aggregation,
+  and native replay; finding 8 records the correction and verification.
 - SDK handling already skips pings, raises SSE error events, and propagates
   cancellation. These are not missing client branches.
 - The adapter maps all seven known stop reasons and preserves their native

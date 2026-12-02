@@ -244,6 +244,17 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         /// <see cref="ContentBlockParam"/> for replay. Subsequent text, usage, and completion metadata
         /// continue to stream. Transport errors and cancellation still propagate.
         /// <para>
+        /// Nonempty text and thinking supplied in <c>content_block_start</c> are emitted once,
+        /// including whitespace-only content. Thinking display updates contain no
+        /// <see cref="TextReasoningContent.ProtectedData"/> or <see cref="AIContent.RawRepresentation"/>.
+        /// At <c>content_block_stop</c>, signed thinking emits an empty display update with the complete
+        /// initial-plus-delta thinking and signature retained for replay. Use
+        /// <see cref="StreamingResponseExtensions.ToChatResponseWithRawRepresentation"/> to preserve
+        /// each completed signed block when aggregating updates into conversation history.
+        /// Initial tool input is retained when JSON fragments are absent or empty; complete
+        /// JSON-object fragments replace it.
+        /// </para>
+        /// <para>
         /// Tool input that does not form a complete JSON object is returned as nonfatal
         /// <see cref="ErrorContent"/> in the terminal update, alongside usage and completion metadata.
         /// Its <see cref="ErrorContent.ErrorCode"/> is <c>anthropic_tool_input_unusable</c> and its
@@ -365,6 +376,15 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                             ModelId = modelId
                         };
                     }
+                    else if (processor.ThinkingBlock is { Thinking.Length: > 0 } thinkingBlock)
+                    {
+                        yield return new ChatResponseUpdate(ChatRole.Assistant, [new TextReasoningContent(thinkingBlock.Thinking)])
+                        {
+                            CreatedAt = createdAt,
+                            ResponseId = messageId,
+                            ModelId = modelId
+                        };
+                    }
                 }
                 else if (streamEvent.TryPickContentBlockDelta(out RawContentBlockDeltaEvent? contentBlockDelta))
                 {
@@ -434,7 +454,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
 
                     if (processor.ThinkingBlock is not null || processor.RedactedThinkingBlock is not null)
                     {
-                        // Ignore complete thinking block and only use signature, if present
+                        // Keep completed signed thinking for replay without repeating its display text.
                         string? signature = processor.RedactedThinkingBlock?.Data ?? processor.GetSignature();
                         if (!string.IsNullOrEmpty(signature))
                         {

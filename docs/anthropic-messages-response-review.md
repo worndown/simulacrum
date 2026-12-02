@@ -281,6 +281,9 @@ frequency on deployed hosts.
 
 ### 9. Premature stream termination is treated as successful enumeration
 
+**Status.** Closed on 2026-12-02; see [closure verification for finding 9](#closure-verification-for-finding-9).
+The conditions below describe the original reviewed revision.
+
 **Conditions and behavior.** The response body ends before `message_stop` without
 producing an SDK exception. The client returns normally with partial updates.
 Conversation streaming then aggregates and appends that partial response as
@@ -585,6 +588,83 @@ dotnet test tests/AI.Tests/AI.Tests.csproj --no-restore --filter 'FullyQualified
 
 Verification made no live API calls. Hosted server-tool transcript repair remains
 finding 5, and premature-stream termination remains finding 9.
+
+## Closure verification for finding 9
+
+Verified on 2026-12-02 in the uncommitted working tree based on Simulacrum commit
+`e83a20a08d3bc1b4dcdcf6cee4ee5d846fce96cd`, using the resolved Anthropic SDK
+13.15.0 and Microsoft.Extensions.AI.Abstractions 11.0.1 packages. The production
+change is confined to
+[AnthropicMessagesChatClient](../src/Clients/Anthropic/Messages/AnthropicMessagesChatClient.cs).
+Finding 9 is closed. Public signatures, types, metadata keys, and package versions
+are unchanged; no commit was created as part of this verification.
+
+**Implemented behavior.** Each streaming enumeration starts with its own
+`messageStopReceived = false`. Handling `RawMessageStopEvent` sets the flag before
+emitting the existing terminal update. After normal SDK source exhaustion, a
+missing flag first checks cancellation, then throws the exact
+`SimulacrumChatException` with message
+`Anthropic message stream ended before receiving message_stop.`, the client's
+model, hosting provider, and null inner exception.
+
+Already delivered updates remain available to the caller. Missing `message_stop`
+does not synthesize finish reasons, usage, tool calls, or diagnostic completion
+content, even if block completion or a finish-reason/usage delta was received.
+Valid streams preserve the existing terminal update and both aggregation paths;
+`message_stop` without a finish-reason delta completes with a null finish reason.
+The adapter continues enumerating the SDK source after `message_stop`, preserving
+later source errors and normal resource cleanup.
+
+The guard runs after the loop, outside cleanup logic. Caller `break` and explicit
+enumerator disposal therefore release the response content and body without
+reporting premature EOF. SDK SSE errors, the original body-read exception, and
+the SDK's original linked-token cancellation exception propagate unchanged.
+The existing `Conversation` rollback and `ConversationService` persistence
+sequencing required no production changes.
+
+**Regression coverage.**
+[AnthropicStreamTerminationTests](../tests/Core.Tests/Converters/AnthropicStreamTerminationTests.cs)
+adds **20 cases**, using the actual adapter and SDK with `ScriptedHttpHandler` and
+local SSE fixtures. Coverage includes empty, ping-only, start-only, mid-text,
+completed-block, and finish-reason/usage-delta EOF; deferred usable or unusable
+tool input; valid completion with and without a finish-reason delta; early break
+and explicit disposal; cancellation and transport/SSE errors; continued source
+enumeration after `message_stop`; and alternating complete/incomplete enumerations
+of the same enumerable with exactly one request per enumeration. Controlled
+streams and ten-second bounded waits prove `"partial"` arrives while the body is
+open and the pending next move throws only when EOF is supplied.
+
+[ConversationStreamingTests](../tests/AI.Tests/Chat/ConversationStreamingTests.cs)
+adds **6 cases** establishing a successful baseline turn before each EOF boundary.
+Partial updates reach callers, the interrupted user/assistant turn is rolled
+back, prior messages and `LastTurnResponses` retain their identities, and
+`UpdatedAt` stays unchanged. A subsequent successful turn works, and its captured
+request contains only prior completed history and the new user message.
+[ConversationServiceUsageTests](../tests/AI.Tests/Chat/ConversationServiceUsageTests.cs)
+adds **6 cases** verifying stored messages, message properties, and conversation
+metadata survive interruption with no usage records. Recovery persists its user
+and assistant messages and normalized cache/reasoning usage exactly once.
+
+The eight initial Core EOF regressions and twelve AI rollback/persistence
+regressions were observed failing before the guard because no exception was
+thrown. The broader suite also exposed a missing final SSE blank-line delimiter
+in the existing Anthropic `CloudToolResultTests` reply fixture. That fixture now
+terminates its final `message_stop` event so the SDK emits it; its request-mapping
+assertions are unchanged.
+
+**Verification results.** The approved Core command passed **265 tests**, including
+all 20 new termination cases, and the approved AI command passed **31 tests**,
+including all 12 new integration cases. The suites ran sequentially and both had
+zero failures or skips:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --no-restore --filter 'FullyQualifiedName~AnthropicStreamTerminationTests|FullyQualifiedName~AnthropicBlockStartTests|FullyQualifiedName~AnthropicStopReasonTests|FullyQualifiedName~AnthropicCitationTests|FullyQualifiedName~AnthropicHostedWebSearchErrorTests|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~ReasoningConverterTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~AnthropicUsageAccountingTests|FullyQualifiedName~StreamingResponseExtensionsTests' --verbosity quiet
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --no-restore --filter 'FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests|FullyQualifiedName~ConversationServiceUsageTests' --verbosity quiet
+```
+
+Verification made no live API calls. Broader protocol validation and hosted
+server-tool transcript repair under finding 5 remain outside this correction.
 
 ## Covered behavior and exclusions
 

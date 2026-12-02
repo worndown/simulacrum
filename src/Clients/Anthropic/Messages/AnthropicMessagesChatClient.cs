@@ -281,7 +281,15 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         /// after aggregation. These outcomes return available content and metadata without automatically
         /// continuing the turn.
         /// </para>
+        /// <para>
+        /// Successful enumeration requires receipt of <c>message_stop</c>. If the stream ends normally
+        /// before that event, previously emitted updates remain available and enumeration throws
+        /// <see cref="SimulacrumChatException"/> without emitting terminal content or metadata.
+        /// Cancellation and SDK or transport errors propagate unchanged. Breaking enumeration or
+        /// explicitly disposing its enumerator releases response resources without reporting premature EOF.
+        /// </para>
         /// </remarks>
+        /// <exception cref="SimulacrumChatException">The stream ends before receiving <c>message_stop</c>.</exception>
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
@@ -303,6 +311,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             long? outputTokens = null;
             long? reasoningTokens = null;
             List<AIContent> toolContents = new List<AIContent>();
+            bool messageStopReceived = false;
 
             await foreach (RawMessageStreamEvent streamEvent in this.client.Messages.CreateStreaming(parameters).WithCancellation(cancellationToken))
             {
@@ -341,6 +350,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 }
                 else if (streamEvent.TryPickStop(out RawMessageStopEvent? _))
                 {
+                    messageStopReceived = true;
                     UsageDetails usageDetails = AnthropicConverter.ToUsageDetails(
                         inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens, reasoningTokens);
                     List<AIContent> contents = [new UsageContent(usageDetails)];
@@ -479,6 +489,16 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                         }
                     }
                 }
+            }
+
+            if (!messageStopReceived)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new SimulacrumChatException(
+                    this.ModelInfo,
+                    "Anthropic message stream ended before receiving message_stop.",
+                    null,
+                    this.HostingProvider);
             }
         }
 

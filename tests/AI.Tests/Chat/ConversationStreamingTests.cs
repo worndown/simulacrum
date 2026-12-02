@@ -1,12 +1,71 @@
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Time.Testing;
 using Simulacrum.AI;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Tests.Utilities;
+using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
+using static Simulacrum.AI.Tests.Utilities.AnthropicStreamTestSupport;
 
 namespace AI.Tests.Chat
 {
     [TestClass]
     public sealed class ConversationStreamingTests
     {
+        [TestMethod]
+        [DataRow(0)]
+        [DataRow(1)]
+        [DataRow(2)]
+        [DataRow(3)]
+        [DataRow(4)]
+        [DataRow(5)]
+        public async Task AnthropicPrematureEof_RollsBackLaterTurnAndAllowsRecovery(int stage)
+        {
+            Queue<string> streams = new([CompleteStream("baseline answer"), IncompleteStream(stage), CompleteStream("recovered answer")]);
+            using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(streams.Dequeue())));
+            using var client = ChatClient(handler);
+            FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            Conversation conversation = new(client, time);
+            time.Advance(TimeSpan.FromMinutes(1));
+            await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(Chat.User("baseline question"))) { }
+            ChatMessage[] priorMessages = conversation.Messages.ToArray();
+            IReadOnlyList<ChatResponse> priorResponses = conversation.LastTurnResponses;
+            DateTimeOffset priorUpdatedAt = conversation.UpdatedAt;
+            Assert.HasCount(2, priorMessages);
+            Assert.HasCount(1, priorResponses);
+            Assert.AreEqual("baseline answer", priorResponses[0].Text);
+            Assert.AreEqual("end_turn", priorResponses[0].AdditionalProperties!["anthropic.stop_reason"]);
+            List<ChatResponseUpdate> partial = [];
+            time.Advance(TimeSpan.FromMinutes(1));
+
+            SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(
+                conversation.CompleteStreamingAsync(Chat.User("interrupted question")), partial));
+
+            AssertPrematureEof(failure, client.ModelInfo);
+            AssertPartialUpdates(partial, stage >= 3 ? "partial" : "");
+            CollectionAssert.AreEqual(priorMessages, conversation.Messages.ToArray());
+            Assert.AreSame(priorResponses, conversation.LastTurnResponses);
+            Assert.AreEqual(priorUpdatedAt, conversation.UpdatedAt);
+            Assert.HasCount(2, handler.Requests);
+
+            time.Advance(TimeSpan.FromMinutes(1));
+            await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(Chat.User("recovery question"))) { }
+
+            Assert.HasCount(4, conversation.Messages);
+            CollectionAssert.AreEqual(priorMessages, conversation.Messages.Take(2).ToArray());
+            Assert.AreEqual("recovered answer", conversation.Messages[^1].Text);
+            Assert.AreEqual("recovered answer", conversation.LastTurnResponses.Single().Text);
+            Assert.AreNotSame(priorResponses, conversation.LastTurnResponses);
+            Assert.AreEqual(time.GetUtcNow(), conversation.UpdatedAt);
+            Assert.HasCount(3, handler.Requests);
+            string request = handler.Requests[2].Body!;
+            StringAssert.Contains(request, "baseline question");
+            StringAssert.Contains(request, "baseline answer");
+            StringAssert.Contains(request, "recovery question");
+            Assert.IsFalse(request.Contains("interrupted question", StringComparison.Ordinal));
+            Assert.IsFalse(request.Contains("partial", StringComparison.Ordinal));
+            Assert.IsEmpty(streams);
+        }
+
         [TestMethod]
         [DataRow("model_context_window_exceeded", "length")]
         [DataRow("pause_turn", "pause_turn")]

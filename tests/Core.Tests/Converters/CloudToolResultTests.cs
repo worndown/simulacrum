@@ -300,7 +300,7 @@ public sealed class CloudToolResultTests
                 event: message_stop
                 data: {"type":"message_stop"}
 
-                """,
+                """ + "\n\n",
             "Google" => $"data: {json}\n\n",
             "Completions" => "data: {\"id\":\"chat1\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chat1\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
             _ => throw new ArgumentOutOfRangeException(nameof(provider))

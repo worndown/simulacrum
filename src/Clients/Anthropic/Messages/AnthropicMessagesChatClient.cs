@@ -234,7 +234,11 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             string? modelId = null;
             DateTimeOffset? createdAt = null;
 
-            UsageDetails usageDetails = new UsageDetails();
+            long? inputTokens = null;
+            long? cacheCreationInputTokens = null;
+            long? cacheReadInputTokens = null;
+            long? outputTokens = null;
+            long? reasoningTokens = null;
             List<AIContent> toolContents = new List<AIContent>();
 
             await foreach (RawMessageStreamEvent streamEvent in this.client.Messages.CreateStreaming(parameters).WithCancellation(cancellationToken))
@@ -242,6 +246,12 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 if (streamEvent.TryPickStart(out RawMessageStartEvent? messageStart))
                 {
                     createdAt = DateTimeOffset.UtcNow;
+                    Usage startUsage = messageStart.Message.Usage;
+                    inputTokens = startUsage.InputTokens;
+                    cacheCreationInputTokens = startUsage.CacheCreationInputTokens;
+                    cacheReadInputTokens = startUsage.CacheReadInputTokens;
+                    outputTokens = startUsage.OutputTokens;
+                    reasoningTokens = startUsage.OutputTokensDetails?.ThinkingTokens;
 
                     if (string.IsNullOrWhiteSpace(messageId))
                     {
@@ -258,11 +268,18 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                     finishReason = AnthropicConverter.ToChatFinishReason(messageDelta.Delta.StopReason);
                     if (messageDelta.Usage is { } deltaUsage)
                     {
-                        usageDetails = AnthropicConverter.ToUsageDetails(deltaUsage);
+                        // Deltas report cumulative snapshots; absent optional counters retain their previous values.
+                        inputTokens = deltaUsage.InputTokens ?? inputTokens;
+                        cacheCreationInputTokens = deltaUsage.CacheCreationInputTokens ?? cacheCreationInputTokens;
+                        cacheReadInputTokens = deltaUsage.CacheReadInputTokens ?? cacheReadInputTokens;
+                        outputTokens = deltaUsage.OutputTokens;
+                        reasoningTokens = deltaUsage.OutputTokensDetails?.ThinkingTokens ?? reasoningTokens;
                     }
                 }
                 else if (streamEvent.TryPickStop(out RawMessageStopEvent? _))
                 {
+                    UsageDetails usageDetails = AnthropicConverter.ToUsageDetails(
+                        inputTokens, outputTokens, cacheCreationInputTokens, cacheReadInputTokens, reasoningTokens);
                     List<AIContent> contents = [new UsageContent(usageDetails)];
                     contents.AddRange(toolContents);
 

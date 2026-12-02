@@ -363,7 +363,8 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         /// <param name="usage">The usage data to convert.</param>
         /// <returns>A <see cref="UsageDetails"/> object representing the usage data.</returns>
         internal static UsageDetails ToUsageDetails(Usage usage) =>
-            ToUsageDetails(usage.InputTokens, usage.OutputTokens, usage.CacheCreationInputTokens, usage.CacheReadInputTokens);
+            ToUsageDetails(usage.InputTokens, usage.OutputTokens, usage.CacheCreationInputTokens, usage.CacheReadInputTokens,
+                usage.OutputTokensDetails?.ThinkingTokens);
 
         /// <summary>
         /// Converts Anthropic message delta usage data to <see cref="UsageDetails"/>.
@@ -371,7 +372,8 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         /// <param name="usage">The message delta usage data to convert.</param>
         /// <returns>A <see cref="UsageDetails"/> object representing the message delta usage data.</returns>
         internal static UsageDetails ToUsageDetails(MessageDeltaUsage usage) =>
-            ToUsageDetails(usage.InputTokens, usage.OutputTokens, usage.CacheCreationInputTokens, usage.CacheReadInputTokens);
+            ToUsageDetails(usage.InputTokens, usage.OutputTokens, usage.CacheCreationInputTokens, usage.CacheReadInputTokens,
+                usage.OutputTokensDetails?.ThinkingTokens);
 
         /// <summary>
         /// Converts Anthropic usage data to <see cref="UsageDetails"/>.
@@ -380,14 +382,19 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         /// <param name="outputTokens">The output token count.</param>
         /// <param name="cacheCreationInputTokens">The cache creation input token count.</param>
         /// <param name="cacheReadInputTokens">The cache read input token count.</param>
+        /// <param name="reasoningTokens">The reasoning token count, already included in output tokens.</param>
         /// <returns>A <see cref="UsageDetails"/> object representing the usage data.</returns>
-        internal static UsageDetails ToUsageDetails(long? inputTokens, long? outputTokens, long? cacheCreationInputTokens, long? cacheReadInputTokens)
+        internal static UsageDetails ToUsageDetails(long? inputTokens, long? outputTokens, long? cacheCreationInputTokens,
+            long? cacheReadInputTokens, long? reasoningTokens)
         {
+            long normalizedInputTokens = (inputTokens ?? 0) + (cacheCreationInputTokens ?? 0) + (cacheReadInputTokens ?? 0);
             UsageDetails usageDetails = new UsageDetails
             {
-                InputTokenCount = inputTokens,
+                InputTokenCount = normalizedInputTokens,
                 OutputTokenCount = outputTokens,
-                TotalTokenCount = (inputTokens ?? 0) + (outputTokens ?? 0),
+                TotalTokenCount = normalizedInputTokens + (outputTokens ?? 0),
+                CachedInputTokenCount = cacheReadInputTokens,
+                ReasoningTokenCount = reasoningTokens,
             };
 
             if (cacheCreationInputTokens is not null)

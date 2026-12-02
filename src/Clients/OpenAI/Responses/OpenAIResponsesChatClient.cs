@@ -241,19 +241,25 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 {
                     if (outputItemDoneUpdate.Item is MessageResponseItem messageItem)
                     {
-                        // Text has already arrived as deltas. Publish the completed
-                        // annotations separately so aggregation preserves citations.
-                        List<AIContent> annotatedContents = [];
-                        foreach (TextContent text in OpenAIResponsesConverter.ToAIContent(messageItem).OfType<TextContent>())
+                        // Refusals are published once, from the completed item. Text
+                        // already arrived as deltas; retain only its annotations here.
+                        List<AIContent> completedContents = [];
+                        foreach (AIContent content in OpenAIResponsesConverter.ToAIContent(messageItem))
                         {
-                            if (text.Annotations is not { Count: > 0 }) continue;
-                            text.Text = string.Empty;
-                            annotatedContents.Add(text);
+                            if (content is ErrorContent)
+                            {
+                                completedContents.Add(content);
+                            }
+                            else if (content is TextContent text && text.Annotations is { Count: > 0 })
+                            {
+                                text.Text = string.Empty;
+                                completedContents.Add(text);
+                            }
                         }
 
-                        if (annotatedContents.Count > 0)
+                        if (completedContents.Count > 0)
                         {
-                            yield return new ChatResponseUpdate(ChatRole.Assistant, annotatedContents)
+                            yield return new ChatResponseUpdate(ChatRole.Assistant, completedContents)
                             {
                                 CreatedAt = createdAt,
                                 ModelId = modelId,

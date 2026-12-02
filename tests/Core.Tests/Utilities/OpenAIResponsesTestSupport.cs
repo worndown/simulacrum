@@ -53,11 +53,48 @@ internal static class OpenAIResponsesTestSupport
     internal static string ErrorEvent(string? code = "server_error", string? message = "Generation failed.")
         => $$"""{"type":"error","sequence_number":10,"code":{{JsonSerializer.Serialize(code)}},"message":{{JsonSerializer.Serialize(message)}}}""";
 
-    internal static string ItemDone(string item)
-        => $$"""{"type":"response.output_item.done","sequence_number":3,"output_index":0,"item":{{item}}}""";
+    internal static string ItemDone(string item, int outputIndex = 0)
+        => $$"""{"type":"response.output_item.done","sequence_number":3,"output_index":{{outputIndex}},"item":{{item}}}""";
 
     internal static string TextDelta(string text)
         => $$"""{"type":"response.output_text.delta","sequence_number":2,"item_id":"msg1","output_index":0,"content_index":0,"delta":{{JsonSerializer.Serialize(text)}}}""";
+
+    internal static string RefusalPart(string refusal)
+        => $$"""{"type":"refusal","refusal":{{JsonSerializer.Serialize(refusal)}}}""";
+
+    internal static string MessageItem(string content, string id = "msg1")
+        => $$"""{"type":"message","id":{{JsonSerializer.Serialize(id)}},"role":"assistant","status":"completed","content":[{{content}}]}""";
+
+    internal static string RefusalItem(string refusal) => MessageItem(RefusalPart(refusal));
+
+    internal static string RefusalPrelude(string refusal)
+        => Sse(
+            $$"""{"type":"response.refusal.delta","sequence_number":1,"item_id":"msg1","output_index":0,"content_index":0,"delta":{{JsonSerializer.Serialize(refusal)}}}""",
+            """{"type":"response.refusal.delta","sequence_number":2,"item_id":"msg1","output_index":0,"content_index":0,"delta":""}""",
+            $$"""{"type":"response.refusal.done","sequence_number":3,"item_id":"msg1","output_index":0,"content_index":0,"refusal":{{JsonSerializer.Serialize(refusal)}}}""",
+            $$"""{"type":"response.content_part.done","sequence_number":4,"item_id":"msg1","output_index":0,"content_index":0,"part":{{RefusalPart(refusal)}}}""");
+
+    internal static string RefusalStream(string refusal, bool includePrelude = true)
+        => Sse(ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)))
+            + (includePrelude ? RefusalPrelude(refusal) : "")
+            + Sse(ItemDone(RefusalItem(refusal)),
+                ResponseEvent("response.completed", Envelope(output: $"[{RefusalItem(refusal)}]")));
+
+    internal static void AssertRefusalReplay(string body, string followUp, params string[] expected)
+    {
+        using JsonDocument request = JsonDocument.Parse(body);
+        JsonElement[] input = request.RootElement.GetProperty("input").EnumerateArray().ToArray();
+        JsonElement[] parts = input.Where(item => item.GetProperty("role").GetString() == "assistant")
+            .SelectMany(item => item.GetProperty("content").EnumerateArray())
+            .Where(part => part.GetProperty("type").GetString() == "refusal").ToArray();
+        CollectionAssert.AreEqual(expected, parts.Select(part => part.GetProperty("refusal").GetString()).ToArray());
+        foreach (JsonElement part in parts)
+            CollectionAssert.AreEquivalent(new[] { "type", "refusal" }, part.EnumerateObject().Select(property => property.Name).ToArray());
+        Assert.AreEqual("user", input[^1].GetProperty("role").GetString());
+        JsonElement followUpPart = input[^1].GetProperty("content").EnumerateArray().Single();
+        Assert.AreEqual("input_text", followUpPart.GetProperty("type").GetString());
+        Assert.AreEqual(followUp, followUpPart.GetProperty("text").GetString());
+    }
 
     internal static string Prefix(string text = "partial") => Sse(
         ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)),

@@ -48,7 +48,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 }
                 else if (part.Kind == ResponseContentPartKind.Refusal)
                 {
-                    ErrorContent errorContent = new ErrorContent(part.Refusal);
+                    ErrorContent errorContent = new ErrorContent(part.Refusal) { RawRepresentation = part };
                     content.Add(errorContent);
                 }
                 else

@@ -2,9 +2,9 @@
 
 ## Summary
 
-The review is complete. This document records the findings and proposed closure
-plans. No production code or public interfaces will change as part of documenting
-the review.
+The review is complete. This document records the original findings and closure
+plans, followed by separate implementation and verification records for issues
+#1 and #2. The historical review evidence is preserved below.
 
 Both repositories use OpenAI SDK **2.15.0**. The reviewed revisions are:
 
@@ -36,6 +36,9 @@ generation from appearing successful. HTTP errors and malformed SSE already
 propagate through the SDK and need no duplicate handling.
 
 ### 2. Refusals disappear from streaming output and replay
+
+**Status:** Closed by the [issue #2 implementation](#issue-2-implementation-and-verification--2026-12-02).
+The following conditions describe the original reviewed behavior.
 
 **Conditions and evidence:** The response contains a refusal content part.
 Non-streaming returns `ErrorContent("Cannot assist.")`; the equivalent stream
@@ -288,3 +291,106 @@ responses with null usage are covered by failure precedence; successful-response
 usage handling remains issue #6. These fixtures demonstrate the error contract
 and adapter behavior without establishing provider-failure frequency in
 production.
+
+## Issue #2 implementation and verification — 2026-12-02
+
+Issue #2 is implemented in
+[OpenAIResponsesConverter](../src/Clients/OpenAI/Responses/OpenAIResponsesConverter.cs)
+and [OpenAIResponsesChatClient](../src/Clients/OpenAI/Responses/OpenAIResponsesChatClient.cs).
+The SDK remains **2.15.0**, and public signatures are unchanged.
+
+Each refusal remains an `ErrorContent` with its exact message and existing error
+properties. Conversion now assigns the original SDK `ResponseContentPart` to
+`RawRepresentation` by reference. The existing native-part request conversion
+branch consequently replays it as an assistant `{"type":"refusal","refusal":…}`
+part without adding a new `ErrorContent` translation.
+
+Streaming completed-message conversion traverses all converted content once.
+It publishes refusal content unchanged, retains annotated text with an empty
+text value, and skips ordinary completed text because text already arrived as
+deltas. The assistant update retains the existing response ID, model ID, and
+timestamp fields. Terminal events continue supplying usage and finish reason;
+refusal-only completed turns still finish with `Stop`.
+
+`response.output_item.done` is the authoritative refusal completion event.
+Refusal deltas, refusal-done events, content-part completion events, and terminal
+output copies do not publish additional refusals. Separate refusal parts remain
+separate even when their messages are identical. Ordinary SDK aggregation and
+`ToChatResponseWithRawRepresentation()` preserve the refusal and native part
+without aggregation changes.
+
+### Regression evidence
+
+[OpenAIResponsesRefusalTests](../tests/Core.Tests/Converters/OpenAIResponsesRefusalTests.cs)
+adds **22 Core cases**, and
+[ConversationRefusalTests](../tests/AI.Tests/Chat/ConversationRefusalTests.cs)
+adds **8 AI cases**. They reuse
+[OpenAIResponsesTestSupport](../tests/Core.Tests/Utilities/OpenAIResponsesTestSupport.cs),
+the injected SDK client, and `ScriptedHttpHandler`. Fixtures use the actual SDK
+and adapter with in-memory JSON/SSE; no live API calls were made.
+
+Coverage includes exact non-streaming messages and native-part identity, full
+refusal streams with redundant completion events, completed items without
+refusal deltas, event ordering at item completion, mixed cited and ordinary text,
+multiple items and identical refusal messages, and exact replay of empty,
+whitespace, and Unicode refusal values through a second adapter request.
+Both streaming aggregation methods retain the original `ErrorContent` and its
+native part by reference, together with finish reason and usage.
+
+Conversation cases exercise `CompleteAsync` and `CompleteStreamingAsync`,
+including both follow-up request paths. Completed refusals enter messages and
+`LastTurnResponses`, replay on the next request, and finish without invoking
+tools. Provider failures before item completion expose no refusal; failures
+afterward retain the already-yielded refusal update. Both failure event types
+roll back messages, `LastTurnResponses`, and `UpdatedAt`, and recovery requests
+exclude the failed turn.
+
+All new regressions were written and run before modifying production code:
+
+| Before-fix regression selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core refusal cases | 4 | 18 | 0 |
+| AI conversation refusal cases | 2 | 6 | 0 |
+
+Core failures demonstrated missing streamed content and omitted replayed parts,
+including missing native representations and lost refusals after item completion.
+AI failures demonstrated missing committed native content and missing caller
+updates after refusal completion. The passing cases already excluded refusals
+before item completion or from terminal-only output copies.
+
+Commands run sequentially from the repository root, with TRX files outside the
+repository:
+
+```powershell
+# Before changing production code:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter FullyQualifiedName~OpenAIResponsesRefusalTests --logger 'trx;LogFileName=core-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-refusal" --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter FullyQualifiedName~ConversationRefusalTests --logger 'trx;LogFileName=ai-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-refusal" --verbosity quiet
+
+# After implementation:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAIResponsesRefusalTests|FullyQualifiedName~OpenAIResponsesFailureTests|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~ReasoningResponseTests|FullyQualifiedName~ReasoningConverterTests|FullyQualifiedName~OpenAIResponsesToolResultTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~StreamingResponseExtensionsTests' --logger 'trx;LogFileName=core-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-refusal" --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationRefusalTests|FullyQualifiedName~ConversationTests|FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests' --logger 'trx;LogFileName=ai-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-refusal" --verbosity quiet
+
+git -c core.whitespace=cr-at-eol diff --check
+```
+
+Fresh post-implementation results:
+
+| Selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core.Tests, all eight selected classes | 281 | 0 | 0 |
+| AI.Tests, all five selected classes | 43 | 0 | 0 |
+
+These totals contain the approved-plan baseline of **259 Core** and **35 AI**
+cases plus the **22 Core** and **8 AI** refusal regressions, all now passing.
+The whitespace check also passed. Acceptance is satisfied.
+
+### Historical verification and scope
+
+The original review's **94 passing targeted tests** are a separate historical
+result, as are the earlier issue #1 implementation totals. The before/after
+regression evidence and fresh counts above belong only to this implementation.
+
+This change closes only issue #2. Issue #1 remains closed by its earlier
+implementation; issues #3–#8 remain open. Replay covers returned messages and
+in-memory conversation history retaining native content. Persistence formats
+and recovery after native data is discarded remain outside this change.

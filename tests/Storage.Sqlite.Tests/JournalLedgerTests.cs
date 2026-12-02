@@ -23,6 +23,45 @@ public sealed class JournalLedgerTests : SqliteStoreTestBase
         => new(Guid.NewGuid(), turn.Identity, new(0, 1, 0, 0), callId, "lookup", args, this.Now);
 
     [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("provider-id")]
+    public async Task GoogleCallMetadata_SurvivesCheckpointOutcomeAndReopen(string? providerId)
+    {
+        string path = this.NewDbPath();
+        using SqliteConversationStore store = await this.CreateStoreAsync(path);
+        IToolExecutionJournalStore ledger = store;
+        ExecutionTurnRecord turn = await this.Begin(ledger);
+        string internalId = Guid.NewGuid().ToString("N");
+        Dictionary<string, object?> args = new() { ["value"] = "東京" };
+        FunctionCallContent call = new(internalId, "lookup", args)
+        {
+            AdditionalProperties = new() { ["google.function_call_id"] = providerId }
+        };
+        ChatMessage assistant = new(ChatRole.Assistant, [call, new TextReasoningContent(null) { ProtectedData = "c2lnbmF0dXJl" }]);
+        ToolInvocationCheckpoint checkpoint = this.Checkpoint(turn, internalId, args);
+        turn = await ledger.CheckpointInvocationAsync(this.Write(turn, Build.User("question"), assistant), checkpoint);
+        turn = await ledger.RecordOutcomeAsync(this.Write(turn, Build.User("question"), assistant,
+            new(ChatRole.Tool, [new FunctionResultContent(internalId, "result")])),
+            new(checkpoint.AttemptId, ToolObservation.Returned, null, this.Now, this.Now, "result", true));
+        using SqliteConversationStore reopened = await this.CreateStoreAsync(path);
+        ExecutionReviewRecord review = (await reopened.Journal.GetReviewAsync(turn.Identity.TurnId))!;
+        Assert.AreEqual(internalId, review.Attempts.Single().CallId);
+        foreach (ExecutionSnapshot snapshot in review.Snapshots.Skip(1))
+        {
+            FunctionCallContent restored = snapshot.Messages[1].Contents.OfType<FunctionCallContent>().Single();
+            Assert.AreEqual(internalId, restored.CallId);
+            Assert.AreEqual("lookup", restored.Name);
+            Assert.IsNull(restored.RawRepresentation);
+            Assert.IsTrue(restored.AdditionalProperties!.ContainsKey("google.function_call_id"));
+            Assert.AreEqual(JsonSerializer.Serialize(providerId), JsonSerializer.Serialize(restored.AdditionalProperties["google.function_call_id"]));
+            Assert.AreEqual("東京", JsonSerializer.SerializeToElement(restored.Arguments).GetProperty("value").GetString());
+            Assert.AreEqual("c2lnbmF0dXJl", snapshot.Messages[1].Contents.OfType<TextReasoningContent>().Single().ProtectedData);
+        }
+        Assert.AreEqual(internalId, ((FunctionResultContent)review.Snapshots[^1].Messages[2].Contents.Single()).CallId);
+    }
+
+    [TestMethod]
     public async Task Reopen_PreservesCheckpointOutcomeInterruptionReviewAndDetachedEvidence()
     {
         string path = this.NewDbPath();

@@ -12,6 +12,7 @@ namespace Simulacrum.AI.Tests.Utilities;
 
 internal static class GoogleInteractionsTestSupport
 {
+    internal const string FunctionCallIdKey = "google.function_call_id";
     internal const string FinishReasonKey = "google.finish_reason";
     internal const string FinishMessageKey = "google.finish_message";
     internal const string SafetyRatingsKey = "google.safety_ratings";
@@ -72,6 +73,37 @@ internal static class GoogleInteractionsTestSupport
             ["role"] = "model",
             ["parts"] = new JsonArray(new JsonObject { ["text"] = text })
         }.ToJsonString(), reason, continuationToken: token);
+
+    internal static string FunctionPart(string name, string id = "omitted", string value = "東京")
+    {
+        JsonObject call = new()
+        {
+            ["name"] = name,
+            ["args"] = new JsonObject
+            {
+                ["value"] = value,
+                ["count"] = 2,
+                ["nested"] = new JsonObject { ["enabled"] = true }
+            }
+        };
+        Set(call, "id", id);
+        return new JsonObject { ["functionCall"] = call, ["thoughtSignature"] = "c2lnbmF0dXJl" }.ToJsonString();
+    }
+
+    internal static string FunctionCandidate(string? reason, params string[] parts)
+        => Candidate(new JsonObject
+        {
+            ["role"] = "model",
+            ["parts"] = new JsonArray(parts.Select(part => JsonNode.Parse(part)).ToArray())
+        }.ToJsonString(), reason);
+
+    internal static void AssertProviderId(System.Text.Json.JsonElement content, string? expected)
+    {
+        if (expected is null)
+            Assert.IsFalse(content.TryGetProperty("id", out _), "Null SDK IDs must be omitted on the wire.");
+        else
+            Assert.AreEqual(expected, content.GetProperty("id").GetString());
+    }
 
     internal static HttpResponseMessage EventStream(params string[] events) => new(HttpStatusCode.OK)
     {

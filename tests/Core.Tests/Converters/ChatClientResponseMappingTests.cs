@@ -847,7 +847,7 @@ public sealed class ChatClientResponseMappingTests
             : await client.GetResponseAsync([new(ChatRole.User, "Look up the weather.")]);
 
         FunctionCallContent call = response.Messages.Single().Contents.OfType<FunctionCallContent>().Single();
-        Assert.AreEqual(string.Empty, call.CallId);
+        Assert.IsFalse(string.IsNullOrEmpty(call.CallId));
         Assert.AreEqual("lookup", call.Name);
         Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
         if (args == "{}")

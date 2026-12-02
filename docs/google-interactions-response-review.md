@@ -9,7 +9,7 @@ Reviewed revisions:
 - Simulacrum: `815a64509941a5f79684055615d56dc2936e84c0`
 - Google SDK: `d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb`, exactly matching the installed Google.GenAI 2.2.0 package.
 
-Findings **#1, #2, and #5 are closed** by the approved implementations, verified on December 2, 2026. Findings #3, #4, #6, #7, #8, and #9 remain open. The original evidence and remaining closure proposals are recorded below.
+Findings **#1, #2, #3, and #5 are closed** by the approved implementations, verified on December 2, 2026. Findings #4, #6, #7, #8, and #9 remain open. The original evidence and remaining closure proposals are recorded below.
 
 ## Findings to document
 
@@ -26,8 +26,10 @@ Findings **#1, #2, and #5 are closed** by the approved implementations, verified
    **Worthwhile:** **Yes, high priority.** Production frequency is unknown, but the guard is small and prevents incomplete conversation history.
 
 3. **Multiple function calls without provider IDs can replay results under the wrong function name.**  
-   Function-call IDs are optional in the SDK, and recorded Gemini calls omit them. The client represents every missing ID as `""`; request conversion stores function names in a dictionary keyed by that ID. For two different functions in one response, the second overwrites the first. A conversion-and-replay probe produced names `["second", "second"]` for results belonging to `first` and `second`.  
-   **Closure:** Give ID-less calls distinct internal correlation identities while preserving their original native parts. Use those identities to recover each result's function name, and preserve the provider's original ID presence when constructing the outbound protocol.  
+   Function-call IDs are optional in the SDK, and recorded Gemini calls omit them. Before the fix, the client represented every missing ID as `""`; request conversion stored function names in a dictionary keyed by that ID. For two different functions in one response, the second overwrote the first. A conversion-and-replay probe produced names `["second", "second"]` for results belonging to `first` and `second`.
+
+   **Closed:** Every call occurrence with a null or empty native ID now receives a distinct opaque internal `CallId`; nonempty provider IDs remain verbatim. Original native parts, arguments, and thought signatures are retained. Content-level `google.function_call_id` stores the original nullable SDK ID on every call and survives JSON and SQLite persistence. Request conversion registers outstanding calls by internal identity before native replay, resolves each result to its function name and original provider ID, then consumes that binding. Duplicate outstanding identities and unmatched results throw `ArgumentException` with the offending ID and `messages` parameter before HTTP dispatch. Completed rounds can reuse IDs. The regressions below pass.
+
    **Worthwhile:** **Yes when multiple functions are available.** Moderate effort; incorrect result attribution can disrupt tool conversations. A single ID-less call works.
 
 4. **Per-part trimming changes generated text and citation spans.**  
@@ -136,10 +138,42 @@ Actual Google SDK fixtures verify recovery after checkpoint EOF and explicit `CO
 
 Conversation tests cover interrupted first turns and turns following a successful baseline, with `AutoInvokeTools` enabled and disabled. Externally delivered partial content survives while `Messages`, `LastTurnResponses`, usage references, and `UpdatedAt` retain their prior state. Both streaming and non-streaming recovery complete successfully; captured recovery requests contain only completed baseline history and the recovery question. All verification uses local HTTP/SSE fixtures, the installed SDK, and fixed credentials without live API calls.
 
-Future regressions for the open findings remain ID-less multi-call replay, whitespace preservation, thinking-token normalization, attribution, code-result correlation, and finish classification.
+### Function-call correlation verification
+
+The new correlation tests and revised regressions ran against unchanged production code first. The Core selection had **358 passed / 47 failed** and AI had **123 passed / 16 failed**. In particular, the two-function fixture reproduced wrong-name result replay, including reversed result order; ambiguous and unmatched histories were dispatched instead of rejected. SQLite's existing extension-property serialization already retained nullable provider-ID metadata. After implementation, all approved selections passed with **405 Core**, **139 AI**, and **32 SQLite** tests, with zero failures or skips:
+
+| Test group | Before correlation fix passed / failed | With correlation fix passed / failed |
+|---|---:|---:|
+| `GoogleInteractionsFunctionCallCorrelationTests` | 2 / 41 | 43 / 0 |
+| Retained Core Google, mapping, cloud result, JSON, and streaming tests | 356 / 6 | 362 / 0 |
+| `ConversationGoogleFunctionCallCorrelationTests` | 0 / 16 | 16 / 0 |
+| Retained Google conversation, usage, disposal, tool-loop, and accumulator caller tests | 123 / 0 | 123 / 0 |
+| `StoreCrudTests` and `JournalLedgerTests`, including six new metadata round trips | 32 / 0 | 32 / 0 |
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~GoogleInteractions|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~JsonUtilTests|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogle|FullyQualifiedName~ConversationUsageTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationToolLoopTests|FullyQualifiedName~StreamingFunctionCallAccumulatorCallerTests'
+dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --filter 'FullyQualifiedName~StoreCrudTests|FullyQualifiedName~JournalLedgerTests'
+```
+
+The installed Google.GenAI 2.2.0 SDK and local JSON/SSE fixtures verify different and repeated function names, mixed identified/ID-less calls, calls in separate stream events, reversed results, and completed rounds reusing IDs. Both `ToChatResponse()` and `ToChatResponseWithRawRepresentation()` retain call identities, content metadata, original native parts, normalized arguments, and signatures. `StreamingFunctionCallAccumulator` retains the same call objects. JSON-restored responses retain identities and signatures and replay without native SDK objects. Generated internal IDs never appear in outbound calls or results.
+
+The content-level extension property has the following contract:
+
+| Key | Value |
+|---|---|
+| `google.function_call_id` | Original nullable SDK function-call ID, including null and empty strings |
+
+The property is present on every converted function call, including identified calls. Native `Part.FunctionCall.Id` takes precedence when available; reconstructed calls use the property, accepting CLR strings/nulls and deserialized `JsonElement` strings/nulls. Invalid property values fail locally. The SDK collapses missing and explicit-null IDs to null, so both replay without an outbound ID. Explicit empty IDs replay as empty strings. Unmarked manually constructed calls use a nonempty `CallId` as the provider ID; an unmarked empty ID is omitted. A single legacy empty-ID call remains usable, but multiple outstanding empty IDs cannot be repaired automatically. Duplicate IDs are accepted only after their preceding result has consumed the binding, and an unmatched result never falls back to the last function name.
+
+The six revised null/empty-argument checks now require a nonempty internal identity. The Google stale-result regression updates the matching call when changing a result ID; separate new cases verify unmatched-ID rejection. Conversation regressions run two tools once each through automatic invocation and manual streaming, preserve matching result identities, inspect follow-up names/provider IDs, and replay restored history without rerunning completed tools. SQLite CRUD and journal checkpoint/outcome round trips retain metadata, arguments, signatures, and matching result identities through reopen. No storage migration, public signature change, dependency change, or conversation production change was required. All verification uses local fixtures and fixed credentials without live API calls.
+
+References: [Core correlation regressions](../tests/Core.Tests/Converters/GoogleInteractionsFunctionCallCorrelationTests.cs), [conversation correlation regressions](../tests/AI.Tests/Chat/ConversationGoogleFunctionCallCorrelationTests.cs), [SQLite CRUD regressions](../tests/Storage.Sqlite.Tests/StoreCrudTests.cs), and [journal regressions](../tests/Storage.Sqlite.Tests/JournalLedgerTests.cs).
+
+Future regressions for the open findings remain whitespace preservation, thinking-token normalization, attribution, code-result correlation, and finish classification.
 
 ## Boundaries and defaults
 
-These implementations close only findings #1, #2, and #5. Public signatures, dependencies, non-streaming conversion, and conversation production code remain unchanged by the termination guard; diagnostics use existing extension properties. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming mapping remains unchanged. Genuine terminal reasons, including unknown values, retain the existing first-candidate selection and finish classification. Finish-reason reclassification, reasoning-token normalization, text whitespace, attribution, and the other open findings remain separate work.
+These implementations close only findings #1, #2, #3, and #5. Public signatures, dependencies, non-streaming completion mapping, and conversation production code remain unchanged; diagnostics and function-call provider IDs use existing extension properties. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming mapping remains unchanged. Genuine terminal reasons, including unknown values, retain the existing first-candidate selection and finish classification. Finish-reason reclassification, reasoning-token normalization, text whitespace, attribution, and the other open findings remain separate work.
 
 Existing null/empty function arguments and signed function-call replay remain successful. Interactions API events, multiple requested candidates, incremental function arguments, and server tool transcripts remain capability boundaries: this adapter does not enable those protocols or options. Existing HTTP errors, malformed SSE segments, and SDK exception propagation are unchanged.

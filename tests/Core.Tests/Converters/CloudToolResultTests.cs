@@ -113,6 +113,8 @@ public sealed class CloudToolResultTests
         await SendAsync(client, streaming, messages);
         AssertOutput(provider, handler.Requests[^1], CallId, "null", json: true);
         messages[^1].Contents[0] = new FunctionResultContent("new_call", "new result") { RawRepresentation = raw };
+        if (provider == "Google")
+            messages[0].Contents[0] = new FunctionCallContent("new_call", "location", new Dictionary<string, object?>());
         await SendAsync(client, streaming, messages);
         AssertOutput(provider, handler.Requests[^1], "new_call", "new result");
 

@@ -9,6 +9,10 @@ namespace Simulacrum.AI.Clients.Google.Interactions
     /// </summary>
     internal static class GoogleInteractionsConverter
     {
+        internal const string FunctionCallIdProperty = "google.function_call_id";
+
+        private sealed record FunctionCallBinding(string Name, string? ProviderId);
+
         /// <summary>A thought signature that can be used to skip thought validation when sending foreign function calls.</summary>
         /// <remarks>
         /// See https://ai.google.dev/gemini-api/docs/thought-signatures#faqs.
@@ -214,7 +218,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             }
 
             // Transfer messages to request, handling system messages specially
-            Dictionary<string, string>? callIdToFunctionNames = null;
+            Dictionary<string, FunctionCallBinding> outstandingCalls = new(StringComparer.Ordinal);
             foreach (ChatMessage message in messages)
             {
                 if (message.Role == ChatRole.System)
@@ -230,7 +234,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
 
                 Content content = new() { Role = message.Role == ChatRole.Assistant ? "model" : "user" };
                 content.Parts ??= new();
-                AddPartsForAIContents(ref callIdToFunctionNames, message.Contents, content.Parts);
+                AddPartsForAIContents(outstandingCalls, message.Contents, content.Parts);
 
                 contents.Add(content);
             }
@@ -304,10 +308,10 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         /// <summary>
         /// Converts a list of <see cref="AIContent"/> items into Google GenAI <see cref="Part"/> objects.
         /// </summary>
-        /// <param name="callIdToFunctionNames">A dictionary mapping function call IDs to function names, created on demand.</param>
+        /// <param name="outstandingCalls">Outstanding calls keyed by their internal correlation IDs.</param>
         /// <param name="contents">The AI content items to convert.</param>
         /// <param name="parts">The target list to add converted parts to.</param>
-        private static void AddPartsForAIContents(ref Dictionary<string, string>? callIdToFunctionNames, IList<AIContent> contents, List<Part> parts)
+        private static void AddPartsForAIContents(Dictionary<string, FunctionCallBinding> outstandingCalls, IList<AIContent> contents, List<Part> parts)
         {
             for (int i = 0; i < contents.Count; i++)
             {
@@ -328,8 +332,10 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 // even if the AIContent includes a Part as its RawRepresentation.
                 if (content is FunctionCallContent fcc)
                 {
-                    (callIdToFunctionNames ??= new())[fcc.CallId] = fcc.Name;
-                    callIdToFunctionNames[""] = fcc.Name; // track last function name in case calls don't have IDs
+                    if (!outstandingCalls.TryAdd(fcc.CallId, new(fcc.Name, GetProviderFunctionCallId(fcc))))
+                    {
+                        throw new ArgumentException($"Duplicate outstanding Google function-call ID '{fcc.CallId}'.", "messages");
+                    }
                 }
 
                 Part? part = null;
@@ -380,7 +386,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         {
                             FunctionCall = new()
                             {
-                                Id = functionCallContent.CallId,
+                                Id = outstandingCalls[functionCallContent.CallId].ProviderId,
                                 Name = functionCallContent.Name,
                                 Args = functionCallContent.Arguments is null ? null : functionCallContent.Arguments as Dictionary<string, object> ?? new(functionCallContent.Arguments!),
                             },
@@ -389,16 +395,16 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         break;
 
                     case FunctionResultContent functionResultContent:
+                        if (!outstandingCalls.Remove(functionResultContent.CallId, out FunctionCallBinding? binding))
+                        {
+                            throw new ArgumentException($"No outstanding Google function call matches result ID '{functionResultContent.CallId}'.", "messages");
+                        }
+
                         FunctionResponse funcResponse = new()
                         {
-                            Id = functionResultContent.CallId,
+                            Id = binding.ProviderId,
+                            Name = binding.Name,
                         };
-
-                        if (callIdToFunctionNames?.TryGetValue(functionResultContent.CallId, out string? functionName) is true ||
-                            callIdToFunctionNames?.TryGetValue("", out functionName) is true)
-                        {
-                            funcResponse.Name = functionName;
-                        }
 
                         string responseKey = functionResultContent.Exception is null ? "result" : "error";
                         try
@@ -511,6 +517,30 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                     parts.Add(part);
                 }
             }
+        }
+
+        private static string? GetProviderFunctionCallId(FunctionCallContent call)
+        {
+            // Native data takes precedence, including a null ID. Persisted metadata supplies the
+            // same distinction once runtime SDK objects have been discarded by serialization.
+            if (call.RawRepresentation is Part { FunctionCall: { } nativeCall })
+            {
+                return nativeCall.Id;
+            }
+
+            if (call.AdditionalProperties?.TryGetValue(FunctionCallIdProperty, out object? providerId) is true)
+            {
+                return providerId switch
+                {
+                    null => null,
+                    string id => id,
+                    JsonElement { ValueKind: JsonValueKind.Null } => null,
+                    JsonElement { ValueKind: JsonValueKind.String } element => element.GetString(),
+                    _ => throw new ArgumentException($"Invalid Google provider ID metadata for function-call ID '{call.CallId}'.", "messages")
+                };
+            }
+
+            return string.IsNullOrEmpty(call.CallId) ? null : call.CallId;
         }
     }
 }

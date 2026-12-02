@@ -21,6 +21,9 @@ namespace Simulacrum.AI.Clients.Google.Interactions
     /// <c>google.safety_ratings</c> is the native candidate safety-rating list, and
     /// <c>google.prompt_feedback</c> is the native prompt-feedback object, including its reason,
     /// message, and ratings. Missing diagnostics are omitted.
+    /// Function calls without a nonempty provider ID receive an opaque internal correlation ID.
+    /// Content-level <c>google.function_call_id</c> retains the original nullable provider ID for replay
+    /// after serialization; callers use the internal <see cref="FunctionCallContent.CallId"/> for results.
     /// </remarks>
     public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     {
@@ -283,9 +286,15 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         else if (part.FunctionCall is { Name: not null } functionCall)
                         {
                             content = new FunctionCallContent(
-                                functionCall.Id ?? string.Empty,
+                                string.IsNullOrEmpty(functionCall.Id) ? Guid.NewGuid().ToString("N") : functionCall.Id,
                                 functionCall.Name,
-                                JsonUtil.NormalizeArguments(functionCall.Args!));
+                                JsonUtil.NormalizeArguments(functionCall.Args!))
+                            {
+                                AdditionalProperties = new()
+                                {
+                                    [GoogleInteractionsConverter.FunctionCallIdProperty] = functionCall.Id
+                                }
+                            };
                             responseDetails.FinishReason = ChatFinishReason.ToolCalls;
                         }
                         else if (part.FunctionResponse is { } functionResponse)

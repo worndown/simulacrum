@@ -10,6 +10,43 @@ namespace Simulacrum.AI.Storage.Sqlite.Tests;
 public sealed class StoreCrudTests : SqliteStoreTestBase
 {
     [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("provider-id")]
+    public async Task GoogleCallMetadata_SurvivesCreateAppendAndReopen(string? providerId)
+    {
+        string path = this.NewDbPath();
+        using SqliteConversationStore store = await this.CreateStoreAsync(path);
+        string internalId = Guid.NewGuid().ToString("N");
+        FunctionCallContent call = new(internalId, "lookup", new Dictionary<string, object?> { ["value"] = "東京" })
+        {
+            AdditionalProperties = new() { ["google.function_call_id"] = providerId }
+        };
+        ChatMessage assistant = new(ChatRole.Assistant, [call, new TextReasoningContent(null) { ProtectedData = "c2lnbmF0dXJl" }]);
+        Conversation conversation = this.NewConversation(messages: [Build.User("question"), assistant]);
+        await store.CreateAsync(conversation);
+        ConversationData created = (await store.GetConversationAsync(conversation.Id))!;
+        AssertCall(created.Messages[1]);
+        await store.AppendMessagesAsync(conversation.Id, [new(ChatRole.Tool, [new FunctionResultContent(internalId, "result")])], created.Messages.Count);
+        using SqliteConversationStore reopened = await this.CreateStoreAsync(path);
+        ConversationData loaded = (await reopened.GetConversationAsync(conversation.Id))!;
+        AssertCall(loaded.Messages[1]);
+        Assert.AreEqual(internalId, ((FunctionResultContent)loaded.Messages[2].Contents.Single()).CallId);
+
+        void AssertCall(ChatMessage message)
+        {
+            FunctionCallContent restored = message.Contents.OfType<FunctionCallContent>().Single();
+            Assert.AreEqual(internalId, restored.CallId);
+            Assert.AreEqual("lookup", restored.Name);
+            Assert.IsNull(restored.RawRepresentation);
+            Assert.IsTrue(restored.AdditionalProperties!.ContainsKey("google.function_call_id"));
+            Assert.AreEqual(JsonSerializer.Serialize(providerId), JsonSerializer.Serialize(restored.AdditionalProperties["google.function_call_id"]));
+            Assert.AreEqual("東京", JsonSerializer.SerializeToElement(restored.Arguments).GetProperty("value").GetString());
+            Assert.AreEqual("c2lnbmF0dXJl", message.Contents.OfType<TextReasoningContent>().Single().ProtectedData);
+        }
+    }
+
+    [TestMethod]
     public async Task CreateAsync_ThenGet_RoundTripsMetadataAndMessages()
     {
         SqliteConversationStore store = await this.CreateStoreAsync();

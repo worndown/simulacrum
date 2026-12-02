@@ -120,20 +120,11 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             }
 
             // Also manufacture function calling content items from any tool calls in the response.
-            foreach (ChatToolCall toolCall in openAICompletion.ToolCalls)
+            for (int index = 0; index < openAICompletion.ToolCalls.Count; index++)
             {
-                if (!string.IsNullOrWhiteSpace(toolCall.FunctionName))
-                {
-                    FunctionCallContent toolCallContent = new FunctionCallContent(
-                        toolCall.Id,
-                        toolCall.FunctionName,
-                        JsonUtil.ExtractArguments(toolCall.FunctionArguments.ToString()))
-                    {
-                        RawRepresentation = toolCall
-                    };
-
-                    returnMessage.Contents.Add(toolCallContent);
-                }
+                ChatToolCall toolCall = openAICompletion.ToolCalls[index];
+                returnMessage.Contents.Add(FromToolCall(index, toolCall.Id, toolCall.FunctionName,
+                    toolCall.FunctionArguments, toolCall));
             }
 
             // Add error content in the case of refusal.
@@ -324,23 +315,30 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
 
         private static AIContent FromStreamingToolCall(StreamingToolCallsBuilder.ToolCallSnapshot snapshot)
         {
-            string arguments = snapshot.FunctionArguments.ToString();
             // The SDK permits empty IDs, but requires a nonempty name to construct a native call.
             ChatToolCall? native = snapshot.CallId is not null && !string.IsNullOrEmpty(snapshot.FunctionName)
                 ? ChatToolCall.CreateFunctionToolCall(snapshot.CallId, snapshot.FunctionName, snapshot.FunctionArguments)
                 : null;
 
-            if (!string.IsNullOrWhiteSpace(snapshot.CallId) && !string.IsNullOrWhiteSpace(snapshot.FunctionName) &&
-                !string.IsNullOrWhiteSpace(arguments))
+            return FromToolCall(snapshot.Index, snapshot.CallId, snapshot.FunctionName, snapshot.FunctionArguments,
+                (object?)native ?? snapshot);
+        }
+
+        private static AIContent FromToolCall(int index, string? callId, string? functionName,
+            BinaryData? functionArguments, object rawRepresentation)
+        {
+            string arguments = functionArguments?.ToString() ?? string.Empty;
+            if (!string.IsNullOrWhiteSpace(callId) && !string.IsNullOrWhiteSpace(functionName) &&
+                functionArguments is not null && !string.IsNullOrWhiteSpace(arguments))
             {
                 try
                 {
-                    using JsonDocument document = JsonDocument.Parse(snapshot.FunctionArguments.ToMemory());
+                    using JsonDocument document = JsonDocument.Parse(functionArguments.ToMemory());
                     if (document.RootElement.ValueKind is JsonValueKind.Object or JsonValueKind.Null)
                     {
-                        return new FunctionCallContent(snapshot.CallId, snapshot.FunctionName, JsonUtil.ExtractArguments(arguments))
+                        return new FunctionCallContent(callId, functionName, JsonUtil.ExtractArguments(arguments))
                         {
-                            RawRepresentation = native
+                            RawRepresentation = rawRepresentation
                         };
                     }
                 }
@@ -353,12 +351,12 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             return new ErrorContent("Function call could not be finalized.")
             {
                 ErrorCode = "openai_completions_function_call_unusable",
-                RawRepresentation = (object?)native ?? snapshot,
+                RawRepresentation = rawRepresentation,
                 AdditionalProperties = new()
                 {
-                    ["openai.completions.tool_call_index"] = snapshot.Index,
-                    ["openai.completions.call_id"] = snapshot.CallId,
-                    ["openai.completions.function_name"] = snapshot.FunctionName,
+                    ["openai.completions.tool_call_index"] = index,
+                    ["openai.completions.call_id"] = callId,
+                    ["openai.completions.function_name"] = functionName,
                     ["openai.completions.function_arguments"] = arguments
                 }
             };

@@ -75,7 +75,9 @@ The streaming `length` branch does **not** parse buffered calls, so it does not 
 
 **Worth the effort:** **Yes.** Moderate effort addresses a documented model-output limitation. Diagnostic handling must also prevent accidental execution of unusable calls.
 
-**Status:** The streaming portion is addressed by the [issue #3 implementation](#issue-3-implementation-and-verification--2026-12-02). The non-streaming portion remains open.
+**Status:** Fully closed by the [issue #4 implementation](#issue-4-implementation-and-verification--2026-12-02),
+which completes the non-streaming correction alongside the existing
+[issue #3 streaming implementation](#issue-3-implementation-and-verification--2026-12-02).
 
 ### 5. Non-streaming text normalization changes output and invalidates citation spans
 
@@ -350,8 +352,139 @@ baseline are the 63 Core and 20 AI cases added here.
 
 Issue **#3 is closed**: the reproduced stop-ended call is collectable, manually
 executable, retained in conversation history, and replayable with a correlated
-tool result. **Only the streaming portion of issue #4 is addressed**; its
-non-streaming argument-conversion failure remains open. Premature normal EOF
+tool result. At completion of this implementation, **only the streaming portion
+of issue #4 was addressed**; its non-streaming argument-conversion failure was
+still open. The [issue #4 implementation below](#issue-4-implementation-and-verification--2026-12-02)
+completes that correction. Premature normal EOF
 without a finish-bearing choice (issue #6), legacy function calls, and function
 schema validation remain separate work. The original review findings above
 remain as historical evidence.
+
+## Issue #4 implementation and verification — 2026-12-02
+
+Non-streaming Chat Completions now convert every returned tool call individually
+in provider order, including calls with absent or blank metadata. In
+[OpenAICompletionsChatClient.cs](../src/Clients/OpenAI/Completions/OpenAICompletionsChatClient.cs),
+`GetResponseAsync` supplies each call's zero-based list position and original SDK
+`ChatToolCall` to the shared private `FromToolCall` converter.
+`FromStreamingToolCall` retains the existing native-call reconstruction and
+snapshot fallback, then delegates validation and diagnostic construction to the
+same converter.
+
+Nonblank IDs and function names with nonempty JSON object arguments produce
+executable `FunctionCallContent`. Explicit `{}` remains executable; literal JSON
+`null` retains null arguments. `JsonUtil.ExtractArguments` is unchanged, including
+its `double` numbers and cloned nested objects and arrays. Missing buffers and
+unsupported JSON roots are guarded explicitly, and `JsonException` is caught
+locally during argument conversion.
+
+Absent, empty, whitespace-only, malformed, truncated, array/scalar arguments and
+incomplete metadata produce non-executable `ErrorContent` with the established
+message `Function call could not be finalized.` and error code
+`openai_completions_function_call_unusable`. The four properties remain
+`openai.completions.tool_call_index`, `openai.completions.call_id`,
+`openai.completions.function_name`, and
+`openai.completions.function_arguments`. Argument text is preserved exactly;
+absent arguments use an empty diagnostic string while the original native SDK
+call retains its null buffer. Both executable and diagnostic non-streaming
+content retain the original `ChatToolCall` instance as raw data.
+
+Non-streaming conversion is independent of finish reason: `Stop`, `ToolCalls`,
+`Length`, and `ContentFilter` retain valid calls, unusable-call diagnostics,
+accompanying content, reasoning, genuine refusal, annotations, response metadata,
+and available usage. Missing non-streaming usage remains null. Streaming
+`Length` and `ContentFilter` behavior is unchanged, including withholding buffered
+executable calls. SDK response-envelope failures and cancellation still propagate.
+
+[OpenAICompletionsNonStreamingToolCallTests.cs](../tests/Core.Tests/Converters/OpenAICompletionsNonStreamingToolCallTests.cs)
+adds **94 Core cases** covering:
+
+- The reported `{"query":"Pa` / `length` reproduction with accompanying text
+  and usage, with and without a valid sibling, plus an executable `{}` control.
+- **72 unusable-call cases** spanning all four finish reasons, absent/empty/
+  whitespace-only arguments, malformed/truncated Unicode text, array/scalar
+  roots, missing/blank IDs and names, and entirely absent metadata/arguments.
+- Missing or null function objects and explicit null metadata; one output per
+  returned call, zero-based provider ordering, original native identity, and
+  preservation of absent argument buffers.
+- Mixed calls under all four finish reasons, exact Unicode/whitespace arguments,
+  nested values, literal `null`, valid `{}` siblings, reasoning, genuine refusal,
+  citation annotations, response metadata, and all five available usage counts.
+- Missing usage with and without calls, malformed JSON response envelopes,
+  SDK-incompatible argument field types, HTTP failures, and in-flight request
+  cancellation.
+
+[ConversationCompletionsNonStreamingToolCallTests.cs](../tests/AI.Tests/Chat/ConversationCompletionsNonStreamingToolCallTests.cs)
+adds **56 AI cases** covering:
+
+- **16 diagnostic-only cases** across manual/automatic mode, all four finish
+  reasons, and present/omitted usage. Responses commit without invoking tools and
+  retain prior history, diagnostics, `LastTurnResponses`, usage, and timestamps.
+- **8 mixed-call cases** across manual/automatic mode and all four finish reasons.
+  Only valid siblings execute, their results preserve correlated call IDs, and
+  diagnostics remain in the original response and committed history.
+- **32 serialization/replay cases** across all four finish reasons, retained or
+  deserialized history, streaming or non-streaming continuation, and presence or
+  absence of valid siblings. Existing JSON serialization preserves diagnostic
+  messages/properties and non-executable types. The function accumulator sees
+  only valid calls; outgoing requests retain valid calls and correlated results,
+  reasoning, and refusal while omitting unusable calls and diagnostic payloads.
+
+The shared
+[OpenAICompletionsTestSupport.cs](../tests/Core.Tests/Utilities/OpenAICompletionsTestSupport.cs)
+completion fixture now accepts optional tool calls, reasoning, annotations, and
+omitted usage. Diagnostic assertions accept original non-streaming native calls
+without changing the existing streaming expectations. Conversation assertions
+account for the existing assistant replay cache while checking that diagnostics
+retain their original native calls.
+
+All fixtures use the injected SDK client and scripted in-memory HTTP responses;
+**no live API calls were made**. OpenAI remains **2.15.0**. There are no public
+signature, dependency, shared JSON utility, or production conversation changes.
+Existing reasoning-text normalization is preserved. Streaming cutoff diagnostics,
+function-schema validation, legacy function calls, and other review findings
+remain separate work.
+
+### Before the production change
+
+The approved planning baseline reported **191 Core tests and 96 AI tests passed**,
+with no failures or skips and a clean working tree. The initial new fixtures ran
+before changing production code:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletionsNonStreamingToolCallTests' --verbosity quiet --logger 'console;verbosity=normal'
+```
+
+Results: **1 passed, 2 failed, 0 skipped**. The `{}` control passed. Both
+truncated-argument cases, including the mixed valid/unusable response, threw
+`System.Text.Json.JsonReaderException: Expected end of string, but instead reached
+end of data.` from `JsonUtil.ExtractArguments` at line 49, called by
+`GetResponseAsync` at line 127. This establishes the regression before the fix.
+
+### After the production change
+
+The initial three fixtures passed after extracting the shared converter. Expanded
+focused selections passed all **94 Core cases and 56 AI cases**. Fixture
+assertions were adjusted to match existing reasoning-text normalization and the
+assistant replay cache; those production behaviors were unchanged.
+
+The approved final selections ran sequentially:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletions|FullyQualifiedName~ChatClientResponseMappingTests.StreamingCompletions|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests|FullyQualifiedName~JsonUtilTests' --verbosity quiet
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationCompletions|FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests|FullyQualifiedName~StreamingFunctionCallAccumulatorCallerTests|FullyQualifiedName~ConversationManualModeTests|FullyQualifiedName~ConversationToolLoopTests' --verbosity quiet
+
+git -c core.whitespace=cr-at-eol diff --check
+```
+
+Results: **285 Core tests and 152 AI tests passed**, with **0 failures and 0
+skips**. The whitespace check passed with no output. These selections retain the
+existing streaming finalization, aggregation, accumulator, interruption, cutoff,
+manual-mode, rollback, and tool-loop coverage. The increases over the approved
+baseline are the 94 Core and 56 AI cases added here.
+
+Issue **#4 is fully closed**. Unusable arguments no longer discard non-streaming
+responses or become executable calls; valid siblings and completion information
+survive execution, persistence, and replay. The original reproduction evidence
+above is retained as historical context.

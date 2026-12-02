@@ -43,10 +43,21 @@ internal static class OpenAICompletionsTestSupport
         {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[],"usage":{{Usage}}}
         """;
 
-    internal static string Completion(string text = "ok", string? refusal = null, string finishReason = "stop") => $$"""
-        {"id":"chat1","object":"chat.completion","created":1700000000,"model":"test-model",
-         "choices":[{"index":0,"message":{"role":"assistant","content":{{JsonSerializer.Serialize(text)}},"refusal":{{JsonSerializer.Serialize(refusal)}}},"finish_reason":{{JsonSerializer.Serialize(finishReason)}}}],"usage":{{Usage}}}
-        """;
+    internal static string Completion(string text = "ok", string? refusal = null, string finishReason = "stop",
+        string? toolCalls = null, string? reasoning = null, bool includeUsage = true, string? annotations = null)
+    {
+        Dictionary<string, object?> message = new() { ["role"] = "assistant", ["content"] = text, ["refusal"] = refusal };
+        if (toolCalls is not null) message["tool_calls"] = JsonElement.Parse(toolCalls);
+        if (reasoning is not null) message["reasoning_content"] = reasoning;
+        if (annotations is not null) message["annotations"] = JsonElement.Parse(annotations);
+        Dictionary<string, object?> completion = new()
+        {
+            ["id"] = "chat1", ["object"] = "chat.completion", ["created"] = 1700000000, ["model"] = "test-model",
+            ["choices"] = new[] { new { index = 0, message, finish_reason = finishReason } }
+        };
+        if (includeUsage) completion["usage"] = JsonElement.Parse(Usage);
+        return JsonSerializer.Serialize(completion);
+    }
 
     internal static string CompleteStream(string text = "ok")
         => Sse(Chunk(text: text), Chunk(finishReason: "stop"), UsageChunk()) + Done;
@@ -100,7 +111,8 @@ internal static class OpenAICompletionsTestSupport
         Assert.AreEqual(populated ? 1L : (long?)null, usage.ReasoningTokenCount);
     }
 
-    internal static void AssertDiagnostic(ErrorContent error, int index, string? id, string? name, string arguments)
+    internal static void AssertDiagnostic(ErrorContent error, int index, string? id, string? name, string arguments,
+        ChatToolCall? originalNative = null)
     {
         Assert.AreEqual("Function call could not be finalized.", error.Message);
         Assert.AreEqual("openai_completions_function_call_unusable", error.ErrorCode);
@@ -110,13 +122,14 @@ internal static class OpenAICompletionsTestSupport
         Assert.AreEqual(id, error.AdditionalProperties["openai.completions.call_id"]);
         Assert.AreEqual(name, error.AdditionalProperties["openai.completions.function_name"]);
         Assert.AreEqual(arguments, error.AdditionalProperties["openai.completions.function_arguments"]);
-        if (id is not null && !string.IsNullOrEmpty(name))
+        if (originalNative is not null || (id is not null && !string.IsNullOrEmpty(name)))
         {
             Assert.IsInstanceOfType<ChatToolCall>(error.RawRepresentation);
             ChatToolCall native = (ChatToolCall)error.RawRepresentation;
+            if (originalNative is not null) Assert.AreSame(originalNative, native);
             Assert.AreEqual(id, native.Id);
             Assert.AreEqual(name, native.FunctionName);
-            CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(arguments), native.FunctionArguments.ToArray());
+            CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(arguments), native.FunctionArguments?.ToArray() ?? []);
         }
         else
         {

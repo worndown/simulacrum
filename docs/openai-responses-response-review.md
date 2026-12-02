@@ -119,6 +119,9 @@ interrupted output.
 
 ### 6. Null usage causes unrelated conversion exceptions
 
+**Status:** Closed by the [issue #6 implementation](#issue-6-implementation-and-verification--2026-12-02).
+The following conditions describe the original reviewed behavior.
+
 **Conditions and evidence:** A terminal response supplies `usage: null`, which
 the SDK accepts. Both response paths unconditionally dereference usage. Fixtures
 reproduced `NullReferenceException`, including after streamed answer text.
@@ -664,3 +667,126 @@ results. The before/after counts above belong only to this implementation.
 This change closes only issue #5. Issues #1–#4 remain closed by their earlier
 implementations; issues #6–#8 remain open. Null usage, hosted-search statuses,
 premature EOF, and persistence changes remain outside this implementation.
+
+## Issue #6 implementation and verification — 2026-12-02
+
+Issue #6 is implemented in
+[OpenAIResponsesConverter](../src/Clients/OpenAI/Responses/OpenAIResponsesConverter.cs)
+and [OpenAIResponsesChatClient](../src/Clients/OpenAI/Responses/OpenAIResponsesChatClient.cs).
+The internal conversion contract is now `UsageDetails? ToUsageDetails(ResponseTokenUsage? usage)`.
+Public signatures and dependency versions remain unchanged; OpenAI SDK remains
+**2.15.0**. Converter and client XML comments document nullable usage and detail counts.
+
+### Implementation contract and SDK references
+
+Completed and incomplete responses return normally when usage or its detail
+objects are null or omitted. Both response paths use the same conversion:
+
+| Available SDK data | Returned usage |
+|---|---|
+| No usage object | `ChatResponse.Usage` is null; no streaming `UsageContent` |
+| Usage object | Preserve input and output counts; calculate total as input plus output |
+| No input detail object | `CachedInputTokenCount` is null |
+| No output detail object | `ReasoningTokenCount` is null |
+| Reported zero counter | Preserve zero |
+
+Non-streaming continues to assign the helper result directly to response usage.
+Streaming adds `UsageContent` only when conversion returns an object. It always
+yields the terminal update, even when its contents are empty, retaining the
+existing finish reason, captured response identity, native incomplete metadata,
+and finalized function calls. Completed calls remain executable; unfinished
+calls retain their non-executable diagnostics and exact unparsed arguments.
+Provider failures still take precedence. Both aggregation methods preserve
+nullable usage and terminal metadata, and in-memory conversation completion
+commits text turns without retry. No aggregation or persistence changes are needed.
+
+SDK sources were checked in `D:\Repos\openai-dotnet` at revision
+`df2ac26b0f466aa022d5418833cdf70d86cfd40a`:
+
+- [ResponseResult: Usage property](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseResult.cs)
+- [ResponseResult: null and omitted usage deserialization](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseResult.Serialization.cs)
+- [ResponseTokenUsage: renamed scalar and detail properties](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Custom/ResponseTokenUsage.cs)
+- [ResponseTokenUsage: omitted detail objects default to null](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseTokenUsage.Serialization.cs)
+- [ResponseInputTokenUsageDetails: explicit null deserialization](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseInputTokenUsageDetails.Serialization.cs)
+- [ResponseOutputTokenUsageDetails: explicit null deserialization](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseOutputTokenUsageDetails.Serialization.cs)
+
+The SDK deserializers accept absent usage and detail objects, despite reference
+properties without nullable annotations. Missing scalar fields default to
+integers; reconstructing their wire presence remains outside this fix.
+
+### Regression evidence and exact commands
+
+[OpenAIResponsesUsageTests](../tests/Core.Tests/Converters/OpenAIResponsesUsageTests.cs)
+adds **105 cases**: 72 text cases across both response paths, 9 empty streams
+that yield only a terminal update, and 24 completed or unfinished function-call
+cases with absent usage. Text cases cover completed responses and incomplete
+responses for both `max_output_tokens` and `content_filter`, null and omitted
+usage, all nine combinations of present/null/omitted input and output detail
+objects, populated nonzero details, and explicit zeros. A deliberately different
+wire total verifies the retained input-plus-output calculation. Streaming checks
+answer deltas, terminal metadata, no usage content when absent, and exactly one
+usage content when present. Both `ToChatResponse()` and
+`ToChatResponseWithRawRepresentation()` are checked for text, usage and metadata.
+
+[ConversationUsageTests](../tests/AI.Tests/Chat/ConversationUsageTests.cs) adds
+**72 cases** using the same text matrix. Both completion methods verify committed
+messages and response references, `LastTurnResponses`, `UpdatedAt`, available
+and nullable counters, and one request without retry. The shared envelope builder
+accepts custom usage JSON while preserving existing defaults; omitted usage and
+detail fields are removed structurally with `JsonObject.Remove`.
+
+Regressions were written and run before production edits. All **150 failures**
+were `NullReferenceException` from `OpenAIResponsesConverter.ToUsageDetails`.
+The **27 passing controls** had populated detail objects or explicit zero
+counters. Fixtures use the actual SDK and adapter through `ScriptedHttpHandler`
+and in-memory JSON/SSE, with no live API calls.
+
+| Before-fix regression selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core usage cases | 15 | 90 | 0 |
+| AI conversation usage cases | 12 | 60 | 0 |
+
+Commands ran sequentially from the repository root. TRX evidence is outside the
+repository in `C:\Users\Vadim\AppData\Local\Temp\simulacrum-openai-responses-null-usage`:
+
+```powershell
+# Before changing production code:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter FullyQualifiedName~OpenAIResponsesUsageTests --logger 'trx;LogFileName=core-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-null-usage" --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter FullyQualifiedName~ConversationUsageTests --logger 'trx;LogFileName=ai-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-null-usage" --verbosity quiet
+
+# After implementation, rerun both new classes:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter FullyQualifiedName~OpenAIResponsesUsageTests --logger 'trx;LogFileName=core-targeted-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-null-usage" --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter FullyQualifiedName~ConversationUsageTests --logger 'trx;LogFileName=ai-targeted-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-null-usage" --verbosity quiet
+
+# Rerun the issue #5 baseline selections, adding the new classes:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAIResponsesUsageTests|FullyQualifiedName~OpenAIResponsesIncompleteTests|FullyQualifiedName~OpenAIResponsesFailureTests|FullyQualifiedName~OpenAIResponsesRefusalTests|FullyQualifiedName~OpenAIResponsesCitationTests|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~ReasoningResponseTests|FullyQualifiedName~ReasoningConverterTests|FullyQualifiedName~OpenAIResponsesToolResultTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests' --logger 'trx;LogFileName=core-baseline-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-null-usage" --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationUsageTests|FullyQualifiedName~ConversationIncompleteTests|FullyQualifiedName~ConversationRefusalTests|FullyQualifiedName~ConversationCitationTests|FullyQualifiedName~ConversationTests|FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests' --logger 'trx;LogFileName=ai-baseline-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-null-usage" --verbosity quiet
+
+git -c core.whitespace=cr-at-eol diff --check
+```
+
+Fresh post-implementation results:
+
+| Selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core usage cases | 105 | 0 | 0 |
+| AI conversation usage cases | 72 | 0 | 0 |
+| Core.Tests, eleven prior classes plus the new usage class | 597 | 0 | 0 |
+| AI.Tests, seven prior classes plus the new usage class | 142 | 0 | 0 |
+
+The broad selections contain the approved planning baseline of **492 Core** and
+**70 AI** cases plus **105 Core** and **72 AI** added regressions. Targeted reruns
+are subsets of those totals. Coverage includes provider-failure precedence,
+tools, citations, refusals, aggregation, cancellation and disposal. All selected
+tests passed with zero skips, and the whitespace check passed. Acceptance is satisfied.
+
+### Historical verification and scope
+
+The original review's **94 passing targeted tests**, with zero failures or skips,
+remain separate historical evidence, as do the earlier issue implementation
+results. The before/after counts above belong only to issue #6.
+
+This change closes only issue #6; issues #1–#5 remain closed by their earlier
+implementations. Hosted-search statuses and premature EOF remain separate open
+issues #7 and #8. Fixtures establish compatibility behavior without claiming how
+frequently successful OpenAI responses omit usage or detail objects.

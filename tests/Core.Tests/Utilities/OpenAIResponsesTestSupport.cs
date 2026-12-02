@@ -37,10 +37,10 @@ internal static class OpenAIResponsesTestSupport
     }
 
     internal static string Envelope(string? status = "completed", string? error = null, string output = "[]", bool nullUsage = false,
-        string? incompleteDetails = null)
+        string? incompleteDetails = null, string? usage = null)
         => $$"""
             {"id":"resp1","object":"response","created_at":1700000000,"status":{{JsonSerializer.Serialize(status)}},
-             "model":"test-model","error":{{error ?? "null"}},"output":{{output}},"usage":{{(nullUsage ? "null" : Usage)}},
+             "model":"test-model","error":{{error ?? "null"}},"output":{{output}},"usage":{{(nullUsage ? "null" : usage ?? Usage)}},
              "incomplete_details":{{incompleteDetails ?? "null"}}}
             """;
 

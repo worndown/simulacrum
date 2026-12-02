@@ -189,17 +189,23 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         /// <summary>
         /// Converts an OpenAI <see cref="ResponseTokenUsage"/> to <see cref="UsageDetails"/>.
         /// </summary>
-        /// <param name="usage">The OpenAI response token usage to convert.</param>
-        /// <returns>A <see cref="UsageDetails"/> object representing the token usage.</returns>
-        public static UsageDetails ToUsageDetails(ResponseTokenUsage usage)
+        /// <param name="usage">The OpenAI response token usage to convert, or null when unavailable.</param>
+        /// <returns>Available token counts, or null when usage is absent. Missing detail objects yield null detail counts.</returns>
+        /// <remarks>Reported zero counts remain zero. Total tokens are calculated as input plus output.</remarks>
+        public static UsageDetails? ToUsageDetails(ResponseTokenUsage? usage)
         {
+            if (usage is null)
+            {
+                return null;
+            }
+
             return new UsageDetails
             {
                 InputTokenCount = usage.InputTokenCount,
                 OutputTokenCount = usage.OutputTokenCount,
                 TotalTokenCount = usage.InputTokenCount + usage.OutputTokenCount,
-                CachedInputTokenCount = usage.InputTokenDetails.CachedTokenCount,
-                ReasoningTokenCount = usage.OutputTokenDetails.ReasoningTokenCount
+                CachedInputTokenCount = usage.InputTokenDetails?.CachedTokenCount,
+                ReasoningTokenCount = usage.OutputTokenDetails?.ReasoningTokenCount
             };
         }
 

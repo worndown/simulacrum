@@ -45,6 +45,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
     /// Ordinary SDK aggregation supports display. Exact part association and replay require
     /// <see cref="StreamingResponseExtensions.ToChatResponseWithRawRepresentation"/> or an in-memory Conversation.
     /// Native replay is authoritative; generic citations with insufficient metadata are omitted.
+    /// Absent usage yields null response usage and no streaming UsageContent. Missing usage-detail objects
+    /// yield null cached-input or reasoning counts; available counters and reported zeros are preserved.
+    /// Terminal updates still carry finish reasons, response identity, incomplete metadata and finalized calls.
     /// </remarks>
     public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
     {
@@ -416,7 +419,10 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             }
             functionCalls.Clear();
 
-            contents.Add(new UsageContent { Details = OpenAIResponsesConverter.ToUsageDetails(response.Usage) });
+            if (OpenAIResponsesConverter.ToUsageDetails(response.Usage) is { } usage)
+            {
+                contents.Add(new UsageContent { Details = usage });
+            }
             return new ChatResponseUpdate
             {
                 Role = ChatRole.Assistant,

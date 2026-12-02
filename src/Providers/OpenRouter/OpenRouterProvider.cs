@@ -205,7 +205,7 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
     /// <param name="response">Model response page to validate.</param>
     private static void ValidatePage(OpenRouterModelsResponse response)
     {
-        if (response.Data is null || response.Data.Any(model => string.IsNullOrWhiteSpace(model.Id)))
+        if (response.Data is null || response.Data.Any(model => model is null || string.IsNullOrWhiteSpace(model.Id)))
         {
             throw new JsonException("OpenRouter model responses must contain models with non-empty IDs.");
         }

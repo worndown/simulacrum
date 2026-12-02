@@ -272,19 +272,6 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
 
                     case global::OpenAI.Chat.ChatFinishReason.ToolCalls:
                     {
-                        IReadOnlyList<ChatToolCall> toolCalls = toolCallsBuilder.Build();
-                        foreach (ChatToolCall toolCall in toolCalls)
-                        {
-                            contents.Add(
-                                new FunctionCallContent(
-                                    toolCall.Id,
-                                    toolCall.FunctionName,
-                                    JsonUtil.ExtractArguments(toolCall.FunctionArguments.ToString()))
-                                {
-                                    RawRepresentation = toolCall
-                                });
-                        }
-
                         finishReason = ChatFinishReason.ToolCalls;
                         break;
                     }
@@ -307,6 +294,15 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                 }
             }
 
+            // Forced tool calls can end with Stop. Finalize once, only after successful stream exhaustion.
+            if (finishReason == ChatFinishReason.Stop || finishReason == ChatFinishReason.ToolCalls)
+            {
+                foreach (StreamingToolCallsBuilder.ToolCallSnapshot snapshot in toolCallsBuilder.Build())
+                {
+                    contents.Add(FromStreamingToolCall(snapshot));
+                }
+            }
+
             // Final update with finish reason and usage details
             if (refusal is not null)
             {
@@ -323,6 +319,48 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                 CreatedAt = createdAt,
                 ResponseId = responseId,
                 FinishReason = finishReason
+            };
+        }
+
+        private static AIContent FromStreamingToolCall(StreamingToolCallsBuilder.ToolCallSnapshot snapshot)
+        {
+            string arguments = snapshot.FunctionArguments.ToString();
+            // The SDK permits empty IDs, but requires a nonempty name to construct a native call.
+            ChatToolCall? native = snapshot.CallId is not null && !string.IsNullOrEmpty(snapshot.FunctionName)
+                ? ChatToolCall.CreateFunctionToolCall(snapshot.CallId, snapshot.FunctionName, snapshot.FunctionArguments)
+                : null;
+
+            if (!string.IsNullOrWhiteSpace(snapshot.CallId) && !string.IsNullOrWhiteSpace(snapshot.FunctionName) &&
+                !string.IsNullOrWhiteSpace(arguments))
+            {
+                try
+                {
+                    using JsonDocument document = JsonDocument.Parse(snapshot.FunctionArguments.ToMemory());
+                    if (document.RootElement.ValueKind is JsonValueKind.Object or JsonValueKind.Null)
+                    {
+                        return new FunctionCallContent(snapshot.CallId, snapshot.FunctionName, JsonUtil.ExtractArguments(arguments))
+                        {
+                            RawRepresentation = native
+                        };
+                    }
+                }
+                catch (JsonException)
+                {
+                    // Retain the unusable provider data without making it executable or losing sibling calls.
+                }
+            }
+
+            return new ErrorContent("Function call could not be finalized.")
+            {
+                ErrorCode = "openai_completions_function_call_unusable",
+                RawRepresentation = (object?)native ?? snapshot,
+                AdditionalProperties = new()
+                {
+                    ["openai.completions.tool_call_index"] = snapshot.Index,
+                    ["openai.completions.call_id"] = snapshot.CallId,
+                    ["openai.completions.function_name"] = snapshot.FunctionName,
+                    ["openai.completions.function_arguments"] = arguments
+                }
             };
         }
 

@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using OpenAI;
+using OpenAI.Chat;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 
 namespace Simulacrum.AI.Tests.Utilities;
@@ -50,6 +51,20 @@ internal static class OpenAICompletionsTestSupport
     internal static string CompleteStream(string text = "ok")
         => Sse(Chunk(text: text), Chunk(finishReason: "stop"), UsageChunk()) + Done;
 
+    internal static string ToolFragment(int index = 0, string? id = null, string? name = null, string? arguments = null)
+    {
+        Dictionary<string, object?> function = [];
+        if (name is not null) function["name"] = name;
+        if (arguments is not null) function["arguments"] = arguments;
+        Dictionary<string, object?> call = new() { ["index"] = index, ["type"] = "function", ["function"] = function };
+        if (id is not null) call["id"] = id;
+        return JsonSerializer.Serialize(new[] { call });
+    }
+
+    internal static string ToolStream(string finishReason = "stop", string? arguments = "{}", string? text = "checking")
+        => Sse(Chunk(text: text, reasoning: "thinking", toolCalls: ToolFragment(id: "call1", name: "lookup", arguments: arguments)),
+            Chunk(finishReason: finishReason), UsageChunk()) + Done;
+
     internal static string RefusalStream(string? text = null, params string?[] fragments)
         => Sse([.. fragments.Select(fragment => Chunk(refusal: fragment)),
             Chunk(text: text, finishReason: "stop"), UsageChunk()]) + Done;
@@ -83,5 +98,34 @@ internal static class OpenAICompletionsTestSupport
         Assert.AreEqual(populated ? 12L : (long?)null, usage.TotalTokenCount);
         Assert.AreEqual(populated ? 3L : (long?)null, usage.CachedInputTokenCount);
         Assert.AreEqual(populated ? 1L : (long?)null, usage.ReasoningTokenCount);
+    }
+
+    internal static void AssertDiagnostic(ErrorContent error, int index, string? id, string? name, string arguments)
+    {
+        Assert.AreEqual("Function call could not be finalized.", error.Message);
+        Assert.AreEqual("openai_completions_function_call_unusable", error.ErrorCode);
+        Assert.IsNotNull(error.AdditionalProperties);
+        Assert.HasCount(4, error.AdditionalProperties);
+        Assert.AreEqual(index, error.AdditionalProperties["openai.completions.tool_call_index"]);
+        Assert.AreEqual(id, error.AdditionalProperties["openai.completions.call_id"]);
+        Assert.AreEqual(name, error.AdditionalProperties["openai.completions.function_name"]);
+        Assert.AreEqual(arguments, error.AdditionalProperties["openai.completions.function_arguments"]);
+        if (id is not null && !string.IsNullOrEmpty(name))
+        {
+            Assert.IsInstanceOfType<ChatToolCall>(error.RawRepresentation);
+            ChatToolCall native = (ChatToolCall)error.RawRepresentation;
+            Assert.AreEqual(id, native.Id);
+            Assert.AreEqual(name, native.FunctionName);
+            CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(arguments), native.FunctionArguments.ToArray());
+        }
+        else
+        {
+            Assert.IsInstanceOfType<StreamingToolCallsBuilder.ToolCallSnapshot>(error.RawRepresentation);
+            StreamingToolCallsBuilder.ToolCallSnapshot snapshot = (StreamingToolCallsBuilder.ToolCallSnapshot)error.RawRepresentation;
+            Assert.AreEqual(index, snapshot.Index);
+            Assert.AreEqual(id, snapshot.CallId);
+            Assert.AreEqual(name, snapshot.FunctionName);
+            CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(arguments), snapshot.FunctionArguments.ToArray());
+        }
     }
 }

@@ -56,6 +56,8 @@ A fixture containing a complete `lookup` call with `{}` arguments and a final `s
 
 **Worth the effort:** **Yes, high priority for forced-tool usage.** This is explicitly documented SDK behavior affecting an existing client capability.
 
+**Status:** Closed by the [issue #3 implementation](#issue-3-implementation-and-verification--2026-12-02).
+
 ### 4. Unusable function arguments can discard the response
 
 **Conditions and evidence:** The model supplies malformed arguments. The SDK explicitly warns that generated function arguments may contain invalid JSON.
@@ -72,6 +74,8 @@ The streaming `length` branch does **not** parse buffered calls, so it does not 
 **Closure plan:** Finalize calls individually and handle unusable argument data without discarding the response. Preserve exact arguments and call metadata as non-executable diagnostics. Handle empty fragment state explicitly; avoid replacing malformed or truncated arguments with fabricated executable arguments. Retain ordinary `{}` calls.
 
 **Worth the effort:** **Yes.** Moderate effort addresses a documented model-output limitation. Diagnostic handling must also prevent accidental execution of unusable calls.
+
+**Status:** The streaming portion is addressed by the [issue #3 implementation](#issue-3-implementation-and-verification--2026-12-02). The non-streaming portion remains open.
 
 ### 5. Non-streaming text normalization changes output and invalidates citation spans
 
@@ -212,3 +216,142 @@ Results: **63 Core tests and 61 AI tests passed**, with **0 failures and 0 skips
 The whitespace check passed with no output. The increases over the approved
 baseline are the 17 Core cases, one refusal-matrix case, and 14 AI cases above.
 This implementation closes issue #2 and retains the original review evidence.
+
+## Issue #3 implementation and verification — 2026-12-02
+
+Successfully exhausted Chat Completions streams now finalize accumulated function
+calls once for both `Stop` and `ToolCalls`, independently of request tool mode.
+The provider's finish reason is retained: a forced call ending with `stop`
+returns a collectable `FunctionCallContent` and `ChatFinishReason.Stop`.
+Call construction was removed from the `ToolCalls` switch branch in
+[OpenAICompletionsChatClient.cs](../src/Clients/OpenAI/Completions/OpenAICompletionsChatClient.cs).
+Finalization occurs after the SDK enumeration completes, before refusal and usage
+content in the existing terminal update. Delivered text and reasoning, response
+ID, model ID, creation time, and trailing usage remain intact.
+
+[StreamingToolCallsBuilder.cs](../src/Clients/OpenAI/Completions/StreamingToolCallsBuilder.cs)
+now tracks every observed index, including updates without IDs, names, or
+arguments. Internal snapshots retain nullable metadata and the exact accumulated
+argument bytes in first-observed index order. Missing arguments yield an empty
+byte sequence; later non-null ID/name updates retain the prior replacement
+behavior. Argument fragments remain bytes until the complete snapshot is built.
+
+The local `FromStreamingToolCall` converter handles each snapshot independently.
+Nonblank IDs and names with JSON object arguments produce executable calls with
+reconstructed native `ChatToolCall` data in `RawRepresentation`. Explicit `{}`
+remains executable. Literal JSON `null` retains null arguments. Existing
+`JsonUtil.ExtractArguments` conversion remains unchanged, including `double`
+numbers, unboxed strings/booleans/null, and cloned nested objects and arrays.
+
+Empty, absent, whitespace-only, malformed, truncated, and unsupported top-level
+arguments become `ErrorContent`. Missing or blank IDs/names also produce
+diagnostics. These items use message `Function call could not be finalized.` and
+error code `openai_completions_function_call_unusable`. Their additional
+properties retain `openai.completions.tool_call_index`,
+`openai.completions.call_id`, `openai.completions.function_name`, and
+`openai.completions.function_arguments`, including exact argument text and null
+metadata. Raw data is a native `ChatToolCall` when its SDK factory permits
+construction; otherwise it is the internal snapshot. The SDK factory permits
+empty IDs but requires a nonempty function name; diagnostic eligibility still
+requires both fields to be nonblank.
+
+One unusable call no longer discards valid siblings or completion information.
+Diagnostics survive both aggregation helpers and committed conversation history,
+remain outside `StreamingFunctionCallAccumulator`, and are omitted from replay
+by the existing assistant content conversion. There are no public signature,
+dependency, shared JSON utility, or production conversation changes.
+
+The SDK evidence remains OpenAI **2.15.0**, commit
+`df2ac26b0f466aa022d5418833cdf70d86cfd40a`: the forced-call `Stop` contract is
+documented in `D:\Repos\openai-dotnet\OpenAI\src\Custom\Chat\ChatFinishReason.cs`
+(lines 68–73); argument limitations and factory validation appear in
+`D:\Repos\openai-dotnet\OpenAI\src\Custom\Chat\ChatToolCall.cs`
+(lines 31–56).
+
+[OpenAICompletionsToolCallTests.cs](../tests/Core.Tests/Converters/OpenAICompletionsToolCallTests.cs)
+adds **63 Core cases** covering:
+
+- The forced `lookup` / `{}` / `stop` reproduction and identical `tool_calls`
+  control, exactly one call and terminal update, native data, response metadata,
+  all five usage counts, stream disposal, and captured forced `tool_choice` and
+  `include_usage` settings.
+- Fragmented arguments, separate and replacement metadata updates, interleaved
+  indexes with late IDs, first-observed ordering, finish-bearing argument
+  fragments, repeated terminal choices, missing usage, and no calls. Default,
+  auto, and disabled tool modes all retain eligible returned calls.
+- Exact Unicode/whitespace and nested argument conversion, literal JSON `null`,
+  and builder snapshots split inside a multibyte UTF-8 character. Both response
+  aggregation helpers and the function accumulator retain complete calls.
+- **34 unusable-call cases** spanning empty-only and absent arguments,
+  whitespace, malformed/truncated JSON, array/scalar roots, and missing/blank
+  metadata under both eligible finish reasons. Exact diagnostics and their raw
+  representations survive aggregation; valid siblings, refusal, and usage
+  survive alongside unusable calls.
+- Controlled bodies held open after the finish choice, then completed with
+  trailing usage. Calls and final updates wait for successful exhaustion.
+  Transport failure, malformed SSE JSON, cancellation, and early disposal under
+  both finish reasons preserve delivered text/reasoning and dispose the stream
+  without publishing successful final updates or calls.
+- `Length` and `ContentFilter` boundaries retain content and usage without
+  publishing executable buffered calls. Existing refusal tests also pass.
+
+[ConversationCompletionsToolCallTests.cs](../tests/AI.Tests/Chat/ConversationCompletionsToolCallTests.cs)
+adds **20 AI cases** covering committed history, `LastTurnResponses`, usage,
+timestamps, manually invoking a collected stop-ended call, and streaming and
+non-streaming continuations with its correlated result. Malformed, empty, and
+metadata-incomplete diagnostics remain in history while replay includes only
+valid sibling calls. The tests also cover delayed commit until complete
+enumeration and rollback/recovery after all four interruption modes under both
+eligible finish reasons.
+
+All fixtures reuse the injected SDK client, scripted HTTP handler, SSE helpers,
+and controlled stream, with shared additions in
+[OpenAICompletionsTestSupport.cs](../tests/Core.Tests/Utilities/OpenAICompletionsTestSupport.cs).
+No live API calls were made.
+
+### Before the production change
+
+The approved baseline reported **78 Core tests and 69 AI tests passed**, with no
+failures or skips and an unchanged working tree. Before changing production
+code, the new reproductions ran sequentially:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletionsToolCallTests.ReportedReproduction' --verbosity quiet --logger 'console;verbosity=normal'
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationCompletionsToolCallTests.CompletedStopCall' --verbosity quiet --logger 'console;verbosity=normal'
+```
+
+The Core selection produced **1 passed, 1 failed, 0 skipped**. The `tool_calls`
+control passed; the forced `stop` case failed with
+`InvalidOperationException: Sequence contains no elements` when collecting the
+missing call at test line 39. Both conversation continuation cases failed at
+their missing-call collection (test line 46): **0 passed, 2 failed, 0 skipped**,
+with the same exception. This establishes the regression before implementation.
+
+### After the production change
+
+The initial Core reproduction then passed both cases. During fixture expansion,
+six numeric assertions initially expected `Int64` instead of the existing
+`Double` argument conversion; only the fixture expectation was corrected. The
+expanded conversation selection passed all **20 cases**. The approved final
+selections then ran sequentially:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletions|FullyQualifiedName~ChatClientResponseMappingTests.StreamingCompletions|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests' --verbosity quiet
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationCompletions|FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests|FullyQualifiedName~StreamingFunctionCallAccumulatorCallerTests|FullyQualifiedName~ConversationManualModeTests' --verbosity quiet
+
+git -c core.whitespace=cr-at-eol diff --check
+```
+
+Results: **141 Core tests and 89 AI tests passed**, with **0 failures and 0 skips**.
+The whitespace check passed with no output. The increases over the approved
+baseline are the 63 Core and 20 AI cases added here.
+
+Issue **#3 is closed**: the reproduced stop-ended call is collectable, manually
+executable, retained in conversation history, and replayable with a correlated
+tool result. **Only the streaming portion of issue #4 is addressed**; its
+non-streaming argument-conversion failure remains open. Premature normal EOF
+without a finish-bearing choice (issue #6), legacy function calls, and function
+schema validation remain separate work. The original review findings above
+remain as historical evidence.

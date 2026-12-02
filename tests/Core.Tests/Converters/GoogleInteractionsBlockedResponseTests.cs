@@ -113,13 +113,17 @@ public sealed class GoogleInteractionsBlockedResponseTests
         {
             using ScriptedHttpHandler handler = Handler(streaming, Envelope(candidates, feedback: "null"));
             using var client = GoogleTestSupport.ChatClient(handler);
+            if (streaming)
+            {
+                await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Capture(client, streaming));
+                continue;
+            }
             CapturedResponses captured = await Capture(client, streaming);
             foreach (ChatResponse response in captured.Responses)
             {
-                AssertEmptyAssistant(response, streaming ? ChatFinishReason.Stop : null);
+                AssertEmptyAssistant(response, null);
                 Assert.IsNull(response.AdditionalProperties);
             }
-            if (streaming) AssertTerminal(captured, ChatFinishReason.Stop);
         }
     }
 
@@ -130,13 +134,16 @@ public sealed class GoogleInteractionsBlockedResponseTests
     [DataRow(true, "FINISH_REASON_UNSPECIFIED")]
     public async Task Diagnostics_PreserveExactWireStringsAndSuppliedEmptyValues(bool streaming, string reason)
     {
-        using ScriptedHttpHandler handler = Handler(streaming,
-            Envelope(Candidate(reason: reason, message: "", ratings: "[]")));
+        string diagnostics = Envelope(Candidate(reason: reason, message: "", ratings: "[]"));
+        // A later blocked completion retains unspecified diagnostics without treating that status as terminal.
+        using ScriptedHttpHandler handler = Handler(streaming, streaming && reason == "FINISH_REASON_UNSPECIFIED"
+            ? [diagnostics, Envelope(feedback: "{}")] : [diagnostics]);
         using var client = ChatClient(handler, vertexAI: true);
         CapturedResponses captured = await Capture(client, streaming);
         foreach (ChatResponse response in captured.Responses)
         {
-            AssertEmptyAssistant(response, reason == "FINISH_REASON_UNSPECIFIED" ? ChatFinishReason.Stop : ChatFinishReason.ContentFilter);
+            AssertEmptyAssistant(response, !streaming && reason == "FINISH_REASON_UNSPECIFIED"
+                ? ChatFinishReason.Stop : ChatFinishReason.ContentFilter);
             Assert.AreEqual(reason, response.AdditionalProperties![FinishReasonKey]);
             Assert.AreEqual(string.Empty, response.AdditionalProperties[FinishMessageKey]);
             Assert.IsInstanceOfType<List<SafetyRating>>(response.AdditionalProperties[SafetyRatingsKey]);

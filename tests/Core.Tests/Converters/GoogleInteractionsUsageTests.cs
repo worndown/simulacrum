@@ -15,7 +15,9 @@ public sealed class GoogleInteractionsUsageTests
     [DataRow(true)]
     public async Task UsageWithoutContentOrFinishReason_IsConverted(bool streaming)
     {
-        using ScriptedHttpHandler handler = Handler(streaming, Envelope(usage: Usage()));
+        string usage = Envelope(usage: Usage());
+        using ScriptedHttpHandler handler = Handler(streaming, streaming
+            ? [usage, Envelope(Candidate(reason: "STOP"))] : [usage]);
         using var client = GoogleTestSupport.ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
         foreach (ChatResponse response in captured.Responses)

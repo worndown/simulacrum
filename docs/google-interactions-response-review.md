@@ -9,7 +9,7 @@ Reviewed revisions:
 - Simulacrum: `815a64509941a5f79684055615d56dc2936e84c0`
 - Google SDK: `d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb`, exactly matching the installed Google.GenAI 2.2.0 package.
 
-Findings **#1 and #5 are closed** by the approved implementation, verified on December 2, 2026. The other seven findings remain open. The original evidence and remaining closure proposals are recorded below.
+Findings **#1, #2, and #5 are closed** by the approved implementations, verified on December 2, 2026. Findings #3, #4, #6, #7, #8, and #9 remain open. The original evidence and remaining closure proposals are recorded below.
 
 ## Findings to document
 
@@ -19,8 +19,10 @@ Findings **#1 and #5 are closed** by the approved implementation, verified on De
    **Worthwhile:** **Yes, high priority.** Small correction for documented response conditions.
 
 2. **Premature stream exhaustion is reported as successful completion.**  
-   When complete SSE events end before a terminal response, the SDK can exhaust normally if continuation cannot recover the stream. The adapter then emits its terminal update with a default `Stop`. A local HTTP/SSE probe containing only `"partial"` reproduced this behavior. `Conversation.CompleteStreamingAsync` accepts normal exhaustion and commits the response to history.  
-   **Closure:** After SDK enumeration, require a native terminal finish reason or valid blocked-prompt completion. Otherwise throw `SimulacrumChatException` before synthesizing completion. Preserve delivered updates, SDK continuation, cancellation, and intentional early disposal behavior.  
+   Before the fix, complete SSE events ending before a terminal response could exhaust normally when SDK continuation could not recover the stream. The adapter then emitted its terminal update with a default `Stop`. A local HTTP/SSE probe containing only `"partial"` reproduced this behavior. `Conversation.CompleteStreamingAsync` accepted normal exhaustion and committed the response to history.
+
+   **Closed:** After normal SDK enumeration and disposal, the adapter checks cancellation and requires independent provider completion evidence. The selected first candidate must supply a non-null finish reason other than `FINISH_REASON_UNSPECIFIED` or `CONTINUATION`, or non-null prompt feedback must accompany a missing/null/empty candidate list. Evidence accumulates across events. Incomplete streams throw `SimulacrumChatException` with the original model, hosting provider, null inner exception, and the exact message recorded below, before any terminal update or `UsageContent`. Already delivered content remains available; existing conversation rollback preserves history, last-turn responses, and timestamps. SDK continuation, original exceptions, and intentional early disposal remain intact. The regressions below pass.
+
    **Worthwhile:** **Yes, high priority.** Production frequency is unknown, but the guard is small and prevents incomplete conversation history.
 
 3. **Multiple function calls without provider IDs can replay results under the wrong function name.**  
@@ -67,6 +69,7 @@ Implementation references:
 - [Response adapter](../src/Clients/Google/Interactions/GoogleInteractionsChatClient.cs) and [unchanged finish/usage conversion](../src/Clients/Google/Interactions/GoogleInteractionsConverter.cs).
 - SDK [prompt-feedback contract](https://github.com/googleapis/dotnet-genai/blob/d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb/Google.GenAI/types/GenerateContentResponse.cs), [candidate diagnostics](https://github.com/googleapis/dotnet-genai/blob/d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb/Google.GenAI/types/Candidate.cs), [response conversion and enumeration](https://github.com/googleapis/dotnet-genai/blob/d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb/Google.GenAI/Models.cs), and [continuation usage accumulation](https://github.com/googleapis/dotnet-genai/blob/d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb/Google.GenAI/ContinuationHelper.cs).
 - [Blocked/content-free regressions](../tests/Core.Tests/Converters/GoogleInteractionsBlockedResponseTests.cs), [usage regressions](../tests/Core.Tests/Converters/GoogleInteractionsUsageTests.cs), [conversation regressions](../tests/AI.Tests/Chat/ConversationGoogleBlockedResponseTests.cs), and [shared JSON/SSE fixtures](../tests/Core.Tests/Utilities/GoogleInteractionsTestSupport.cs).
+- [Stream termination regressions](../tests/Core.Tests/Converters/GoogleInteractionsStreamTerminationTests.cs) and [conversation rollback/recovery regressions](../tests/AI.Tests/Chat/ConversationGoogleStreamTerminationTests.cs).
 
 Supplied diagnostics use existing response-level `AdditionalProperties`:
 
@@ -81,7 +84,7 @@ Only non-null SDK values are added; supplied empty strings and empty lists are r
 
 Google.GenAI 2.2.0's Gemini response conversion omits candidate `finishMessage` and response `createTime`; the adapter exposes metadata supplied by the SDK. Gemini fixtures verify status, finish strings, native feedback/ratings, and usage. Injected Vertex SDK fixtures additionally verify original and empty finish messages. Both use `ScriptedHttpHandler` and fixed test credentials; no live API or credential-service calls occur.
 
-The initial new regressions were run before production edits: Core had **16 passed / 71 failed** and AI had **76 passed / 26 failed**. After correcting SDK-specific fixture expectations and adding the remaining cases, the complete final test set was also run against the unchanged reviewed revision and then against the implementation:
+For findings #1 and #5, the initial new regressions were run before production edits: Core had **16 passed / 71 failed** and AI had **76 passed / 26 failed**. After correcting SDK-specific fixture expectations and adding the remaining cases, that complete test set was also run against the unchanged reviewed revision and then against the implementation:
 
 | Test group | Baseline passed / failed | Implemented passed / failed |
 |---|---:|---:|
@@ -91,7 +94,7 @@ The initial new regressions were run before production edits: Core had **16 pass
 | `ConversationGoogleBlockedResponseTests` | 0 / 26 | 26 / 0 |
 | Existing conversation usage and streaming disposal tests | 76 / 0 | 76 / 0 |
 
-The existing response-mapping, cloud tool-result, and JSON selection accounts for **136 passed**; streaming aggregation adds **17 passed**. The approved focused commands finish with **267 Core tests passed** and **102 AI tests passed**, with zero failures or skips:
+The existing response-mapping, cloud tool-result, and JSON selection accounts for **136 passed**; streaming aggregation adds **17 passed**. The earlier focused commands for findings #1 and #5 finished with **267 Core tests passed** and **102 AI tests passed**, with zero failures or skips:
 
 ```powershell
 dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~GoogleInteractionsBlockedResponseTests|FullyQualifiedName~GoogleInteractionsUsageTests|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~JsonUtilTests|FullyQualifiedName~StreamingResponseExtensionsTests'
@@ -102,10 +105,41 @@ Verified scenarios include omitted/null/empty candidates; known/unknown/unspecif
 
 Two actual SDK continuation requests forward the continuation token and retain final cumulative input/output/total counts of **15 / 5 / 20**, without adding per-event totals again. Both streaming aggregation helpers and conversation persistence retain the completed metadata. Ordinary text, null/empty function arguments, and signed function-call replay pass. Transport errors, mid-stream read failures, cancellation, and early disposal propagate without a synthesized terminal update.
 
-Future regressions for the open findings remain premature EOF, ID-less multi-call replay, whitespace preservation, thinking-token normalization, attribution, code-result correlation, and finish classification.
+### Premature stream exhaustion verification
+
+The new termination tests and revised streaming expectations were run against unchanged production code first. The approved selections had **296 Core tests passed / 51 failed** and **109 AI tests passed / 8 failed**. After implementing the guard, the same commands ran sequentially and passed with **347 Core tests** and **117 AI tests**, with zero failures or skips:
+
+| Test group | Before guard passed / failed | With guard passed / failed |
+|---|---:|---:|
+| `GoogleInteractionsStreamTerminationTests` | 31 / 49 | 80 / 0 |
+| Revised blocked/content-free and usage regressions | 112 / 2 | 114 / 0 |
+| Existing Core mapping, cloud tool-result, JSON, and streaming aggregation tests | 153 / 0 | 153 / 0 |
+| `ConversationGoogleStreamTerminationTests` | 0 / 8 | 8 / 0 |
+| Existing Google conversation, usage, streaming disposal, and tool-loop tests | 109 / 0 | 109 / 0 |
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~GoogleInteractions|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~JsonUtilTests|FullyQualifiedName~StreamingResponseExtensionsTests'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogle|FullyQualifiedName~ConversationUsageTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationToolLoopTests'
+```
+
+The failure message is exactly:
+
+```text
+Google generateContent stream ended before receiving a terminal finish reason or blocked-prompt completion.
+```
+
+Completion is independent of content and the mapped finish reason. Empty streams, metadata/usage-only streams, content-free candidates, reasoning, and function calls cannot establish completion on their own. Omitted/null/unspecified finish status and unrecoverable `CONTINUATION` are rejected. Feedback accompanying candidates and terminal status on an ignored second candidate cannot establish completion. Content-free `STOP`, `MAX_TOKENS`, filtering reasons, and unknown supplied terminal reasons retain their existing classification. Empty feedback and feedback with missing/null/unspecified block reasons complete only when candidates are absent, null, or empty.
+
+Nonterminal unspecified/continuation statuses cannot set the retained streaming finish reason. Content-derived `ToolCalls` remains available, but still needs independent provider completion. Unspecified status followed by `SAFETY` completes as `ContentFilter`; trailing metadata retains completion, diagnostics, and the latest supplied usage. Successful streams emit exactly one terminal update and one `UsageContent`.
+
+Actual Google SDK fixtures verify recovery after checkpoint EOF and explicit `CONTINUATION`, unchanged request contents with forwarded tokens, delivered `firstsecond` text, and cumulative usage of **15 / 5 / 20**. Continued streams that ultimately exhaust are rejected, including repeated continuation tokens and the SDK's bounded retries of a repeated checkpoint token. Transport/read failures propagate without replacement; read failures after terminal evidence still produce no terminal update. Cancellation during reading, at EOF, and during SDK disposal takes precedence over the guard. Early break and explicit disposal skip validation and dispose resources without synthesizing completion.
+
+Conversation tests cover interrupted first turns and turns following a successful baseline, with `AutoInvokeTools` enabled and disabled. Externally delivered partial content survives while `Messages`, `LastTurnResponses`, usage references, and `UpdatedAt` retain their prior state. Both streaming and non-streaming recovery complete successfully; captured recovery requests contain only completed baseline history and the recovery question. All verification uses local HTTP/SSE fixtures, the installed SDK, and fixed credentials without live API calls.
+
+Future regressions for the open findings remain ID-less multi-call replay, whitespace preservation, thinking-token normalization, attribution, code-result correlation, and finish classification.
 
 ## Boundaries and defaults
 
-This implementation closes only findings #1 and #5. Public signatures and dependencies remain unchanged; diagnostics use existing extension properties. Premature stream exhaustion, finish-reason reclassification, reasoning-token normalization, text whitespace, and attribution remain separate findings.
+These implementations close only findings #1, #2, and #5. Public signatures, dependencies, non-streaming conversion, and conversation production code remain unchanged by the termination guard; diagnostics use existing extension properties. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming mapping remains unchanged. Genuine terminal reasons, including unknown values, retain the existing first-candidate selection and finish classification. Finish-reason reclassification, reasoning-token normalization, text whitespace, attribution, and the other open findings remain separate work.
 
 Existing null/empty function arguments and signed function-call replay remain successful. Interactions API events, multiple requested candidates, incremental function arguments, and server tool transcripts remain capability boundaries: this adapter does not enable those protocols or options. Existing HTTP errors, malformed SSE segments, and SDK exception propagation are unchanged.

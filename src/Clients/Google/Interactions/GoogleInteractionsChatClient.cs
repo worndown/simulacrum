@@ -5,6 +5,7 @@ using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Services;
 using Simulacrum.AI.Utilities;
+using GoogleFinishReason = Google.GenAI.Types.FinishReason;
 using Type = System.Type;
 
 namespace Simulacrum.AI.Clients.Google.Interactions
@@ -102,6 +103,8 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         /// and is emitted once with the diagnostics on the terminal update after SDK enumeration completes.
         /// Events without usage leave retained counts unchanged. If usage is never supplied, the terminal
         /// update retains the existing empty <see cref="UsageDetails"/> behavior.
+        /// Normal SDK exhaustion requires a native terminal finish reason or prompt feedback without
+        /// candidates; otherwise the stream throws <see cref="SimulacrumChatException"/> after any delivered content.
         /// </remarks>
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,
@@ -120,6 +123,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 config).WithCancellation(cancellationToken).ConfigureAwait(false);
 
             ChatFinishReason? finishReason = null;
+            bool hasProviderCompletion = false;
             string? modelId = null;
             string? responseId = null;
             DateTimeOffset? createdAt = null;
@@ -150,7 +154,11 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         additionalProperties[key] = value;
                     }
                 }
-                finishReason ??= responseDetails.FinishReason;
+                hasProviderCompletion |= responseDetails.HasProviderCompletion;
+                if (responseDetails.HasProviderCompletion || responseDetails.FinishReason == ChatFinishReason.ToolCalls)
+                {
+                    finishReason ??= responseDetails.FinishReason;
+                }
 
                 if (aiContents.Count > 0)
                 {
@@ -161,6 +169,15 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         CreatedAt = createdAt
                     };
                 }
+            }
+
+            // Validate only after normal SDK enumeration and disposal, leaving recovery and early disposal intact.
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!hasProviderCompletion)
+            {
+                throw new SimulacrumChatException(this.ModelInfo,
+                    "Google generateContent stream ended before receiving a terminal finish reason or blocked-prompt completion.",
+                    null, this.HostingProvider);
             }
 
             // When we have a tool call(s) Gemini would return tool use finish reason, but the last update still has stop reason.
@@ -233,6 +250,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 googleResponse.Candidates[0] is { } candidate)
             {
                 // Completion metadata is independent of whether the candidate contains any content.
+                responseDetails.NativeFinishReason = candidate.FinishReason;
                 responseDetails.FinishReason = GoogleInteractionsConverter.ConvertFinishReason(candidate.FinishReason);
                 AddDiagnosticIfPresent("google.finish_reason", candidate.FinishReason?.ToString());
                 AddDiagnosticIfPresent("google.finish_message", candidate.FinishMessage);
@@ -352,6 +370,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             {
                 // The SDK documents prompt feedback with no candidates as the blocked-request signal,
                 // even when the feedback does not include a specific block reason.
+                responseDetails.IsBlockedPromptCompletion = true;
                 responseDetails.FinishReason = ChatFinishReason.ContentFilter;
             }
 
@@ -368,6 +387,11 @@ namespace Simulacrum.AI.Clients.Google.Interactions
 
         private record ResponseDetails
         {
+            public GoogleFinishReason? NativeFinishReason { get; set; }
+            public bool IsBlockedPromptCompletion { get; set; }
+            public bool HasProviderCompletion => this.IsBlockedPromptCompletion ||
+                this.NativeFinishReason is { } reason &&
+                reason != GoogleFinishReason.FinishReasonUnspecified && reason != GoogleFinishReason.Continuation;
             public ChatFinishReason? FinishReason { get; set; }
             public UsageDetails? UsageDetails { get; set; }
             public AdditionalPropertiesDictionary? AdditionalProperties { get; set; }

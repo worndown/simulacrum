@@ -142,8 +142,8 @@ public sealed class GoogleInteractionsBlockedResponseTests
         CapturedResponses captured = await Capture(client, streaming);
         foreach (ChatResponse response in captured.Responses)
         {
-            AssertEmptyAssistant(response, !streaming && reason == "FINISH_REASON_UNSPECIFIED"
-                ? ChatFinishReason.Stop : ChatFinishReason.ContentFilter);
+            AssertEmptyAssistant(response, reason == "FUTURE_FINISH_REASON" ? new ChatFinishReason(reason)
+                : !streaming ? ChatFinishReason.Stop : ChatFinishReason.ContentFilter);
             Assert.AreEqual(reason, response.AdditionalProperties![FinishReasonKey]);
             Assert.AreEqual(string.Empty, response.AdditionalProperties[FinishMessageKey]);
             Assert.IsInstanceOfType<List<SafetyRating>>(response.AdditionalProperties[SafetyRatingsKey]);

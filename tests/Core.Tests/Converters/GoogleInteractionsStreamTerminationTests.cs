@@ -135,7 +135,7 @@ public sealed class GoogleInteractionsStreamTerminationTests
     [DataRow("SPII")]
     [DataRow("IMAGE_SAFETY")]
     [DataRow("FUTURE_FINISH_REASON")]
-    public async Task ContentFreeTerminalStatus_CompletesAndRetainsExistingClassification(string reason)
+    public async Task ContentFreeTerminalStatus_CompletesAndRetainsExplicitClassification(string reason)
     {
         using ScriptedHttpHandler handler = Handler(true,
             Envelope(Candidate(reason: reason), usage: Usage()), Envelope(usage: "null"), Envelope());
@@ -145,6 +145,7 @@ public sealed class GoogleInteractionsStreamTerminationTests
         {
             "STOP" => ChatFinishReason.Stop,
             "MAX_TOKENS" => ChatFinishReason.Length,
+            "FUTURE_FINISH_REASON" => new(reason),
             _ => ChatFinishReason.ContentFilter
         };
         Assert.HasCount(1, captured.Updates);

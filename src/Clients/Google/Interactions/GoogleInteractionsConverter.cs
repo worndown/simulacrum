@@ -26,23 +26,21 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         /// Converts a Google <see cref="FinishReason"/> to a <see cref="ChatFinishReason"/>.
         /// </summary>
         /// <param name="finishReason">The Google finish reason, or null.</param>
-        /// <returns>The equivalent <see cref="ChatFinishReason"/>, or null.</returns>
+        /// <returns>The equivalent <see cref="ChatFinishReason"/>, preserving unknown outcomes verbatim,
+        /// or null when the SDK value is missing or blank.</returns>
         public static ChatFinishReason? ConvertFinishReason(FinishReason? finishReason)
         {
-            return finishReason switch
+            string? value = finishReason?.Value;
+            if (string.IsNullOrWhiteSpace(value)) return null;
+
+            return value switch
             {
-                null => null,
-
-                var fr when fr == FinishReason.MaxTokens =>
-                    ChatFinishReason.Length,
-
-                var fr when fr == FinishReason.MalformedFunctionCall || fr == FinishReason.UnexpectedToolCall =>
-                    ChatFinishReason.ToolCalls,
-
-                var fr when fr == FinishReason.FinishReasonUnspecified || fr == FinishReason.Stop =>
-                    ChatFinishReason.Stop,
-
-                _ => ChatFinishReason.ContentFilter,
+                "STOP" or "FINISH_REASON_UNSPECIFIED" => ChatFinishReason.Stop,
+                "MAX_TOKENS" => ChatFinishReason.Length,
+                "SAFETY" or "RECITATION" or "LANGUAGE" or "BLOCKLIST" or "PROHIBITED_CONTENT" or
+                "SPII" or "IMAGE_SAFETY" or "IMAGE_PROHIBITED_CONTENT" or "IMAGE_RECITATION" or
+                "ESCALATION" or "MODEL_ARMOR" => ChatFinishReason.ContentFilter,
+                _ => new ChatFinishReason(value),
             };
         }
 

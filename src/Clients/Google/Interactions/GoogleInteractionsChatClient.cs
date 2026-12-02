@@ -37,6 +37,10 @@ namespace Simulacrum.AI.Clients.Google.Interactions
     /// <c>google.executable_code</c> and <c>google.code_execution_result</c> retain the original SDK
     /// payloads for replay after serialization. Every supplied execution result is retained, including
     /// results without output; supplied non-success outcomes become <see cref="ErrorContent"/>.
+    /// Genuine filtering outcomes map to <see cref="ChatFinishReason.ContentFilter"/>; other provider
+    /// errors and unknown nonblank outcomes retain their exact native string as a custom finish reason.
+    /// Returned function calls promote only missing, STOP, or FINISH_REASON_UNSPECIFIED status to
+    /// <see cref="ChatFinishReason.ToolCalls"/>. Provider errors, filtering, and token limits take precedence.
     /// </remarks>
     public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     {
@@ -105,7 +109,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 ModelId = this.ModelInfo.Id,
                 CreatedAt = generatedResponse.CreateTime ?? DateTimeOffset.UtcNow,
                 ResponseId = generatedResponse.ResponseId,
-                FinishReason = responseDetails.FinishReason,
+                FinishReason = ResolveFinishReason(responseDetails, responseDetails.HasFunctionCalls),
                 Usage = responseDetails.UsageDetails,
                 AdditionalProperties = properties
             };
@@ -124,6 +128,9 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         /// update retains the existing empty <see cref="UsageDetails"/> behavior.
         /// Normal SDK exhaustion requires a native terminal finish reason or prompt feedback without
         /// candidates; otherwise the stream throws <see cref="SimulacrumChatException"/> after any delivered content.
+        /// The latest completion-bearing first-candidate outcome determines the terminal reason. Later
+        /// missing, unspecified, or continuation status cannot erase it. Function-call presence accumulates
+        /// independently, and blank native values retain diagnostics without a normalized finish reason.
         /// Text is delivered immediately. After successful SDK exhaustion and disposal, attribution is
         /// published in empty completion carriers followed by one informational search pair and the
         /// terminal usage update. Use <see cref="StreamingResponseExtensions.ToChatResponseWithRawRepresentation"/>
@@ -146,8 +153,9 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 contents,
                 config).WithCancellation(cancellationToken).ConfigureAwait(false);
 
-            ChatFinishReason? finishReason = null;
+            ResponseDetails? completionDetails = null;
             bool hasProviderCompletion = false;
+            bool hasFunctionCalls = false;
             string? modelId = null;
             string? responseId = null;
             DateTimeOffset? createdAt = null;
@@ -181,9 +189,10 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                     }
                 }
                 hasProviderCompletion |= responseDetails.HasProviderCompletion;
-                if (responseDetails.HasProviderCompletion || responseDetails.FinishReason == ChatFinishReason.ToolCalls)
+                hasFunctionCalls |= responseDetails.HasFunctionCalls;
+                if (responseDetails.HasProviderCompletion)
                 {
-                    finishReason ??= responseDetails.FinishReason;
+                    completionDetails = responseDetails;
                 }
 
                 if (aiContents.Count > 0)
@@ -218,13 +227,13 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 };
 
             cancellationToken.ThrowIfCancellationRequested();
-            // When we have a tool call(s) Gemini would return tool use finish reason, but the last update still has stop reason.
+            // Resolve only after normal SDK completion; provisional calls cannot mask a provider outcome.
             yield return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(usageDetails ?? new UsageDetails())])
             {
                 ResponseId = responseId,
                 ModelId = modelId,
                 CreatedAt = createdAt,
-                FinishReason = finishReason ?? ChatFinishReason.Stop,
+                FinishReason = ResolveFinishReason(completionDetails!, hasFunctionCalls),
                 AdditionalProperties = additionalProperties
             };
         }
@@ -334,7 +343,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                                     [GoogleInteractionsConverter.FunctionCallIdProperty] = functionCall.Id
                                 }
                             };
-                            responseDetails.FinishReason = ChatFinishReason.ToolCalls;
+                            responseDetails.HasFunctionCalls = true;
                         }
                         else if (part.FunctionResponse is { } functionResponse)
                         {
@@ -430,10 +439,19 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             }
         }
 
+        private static ChatFinishReason? ResolveFinishReason(ResponseDetails details, bool hasFunctionCalls)
+        {
+            return hasFunctionCalls && !details.IsBlockedPromptCompletion &&
+                (details.NativeFinishReason is null || details.NativeFinishReason == GoogleFinishReason.Stop ||
+                    details.NativeFinishReason == GoogleFinishReason.FinishReasonUnspecified)
+                ? ChatFinishReason.ToolCalls : details.FinishReason;
+        }
+
         private record ResponseDetails
         {
             public GoogleFinishReason? NativeFinishReason { get; set; }
             public bool IsBlockedPromptCompletion { get; set; }
+            public bool HasFunctionCalls { get; set; }
             public bool HasProviderCompletion => this.IsBlockedPromptCompletion ||
                 this.NativeFinishReason is { } reason &&
                 reason != GoogleFinishReason.FinishReasonUnspecified && reason != GoogleFinishReason.Continuation;

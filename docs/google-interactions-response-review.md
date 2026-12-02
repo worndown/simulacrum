@@ -9,7 +9,7 @@ Reviewed revisions:
 - Simulacrum: `815a64509941a5f79684055615d56dc2936e84c0`
 - Google SDK: `d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb`, exactly matching the installed Google.GenAI 2.2.0 package.
 
-Findings **#1, #2, #3, #4, #5, #6, #7, and #8 are closed** by the approved implementations, verified on December 2, 2026. Finding #9 remains open. The original evidence and remaining closure proposal are recorded below.
+Findings **#1, #2, #3, #4, #5, #6, #7, #8, and #9 are closed** by the approved implementations, verified on December 2, 2026. The original evidence and closure contracts are recorded below.
 
 ## Findings to document
 
@@ -60,8 +60,8 @@ Findings **#1, #2, #3, #4, #5, #6, #7, and #8 are closed** by the approved imple
    **Worthwhile:** **Yes when hosted code execution is used; otherwise lower priority.** Small-to-moderate effort. The demonstrated impact is transcript and correlation loss.
 
 9. **Some finish reasons are classified inaccurately.**  
-   `MALFORMED_FUNCTION_CALL` and `UNEXPECTED_TOOL_CALL` become `ToolCalls`, including a reproduced response containing no executable call. Every remaining reason becomes `ContentFilter`, including SDK-defined outcomes such as `OTHER` and `TOO_MANY_TOOL_CALLS`. This obscures the provider's actual cause. Existing conversation tool execution checks returned calls, so this classification alone does not establish accidental execution.  
-   **Closure:** Map genuine filtering outcomes explicitly and preserve other native outcomes through custom finish reasons or retained diagnostics. Keep successful tool-call handling intact.  
+   Before this fix, `MALFORMED_FUNCTION_CALL` and `UNEXPECTED_TOOL_CALL` became `ToolCalls`, including a reproduced response containing no executable call. Every remaining reason became `ContentFilter`, including SDK-defined outcomes such as `OTHER` and `TOO_MANY_TOOL_CALLS`. This obscured the provider's actual cause. Existing conversation tool execution checks returned calls, so this classification alone did not establish accidental execution.\
+   **Closed:** Genuine filtering outcomes map explicitly to `ContentFilter`; provider errors and future nonblank values retain their exact native string as custom finish reasons. Function calls promote only missing/null, `STOP`, or `FINISH_REASON_UNSPECIFIED` status to `ToolCalls`. Streaming accumulates call presence independently and uses the latest completion-bearing outcome, preserving the separate completion guard and SDK continuation/recovery. The [contract and verification below](#closure-verification-for-finding-9) close finding #9.\
    **Worthwhile:** **Lower priority.** Small effort, mainly benefiting diagnostics and caller retry decisions.
 
 ## Documentation and verification
@@ -370,10 +370,69 @@ Each run also used `--logger 'trx;LogFileName=<run>.trx' --results-directory art
 
 References: [response adapter](../src/Clients/Google/Interactions/GoogleInteractionsChatClient.cs), [request converter](../src/Clients/Google/Interactions/GoogleInteractionsConverter.cs), [Core regressions](../tests/Core.Tests/Converters/GoogleInteractionsCodeExecutionTests.cs), [conversation regressions](../tests/AI.Tests/Chat/ConversationGoogleCodeExecutionTests.cs), [persistence regressions](../tests/Storage.Sqlite.Tests/GoogleCodeExecutionPersistenceTests.cs), and [shared hosted-code fixtures](../tests/Core.Tests/Utilities/GoogleCodeExecutionTestSupport.cs).
 
-Finding #8 is closed. Finish classification remains the open finding #9.
+Finding #8 is closed. The following implementation also closes finish classification, finding #9.
+
+## Closure verification for finding 9
+
+Finish conversion uses this explicit, case-sensitive native contract:
+
+| Native reason | Normalized finish reason |
+|---|---|
+| Missing/null, default SDK value, or whitespace-only value | null |
+| `STOP`, `FINISH_REASON_UNSPECIFIED` | `Stop` |
+| `MAX_TOKENS` | `Length` |
+| `SAFETY`, `RECITATION`, `LANGUAGE`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`, `IMAGE_SAFETY`, `IMAGE_PROHIBITED_CONTENT`, `IMAGE_RECITATION`, `ESCALATION`, `MODEL_ARMOR` | `ContentFilter` |
+| `MALFORMED_FUNCTION_CALL`, `UNEXPECTED_TOOL_CALL`, `TOO_MANY_TOOL_CALLS`, `OTHER`, `IMAGE_OTHER`, `NO_IMAGE`, `MISSING_THOUGHT_SIGNATURE`, `MALFORMED_RESPONSE`, `PUP_LIMITED_DISABLED`, `CONTINUATION` | Custom `ChatFinishReason` with the exact native string |
+| Future nonblank values | Custom `ChatFinishReason` with the exact native string |
+
+Case, Unicode, and surrounding whitespace in nonblank custom values remain exact. Blank values never reach the `ChatFinishReason` constructor. An empty wire string follows the SDK's existing normalization to `FINISH_REASON_UNSPECIFIED`; its non-streaming mapping remains `Stop`. The default SDK value has no string value and maps to null. Supplied diagnostics remain independent of representability and content.
+
+Function-call presence is tracked separately from native status. In a complete response, returned calls promote missing/null, `STOP`, or `FINISH_REASON_UNSPECIFIED` to `ToolCalls`. Filtering, provider errors, token exhaustion, continuation, and unrepresentable supplied values take precedence over calls. Candidate-free prompt feedback retains its existing blocked-request classification. Only the first candidate contributes content, call presence, or candidate outcome; feedback accompanying a candidate does not replace that candidate's outcome.
+
+Streaming accumulates call presence across the entire invocation and retains the latest completion-bearing first-candidate outcome or candidate-free blocked-prompt completion. A later completion replaces the earlier outcome, including when the new native value is blank and maps to null. Later absent/null, unspecified, or continuation status cannot erase the retained outcome. Calls delivered before or after an error/filter cannot mask it. A later successful completion can replace an earlier error/filter and promote accumulated calls to `ToolCalls`.
+
+The independent completion guard is unchanged: normal SDK enumeration/disposal must finish, cancellation must remain clear, and a selected candidate must have supplied a non-null reason other than unspecified/continuation, or candidate-free prompt feedback must establish completion. Call presence alone never establishes completion. SDK automatic continuation, checkpoint EOF recovery, recoverable read failures, original exception propagation, and early disposal retain their prior behavior. Successful streams emit the resolved reason with the existing single terminal `UsageContent`; unrepresentable supplied outcomes have a null normalized reason instead of an unconditional `Stop` fallback.
+
+Diagnostic keys, native strings and objects, merging, latest supplied cumulative usage, and content conversion are unchanged. For example, a trailing `CONTINUATION` can become the latest `google.finish_reason` diagnostic while the terminal normalized reason still represents the preceding completion. Missing/null diagnostics never erase supplied values; supplied empty messages/lists replace earlier values.
+
+Conversation completion continues to execute tools based on returned function-call content. An error with no returned call invokes no tool and causes no automatic retry. Streaming remains manual even when `AutoInvokeTools` is true. Successful calls retain execution, correlation, signatures, and replay after JSON restoration. Provider-outcome precedence does not introduce execution gating or a retry policy.
+
+The new and revised suites first ran against unchanged production code at `96f625e`. Core's combined focused selection had **320 passed / 466 failed**, including three expected failures in revised blocked-response and stream-termination tests. SQLite had **54 / 58**. The initial conversation run had **56 / 67**; after correcting its fixture to exercise existing manual streaming tool execution, the complete conversation suite ran in an isolated checkout of the same original revision and had **58 / 65**. The corrected fixture and all implementations then passed:
+
+| Test group | Baseline passed / failed | Implemented passed / failed |
+|---|---:|---:|
+| `GoogleInteractionsFinishReasonTests` | 148 / 463 | 611 / 0 |
+| Revised blocked-response and stream-termination suites | 172 / 3 | 175 / 0 |
+| `ConversationGoogleFinishReasonTests` | 58 / 65 | 123 / 0 |
+| `GoogleFinishReasonPersistenceTests` | 54 / 58 | 112 / 0 |
+| Broader Core selection | — | 1,465 / 0 |
+| Broader AI selection | — | 361 / 0 |
+| Broader SQLite selection | — | 366 / 0 |
+
+All baseline and final runs have zero skips. The three broader final selections include the focused suites and total **2,192 passed, zero failures, zero skips**. TRX results and corresponding logs are retained locally under `artifacts/google-finish-reason-verification`: `core-baseline`, `ai-baseline`, `ai-baseline-final`, `storage-baseline`, `core-focused-final`, `ai-focused-final`, `storage-focused`, and `*-broader-final`. Intermediate focused runs remain available too. The temporary baseline checkout was removed after retaining its results.
+
+Mapping tests explicitly enumerate all 24 SDK-defined values and check exact coverage against `FinishReason.AllValues`, plus future strings, case preservation, Unicode, null, unspecified, default values, and whitespace. Local Gemini and Vertex JSON/SSE fixtures exercise content-free responses, exact text, and signed function calls with filtering/error precedence, native diagnostics, usage, and both aggregation helpers. Streaming covers same/separate call/status events, provisional calls followed by errors or filtering, successive completions, blocked completion replacement, trailing absent/null/unspecified/continuation metadata, and successful SDK continuation/recovery. Existing incomplete-exhaustion, read-failure, cancellation, disposal, and conversation rollback tests remain successful.
+
+JSON response/update round trips retain exact custom finish strings, finish messages, safety ratings, prompt feedback, and every usage count after native objects disappear. SQLite journal begin/save/reopen retains the terminal update and diagnostics in both snapshots; restored updates aggregate through both `ToChatResponse()` and `ToChatResponseWithRawRepresentation()`. Ordinary message create/append/reopen preserves content but does not persist response-level finish reasons or diagnostics. Historical responses are not reclassified.
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~GoogleInteractionsFinishReasonTests|FullyQualifiedName~GoogleInteractionsBlockedResponseTests|FullyQualifiedName~GoogleInteractionsStreamTerminationTests'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogleFinishReasonTests'
+dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --filter 'FullyQualifiedName~GoogleFinishReasonPersistenceTests'
+
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~Google|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~JsonUtilTests|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogle|FullyQualifiedName~ConversationUsageTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationToolLoopTests|FullyQualifiedName~StreamingFunctionCallAccumulatorCallerTests|FullyQualifiedName~ConversationStreamingTests'
+dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --filter 'FullyQualifiedName~GoogleFinishReasonPersistenceTests|FullyQualifiedName~GoogleCodeExecutionPersistenceTests|FullyQualifiedName~GoogleAttributionPersistenceTests|FullyQualifiedName~Journal'
+```
+
+Each run also used `--logger 'trx;LogFileName=<run>.trx' --results-directory artifacts/google-finish-reason-verification`. Verification uses the installed Google.GenAI 2.2.0 package, scripted HTTP handlers, fixed credentials, and local fixtures without live API calls.
+
+References: [finish converter](../src/Clients/Google/Interactions/GoogleInteractionsConverter.cs), [response adapter](../src/Clients/Google/Interactions/GoogleInteractionsChatClient.cs), [Core regressions](../tests/Core.Tests/Converters/GoogleInteractionsFinishReasonTests.cs), [conversation regressions](../tests/AI.Tests/Chat/ConversationGoogleFinishReasonTests.cs), [persistence regressions](../tests/Storage.Sqlite.Tests/GoogleFinishReasonPersistenceTests.cs), and [explicit test expectations](../tests/Core.Tests/Utilities/GoogleFinishReasonTestSupport.cs).
+
+Finding #9 is closed after all required verification passed.
 
 ## Boundaries and defaults
 
-These implementations close findings #1, #2, #3, #4, #5, #6, #7, and #8. Public signatures, dependencies (Google.GenAI 2.2.0 and Microsoft.Extensions.AI 11.0.1), schemas, non-streaming completion mapping, and conversation production code remain unchanged. Attribution, diagnostics, function-call provider IDs, and hosted code payloads use existing content types and extension properties. Exact streaming attribution association/replay uses `ToChatResponseWithRawRepresentation()` and `Conversation`; standard SDK aggregation supports display and attribution retention. Normalized output includes known candidate and thought counts for newly converted responses, preserving prompt-dependent defaults when both are missing and retaining native provider totals; historical usage, attribution, and hosted code transcripts are not backfilled or repaired. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming mapping remains unchanged. Genuine terminal reasons, including unknown values, retain the existing first-candidate selection and finish classification. Finish-reason reclassification remains the separate finding #9.
+These implementations close findings #1 through #9. Public signatures, dependencies (Google.GenAI 2.2.0 and Microsoft.Extensions.AI 11.0.1), schemas, and conversation production code remain unchanged. Attribution, diagnostics, function-call provider IDs, and hosted code payloads use existing content types and extension properties. Exact streaming attribution association/replay uses `ToChatResponseWithRawRepresentation()` and `Conversation`; standard SDK aggregation supports display and attribution retention. Normalized output includes known candidate and thought counts for newly converted responses, preserving prompt-dependent defaults when both are missing and retaining native provider totals; historical usage, attribution, hosted code transcripts, and finish reasons are not backfilled or repaired. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming `Stop` mapping remains unchanged. First-candidate selection is retained; finish reasons now follow the explicit mapping and precedence contract above.
 
 Existing null/empty function arguments and signed function-call replay remain successful. Interactions API events and server tool transcripts, multiple requested candidates, and incremental function arguments remain capability boundaries: this adapter does not enable those protocols or options. Existing HTTP errors, malformed SSE segments, and SDK exception propagation are unchanged.

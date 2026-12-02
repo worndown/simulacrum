@@ -9,7 +9,7 @@ Reviewed revisions:
 - Simulacrum: `815a64509941a5f79684055615d56dc2936e84c0`
 - Google SDK: `d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb`, exactly matching the installed Google.GenAI 2.2.0 package.
 
-Findings **#1, #2, #3, and #5 are closed** by the approved implementations, verified on December 2, 2026. Findings #4, #6, #7, #8, and #9 remain open. The original evidence and remaining closure proposals are recorded below.
+Findings **#1, #2, #3, #4, and #5 are closed** by the approved implementations, verified on December 2, 2026. Findings #6, #7, #8, and #9 remain open. The original evidence and remaining closure proposals are recorded below.
 
 ## Findings to document
 
@@ -33,9 +33,9 @@ Findings **#1, #2, #3, and #5 are closed** by the approved implementations, veri
    **Worthwhile:** **Yes when multiple functions are available.** Moderate effort; incorrect result attribution can disrupt tool conversations. A single ID-less call works.
 
 4. **Per-part trimming changes generated text and citation spans.**  
-   Both response paths call `Trim()` on ordinary and reasoning text. SDK recordings contain meaningful spaces at chunk boundaries and a newline-only chunk. An actual streaming probe returned `"helloworld"` from `"hello "` followed by `"world\n"`. A citation probe returned `"answer"` from `"  answer  "` while retaining span `[2,8)`, whose end exceeds the returned text length.  
-   **Closure:** Preserve text exactly during conversion and aggregation. Keep formatting in presentation code and associate citations with unchanged text.  
-   **Worthwhile:** **Yes, high priority.** Very small correction affecting ordinary streams. Native parts currently retain the original text and signatures.
+   Before the fix, both response paths called `Trim()` on ordinary and reasoning text. SDK recordings contain meaningful spaces at chunk boundaries and a newline-only chunk. An actual streaming probe returned `"helloworld"` from `"hello "` followed by `"world\n"`. A citation probe returned `"answer"` from `"  answer  "` while retaining span `[2,8)`, whose end exceeds the returned text length.  
+   **Closed:** The shared response helper now passes every nonempty ordinary and reasoning text part directly to its AI content type. Whitespace-only parts, formatting, and stream boundaries remain exact through both aggregation helpers and conversation commits. The null/empty guard, native parts, thought signatures, signature-only reasoning entries, and content order retain their existing behavior. Citation indices stay unchanged: `[2,8)` selects `"answer"` from the preserved `"  answer  "`. The regressions below pass.  
+   **Worthwhile:** **Yes, high priority.** Very small correction affecting ordinary streams.
 
 5. **Usage is gated by content and finish reason, then overwritten by absent usage.**  
    Before the fix, usage conversion occurred inside the content guard and required a mapped finish reason. Streaming then assigned the resulting nullable usage on every event. Consequently, content-free responses lost usage, and a later metadata-only event could erase counts already received. An actual SDK/adapter SSE probe with a finish-bearing response followed by usage-only metadata returned null input, output, and total counts.  
@@ -170,10 +170,37 @@ The six revised null/empty-argument checks now require a nonempty internal ident
 
 References: [Core correlation regressions](../tests/Core.Tests/Converters/GoogleInteractionsFunctionCallCorrelationTests.cs), [conversation correlation regressions](../tests/AI.Tests/Chat/ConversationGoogleFunctionCallCorrelationTests.cs), [SQLite CRUD regressions](../tests/Storage.Sqlite.Tests/StoreCrudTests.cs), and [journal regressions](../tests/Storage.Sqlite.Tests/JournalLedgerTests.cs).
 
-Future regressions for the open findings remain whitespace preservation, thinking-token normalization, attribution, code-result correlation, and finish classification.
+### Text preservation verification
+
+The new text regressions ran against unchanged production code first. After correcting fixture expectations for Gemini's wire `citationSources` field and the AI type's empty signature-only reasoning text, the Core suite had **6 passed / 56 failed** and the AI suite had **0 passed / 30 failed**, with zero skips. The failures reproduced trimming of ordinary and reasoning text, lost whitespace at stream boundaries, and altered conversation text. Removing the two `Trim()` calls made both suites pass:
+
+| Test group | Before text fix passed / failed | With text fix passed / failed |
+|---|---:|---:|
+| `GoogleInteractionsTextPreservationTests` | 6 / 56 | 62 / 0 |
+| `ConversationGoogleTextPreservationTests` | 0 / 30 | 30 / 0 |
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~GoogleInteractionsTextPreservationTests'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogleTextPreservationTests'
+```
+
+The approved Core/AI selections from **Function-call correlation verification** then passed with **467 Core tests** (405 retained plus 62 new) and **169 AI tests** (139 retained plus 30 new), with zero failures or skips:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~GoogleInteractions|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~JsonUtilTests|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogle|FullyQualifiedName~ConversationUsageTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationToolLoopTests|FullyQualifiedName~StreamingFunctionCallAccumulatorCallerTests'
+```
+
+The installed Google.GenAI 2.2.0 SDK and local JSON/SSE fixtures verify exact leading/trailing spaces, tabs, CRLF, multiline indentation, Unicode whitespace, wholly whitespace-only parts, and Unicode text. Ordinary and reasoning fragments `"hello "` followed by `"world\n"` aggregate to exactly `"hello world\n"`. Newline-only events and multiple parts within one event retain their ordered concatenation. Both `ToChatResponse()` and `ToChatResponseWithRawRepresentation()` preserve the text and citation metadata; aggregation leaves source content lists, objects, native parts, and fragment text unchanged. The raw-preserving helper also retains the original reasoning entries for replay.
+
+The citation reproduction preserves `"  answer  "`, title, URL, and span `[2,8)`, whose selected text is exactly `"answer"`, including after subsequent text and trailing metadata events. Null, empty, and missing text remain omitted; signed ordinary/reasoning text retains native text and signatures, and signature-only entries remain present in their original order. Conversation tests exercise both completion modes with `AutoInvokeTools` enabled and disabled, asserting exact ordinary text, reasoning, signatures, and citation spans in committed `Messages` and `LastTurnResponses`. Streaming exposes the original fragments and leaves them unchanged after the commit.
+
+References: [Core text regressions](../tests/Core.Tests/Converters/GoogleInteractionsTextPreservationTests.cs), [conversation text regressions](../tests/AI.Tests/Chat/ConversationGoogleTextPreservationTests.cs), and [shared JSON/SSE fixtures](../tests/Core.Tests/Utilities/GoogleInteractionsTestSupport.cs). All verification uses fixed credentials and local fixtures without live API calls. Aggregation implementations, public signatures, dependencies, storage formats, and presentation code were unchanged. Broader citation association, metadata-only citations, grounding offsets, and request-side reasoning replay remain outside finding #4.
+
+Future regressions for the open findings remain thinking-token normalization, attribution, code-result correlation, and finish classification.
 
 ## Boundaries and defaults
 
-These implementations close only findings #1, #2, #3, and #5. Public signatures, dependencies, non-streaming completion mapping, and conversation production code remain unchanged; diagnostics and function-call provider IDs use existing extension properties. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming mapping remains unchanged. Genuine terminal reasons, including unknown values, retain the existing first-candidate selection and finish classification. Finish-reason reclassification, reasoning-token normalization, text whitespace, attribution, and the other open findings remain separate work.
+These implementations close only findings #1, #2, #3, #4, and #5. Public signatures, dependencies, non-streaming completion mapping, and conversation production code remain unchanged; diagnostics and function-call provider IDs use existing extension properties. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming mapping remains unchanged. Genuine terminal reasons, including unknown values, retain the existing first-candidate selection and finish classification. Finish-reason reclassification, reasoning-token normalization, broader attribution, and the other open findings remain separate work.
 
 Existing null/empty function arguments and signed function-call replay remain successful. Interactions API events, multiple requested candidates, incremental function arguments, and server tool transcripts remain capability boundaries: this adapter does not enable those protocols or options. Existing HTTP errors, malformed SSE segments, and SDK exception propagation are unchanged.

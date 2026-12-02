@@ -74,6 +74,27 @@ internal static class GoogleInteractionsTestSupport
             ["parts"] = new JsonArray(new JsonObject { ["text"] = text })
         }.ToJsonString(), reason, continuationToken: token);
 
+    internal static string TextPart(string? text, bool thought = false, string? signature = null)
+    {
+        JsonObject part = new() { ["text"] = text };
+        if (thought) part["thought"] = true;
+        if (signature is not null) part["thoughtSignature"] = signature;
+        return part.ToJsonString();
+    }
+
+    internal static string PartsCandidate(string? reason, string[] parts, string? citations = null)
+    {
+        JsonArray candidates = (JsonArray)JsonNode.Parse(Candidate(new JsonObject
+        {
+            ["role"] = "model",
+            ["parts"] = new JsonArray(parts.Select(part => JsonNode.Parse(part)).ToArray())
+        }.ToJsonString(), reason))!;
+        if (citations is not null)
+            // Gemini's wire citationSources becomes CitationMetadata.Citations in the SDK.
+            candidates[0]!["citationMetadata"] = new JsonObject { ["citationSources"] = JsonNode.Parse(citations) };
+        return candidates.ToJsonString();
+    }
+
     internal static string FunctionPart(string name, string id = "omitted", string value = "東京")
     {
         JsonObject call = new()

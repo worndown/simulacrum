@@ -24,6 +24,8 @@ namespace Simulacrum.AI.Clients.Google.Interactions
     /// Function calls without a nonempty provider ID receive an opaque internal correlation ID.
     /// Content-level <c>google.function_call_id</c> retains the original nullable provider ID for replay
     /// after serialization; callers use the internal <see cref="FunctionCallContent.CallId"/> for results.
+    /// Nonempty ordinary and reasoning text parts are preserved exactly, including whitespace-only
+    /// parts and whitespace at stream boundaries. Citation indices retain their original coordinates.
     /// </remarks>
     public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     {
@@ -269,8 +271,8 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         if (!string.IsNullOrEmpty(part.Text))
                         {
                             content = part.Thought is true ?
-                              new TextReasoningContent(part.Text.Trim()) :
-                              new TextContent(part.Text.Trim());
+                              new TextReasoningContent(part.Text) :
+                              new TextContent(part.Text);
                         }
                         else if (part.InlineData is { } inlineData)
                         {

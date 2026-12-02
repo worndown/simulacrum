@@ -5,12 +5,76 @@ using Simulacrum.AI.Chat;
 using Simulacrum.AI.Tests.Utilities;
 using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
 using static Simulacrum.AI.Tests.Utilities.AnthropicStreamTestSupport;
+using Responses = Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
 
 namespace AI.Tests.Chat
 {
     [TestClass]
     public sealed class ConversationStreamingTests
     {
+        [TestMethod]
+        [DataRow("response.failed", false)]
+        [DataRow("error", false)]
+        [DataRow("response.failed", true)]
+        [DataRow("error", true)]
+        public async Task OpenAIResponsesFailure_RetainsCallerUpdatesRollsBackLaterTurnAndAllowsRecovery(string eventType, bool afterCompletion)
+        {
+            string failureEvent = eventType == "error" ? Responses.ErrorEvent()
+                : Responses.ResponseEvent(eventType, Responses.Envelope("failed", Responses.Error()));
+            string failedStream = Responses.Prefix("failed partial answer") + Responses.Sse(afterCompletion
+                ? Responses.ResponseEvent("response.completed", Responses.Envelope())
+                : Responses.ItemDone(Responses.FunctionCall)) + Responses.Sse(failureEvent);
+            Queue<string> streams = new([Responses.CompleteStream("baseline answer"), failedStream, Responses.CompleteStream("recovered answer")]);
+            using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(Responses.SseResponse(streams.Dequeue())));
+            using HttpClient http = new(handler);
+            using var client = Responses.Client(http);
+            FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            Conversation conversation = new(client, time);
+            time.Advance(TimeSpan.FromMinutes(1));
+            await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(Chat.User("baseline question"))) { }
+            ChatMessage[] priorMessages = conversation.Messages.ToArray();
+            IReadOnlyList<ChatResponse> priorResponses = conversation.LastTurnResponses;
+            DateTimeOffset priorUpdatedAt = conversation.UpdatedAt;
+            Assert.HasCount(2, priorMessages);
+            Assert.AreEqual("baseline answer", priorResponses.Single().Text);
+            List<ChatResponseUpdate> partial = [];
+            time.Advance(TimeSpan.FromMinutes(1));
+
+            SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Responses.Collect(
+                conversation.CompleteStreamingAsync(Chat.User("failed question")), partial));
+
+            Responses.AssertFailure(failure, client.ModelInfo);
+            Assert.AreEqual("failed partial answer", string.Concat(partial.Select(update => update.Text)));
+            Assert.AreEqual("thinking", string.Concat(partial.SelectMany(update => update.Contents).OfType<TextReasoningContent>().Select(content => content.Text)));
+            Assert.IsEmpty(partial.SelectMany(update => update.Contents).OfType<FunctionCallContent>());
+            if (afterCompletion) Assert.AreEqual(ChatFinishReason.Stop, partial[^1].FinishReason);
+            else Responses.AssertPartialUpdates(partial, "failed partial answer");
+            CollectionAssert.AreEqual(priorMessages, conversation.Messages.ToArray());
+            Assert.AreSame(priorResponses, conversation.LastTurnResponses);
+            Assert.AreEqual(priorUpdatedAt, conversation.UpdatedAt);
+            Assert.HasCount(2, handler.Requests);
+            time.Advance(TimeSpan.FromMinutes(1));
+
+            await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(Chat.User("recovery question"))) { }
+
+            Assert.HasCount(4, conversation.Messages);
+            CollectionAssert.AreEqual(priorMessages, conversation.Messages.Take(2).ToArray());
+            Assert.AreEqual("recovered answer", conversation.Messages[^1].Text);
+            Assert.AreEqual("recovered answer", conversation.LastTurnResponses.Single().Text);
+            Assert.AreNotSame(priorResponses, conversation.LastTurnResponses);
+            Assert.AreEqual(time.GetUtcNow(), conversation.UpdatedAt);
+            Assert.HasCount(3, handler.Requests);
+            string request = handler.Requests[2].Body!;
+            StringAssert.Contains(request, "baseline question");
+            StringAssert.Contains(request, "baseline answer");
+            StringAssert.Contains(request, "recovery question");
+            Assert.IsFalse(request.Contains("failed question", StringComparison.Ordinal));
+            Assert.IsFalse(request.Contains("failed partial answer", StringComparison.Ordinal));
+            Assert.IsFalse(request.Contains("thinking", StringComparison.Ordinal));
+            Assert.IsFalse(request.Contains("function_call", StringComparison.Ordinal));
+            Assert.IsEmpty(streams);
+        }
+
         [TestMethod]
         [DataRow(0)]
         [DataRow(1)]

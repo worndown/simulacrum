@@ -1,0 +1,290 @@
+# Document the OpenAI Responses client review
+
+## Summary
+
+The review is complete. This document records the findings and proposed closure
+plans. No production code or public interfaces will change as part of documenting
+the review.
+
+Both repositories use OpenAI SDK **2.15.0**. The reviewed revisions are:
+
+- Simulacrum: `8eb44f47dc5f44637c3a2d0036b7cd6d91d39c26`
+- OpenAI SDK: `df2ac26b0f466aa022d5418833cdf70d86cfd40a`
+
+The report covers response conversion, streaming completion, and replay through
+[OpenAIResponsesChatClient](../src/Clients/OpenAI/Responses/OpenAIResponsesChatClient.cs)
+and [OpenAIResponsesConverter](../src/Clients/OpenAI/Responses/OpenAIResponsesConverter.cs).
+SDK sources were read from `D:\Repos\openai-dotnet`.
+
+## Findings to document
+
+### 1. Provider failures can disappear
+
+**Conditions and evidence:** An established stream contains `response.failed` or
+an `error` event. The SDK deserializes these into typed updates; the adapter
+ignores them. Fixtures returned `"partial"` with no exception or finish reason.
+Non-streaming `status: failed` with populated usage returned an empty response
+marked `Stop`; null usage instead caused the exception described below.
+
+**Closure plan:** Handle provider failure envelopes and typed failure events
+explicitly, preserving their code and message. Report failure before ordinary
+completion conversion, while leaving already-delivered streaming updates
+available.
+
+**Worth the effort:** **Yes, high priority.** Small effort prevents failed
+generation from appearing successful. HTTP errors and malformed SSE already
+propagate through the SDK and need no duplicate handling.
+
+### 2. Refusals disappear from streaming output and replay
+
+**Conditions and evidence:** The response contains a refusal content part.
+Non-streaming returns `ErrorContent("Cannot assist.")`; the equivalent stream
+returns no content and finishes with `Stop`. Refusal delta events are ignored,
+and completed message conversion filters out everything except `TextContent`.
+
+Replaying the non-streaming response also omits the refusal: its `ErrorContent`
+retains no native content part, and request conversion does not translate it.
+
+**Closure plan:** Emit completed refusal content once and preserve its native
+refusal part for subsequent requests.
+
+**Worth the effort:** **Yes.** Refusal is an ordinary supported response variant,
+and the correction is small.
+
+### 3. Incomplete responses expose inconsistent function-call behavior
+
+**Conditions and evidence:** Generation stops while producing function arguments,
+or after completing one call. The SDK supports `FunctionCallStatus.Incomplete`.
+
+Fixtures demonstrated three problems:
+
+- Arguments ending with `{"query":"Pa` throw `JsonReaderException` in both paths
+  before returning truncation metadata.
+- An incomplete call containing `{}` or empty arguments becomes an ordinary
+  non-streaming `FunctionCallContent` with `ToolCalls`. The conversation's
+  automatic tool loop can select it for execution.
+- A completed call followed by `response.incomplete` disappears from streaming
+  output because buffered calls are published only on `response.completed`.
+  Non-streaming preserves the same call.
+
+**Closure plan:** Respect call completion status, preserve incomplete provider
+data without exposing it as executable, and finalize buffered completed calls
+consistently. Retain the response's incomplete cause independently of its calls.
+
+**Worth the effort:** **Yes, high priority.** Moderate effort addresses both lost
+output and possible execution of unfinished calls.
+
+### 4. Citation conversion breaks replay and loses metadata
+
+**Conditions and evidence:** Hosted search produces citations. File citations
+lose `Filename`; replay then constructs an SDK annotation with a null filename
+and throws `ArgumentNullException`. Fixtures reproduced this after both
+streaming and non-streaming responses.
+
+URL citations lose their answer spans. Non-streaming replay replaces an original
+`[0,7)` span with hard-coded `[1,2)` coordinates. Streaming returns citations on
+separate empty text content; a replay fixture discarded the URL annotation
+entirely.
+
+**Closure plan:** Preserve native completed text parts and annotations, associate
+streamed annotations with their corresponding text, and map filenames and actual
+URL spans. Avoid fabricating coordinates.
+
+**Worth the effort:** **Yes, especially for hosted file search.** Moderate effort
+prevents follow-up requests from failing; metadata preservation belongs in the
+same correction.
+
+### 5. Content filtering is reported as token exhaustion
+
+**Conditions and evidence:** A response is incomplete with
+`incomplete_details.reason: content_filter`. Both paths return `Length` because
+conversion examines only response status. The SDK distinguishes `content_filter`
+from `max_output_tokens`.
+
+**Closure plan:** Map content filtering to `ChatFinishReason.ContentFilter`, token
+exhaustion to `Length`, and retain native incomplete details.
+
+**Worth the effort:** **Yes.** Small effort gives callers the correct reason for
+interrupted output.
+
+### 6. Null usage causes unrelated conversion exceptions
+
+**Conditions and evidence:** A terminal response supplies `usage: null`, which
+the SDK accepts. Both response paths unconditionally dereference usage. Fixtures
+reproduced `NullReferenceException`, including after streamed answer text.
+
+Missing usage-detail objects also caused an exception in a compatibility
+fixture. This does **not** establish that ordinary successful OpenAI responses
+omit those objects.
+
+**Closure plan:** Allow absent usage and guard absent detail objects, retaining
+available counters without fabricating unknown counts.
+
+**Worth the effort:** **Yes alongside completion fixes; lower standalone
+priority.** The correction is small. The review establishes the failure
+mechanism, not its frequency in successful OpenAI traffic.
+
+### 7. Hosted-search failure handling differs between response paths
+
+**Conditions and evidence:** Web or file search returns `Failed`. Non-streaming
+throws and discards accompanying assistant text; streaming ignores the search
+status and returns the answer with `Stop`.
+
+A file-search item marked `Incomplete` also makes non-streaming throw a "failed"
+exception, while streaming returns partial text with `Length`. These statuses
+exist in the SDK's supported models.
+
+**Closure plan:** Distinguish failed searches from interrupted searches and handle
+both paths consistently. Surface hosted failures alongside usable assistant
+content, retaining native status.
+
+**Worth the effort:** **Yes when hosted search is used.** Small to moderate effort
+improves an existing capability. Whether a hosted failure should abort the whole
+turn is an adapter policy choice; the current inconsistency is confirmed.
+
+### 8. Clean premature EOF silently completes enumeration
+
+**Conditions and evidence:** The transport ends normally before a terminal
+response event, without raising a network or parsing exception. A fixture
+returned `"partial"` with no finish reason and no exception. The SDK's SSE reader
+permits EOF; the adapter performs no completion check. Conversation aggregation
+can consequently append partial output as successful history.
+
+**Closure plan:** Track terminal completion and report interrupted generation
+when normal exhaustion occurs without it. Keep caller cancellation and early
+disposal separate.
+
+**Worth the effort:** **Yes, as a small guard.** Impact can be significant, but
+occurrence depends on a host or transport ending cleanly. Network truncations
+that already throw need no additional handling.
+
+## Verification and report requirements
+
+- Record **94 passing targeted tests**, with zero failures or skips.
+- Include the in-memory fixture results above and link each finding to affected
+  adapter code and relevant SDK models or SSE handling.
+- State that fixtures used the actual SDK and adapter, made no live API calls,
+  and added no repository files.
+- Distinguish demonstrated behavior from unknown production frequency.
+
+## Boundaries and defaults
+
+Document SDK capabilities the adapter does not enable -- such as MCP, computer
+use, code interpretation, image generation, custom tools, and audio -- as
+capability boundaries, not current defects.
+
+Ignoring redundant argument/text completion events is acceptable where completed
+items already supply their data. Existing reasoning replay and ordinary citation
+delivery pass tests. Summary separator formatting and hypothetical unknown
+protocol extensions will not be counted as gaps.
+
+## Issue #1 implementation and verification — 2026-12-02
+
+Issue #1 is implemented in
+[OpenAIResponsesChatClient](../src/Clients/OpenAI/Responses/OpenAIResponsesChatClient.cs).
+The SDK remains **2.15.0**, and the public exception types are unchanged.
+
+The client now rejects `ResponseStatus.Failed` or a non-null `ResponseResult.Error`
+immediately after receiving a non-streaming response, before output items,
+function arguments, hosted-search statuses, or usage are converted. It checks
+the same envelope before converting completed and incomplete streaming responses.
+At the start of streaming event handling, `StreamingResponseFailedUpdate` and
+`StreamingResponseErrorUpdate` throw immediately. A failed event establishes
+failure even when its response, status, or error details are missing.
+
+Shared private helpers construct `SimulacrumChatException` with the client's
+`ModelInfo` and `HostingProvider`. Supplied strings are preserved unchanged in
+`Exception.Data` under `openai.responses.error_code` and
+`openai.responses.error_message`; missing values are omitted. Available details
+also appear in the readable exception message. When neither value provides
+descriptive text, the message is
+`OpenAI Responses provider reported a failure.` Empty and whitespace-only
+supplied strings still retain their exact metadata values. The contract is
+documented in the client's XML documentation.
+
+Failure stops enumeration without publishing buffered calls, emitting a success
+terminal update, consuming subsequent events, or retrying the generation.
+Previously yielded updates remain available, and enumeration continues after
+ordinary completion so a later failure still propagates. The existing SDK
+enumerator disposes the response body on failure. HTTP, JSON/SSE parsing,
+transport, cancellation, and early-disposal behavior remain intact.
+
+Relevant SDK sources at the reviewed SDK revision:
+
+- [ResponseResult: status and error envelope](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseResult.cs)
+- [ResponseError: provider details](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseError.cs)
+- [ResponseErrorCode: exact string representation, including unknown codes](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseErrorCode.cs)
+- [StreamingResponseFailedUpdate](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/StreamingResponseFailedUpdate.cs)
+- [StreamingResponseErrorUpdate](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/StreamingResponseErrorUpdate.cs)
+- [AsyncSseUpdateCollection: enumeration and response disposal](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI/src/Utility/AsyncSseUpdateCollection.cs)
+
+### Regression evidence
+
+[OpenAIResponsesFailureTests](../tests/Core.Tests/Converters/OpenAIResponsesFailureTests.cs)
+adds **58** cases using the real SDK and adapter through the existing
+injected-client constructor, `ScriptedHttpHandler`, and in-memory JSON/SSE.
+[OpenAIResponsesTestSupport](../tests/Core.Tests/Utilities/OpenAIResponsesTestSupport.cs)
+shares response and event builders with AI.Tests. Existing controlled-stream
+fixtures supply transport and cancellation failures. No live API calls were made.
+
+Coverage includes failed envelopes with populated or null usage, malformed
+function arguments, failed web/file searches, error envelopes with other or
+missing statuses, absent details, unknown codes, Unicode and whitespace,
+failure events before and after text/reasoning deltas, buffered calls followed
+by failure and trailing completion/malformed events, errors after ordinary
+completion, and SDK body disposal and exception behavior.
+
+[ConversationRollbackTests](../tests/AI.Tests/Chat/ConversationRollbackTests.cs)
+and [ConversationStreamingTests](../tests/AI.Tests/Chat/ConversationStreamingTests.cs)
+add **6** real-adapter cases. They establish a successful prior turn, fail a
+later turn, and confirm that messages, `LastTurnResponses`, and `UpdatedAt`
+retain their prior values. Streamed partial text/reasoning remains in the
+caller's updates, failed non-streaming output never invokes a tool, and recovery
+requests exclude the failed input and output. Late errors after a streamed
+completion also roll back the entire failed turn.
+
+The regressions were run against the unchanged production implementation before
+the fix. **52 Core cases failed and 6 SDK/lifecycle cases passed**; all **6 new
+AI cases failed** because the adapter returned without a provider exception.
+Core failures demonstrated silent success, unrelated usage/argument conversion
+exceptions, hosted-search exceptions without provider metadata, and consumption
+of malformed events after an ignored provider failure.
+
+Commands run from the repository root (TRX files are outside the repository):
+
+```powershell
+# Before changing production code:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter FullyQualifiedName~OpenAIResponsesFailureTests --logger 'trx;LogFileName=core-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-failure" --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~OpenAIResponsesFailure_' --logger 'trx;LogFileName=ai-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-failure" --verbosity quiet
+
+# After implementation:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAIResponsesFailureTests|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~ReasoningResponseTests|FullyQualifiedName~ReasoningConverterTests|FullyQualifiedName~OpenAIResponsesToolResultTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~StreamingResponseExtensionsTests' --logger 'trx;LogFileName=core-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-failure" --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests' --logger 'trx;LogFileName=ai-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-failure" --verbosity quiet
+
+# Preserve the client's existing CRLF line endings when checking whitespace:
+git -c core.whitespace=cr-at-eol diff --check
+```
+
+Fresh post-implementation results:
+
+| Selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core.Tests, all seven selected classes | 259 | 0 | 0 |
+| AI.Tests, all three selected classes | 29 | 0 | 0 |
+
+The totals include the planning baseline of **201 Core** and **23 AI** cases,
+plus the **58 Core** and **6 AI** regressions. Acceptance is satisfied.
+
+### Historical verification and scope
+
+The original review's **94 passing targeted tests**, with zero failures or
+skips, are a separate historical result. Its exploratory in-memory fixtures
+used the actual SDK and adapter, made no live calls, and added no repository
+files. The regression files added for this implementation and the fresh counts
+above are separate from that historical review evidence.
+
+Only issue #1 is closed here. Issues #2–#8 remain separate findings. Failed
+responses with null usage are covered by failure precedence; successful-response
+usage handling remains issue #6. These fixtures demonstrate the error contract
+and adapter behavior without establishing provider-failure frequency in
+production.

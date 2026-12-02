@@ -16,6 +16,7 @@ internal static class OpenAIResponsesTestSupport
     internal const string ErrorCodeKey = "openai.responses.error_code";
     internal const string ErrorMessageKey = "openai.responses.error_message";
     internal const string FailureMessage = "OpenAI Responses provider reported a failure.";
+    internal const string PrematureEofMessage = "OpenAI Responses stream ended before receiving response.completed or response.incomplete.";
     internal const string FunctionCall = """
         {"type":"function_call","id":"fc1","call_id":"call1","name":"echo","arguments":"{}","status":"completed"}
         """;
@@ -136,6 +137,53 @@ internal static class OpenAIResponsesTestSupport
         ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)),
         """{"type":"response.reasoning_summary_text.delta","sequence_number":1,"item_id":"rs1","output_index":0,"summary_index":0,"delta":"thinking"}""",
         TextDelta(text));
+
+    // Each stage stops without a completed or incomplete response envelope.
+    internal static string PrematureStream(int stage) => stage switch
+    {
+        0 => "",
+        1 => Sse(ResponseEvent("response.created", Envelope("in_progress", nullUsage: true))),
+        2 => Prefix().Replace(Sse(TextDelta("partial")), "", StringComparison.Ordinal),
+        3 => Prefix(),
+        4 => Sse(ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)), ItemDone(TextItem("partial"))),
+        5 => Sse(ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)), ItemDone(RefusalItem("declined"))),
+        6 => Prefix() + Sse(ItemDone(FunctionItem(arguments: "{"))),
+        7 => Prefix() + Sse(ItemDone(SearchItem("web_search"), 1)),
+        8 => Prefix() + Sse(ItemDone(SearchItem("file_search"), 1)),
+        9 => Prefix() + Sse(ItemDone(FunctionItem(arguments: "{"), 1),
+            ItemDone(SearchItem("web_search"), 2), ItemDone(SearchItem("file_search"), 3)),
+        _ => throw new ArgumentOutOfRangeException(nameof(stage))
+    };
+
+    internal static void AssertPrematureUpdates(List<ChatResponseUpdate> updates, int stage)
+    {
+        AssertPartialUpdates(updates, stage is 3 or 4 or >= 6 ? "partial" : "", stage is 2 or 3 or >= 6 ? "thinking" : "");
+        Assert.HasCount(stage switch { 0 or 1 => 0, 2 or 4 or 5 => 1, _ => 2 }, updates);
+        ErrorContent[] errors = updates.SelectMany(update => update.Contents).OfType<ErrorContent>().ToArray();
+        Assert.HasCount(stage == 5 ? 1 : 0, errors);
+        if (stage == 5)
+        {
+            Assert.AreEqual("declined", errors[0].Message);
+            Assert.IsNotNull(errors[0].RawRepresentation);
+        }
+        if (stage == 4)
+        {
+            TextContent text = updates.Single().Contents.OfType<TextContent>().Single();
+            Assert.IsNotNull(text.RawRepresentation);
+            Assert.AreEqual("partial", text.AdditionalProperties!["openai.responses.completed_text"]);
+        }
+        Assert.IsTrue(updates.All(update => update.AdditionalProperties is null));
+    }
+
+    internal static void AssertPrematureEof(SimulacrumChatException failure, IModelInfo model, Provider? provider = Provider.OpenAI)
+    {
+        Assert.AreEqual(PrematureEofMessage, failure.Message);
+        Assert.AreSame(model, failure.Model);
+        Assert.AreEqual(provider, failure.Provider);
+        Assert.IsNull(failure.InnerException);
+        Assert.IsFalse(failure.Data.Contains(ErrorCodeKey));
+        Assert.IsFalse(failure.Data.Contains(ErrorMessageKey));
+    }
 
     internal static string CompleteStream(string text = "ok") => Sse(
         ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)), TextDelta(text),

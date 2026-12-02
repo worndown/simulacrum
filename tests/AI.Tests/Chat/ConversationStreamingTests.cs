@@ -13,6 +13,71 @@ namespace AI.Tests.Chat
     public sealed class ConversationStreamingTests
     {
         [TestMethod]
+        [DataRow(0)]
+        [DataRow(1)]
+        [DataRow(2)]
+        [DataRow(3)]
+        [DataRow(4)]
+        [DataRow(5)]
+        [DataRow(6)]
+        [DataRow(7)]
+        [DataRow(8)]
+        [DataRow(9)]
+        public async Task OpenAIResponsesPrematureEof_PreservesPriorTurnAndDeliveredUpdatesThenRecovers(int stage)
+        {
+            Queue<string> streams = new([Responses.CompleteStream("baseline answer"), Responses.PrematureStream(stage),
+                Responses.CompleteStream("recovered answer")]);
+            using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(Responses.SseResponse(streams.Dequeue())));
+            using HttpClient http = new(handler);
+            using var client = Responses.Client(http);
+            FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+            Conversation conversation = new(client, time);
+            time.Advance(TimeSpan.FromMinutes(1));
+            await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(Chat.User("baseline question"))) { }
+            ChatMessage[] priorMessages = conversation.Messages.ToArray();
+            IReadOnlyList<ChatResponse> priorResponses = conversation.LastTurnResponses;
+            DateTimeOffset priorUpdatedAt = conversation.UpdatedAt;
+            DateTimeOffset createdAt = conversation.CreatedAt;
+            Assert.HasCount(2, priorMessages);
+            Assert.HasCount(1, priorResponses);
+            Assert.AreEqual("baseline answer", priorResponses[0].Text);
+            Assert.AreEqual(ChatFinishReason.Stop, priorResponses[0].FinishReason);
+            Assert.AreEqual(12L, priorResponses[0].Usage!.TotalTokenCount);
+            List<ChatResponseUpdate> partial = [];
+            time.Advance(TimeSpan.FromMinutes(1));
+
+            SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Responses.Collect(
+                conversation.CompleteStreamingAsync(Chat.User("interrupted question")), partial));
+
+            Responses.AssertPrematureEof(failure, client.ModelInfo);
+            Responses.AssertPrematureUpdates(partial, stage);
+            CollectionAssert.AreEqual(priorMessages, conversation.Messages.ToArray());
+            Assert.AreSame(priorResponses, conversation.LastTurnResponses);
+            Assert.AreEqual(priorUpdatedAt, conversation.UpdatedAt);
+            Assert.AreEqual(createdAt, conversation.CreatedAt);
+            Assert.HasCount(2, handler.Requests);
+
+            time.Advance(TimeSpan.FromMinutes(1));
+            await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(Chat.User("recovery question"))) { }
+
+            Assert.HasCount(4, conversation.Messages);
+            CollectionAssert.AreEqual(priorMessages, conversation.Messages.Take(2).ToArray());
+            Assert.AreEqual("recovered answer", conversation.Messages[^1].Text);
+            Assert.AreEqual("recovered answer", conversation.LastTurnResponses.Single().Text);
+            Assert.AreNotSame(priorResponses, conversation.LastTurnResponses);
+            Assert.AreEqual(time.GetUtcNow(), conversation.UpdatedAt);
+            Assert.AreEqual(createdAt, conversation.CreatedAt);
+            Assert.HasCount(3, handler.Requests);
+            string request = handler.Requests[2].Body!;
+            StringAssert.Contains(request, "baseline question");
+            StringAssert.Contains(request, "baseline answer");
+            StringAssert.Contains(request, "recovery question");
+            foreach (string interrupted in new[] { "interrupted question", "partial", "thinking", "declined", "function_call", "search_call" })
+                Assert.IsFalse(request.Contains(interrupted, StringComparison.Ordinal), $"Recovery must exclude {interrupted}.");
+            Assert.IsEmpty(streams);
+        }
+
+        [TestMethod]
         [DataRow("response.failed", false)]
         [DataRow("error", false)]
         [DataRow("response.failed", true)]

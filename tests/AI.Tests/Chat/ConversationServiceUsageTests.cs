@@ -4,12 +4,93 @@ using Simulacrum.AI.Chat;
 using Simulacrum.AI.Tests.Utilities;
 using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
 using static Simulacrum.AI.Tests.Utilities.AnthropicStreamTestSupport;
+using Responses = Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
 
 namespace AI.Tests.Chat;
 
 [TestClass]
 public sealed class ConversationServiceUsageTests
 {
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    [DataRow(4)]
+    [DataRow(5)]
+    [DataRow(6)]
+    [DataRow(7)]
+    [DataRow(8)]
+    [DataRow(9)]
+    public async Task OpenAIResponsesPrematureEof_PreservesStoredMessagesMetadataAndUsageThenRecovers(int stage)
+    {
+        using ConversationServiceHarness harness = ConversationServiceHarness.Create(withSummarizer: false);
+        ChatMessage priorAssistant = new(ChatRole.Assistant, "saved answer")
+        {
+            AdditionalProperties = new() { ["saved_property"] = "preserved" }
+        };
+        Guid id = harness.SeedConversation("saved name", [Chat.User("saved question"), priorAssistant], "/saved");
+        Queue<string> streams = new([Responses.CompleteStream("baseline answer"), Responses.PrematureStream(stage),
+            Responses.CompleteStream("recovered answer")]);
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(Responses.SseResponse(streams.Dequeue())));
+        using HttpClient http = new(handler);
+        using var client = Responses.Client(http);
+        harness.Time.Advance(TimeSpan.FromMinutes(1));
+        await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, Chat.User("baseline question"))) { }
+        ConversationData before = (await harness.Store.GetConversationAsync(id))!;
+        ConversationMetadata metadata = (await harness.GetMetadata(id))!;
+        UsageRecord[] priorUsage = harness.Store.UsageRecords.ToArray();
+        Assert.HasCount(4, before.Messages);
+        Assert.HasCount(1, priorUsage);
+        List<ChatResponseUpdate> partial = [];
+        harness.Time.Advance(TimeSpan.FromMinutes(1));
+
+        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Responses.Collect(
+            harness.Service.CompleteStreamingAsync(id, client, Chat.User("interrupted question")), partial));
+
+        Responses.AssertPrematureEof(failure, client.ModelInfo);
+        Responses.AssertPrematureUpdates(partial, stage);
+        ConversationData afterFailure = (await harness.Store.GetConversationAsync(id))!;
+        CollectionAssert.AreEqual(before.Messages.ToArray(), afterFailure.Messages.ToArray());
+        Assert.AreEqual("preserved", afterFailure.Messages[1].AdditionalProperties!["saved_property"]);
+        Assert.AreEqual(before.CreatedAt, afterFailure.CreatedAt);
+        Assert.AreEqual(before.UpdatedAt, afterFailure.UpdatedAt);
+        Assert.AreEqual(metadata, await harness.GetMetadata(id));
+        CollectionAssert.AreEqual(priorUsage, harness.Store.UsageRecords.ToArray());
+        Assert.HasCount(2, handler.Requests);
+
+        harness.Time.Advance(TimeSpan.FromMinutes(1));
+        await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, Chat.User("recovery question"))) { }
+
+        ConversationData recovered = (await harness.Store.GetConversationAsync(id))!;
+        Assert.HasCount(6, recovered.Messages);
+        CollectionAssert.AreEqual(before.Messages.ToArray(), recovered.Messages.Take(4).ToArray());
+        Assert.AreEqual("recovery question", recovered.Messages[4].Text);
+        Assert.AreEqual("recovered answer", recovered.Messages[5].Text);
+        Assert.IsTrue(recovered.UpdatedAt > metadata.UpdatedAt);
+        Assert.AreEqual(metadata.Name, recovered.Name);
+        Assert.AreEqual(metadata.Path, recovered.Path);
+        Assert.AreEqual(metadata.CreatedAt, recovered.CreatedAt);
+        Assert.AreEqual("preserved", recovered.Messages[1].AdditionalProperties!["saved_property"]);
+        Assert.HasCount(2, harness.Store.UsageRecords);
+        Assert.AreSame(priorUsage[0], harness.Store.UsageRecords[0]);
+        UsageRecord usage = harness.Store.UsageRecords[1];
+        Assert.AreEqual(id, usage.ConversationId);
+        Assert.AreEqual(Guid.Parse(recovered.Messages[5].MessageId!), usage.MessageId);
+        Assert.AreEqual(10, usage.InputTokens);
+        Assert.AreEqual(2, usage.OutputTokens);
+        Assert.AreEqual(0, usage.CachedInputTokens);
+        Assert.AreEqual(1, usage.ReasoningTokens);
+        Assert.HasCount(3, handler.Requests);
+        string request = handler.Requests[2].Body!;
+        foreach (string retained in new[] { "saved question", "saved answer", "baseline question", "baseline answer", "recovery question" })
+            StringAssert.Contains(request, retained);
+        foreach (string interrupted in new[] { "interrupted question", "partial", "thinking", "declined", "function_call", "search_call" })
+            Assert.IsFalse(request.Contains(interrupted, StringComparison.Ordinal), $"Recovery must exclude {interrupted}.");
+        Assert.AreEqual(0, harness.Summarizer.CallCount);
+        Assert.IsEmpty(streams);
+    }
+
     [TestMethod]
     [DataRow(0)]
     [DataRow(1)]

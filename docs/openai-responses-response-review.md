@@ -2,9 +2,10 @@
 
 ## Summary
 
-The review is complete. This document records the original findings and closure
-plans, followed by implementation and verification records for issues #1–#3 and #5 and
-a [separate issue #4 record](openai-responses-citations-implementation.md).
+The review is complete and all eight findings are closed. This document records
+the original findings and closure plans, followed by implementation and verification
+records for issues #1–#3 and #5–#8 and a
+[separate issue #4 record](openai-responses-citations-implementation.md).
 The historical review evidence is preserved below.
 
 Both repositories use OpenAI SDK **2.15.0**. The reviewed revisions are:
@@ -159,6 +160,9 @@ improves an existing capability. Whether a hosted failure should abort the whole
 turn is an adapter policy choice; the current inconsistency is confirmed.
 
 ### 8. Clean premature EOF silently completes enumeration
+
+**Status:** Closed by the [issue #8 implementation](#issue-8-implementation-and-verification--2026-12-02).
+The following conditions describe the original reviewed behavior.
 
 **Conditions and evidence:** The transport ends normally before a terminal
 response event, without raising a network or parsing exception. A fixture
@@ -950,3 +954,172 @@ unfinished statuses.
 
 This change closes issue #7. Issues #1–#6 remain closed by their earlier
 implementations; issue #8 (premature EOF detection) remains open.
+
+## Issue #8 implementation and verification — 2026-12-02
+
+Issue #8 is implemented in
+[OpenAIResponsesChatClient](../src/Clients/OpenAI/Responses/OpenAIResponsesChatClient.cs)
+in the verified working tree based on Simulacrum revision
+`86aafd20745e16730a12738eaa27c2b31a9534ce`.
+Normal stream exhaustion without a successfully constructed terminal update now
+throws `SimulacrumChatException`. Public signatures and OpenAI SDK **2.15.0**
+remain unchanged. XML documentation describes EOF failure, cancellation,
+early disposal and retained updates. Existing conversation and aggregation code
+provides rollback; no persistence or aggregation changes were needed.
+
+### Exception and lifecycle contract
+
+Each enumeration starts with a local terminal-response flag set to false.
+Only the existing non-null `response.completed` or `response.incomplete`
+response branch can set it, after `CreateTerminalUpdate` succeeds and before
+the update is yielded. Provider failure checks and conversion run first.
+The response's supported status values retain their existing finish-reason
+behavior, including statusless and mismatched event/envelope compatibility.
+
+After normal SDK exhaustion, an unset flag causes a cancellation check followed
+by `SimulacrumChatException` with the exact message:
+
+```text
+OpenAI Responses stream ended before receiving response.completed or response.incomplete.
+```
+
+The exception carries the client's `ModelInfo` and `HostingProvider`, has a null
+inner exception, and adds no provider-error code or message metadata.
+Previously delivered text, reasoning, completed text carriers and refusals
+remain available to the caller. EOF publishes no buffered function calls,
+hosted-search diagnostics, usage or synthetic finish reason. Malformed buffered
+function arguments are neither parsed nor published. SDK `[DONE]` exhaustion
+and terminal events with null or omitted response payloads are insufficient
+completion evidence.
+
+The guard runs after the loop, outside cleanup logic. Cancellation at a pending
+read and cancellation as EOF is reported throw cancellation exceptions.
+Early break and explicit disposal release the SDK response body without an EOF
+exception. Enumeration continues after valid terminal events, so later provider,
+JSON parsing and transport failures propagate while delivered updates remain
+available. Completed and incomplete responses, including empty output and
+null or omitted usage, exhaust normally with their existing metadata and finish
+reasons. Completion state remains local across repeated enumerations.
+
+### SDK evidence
+
+SDK sources were checked in the clean `D:\Repos\openai-dotnet` checkout at
+revision `df2ac26b0f466aa022d5418833cdf70d86cfd40a`:
+
+- [ResponsesClient streaming creation](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Custom/ResponsesClient.cs#L255)
+  uses `SseStreamingResult` and the Responses update deserializer.
+- [SseStreamingResult SSE enumeration](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI/src/Utility/SseStreamingResult.cs#L134)
+  treats parser exhaustion and `[DONE]` as enumeration completion, checks
+  cancellation before reads/events, and disposes parser enumerators in cleanup.
+  A cancellation raised by the zero-byte EOF read therefore needs the adapter's
+  final cancellation check when SDK enumeration returns normally.
+- [SseStreamingResult response ownership](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI/src/Utility/SseStreamingResult.cs#L109)
+  transfers the established response to `AsyncStreamingResult`; fixture assertions
+  inspect disposal of the actual consumed body.
+- [Completed event deserialization](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/StreamingResponseCompletedUpdate.Serialization.cs#L96)
+  and [incomplete event deserialization](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/StreamingResponseIncompleteUpdate.Serialization.cs#L96)
+  initialize the response to null when omitted.
+- [ResponseResult deserialization](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/ResponseResult.Serialization.cs#L380)
+  accepts an explicit null response. An event name alone cannot establish
+  successful finalization.
+
+### Regression evidence and exact commands
+
+[OpenAIResponsesStreamTerminationTests](../tests/Core.Tests/Converters/OpenAIResponsesStreamTerminationTests.cs)
+adds **50 cases**: 10 EOF boundaries; 4 null/omitted terminal payloads; SDK
+`[DONE]`; a synchronized delayed-EOF test; 12 completed/incomplete, output and
+usage combinations; 6 supported status-compatibility controls; 2 early-disposal
+controls; pending-read and EOF-time cancellation; 4 late provider failures;
+4 late parsing/transport failures; 2 terminal-event pending-read controls; and
+2 repeated-enumeration controls. Controlled streams use synchronization signals
+and bounded ten-second waits. Tests verify the exception context, retained
+updates, suppressed buffers, one request per enumeration and body disposal.
+The existing EOF case in
+[OpenAIResponsesIncompleteTests](../tests/Core.Tests/Converters/OpenAIResponsesIncompleteTests.cs)
+and two EOF cases in
+[OpenAIResponsesHostedSearchTests](../tests/Core.Tests/Converters/OpenAIResponsesHostedSearchTests.cs)
+now expect the exception while retaining their buffer-suppression assertions.
+Existing provider-failure, malformed-SSE, transport-error and late-failure
+controls remain passing.
+
+[ConversationStreamingTests](../tests/AI.Tests/Chat/ConversationStreamingTests.cs)
+and [ConversationServiceUsageTests](../tests/AI.Tests/Chat/ConversationServiceUsageTests.cs)
+add **10 EOF cases each**, using the same EOF boundaries. In-memory conversation
+tests preserve delivered updates, prior message references, `LastTurnResponses`,
+`CreatedAt` and `UpdatedAt`. Service tests start with saved message metadata and
+a successful turn's usage record, then verify failure preserves stored messages,
+conversation metadata, timestamps and existing usage records. Recovery commits
+only the successful turn and its usage, and recovery requests exclude the
+interrupted user message, partial text, reasoning, refusal and buffered calls
+or searches. No summarizer calls occur.
+
+Fixtures use the actual SDK and adapter through `ScriptedHttpHandler`, existing
+JSON/SSE builders and in-memory or controlled streams. No live API calls were
+made. Regressions were written and run before production edits. The corrected
+before-fix runs demonstrated **42 failures**: **22 Core** (19 new termination
+cases and 3 updated EOF cases) and **20 AI**. Every failure expected an exception
+but observed normal exhaustion. The new termination class's **31 lifecycle and
+successful-completion controls** passed before implementation.
+
+An initial Core fixture run also had two incorrect control assumptions: unknown
+response status strings are rejected by the SDK, and pending-read cancellation
+does not promise exception-object identity. Those assertions were corrected
+and the Core before-fix selection was rerun before any production edit. The
+initial **430 passed / 24 failed** result remains in `core-fixture-before.trx`;
+the acceptance baseline below uses corrected `core-before.trx`.
+
+| Before-fix selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core termination, incomplete, hosted-search and provider-failure classes | 432 | 22 | 0 |
+| AI streaming and service-usage classes | 27 | 20 | 0 |
+
+Commands ran sequentially from the repository root. Separate before/after TRX
+results are outside the repository in
+`$env:TEMP\simulacrum-openai-responses-eof`, resolved to
+`C:\Users\Vadim\AppData\Local\Temp\simulacrum-openai-responses-eof`.
+The exact test commands, including log redirections, were:
+
+```powershell
+# Before changing production code; Core rerun after correcting the two controls:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAIResponsesStreamTerminationTests|FullyQualifiedName~OpenAIResponsesIncompleteTests|FullyQualifiedName~OpenAIResponsesHostedSearchTests|FullyQualifiedName~OpenAIResponsesFailureTests' --logger 'trx;LogFileName=core-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-eof" --verbosity quiet *> "$env:TEMP\simulacrum-openai-responses-eof-core-before.log"
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationServiceUsageTests' --logger 'trx;LogFileName=ai-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-eof" --verbosity quiet *> "$env:TEMP\simulacrum-openai-responses-eof-ai-before.log"
+
+# After implementation, rerun all five affected classes:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAIResponsesStreamTerminationTests|FullyQualifiedName~OpenAIResponsesIncompleteTests|FullyQualifiedName~OpenAIResponsesHostedSearchTests' --logger 'trx;LogFileName=core-targeted-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-eof" --verbosity quiet *> "$env:TEMP\simulacrum-openai-responses-eof-core-targeted-after.log"
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationServiceUsageTests' --logger 'trx;LogFileName=ai-targeted-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-eof" --verbosity quiet *> "$env:TEMP\simulacrum-openai-responses-eof-ai-targeted-after.log"
+
+# Exact issue #7 broad selections, adding the termination and service-usage classes:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAIResponsesStreamTerminationTests|FullyQualifiedName~OpenAIResponsesHostedSearchTests|FullyQualifiedName~OpenAIResponsesUsageTests|FullyQualifiedName~OpenAIResponsesIncompleteTests|FullyQualifiedName~OpenAIResponsesFailureTests|FullyQualifiedName~OpenAIResponsesRefusalTests|FullyQualifiedName~OpenAIResponsesCitationTests|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~ReasoningResponseTests|FullyQualifiedName~ReasoningConverterTests|FullyQualifiedName~OpenAIResponsesToolResultTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests' --logger 'trx;LogFileName=core-broad-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-eof" --verbosity quiet *> "$env:TEMP\simulacrum-openai-responses-eof-core-broad-after.log"
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationServiceUsageTests|FullyQualifiedName~ConversationHostedSearchTests|FullyQualifiedName~ConversationUsageTests|FullyQualifiedName~ConversationIncompleteTests|FullyQualifiedName~ConversationRefusalTests|FullyQualifiedName~ConversationCitationTests|FullyQualifiedName~ConversationTests|FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests' --logger 'trx;LogFileName=ai-broad-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-eof" --verbosity quiet *> "$env:TEMP\simulacrum-openai-responses-eof-ai-broad-after.log"
+
+git -c core.whitespace=cr-at-eol diff --check
+```
+
+Fresh post-implementation results:
+
+| Selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core termination, incomplete and hosted-search classes | 396 | 0 | 0 |
+| AI streaming and service-usage classes | 47 | 0 | 0 |
+| Core.Tests, exact issue #7 selection plus termination class | 839 | 0 | 0 |
+| AI.Tests, exact issue #7 selection plus service-usage class | 230 | 0 | 0 |
+
+The broad selections contain the approved planning baseline of **789 Core**,
+**202 AI** and **8 additional service tests**, plus **50 new Core** and **20 new
+AI** regressions. Targeted reruns are subsets of the **1,069** broad-selection
+tests. All selected tests passed with zero skips, rollback and recovery are
+demonstrated, disposal and error behavior are preserved, and the whitespace
+check passed. Acceptance is satisfied.
+
+### Historical verification and closure
+
+The original review's **94 passing targeted tests**, with zero failures or skips,
+remain separate historical evidence. Earlier issue implementation results and
+the planning baseline are preserved; the before/after counts in this section
+belong only to issue #8. Fixtures establish the adapter's observable behavior
+without making claims about premature EOF frequency in production.
+
+This change closes issue #8. All eight review findings are now closed.

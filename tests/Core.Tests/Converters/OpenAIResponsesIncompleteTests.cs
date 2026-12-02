@@ -405,7 +405,9 @@ public sealed class OpenAIResponsesIncompleteTests
         using HttpClient http = new(handler);
         using var client = Client(http);
         List<ChatResponseUpdate> updates = [];
-        await Collect(client.GetStreamingResponseAsync(Messages), updates);
+        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(
+            () => Collect(client.GetStreamingResponseAsync(Messages), updates));
+        AssertPrematureEof(failure, client.ModelInfo);
         AssertPartialUpdates(updates);
         Assert.IsEmpty(updates.SelectMany(update => update.Contents).OfType<ErrorContent>());
     }

@@ -497,7 +497,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         }
 
         /// <summary>
-        /// Converts an Anthropic <see cref="TextBlock"/> to a <see cref="TextContent"/> object, including any citations.
+        /// Converts an Anthropic <see cref="TextBlock"/> to a <see cref="TextContent"/> object, preserving its text and associated annotations.
         /// </summary>
         /// <param name="textBlock">The text block to convert.</param>
         /// <returns>A <see cref="TextContent"/> object with the text and any associated annotations.</returns>
@@ -514,7 +514,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 }
             }
 
-            string text = textBlock.Text.Trim();
+            string text = textBlock.Text;
             return new TextContent(text)
             {
                 Annotations = annotations,

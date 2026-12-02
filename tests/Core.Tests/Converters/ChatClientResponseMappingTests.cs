@@ -3,6 +3,7 @@ using System.ClientModel.Primitives;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Anthropic.Models.Messages;
 using Microsoft.Extensions.AI;
 using OpenAI;
 using Simulacrum.AI.Clients.OpenAI.Completions;
@@ -190,6 +191,134 @@ public sealed class ChatClientResponseMappingTests
     }
 
     [TestMethod]
+    [DataRow("first")]
+    [DataRow(" first ")]
+    [DataRow("\tfirst\r\n")]
+    [DataRow("\u00A0first\u2003")]
+    [DataRow(" \t\r\n")]
+    [DataRow("")]
+    public async Task Anthropic_NonStreamingPreservesSignedThinkingThroughToolExchange(string thinking)
+    {
+        string content = $$$"""
+            [{"type":"thinking","thinking":{{{JsonSerializer.Serialize(thinking)}}},"signature":"signature-one"},
+             {"type":"thinking","thinking":"second","signature":"signature-two"},
+             {"type":"redacted_thinking","data":"encrypted"},
+             {"type":"tool_use","id":"call1","name":"lookup","input":{"query":"North Bend"}}]
+            """;
+        string answer = AnthropicResponseEnvelope("""[{"type":"text","text":"Cloudy, 16 C."}]""");
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
+            AnthropicResponseEnvelope(content, "tool_use"), answer);
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+
+        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "Look up the weather.")]);
+
+        ChatMessage assistant = response.Messages.Single();
+        Assert.AreEqual(ChatRole.Assistant, assistant.Role);
+        Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
+        Assert.AreEqual(thinking + "second", assistant.ReasoningText);
+        TextReasoningContent[] reasoning = assistant.Contents.OfType<TextReasoningContent>().ToArray();
+        Assert.HasCount(3, reasoning);
+        CollectionAssert.AreEqual(new[] { thinking, "second" }, reasoning.Take(2).Select(item => item.Text).ToArray());
+        CollectionAssert.AreEqual(new[] { "signature-one", "signature-two", "encrypted" },
+            reasoning.Select(item => item.ProtectedData).ToArray());
+        AssertAnthropicRawBlocks(assistant, content);
+        FunctionCallContent call = assistant.Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("call1", call.CallId);
+        Assert.AreEqual("lookup", call.Name);
+        Assert.AreEqual("North Bend", call.Arguments!["query"]);
+
+        ChatResponse final = await client.GetResponseAsync([
+            new(ChatRole.User, "Look up the weather."), assistant,
+            new(ChatRole.Tool, [new FunctionResultContent(call.CallId, "Cloudy, 16 C.")])]);
+        Assert.AreEqual("Cloudy, 16 C.", final.Text);
+        Assert.HasCount(2, handler.Requests);
+        using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
+        JsonElement[] messages = request.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+        JsonElement replayedAssistant = messages.Single(message => message.GetProperty("role").GetString() == "assistant");
+        using JsonDocument original = JsonDocument.Parse(content);
+        Assert.IsTrue(JsonElement.DeepEquals(original.RootElement, replayedAssistant.GetProperty("content")),
+            "Thinking text, signatures, redacted data, tool input, and block order must survive replay unchanged.");
+        JsonElement result = messages.SelectMany(message => message.GetProperty("content").EnumerateArray())
+            .Single(block => block.GetProperty("type").GetString() == "tool_result");
+        Assert.AreEqual("call1", result.GetProperty("tool_use_id").GetString());
+        Assert.AreEqual("Cloudy, 16 C.", result.GetProperty("content").GetString());
+    }
+
+    [TestMethod]
+    [DataRow("first ", "second")]
+    [DataRow(" first", "second ")]
+    [DataRow("\tfirst\r\n", "\nsecond\t")]
+    [DataRow("\u00A0first\u2003", "\u2003second\u00A0")]
+    public async Task Anthropic_NonStreamingPreservesTextAndBlockBoundariesThroughReplay(string first, string second)
+    {
+        string content = $$"""
+            [{"type":"text","text":{{JsonSerializer.Serialize(first)}}},
+             {"type":"text","text":{{JsonSerializer.Serialize(second)}}}]
+            """;
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
+            AnthropicResponseEnvelope(content), AnthropicResponseEnvelope("""[{"type":"text","text":"ok"}]"""));
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+
+        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")]);
+
+        ChatMessage assistant = response.Messages.Single();
+        Assert.AreEqual(first + second, response.Text);
+        CollectionAssert.AreEqual(new[] { first, second },
+            assistant.Contents.OfType<TextContent>().Select(item => item.Text).ToArray());
+        AssertAnthropicRawBlocks(assistant, content);
+
+        ChatResponse final = await client.GetResponseAsync([
+            new(ChatRole.User, "question"), assistant, new(ChatRole.User, "follow up")]);
+        Assert.AreEqual("ok", final.Text);
+        Assert.HasCount(2, handler.Requests);
+        using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
+        JsonElement replayedAssistant = request.RootElement.GetProperty("messages").EnumerateArray()
+            .Single(message => message.GetProperty("role").GetString() == "assistant");
+        using JsonDocument original = JsonDocument.Parse(content);
+        Assert.IsTrue(JsonElement.DeepEquals(original.RootElement, replayedAssistant.GetProperty("content")),
+            "Each text block must retain its original whitespace and position during replay.");
+    }
+
+    [TestMethod]
+    [DataRow("", false)]
+    [DataRow(" \t\r\n", false)]
+    [DataRow("\u00A0\u2003", false)]
+    [DataRow("", true)]
+    [DataRow(" \t\r\n", true)]
+    [DataRow("\u00A0\u2003", true)]
+    public async Task Anthropic_NonStreamingFiltersOnlyUncitedEmptyText(string text, bool withCitations)
+    {
+        const string citation = """
+            {"type":"web_search_result_location","url":"https://example.com/news","title":"North Bend news",
+             "cited_text":"North Bend","encrypted_index":"encrypted-index"}
+            """;
+        string citations = withCitations ? $",\"citations\":[{citation}]" : string.Empty;
+        string content = $$"""[{"type":"text","text":{{JsonSerializer.Serialize(text)}}{{citations}}}]""";
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(AnthropicResponseEnvelope(content));
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+
+        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")]);
+
+        ChatMessage assistant = response.Messages.Single();
+        Assert.HasCount(withCitations ? 1 : 0, assistant.Contents);
+        if (!withCitations) return;
+
+        TextContent retained = (TextContent)assistant.Contents.Single();
+        Assert.AreEqual(text, retained.Text);
+        Assert.AreEqual(text, response.Text);
+        ContentBlockParam raw = (ContentBlockParam)retained.RawRepresentation!;
+        Assert.IsTrue(raw.TryPickText(out TextBlockParam? block));
+        Assert.AreEqual(text, block.Text);
+        CitationAnnotation annotation = retained.Annotations!.OfType<CitationAnnotation>().Single();
+        Assert.AreEqual(new Uri("https://example.com/news"), annotation.Url);
+        Assert.AreEqual("North Bend news", annotation.Title);
+        Assert.AreEqual("North Bend", annotation.Snippet);
+    }
+
+    [TestMethod]
     public async Task StreamingAnthropic_ReplaysOnlyOriginalSignedThinkingBlocks()
     {
         string sse = Sse(
@@ -365,6 +494,27 @@ public sealed class ChatClientResponseMappingTests
         else
         {
             Assert.IsNull(call.Arguments);
+        }
+    }
+
+    private static AnthropicMessagesChatClient AnthropicChatClient(HttpClient http)
+        => new(new global::Anthropic.AnthropicClient { ApiKey = "test-key", HttpClient = http, MaxRetries = 0 },
+            ModelRegistry.Anthropic.ClaudeHaiku55);
+
+    private static string AnthropicResponseEnvelope(string content, string stopReason = "end_turn") => $$$"""
+        {"id":"msg1","type":"message","role":"assistant","model":"test-model","content":{{{content}}},
+         "stop_reason":"{{{stopReason}}}","stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":2}}
+        """;
+
+    private static void AssertAnthropicRawBlocks(ChatMessage message, string content)
+    {
+        using JsonDocument original = JsonDocument.Parse(content);
+        Assert.HasCount(original.RootElement.GetArrayLength(), message.Contents);
+        for (int i = 0; i < message.Contents.Count; i++)
+        {
+            Assert.IsInstanceOfType<ContentBlockParam>(message.Contents[i].RawRepresentation);
+            ContentBlockParam raw = (ContentBlockParam)message.Contents[i].RawRepresentation!;
+            Assert.IsTrue(JsonElement.DeepEquals(original.RootElement[i], raw.Json), $"Raw block {i} must be preserved.");
         }
     }
 

@@ -90,7 +90,8 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 }
                 else if (contentBlock.TryPickThinking(out ThinkingBlock? thinkingBlock))
                 {
-                    string thinking = thinkingBlock.Thinking.Trim();
+                    // Signed thinking must be replayed with its original text and signature.
+                    string thinking = thinkingBlock.Thinking;
                     chatMessage.Contents.Add(
                         new TextReasoningContent(thinking)
                         {

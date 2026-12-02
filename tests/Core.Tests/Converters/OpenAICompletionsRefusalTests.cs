@@ -130,6 +130,7 @@ public sealed class OpenAICompletionsRefusalTests
     [DataRow("stop")]
     [DataRow("length")]
     [DataRow("tool_calls")]
+    [DataRow("content_filter")]
     public async Task Refusal_SupplementsExistingTerminalContentAndFinishReason(string finishReason)
     {
         string sse = Sse(Chunk(refusal: "Cannot ", text: "partial"),

@@ -10,7 +10,9 @@ Record the reviewed versions:
 - OpenAI SDK: **2.15.0**, commit `df2ac26b0f466aa022d5418833cdf70d86cfd40a`.
 - SDK sources: `D:\Repos\openai-dotnet`.
 
-This is a documentation change only, with no public API or implementation changes.
+The initial review was documentation only, with no public API or implementation changes.
+Subsequent changes are recorded in the implementation and verification sections below;
+the original findings and reproduction evidence are retained as historical context.
 
 ## Confirmed findings
 
@@ -37,6 +39,8 @@ A fixture delivered `"partial"` before throwing. No terminal finish reason or us
 **Closure plan:** Return `ContentFilter` through the existing finish-reason mapping, retain already-delivered content, and continue consuming the stream to receive final usage or subsequent transport failures.
 
 **Worth the effort:** **Yes.** Small effort restores consistency between streaming and non-streaming behavior.
+
+**Status:** Closed by the [issue #2 implementation](#issue-2-implementation-and-verification--2026-12-02).
 
 ### 3. Forced tool calls disappear when generation ends with `stop`
 
@@ -118,3 +122,93 @@ Record the completed verification:
 - The working tree remained unchanged during the review.
 
 For every finding, include affected client locations and the relevant SDK model, documentation, or transport source. Distinguish reproduced behavior from unknown production frequency. Save the report without implementing fixes or creating speculative findings.
+
+## Issue #2 implementation and verification — 2026-12-02
+
+Streaming `finish_reason: "content_filter"` now returns a supported completion
+outcome. In [OpenAICompletionsChatClient.cs](../src/Clients/OpenAI/Completions/OpenAICompletionsChatClient.cs),
+the `ContentFilter` branch assigns the result of
+`FromOpenAIFinishReason(completionUpdate.FinishReason)` and breaks from the switch.
+SDK stream enumeration continues, and the existing final update remains after
+successful enumeration. Usage-only chunks with empty `choices` are consumed;
+later transport, parsing, and cancellation failures still propagate.
+
+Delivered text, reasoning, genuine refusal content, response ID, model ID,
+creation time, and available usage are retained. Filtering adds no synthetic
+`ErrorContent`. Buffered tools are not published as executable calls when the
+finish reason is `ContentFilter`. Missing usage retains the existing empty
+`UsageContent` behavior, with all five token counts unset.
+
+[OpenAICompletionsContentFilterTests.cs](../tests/Core.Tests/Converters/OpenAICompletionsContentFilterTests.cs)
+adds **17 cases** covering:
+
+- The reported `"partial"` / filter choice / trailing usage-only reproduction,
+  exactly one final update, all five populated token counts, and provider-stream
+  disposal. The captured request also verifies `include_usage`.
+- No text, text on the finish-bearing chunk, exact whitespace, and missing usage.
+  Both `ToChatResponse()` and `ToChatResponseWithRawRepresentation()` retain
+  content, finish reason, metadata, and available usage. Equivalent non-streaming
+  fixtures verify the existing finish-reason mapping.
+- Mixed text, reasoning, and genuine refusal fragments, with complete, truncated,
+  or empty buffered tool arguments. No executable calls or filtering errors are
+  fabricated.
+- A controlled body held open after the filter choice. The final update waits
+  for successful exhaustion, then includes trailing usage.
+- Transport failure, malformed SSE JSON, cancellation, and early disposal after
+  the filter choice. A later text update proves the filter choice was consumed
+  before interruption. Already-delivered text survives, applicable exceptions
+  propagate, the provider stream is disposed, and no successful final update is
+  emitted. Transport failure preserves the original exception instance.
+
+[ConversationCompletionsContentFilterTests.cs](../tests/AI.Tests/Chat/ConversationCompletionsContentFilterTests.cs)
+adds **14 cases** covering successful commits with and without text or usage,
+streaming and non-streaming follow-up replay, mixed reasoning/refusal/tool content,
+delayed commit, and the same four interruption modes. Successful turns retain the
+assistant message, `LastTurnResponses`, usage, and timestamp. Interrupted turns
+restore prior messages, response and usage references, and timestamp; a recovery
+request replays only the prior completed history.
+
+The shared [OpenAICompletionsTestSupport.cs](../tests/Core.Tests/Utilities/OpenAICompletionsTestSupport.cs)
+non-streaming `Completion` fixture now accepts an optional finish reason defaulting
+to `"stop"`. The existing
+[OpenAICompletionsRefusalTests.cs](../tests/Core.Tests/Converters/OpenAICompletionsRefusalTests.cs)
+terminal-reason matrix adds one `"content_filter"` case.
+
+All fixtures use the injected SDK client, scripted HTTP handler, in-memory SSE,
+and existing controlled stream. No live API calls were made. The OpenAI SDK
+remains **2.15.0**. There are no public API changes, dependency upgrades, or
+production conversation changes. Other review findings, including premature
+stream termination and tool-call finalization, remain separate work.
+
+### Before the production change
+
+The approved-plan baseline reported **45 Core tests and 47 AI tests passed**, with
+no failures or skips and an unchanged working tree. After adding the regression
+fixtures, the following commands ran against the existing throwing branch:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletionsContentFilterTests.ReportedReproduction' --verbosity quiet
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletionsContentFilterTests.ReportedReproduction' --verbosity quiet --logger 'console;verbosity=normal'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationCompletionsContentFilterTests.CompletedFilteredStream' --verbosity quiet --logger 'console;verbosity=normal'
+```
+
+The Core reproduction failed on both runs: **0 passed, 1 failed, 0 skipped**.
+Detailed output confirmed `System.NotImplementedException: Omitted content due
+to a content filter flag.` at the existing branch (line 300). The AI selection,
+after compiling the new fixtures, produced **0 passed, 8 failed, 0 skipped** with
+the same exception. These failures establish the regression before the fix.
+
+### After the production change
+
+The approved selections ran sequentially:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletions|FullyQualifiedName~ChatClientResponseMappingTests.StreamingCompletions|FullyQualifiedName~StreamingResponseExtensionsTests' --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationCompletions|FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests' --verbosity quiet
+git -c core.whitespace=cr-at-eol diff --check
+```
+
+Results: **63 Core tests and 61 AI tests passed**, with **0 failures and 0 skips**.
+The whitespace check passed with no output. The increases over the approved
+baseline are the 17 Core cases, one refusal-matrix case, and 14 AI cases above.
+This implementation closes issue #2 and retains the original review evidence.

@@ -42,9 +42,9 @@ internal static class OpenAICompletionsTestSupport
         {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[],"usage":{{Usage}}}
         """;
 
-    internal static string Completion(string text = "ok", string? refusal = null) => $$"""
+    internal static string Completion(string text = "ok", string? refusal = null, string finishReason = "stop") => $$"""
         {"id":"chat1","object":"chat.completion","created":1700000000,"model":"test-model",
-         "choices":[{"index":0,"message":{"role":"assistant","content":{{JsonSerializer.Serialize(text)}},"refusal":{{JsonSerializer.Serialize(refusal)}}},"finish_reason":"stop"}],"usage":{{Usage}}}
+         "choices":[{"index":0,"message":{"role":"assistant","content":{{JsonSerializer.Serialize(text)}},"refusal":{{JsonSerializer.Serialize(refusal)}}},"finish_reason":{{JsonSerializer.Serialize(finishReason)}}}],"usage":{{Usage}}}
         """;
 
     internal static string CompleteStream(string text = "ok")
@@ -73,5 +73,15 @@ internal static class OpenAICompletionsTestSupport
         Assert.AreEqual(expected, error.Message);
         Assert.AreEqual("Refusal", error.ErrorCode);
         Assert.IsNull(error.RawRepresentation);
+    }
+
+    internal static void AssertUsage(UsageDetails? usage, bool populated = true)
+    {
+        Assert.IsNotNull(usage);
+        Assert.AreEqual(populated ? 10L : (long?)null, usage.InputTokenCount);
+        Assert.AreEqual(populated ? 2L : (long?)null, usage.OutputTokenCount);
+        Assert.AreEqual(populated ? 12L : (long?)null, usage.TotalTokenCount);
+        Assert.AreEqual(populated ? 3L : (long?)null, usage.CachedInputTokenCount);
+        Assert.AreEqual(populated ? 1L : (long?)null, usage.ReasoningTokenCount);
     }
 }

@@ -297,7 +297,10 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                     }
 
                     case global::OpenAI.Chat.ChatFinishReason.ContentFilter:
-                        throw new NotImplementedException("Omitted content due to a content filter flag.");
+                    {
+                        finishReason = FromOpenAIFinishReason(completionUpdate.FinishReason);
+                        break;
+                    }
 
                     case global::OpenAI.Chat.ChatFinishReason.FunctionCall:
                         throw new NotImplementedException("Deprecated in favor of tool calls.");

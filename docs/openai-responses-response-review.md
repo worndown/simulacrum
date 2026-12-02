@@ -394,3 +394,142 @@ This change closes only issue #2. Issue #1 remains closed by its earlier
 implementation; issues #3–#8 remain open. Replay covers returned messages and
 in-memory conversation history retaining native content. Persistence formats
 and recovery after native data is discarded remain outside this change.
+
+## Issue #3 implementation and verification — 2026-12-02
+
+Issue #3 is implemented in
+[OpenAIResponsesConverter](../src/Clients/OpenAI/Responses/OpenAIResponsesConverter.cs)
+and [OpenAIResponsesChatClient](../src/Clients/OpenAI/Responses/OpenAIResponsesChatClient.cs).
+The SDK remains **2.15.0**, and public signatures are unchanged. The client's
+XML documentation describes the call, replay, and completion metadata contract.
+
+Both response paths use the same conversion rules:
+
+| Function-call status | Enclosing response | Returned content |
+|---|---|---|
+| `Completed` | Any non-failed response | Ordinary executable `FunctionCallContent` |
+| Absent | `Completed` | Ordinary executable `FunctionCallContent` |
+| `Incomplete` or `InProgress` | Any non-failed response | Non-executable `ErrorContent` |
+| Absent | Other or absent status | Non-executable `ErrorContent` |
+
+Executable calls retain the existing argument conversion, including zero-argument
+calls and exceptions for malformed completed arguments. Unfinished arguments
+are never parsed. Their diagnostic has
+`ErrorCode = "openai_responses_function_call_incomplete"` and
+`Message = "Function call did not complete."`. `RawRepresentation` retains the
+original `FunctionCallResponseItem` by reference. Primitive additional properties
+retain item ID, call ID, function name, exact argument string, and SDK wire status
+under `openai.responses.item_id`, `openai.responses.call_id`,
+`openai.responses.function_name`, `openai.responses.function_arguments`, and
+`openai.responses.function_call_status`. Missing item IDs and statuses are omitted.
+
+Request conversion skips these diagnostics before native-item replay. Returned
+messages and in-memory history retain them, while completed calls and their
+results still reach follow-up requests. The conversation's automatic loop
+therefore invokes only completed calls. Unfinished-only responses commit their
+diagnostics without invoking a tool or making an automatic follow-up request;
+streaming continues to require manual tool handling.
+
+Streaming buffers native calls from `response.output_item.done` by output index
+without converting arguments. Completed and incomplete terminal responses share
+finalization: check provider failure first, merge terminal function-call items
+over buffered copies at the same output index, convert and publish each call or
+diagnostic once in index order, and clear the buffer. This includes calls found
+only in terminal output and buffered calls omitted from terminal output.
+Redundant argument completion events remain ignored. Enumeration continues
+after terminal updates, preserving issue #1's late-failure behavior. Failure
+before finalization, cancellation, and early disposal publish no buffered calls
+or diagnostics; premature EOF does not flush the buffer.
+
+An incomplete response finishes with `Length`, including when it contains
+executable completed calls. Available response-scoped additional properties
+retain the original SDK `ResponseIncompleteStatusDetails` object under
+`openai.responses.incomplete_details` and its exact supplied reason string under
+`openai.responses.incomplete_reason`. Absent values are omitted. Streaming puts
+these properties on the terminal update, so both ordinary SDK aggregation and
+`ToChatResponseWithRawRepresentation()` retain them independently of call content.
+`StreamingFunctionCallAccumulator` collects only the executable calls and keeps
+their native objects. No changes to aggregation or the accumulator were needed.
+
+### Regression evidence
+
+[OpenAIResponsesIncompleteTests](../tests/Core.Tests/Converters/OpenAIResponsesIncompleteTests.cs)
+adds **96 Core cases**, and
+[ConversationIncompleteTests](../tests/AI.Tests/Chat/ConversationIncompleteTests.cs)
+adds **12 AI cases**. They use the real SDK and adapter, the injected SDK client,
+`ScriptedHttpHandler`, and shared in-memory JSON/SSE builders in
+[OpenAIResponsesTestSupport](../tests/Core.Tests/Utilities/OpenAIResponsesTestSupport.cs).
+The builders now support call status, exact arguments, optional IDs, and
+incomplete details. Controlled streams exercise cancellation and disposal.
+No live API calls were made.
+
+Coverage includes unfinished arguments `{"query":"Pa`, `{}`, empty strings,
+whitespace, and valid JSON; completed and statusless compatibility; mixed calls;
+terminal-only partial calls; buffered-only calls; duplicate item and terminal
+copies; authoritative terminal replacements; output-index ordering; ignored
+argument completion events; and native preservation through both aggregation
+methods and the function-call accumulator. Metadata cases cover no calls,
+completed calls, and unfinished calls with `max_output_tokens`, `content_filter`,
+absent details, details without a reason, empty strings, and unknown whitespace
+and Unicode reasons. Follow-up requests use all streaming/non-streaming path
+combinations and preserve completed calls and results while omitting diagnostics.
+
+Real conversations assert messages, `LastTurnResponses`, and `UpdatedAt` after
+unfinished-only and mixed responses. Failure events and failed terminal envelopes
+precede argument conversion, and cancellation and early disposal preserve prior
+conversation state. Existing failure regressions still cover late provider
+failures after completion. Malformed provider-marked completed calls continue
+throwing their existing JSON exceptions.
+
+The new regressions were written and run before production edits:
+
+| Before-fix regression selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core incomplete cases | 10 | 86 | 0 |
+| AI conversation incomplete cases | 0 | 12 | 0 |
+
+Core failures demonstrated argument-parsing exceptions before truncation or
+provider-failure metadata, missing streamed calls, executable unfinished calls,
+incorrect finish-reason precedence, and missing incomplete details. Existing
+passes covered completed/statusless compatibility, malformed completed-call
+exceptions, and absent details on incomplete responses without calls. AI failures
+demonstrated argument-parsing exceptions before history could commit or the
+expected provider error could propagate.
+
+Commands run sequentially from the repository root, with TRX files outside the
+repository:
+
+```powershell
+# Before changing production code:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter FullyQualifiedName~OpenAIResponsesIncompleteTests --logger 'trx;LogFileName=core-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-incomplete" --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter FullyQualifiedName~ConversationIncompleteTests --logger 'trx;LogFileName=ai-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-incomplete" --verbosity quiet
+
+# After implementation, including the exact approved baseline selections:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAIResponsesIncompleteTests|FullyQualifiedName~OpenAIResponsesFailureTests|FullyQualifiedName~OpenAIResponsesRefusalTests|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~ReasoningResponseTests|FullyQualifiedName~ReasoningConverterTests|FullyQualifiedName~OpenAIResponsesToolResultTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests' --logger 'trx;LogFileName=core-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-incomplete" --verbosity quiet
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationIncompleteTests|FullyQualifiedName~ConversationRefusalTests|FullyQualifiedName~ConversationTests|FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests' --logger 'trx;LogFileName=ai-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-incomplete" --verbosity quiet
+
+git -c core.whitespace=cr-at-eol diff --check
+```
+
+Fresh post-implementation results:
+
+| Selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core.Tests, all ten selected classes | 392 | 0 | 0 |
+| AI.Tests, all six selected classes | 55 | 0 | 0 |
+
+These totals contain the approved planning baseline of **296 Core** and **43 AI**
+cases plus **96 Core** and **12 AI** regressions. The whitespace check passed.
+Acceptance is satisfied.
+
+### Historical verification and scope
+
+The original review's **94 passing targeted tests**, with zero failures or
+skips, remain separate historical evidence, as do the earlier issue #1 and #2
+implementation totals. The counts above belong to this implementation.
+
+This change closes only issue #3. Issues #1 and #2 remain closed by their earlier
+implementations; issues #4–#8 remain open. In particular, `content_filter` still
+maps to `Length` under issue #5, and null usage, hosted-search status handling,
+and premature EOF remain issues #6–#8. Native preservation covers returned
+messages and in-memory history; no persistence migration is included.

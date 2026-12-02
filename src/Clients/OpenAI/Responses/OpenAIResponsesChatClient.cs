@@ -5,7 +5,6 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using OpenAI.Responses;
 using Simulacrum.AI.Services;
-using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Clients.OpenAI.Responses
 {
@@ -18,6 +17,20 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
     /// Supplied provider strings are preserved unchanged in <see cref="Exception.Data"/> under
     /// <c>openai.responses.error_code</c> and <c>openai.responses.error_message</c>; missing values are omitted.
     /// Streaming updates yielded before a failure remain available to callers.
+    /// Completed function calls remain executable even in incomplete responses. Calls with incomplete or
+    /// in-progress status, and statusless calls outside completed responses, become non-executable
+    /// <see cref="ErrorContent"/> with code <c>openai_responses_function_call_incomplete</c> and message
+    /// <c>Function call did not complete.</c>. Their native items and exact unparsed arguments are retained,
+    /// together with primitive item ID, call ID, name, arguments and wire status under
+    /// <c>openai.responses.item_id</c>, <c>openai.responses.call_id</c>, <c>openai.responses.function_name</c>,
+    /// <c>openai.responses.function_arguments</c> and <c>openai.responses.function_call_status</c>.
+    /// Missing IDs and statuses are omitted. These diagnostics remain in history but are skipped on replay.
+    /// Incomplete responses finish with <see cref="ChatFinishReason.Length"/>, including when calls completed.
+    /// Response-scoped additional properties retain native details under <c>openai.responses.incomplete_details</c>
+    /// and the exact supplied reason under <c>openai.responses.incomplete_reason</c>; unavailable values are omitted.
+    /// Streaming defers function-call conversion until a completed or incomplete terminal response and merges
+    /// buffered items with authoritative terminal output by output index. No calls are flushed on premature EOF,
+    /// failure before finalization, cancellation or early disposal. Terminal metadata survives response aggregation.
     /// </remarks>
     public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
     {
@@ -73,7 +86,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         {
             this.ValidateOptions(options);
 
-            ChatFinishReason? finishReason = null;
+            bool hasFunctionCalls = false;
             CreateResponseOptions responseOptions = OpenAIResponsesConverter.ToResponseCreationOptions(messages, options, this.ModelInfo);
             ClientResult<ResponseResult> response = await this.client.CreateResponseAsync(responseOptions, cancellationToken).ConfigureAwait(false);
             this.ThrowIfFailed(response.Value);
@@ -103,16 +116,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 }
                 else if (item is FunctionCallResponseItem functionCallItem)
                 {
-                    FunctionCallContent toolCallContent = new FunctionCallContent(
-                        functionCallItem.CallId,
-                        functionCallItem.FunctionName,
-                        JsonUtil.ExtractArguments(functionCallItem.FunctionArguments.ToString()))
-                    {
-                        RawRepresentation = functionCallItem
-                    };
-
-                    returnMessage.Contents.Add(toolCallContent);
-                    finishReason = ChatFinishReason.ToolCalls;
+                    AIContent content = OpenAIResponsesConverter.ToAIContent(functionCallItem, response.Value.Status);
+                    returnMessage.Contents.Add(content);
+                    hasFunctionCalls |= content is FunctionCallContent;
                 }
                 else if (item is WebSearchCallResponseItem webSearchCallItem)
                 {
@@ -144,7 +150,8 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 ModelId = response.Value.Model,
                 ResponseId = response.Value.Id,
                 Usage = OpenAIResponsesConverter.ToUsageDetails(response.Value.Usage),
-                FinishReason = finishReason ?? OpenAIResponsesConverter.ToChatFinishReason(response.Value.Status)
+                FinishReason = OpenAIResponsesConverter.ToChatFinishReason(response.Value.Status, hasFunctionCalls),
+                AdditionalProperties = OpenAIResponsesConverter.ToAdditionalProperties(response.Value)
             };
         }
 
@@ -169,7 +176,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             DateTimeOffset? createdAt = null;
             string? modelId = null;
             string? responseId = null;
-            List<AIContent> functionCalls = new List<AIContent>();
+            SortedDictionary<int, FunctionCallResponseItem> functionCalls = new();
 
             AsyncStreamingResult<StreamingResponseUpdate> responseUpdates = await this.client.CreateResponseStreamingAsync(responseOptions, cancellationToken);
 
@@ -286,15 +293,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
                     if (outputItemDoneUpdate.Item is FunctionCallResponseItem functionCall)
                     {
-                        FunctionCallContent toolCallContent = new FunctionCallContent(
-                            functionCall.CallId,
-                            functionCall.FunctionName,
-                            JsonUtil.ExtractArguments(functionCall.FunctionArguments.ToString()))
-                        {
-                            RawRepresentation = functionCall
-                        };
-
-                        functionCalls.Add(toolCallContent);
+                        functionCalls[outputItemDoneUpdate.OutputIndex] = functionCall;
                     }
 
 
@@ -306,57 +305,15 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                     continue;
                 }
 
-                if (update is StreamingResponseIncompleteUpdate incompleteUpdate)
+                ResponseResult? terminalResponse = update switch
                 {
-                    this.ThrowIfFailed(incompleteUpdate.Response);
-
-                    List<AIContent> contents =
-                    [
-                        new UsageContent
-                        {
-                            Details = OpenAIResponsesConverter.ToUsageDetails(incompleteUpdate.Response.Usage)
-                        }
-                    ];
-
-                    yield return new ChatResponseUpdate
-                    {
-                        Role = ChatRole.Assistant,
-                        FinishReason = OpenAIResponsesConverter.ToChatFinishReason(incompleteUpdate.Response.Status),
-                        Contents = contents,
-                        CreatedAt = createdAt,
-                        ModelId = modelId,
-                        ResponseId = responseId
-                    };
-                }
-
-                if (update is StreamingResponseCompletedUpdate responseCompletedUpdate)
+                    StreamingResponseIncompleteUpdate incompleteUpdate => incompleteUpdate.Response,
+                    StreamingResponseCompletedUpdate completedUpdate => completedUpdate.Response,
+                    _ => null
+                };
+                if (terminalResponse is not null)
                 {
-                    this.ThrowIfFailed(responseCompletedUpdate.Response);
-
-                    ChatFinishReason? finishReason = null;
-                    List<AIContent> contents = new List<AIContent>();
-
-                    if (functionCalls.Count > 0)
-                    {
-                        contents.AddRange(functionCalls);
-                        finishReason = ChatFinishReason.ToolCalls;
-                    }
-
-                    contents.Add(
-                        new UsageContent
-                        {
-                            Details = OpenAIResponsesConverter.ToUsageDetails(responseCompletedUpdate.Response.Usage)
-                        });
-
-                    yield return new ChatResponseUpdate
-                    {
-                        Role = ChatRole.Assistant,
-                        FinishReason = finishReason ?? OpenAIResponsesConverter.ToChatFinishReason(responseCompletedUpdate.Response.Status),
-                        Contents = contents,
-                        CreatedAt = createdAt,
-                        ModelId = modelId,
-                        ResponseId = responseId
-                    };
+                    yield return this.CreateTerminalUpdate(terminalResponse, functionCalls, createdAt, modelId, responseId);
                 }
             }
         }
@@ -399,6 +356,43 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             }
 
             return null;
+        }
+
+        private ChatResponseUpdate CreateTerminalUpdate(ResponseResult response,
+            SortedDictionary<int, FunctionCallResponseItem> functionCalls,
+            DateTimeOffset? createdAt, string? modelId, string? responseId)
+        {
+            this.ThrowIfFailed(response);
+
+            for (int index = 0; index < response.OutputItems.Count; index++)
+            {
+                if (response.OutputItems[index] is FunctionCallResponseItem call)
+                {
+                    functionCalls[index] = call;
+                }
+            }
+
+            List<AIContent> contents = [];
+            bool hasFunctionCalls = false;
+            foreach (FunctionCallResponseItem call in functionCalls.Values)
+            {
+                AIContent content = OpenAIResponsesConverter.ToAIContent(call, response.Status);
+                contents.Add(content);
+                hasFunctionCalls |= content is FunctionCallContent;
+            }
+            functionCalls.Clear();
+
+            contents.Add(new UsageContent { Details = OpenAIResponsesConverter.ToUsageDetails(response.Usage) });
+            return new ChatResponseUpdate
+            {
+                Role = ChatRole.Assistant,
+                FinishReason = OpenAIResponsesConverter.ToChatFinishReason(response.Status, hasFunctionCalls),
+                Contents = contents,
+                AdditionalProperties = OpenAIResponsesConverter.ToAdditionalProperties(response),
+                CreatedAt = createdAt,
+                ModelId = modelId,
+                ResponseId = responseId
+            };
         }
 
         private void ThrowIfFailed(ResponseResult response)

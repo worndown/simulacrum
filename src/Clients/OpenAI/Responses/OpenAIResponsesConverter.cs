@@ -13,7 +13,84 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
     /// </summary>
     internal class OpenAIResponsesConverter
     {
+        internal const string IncompleteFunctionCallErrorCode = "openai_responses_function_call_incomplete";
+
         #region OpenAI to Microsoft.Extensions.AI conversion
+
+        /// <summary>
+        /// Converts a completed function call to executable content, or an unfinished call to a diagnostic.
+        /// </summary>
+        /// <param name="source">The native function call, retained by reference on the returned content.</param>
+        /// <param name="responseStatus">The enclosing response status.</param>
+        /// <returns>
+        /// A <see cref="FunctionCallContent"/> for a completed call, or a statusless call in a completed response.
+        /// Otherwise an <see cref="ErrorContent"/> with unparsed arguments and primitive native metadata.
+        /// </returns>
+        public static AIContent ToAIContent(FunctionCallResponseItem source, ResponseStatus? responseStatus)
+        {
+            if (source.Status == FunctionCallStatus.Completed ||
+                (source.Status is null && responseStatus == ResponseStatus.Completed))
+            {
+                return new FunctionCallContent(source.CallId, source.FunctionName,
+                    JsonUtil.ExtractArguments(source.FunctionArguments.ToString()))
+                {
+                    RawRepresentation = source
+                };
+            }
+
+            AdditionalPropertiesDictionary properties = new()
+            {
+                ["openai.responses.call_id"] = source.CallId,
+                ["openai.responses.function_name"] = source.FunctionName,
+                ["openai.responses.function_arguments"] = source.FunctionArguments.ToString()
+            };
+            if (source.Id is not null)
+            {
+                properties["openai.responses.item_id"] = source.Id;
+            }
+
+            if (source.Status is not null)
+            {
+                properties["openai.responses.function_call_status"] = source.Status.Value switch
+                {
+                    FunctionCallStatus.InProgress => "in_progress",
+                    FunctionCallStatus.Completed => "completed",
+                    FunctionCallStatus.Incomplete => "incomplete",
+                    _ => source.Status.Value.ToString()
+                };
+            }
+
+            return new ErrorContent("Function call did not complete.")
+            {
+                ErrorCode = IncompleteFunctionCallErrorCode,
+                RawRepresentation = source,
+                AdditionalProperties = properties
+            };
+        }
+
+        /// <summary>
+        /// Retains available native incomplete details and the exact supplied reason on the response.
+        /// </summary>
+        /// <param name="source">The terminal response.</param>
+        /// <returns>Response-scoped properties, or null when incomplete details are unavailable.</returns>
+        public static AdditionalPropertiesDictionary? ToAdditionalProperties(ResponseResult source)
+        {
+            if (source.IncompleteStatusDetails is not { } details)
+            {
+                return null;
+            }
+
+            AdditionalPropertiesDictionary properties = new()
+            {
+                ["openai.responses.incomplete_details"] = details
+            };
+            if (details.Reason is not null)
+            {
+                properties["openai.responses.incomplete_reason"] = details.Reason.Value.ToString();
+            }
+
+            return properties;
+        }
 
         /// <summary>
         /// Converts an OpenAI <see cref="MessageResponseItem"/> to a list of <see cref="AIContent"/>.
@@ -97,6 +174,16 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
             return ChatFinishReason.Stop;
         }
+
+        /// <summary>
+        /// Chooses the finish reason, giving incomplete response status precedence over executable calls.
+        /// </summary>
+        /// <param name="responseStatus">The response status.</param>
+        /// <param name="hasFunctionCalls">Whether executable function calls were returned.</param>
+        /// <returns>Length for incomplete responses, otherwise ToolCalls for executable calls or Stop.</returns>
+        public static ChatFinishReason ToChatFinishReason(ResponseStatus? responseStatus, bool hasFunctionCalls)
+            => responseStatus == ResponseStatus.Incomplete || !hasFunctionCalls
+                ? ToChatFinishReason(responseStatus) : ChatFinishReason.ToolCalls;
 
         /// <summary>
         /// Converts an OpenAI <see cref="ResponseTokenUsage"/> to <see cref="UsageDetails"/>.
@@ -258,6 +345,12 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
             foreach (AIContent content in aiContents)
             {
+                // Unfinished calls remain in returned history but cannot be replayed as native calls.
+                if (content is ErrorContent { ErrorCode: IncompleteFunctionCallErrorCode })
+                {
+                    continue;
+                }
+
                 // Canonical results are authoritative even when callers supply an old SDK output.
                 // Regenerate without caching so subsequent result changes reach the next request.
                 if (content is FunctionResultContent functionResult)

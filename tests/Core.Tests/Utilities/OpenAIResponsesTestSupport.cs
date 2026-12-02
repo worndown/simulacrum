@@ -36,11 +36,34 @@ internal static class OpenAIResponsesTestSupport
         return JsonSerializer.Serialize(details);
     }
 
-    internal static string Envelope(string? status = "completed", string? error = null, string output = "[]", bool nullUsage = false)
+    internal static string Envelope(string? status = "completed", string? error = null, string output = "[]", bool nullUsage = false,
+        string? incompleteDetails = null)
         => $$"""
             {"id":"resp1","object":"response","created_at":1700000000,"status":{{JsonSerializer.Serialize(status)}},
-             "model":"test-model","error":{{error ?? "null"}},"output":{{output}},"usage":{{(nullUsage ? "null" : Usage)}}}
+             "model":"test-model","error":{{error ?? "null"}},"output":{{output}},"usage":{{(nullUsage ? "null" : Usage)}},
+             "incomplete_details":{{incompleteDetails ?? "null"}}}
             """;
+
+    internal static string FunctionItem(string? status = "completed", string arguments = "{}", string? id = "fc1",
+        string callId = "call1", string name = "echo")
+    {
+        Dictionary<string, string> item = new()
+        {
+            ["type"] = "function_call", ["call_id"] = callId, ["name"] = name, ["arguments"] = arguments
+        };
+        if (id is not null) item["id"] = id;
+        if (status is not null) item["status"] = status;
+        return JsonSerializer.Serialize(item);
+    }
+
+    internal static string IncompleteDetails(string? reason = "max_output_tokens")
+        => reason is null ? "{}" : JsonSerializer.Serialize(new { reason });
+
+    internal static string FunctionStream(string envelope, params string[] items)
+        => Sse([ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)),
+            .. items.Select((item, index) => ItemDone(item, index)),
+            ResponseEvent(JsonElement.Parse(envelope).GetProperty("status").GetString() == "incomplete"
+                ? "response.incomplete" : "response.completed", envelope)]);
 
     internal static string TextItem(string text) => $$"""
         {"type":"message","id":"msg1","role":"assistant","status":"completed",

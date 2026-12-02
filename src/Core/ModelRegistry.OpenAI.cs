@@ -111,6 +111,18 @@ namespace Simulacrum.AI
                 Modalities.Text,
                 reasoning: ReasoningCapabilities.MandatoryMax);
 
+            public static readonly IModelInfo Gpt62Sol = new ModelInfo(ModelPublishers.OpenAI, "gpt-6.2-sol", "GPT-6.2 Sol", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                reasoning: ReasoningCapabilities.MandatoryMax);
+
+            public static readonly IModelInfo Gpt62Astra = new ModelInfo(ModelPublishers.OpenAI, "gpt-6.2-astra", "GPT-6.2 Astra", 128000, 1050000,
+                Features.Functions,
+                Modalities.Text | Modalities.Image,
+                Modalities.Text,
+                reasoning: ReasoningCapabilities.MandatoryMax);
+
             public static IReadOnlyList<IModelInfo> AllModels =>
             [
                 Gpt54Nano,
@@ -124,7 +136,9 @@ namespace Simulacrum.AI
                 Gpt56Sol,
                 Gpt6Luna,
                 Gpt61Terra,
-                Gpt61Sol
+                Gpt61Sol,
+                Gpt62Sol,
+                Gpt62Astra
             ];
         }
     }

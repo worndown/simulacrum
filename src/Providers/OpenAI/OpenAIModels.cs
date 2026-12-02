@@ -2,7 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace Simulacrum.AI.Providers;
 
-/// <summary>A list of models returned by OpenAI.</summary>
+/// <summary>
+/// A list of models returned by OpenAI.
+/// </summary>
 internal sealed class OpenAIModelsResponse
 {
     [JsonPropertyName("object")]
@@ -12,7 +14,9 @@ internal sealed class OpenAIModelsResponse
     public OpenAIModel[]? Data { get; init; }
 }
 
-/// <summary>Basic OpenAI model metadata, before resolution against the registry.</summary>
+/// <summary>
+/// Basic OpenAI model metadata, before resolution against the registry.
+/// </summary>
 internal sealed class OpenAIModel
 {
     [JsonPropertyName("id")]

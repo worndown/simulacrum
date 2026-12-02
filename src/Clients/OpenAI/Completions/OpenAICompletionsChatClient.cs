@@ -997,7 +997,8 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             switch (contentPart.Kind)
             {
                 case ChatMessageContentPartKind.Text:
-                    aiContent = new TextContent(contentPart.Text.Trim());
+                    // Preserve response text so provider citation coordinates still reference the returned text.
+                    aiContent = new TextContent(contentPart.Text);
                     break;
 
                 case ChatMessageContentPartKind.Image:

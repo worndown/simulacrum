@@ -91,6 +91,8 @@ A fixture containing `"  answer  "` and citation span `[2,8)` returned `"answer"
 
 **Worth the effort:** **Yes.** A small correction preserves output fidelity and prevents citation-coordinate errors.
 
+**Status:** Closed by the [issue #5 implementation](#issue-5-implementation-and-verification--2026-12-02).
+
 ### 6. Premature stream termination is accepted as successful enumeration
 
 **Conditions and evidence:** The HTTP response body ends normally before any choice supplies a finish reason. The SDK’s SSE enumerator returns normally on source exhaustion; it does not require a finish-bearing chunk.
@@ -488,3 +490,115 @@ Issue **#4 is fully closed**. Unusable arguments no longer discard non-streaming
 responses or become executable calls; valid siblings and completion information
 survive execution, persistence, and replay. The original reproduction evidence
 above is retained as historical context.
+
+## Issue #5 implementation and verification — 2026-12-02
+
+Non-streaming ordinary assistant text now remains exactly as supplied by the SDK.
+In [OpenAICompletionsChatClient.cs](../src/Clients/OpenAI/Completions/OpenAICompletionsChatClient.cs),
+`ToAIContent` constructs `TextContent` directly from `contentPart.Text` instead of
+calling `Trim()`. A comment documents why unchanged response text is required for
+provider citation coordinates to continue referencing the returned text.
+
+The reported `"  answer  "` response retains all ten characters at
+`TextContent.Text`, `ChatMessage.Text`, and `ChatResponse.Text`. Its original
+citation span `[2,8)` stays in bounds and selects `"answer"`. Original SDK content
+parts and annotations remain in `RawRepresentation`; citation coordinates,
+title, URL, ordering, and the existing attachment to the last text part remain
+unchanged. Presentation formatting remains the caller's responsibility.
+
+[OpenAICompletionsTextNormalizationTests.cs](../tests/Core.Tests/Converters/OpenAICompletionsTextNormalizationTests.cs)
+adds **35 Core cases** covering:
+
+- The reported padded-text reproduction, exact equality at all three text
+  surfaces, citation selection, and original native part and annotation identity.
+- **14 ordinary-text cases** with leading-only and trailing-only spaces,
+  whitespace-only and empty output, tabs, LF/CRLF, indentation, Unicode
+  whitespace, emoji, and combining characters.
+- **3 multipart cases** preserving each part's text, whitespace, order, and
+  aggregate concatenation, plus null content without annotations as a control.
+- Multiple citations in provider order, including a span ending at text length,
+  with unchanged coordinates, metadata, selections, and native identity. A
+  multipart citation control retains the existing attachment to the last part.
+- **8 cited completion cases** across `stop`, `tool_calls`, `length`, and
+  `content_filter`, with present or omitted usage. Text, citation coordinates,
+  native identity, response IDs, model, timestamps, and available usage survive.
+- **6 fragmented SSE cases** compared with equivalent non-streaming output
+  through both `ToChatResponse()` and `ToChatResponseWithRawRepresentation()`.
+  Fragment text, aggregate text, response metadata, and usage retain parity.
+
+[ConversationCompletionsTextNormalizationTests.cs](../tests/AI.Tests/Chat/ConversationCompletionsTextNormalizationTests.cs)
+adds **20 AI cases** covering:
+
+- **4 non-streaming commits** across all four finish reasons, retaining exact
+  padded text and spans in returned responses, committed history, and
+  `LastTurnResponses`, alongside native identity, usage, and timestamps.
+- **16 serialization/replay cases** across all four finish reasons, retained or
+  deserialized history, and streaming or non-streaming continuations. Existing
+  JSON serialization preserves text, citation coordinates and metadata, response
+  metadata, and usage. Decoded outgoing assistant content retains exact text.
+  A repeated continuation exercises the cached native assistant message, while
+  stored citations and original native content/annotation references remain
+  intact. Follow-up text also includes whitespace, CRLF, emoji, and a combining
+  character.
+
+All fixtures reuse the injected SDK client, scripted in-memory HTTP handler, and
+existing completion/SSE helpers. Content-array and null-content fixtures are
+constructed locally without changing shared helper signatures. **No live API
+calls were made**. OpenAI remains **2.15.0**. There are no public API, dependency,
+serializer, shared fixture, or production conversation changes.
+
+### Before the production change
+
+The approved baseline reported **285 Core tests and 152 AI tests passed**, with
+no failures or skips and a clean working tree. The new reproduction ran before
+changing production code:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletionsTextNormalizationTests.ReportedReproduction' --verbosity quiet --logger 'console;verbosity=normal'
+```
+
+Results: **0 passed, 1 failed, 0 skipped**. `Assert.AreEqual` at test line 29
+reported an expected string length of **10** but an actual length of **6**:
+expected `"  answer  "`, actual `"answer"`. This establishes the trimming
+regression before the fix.
+
+### After the production change
+
+The reported reproduction passed after removing `Trim()`. During fixture
+expansion, six streaming cases initially applied the non-streaming message-ID
+expectation to aggregate messages. Only those fixture expectations were
+corrected; response IDs, model, timestamps, usage, and text parity remain checked,
+and production streaming aggregation is unchanged.
+
+Both new focused suites passed: **35 Core cases and 20 AI cases**, with **0
+failures and 0 skips**:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletionsTextNormalizationTests' --verbosity quiet
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationCompletionsTextNormalizationTests' --verbosity quiet --logger 'console;verbosity=normal'
+```
+
+The exact final selections from issue #4's "After the production change" section
+then ran sequentially:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAICompletions|FullyQualifiedName~ChatClientResponseMappingTests.StreamingCompletions|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests|FullyQualifiedName~JsonUtilTests' --verbosity quiet
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationCompletions|FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests|FullyQualifiedName~StreamingFunctionCallAccumulatorCallerTests|FullyQualifiedName~ConversationManualModeTests|FullyQualifiedName~ConversationToolLoopTests' --verbosity quiet
+
+git -c core.whitespace=cr-at-eol diff --check
+```
+
+Results: **320 Core tests and 172 AI tests passed**, with **0 failures and 0
+skips**. The whitespace check passed with no output. The increases over the
+approved baseline are the 35 Core and 20 AI cases added here; existing streaming,
+accumulator, interruption, cutoff, manual-mode, rollback, tool-loop, and JSON
+utility coverage continues to pass.
+
+Issue **#5 is closed**. Ordinary response text and its original citation spans
+survive conversion, persistence, serialization, and replay. Existing reasoning
+normalization is unchanged. Citation rebasing, clamping, validation, multipart
+reassignment, streaming citation support, and the other review findings remain
+outside this change. The original findings and reproduction evidence above are
+retained as historical context.

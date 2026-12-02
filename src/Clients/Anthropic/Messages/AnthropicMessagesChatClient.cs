@@ -318,16 +318,34 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 }
                 else if (streamEvent.TryPickContentBlockStart(out RawContentBlockStartEvent? contentBlockStart))
                 {
-                    blockMap[contentBlockStart.Index] = new AnthropicEventProcessor(contentBlockStart);
+                    AnthropicEventProcessor processor = new(contentBlockStart);
+                    blockMap[contentBlockStart.Index] = processor;
+                    if (processor.TextBlock is { Text.Length: > 0 } textBlock)
+                    {
+                        yield return new ChatResponseUpdate(ChatRole.Assistant,
+                            [new TextContent(textBlock.Text)
+                            {
+                                AdditionalProperties = new() { ["anthropic.content_block_index"] = processor.BlockIndex }
+                            }])
+                        {
+                            CreatedAt = createdAt,
+                            ResponseId = messageId,
+                            ModelId = modelId
+                        };
+                    }
                 }
                 else if (streamEvent.TryPickContentBlockDelta(out RawContentBlockDeltaEvent? contentBlockDelta))
                 {
                     AnthropicEventProcessor processor = blockMap[contentBlockDelta.Index];
                     string delta = processor.ProcessBlockDelta(contentBlockDelta);
 
-                    if (processor.TextBlock is not null)
+                    if (processor.TextBlock is not null && contentBlockDelta.Delta.TryPickText(out _))
                     {
-                        yield return new ChatResponseUpdate(ChatRole.Assistant, [new TextContent(delta)])
+                        yield return new ChatResponseUpdate(ChatRole.Assistant,
+                            [new TextContent(delta)
+                            {
+                                AdditionalProperties = new() { ["anthropic.content_block_index"] = processor.BlockIndex }
+                            }])
                         {
                             CreatedAt = createdAt,
                             ResponseId = messageId,
@@ -368,6 +386,19 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
 
                     // Process regular messages
                     processor.FinishBlock();
+
+                    if (processor.TextBlock is { } textBlock && IsRelevantTextBlock(textBlock))
+                    {
+                        TextContent completed = AnthropicConverter.ToTextContent(textBlock);
+                        completed.Text = string.Empty;
+                        completed.AdditionalProperties = new() { ["anthropic.content_block_index"] = processor.BlockIndex };
+                        yield return new ChatResponseUpdate(ChatRole.Assistant, [completed])
+                        {
+                            CreatedAt = createdAt,
+                            ResponseId = messageId,
+                            ModelId = modelId
+                        };
+                    }
 
                     if (processor.ThinkingBlock is not null || processor.RedactedThinkingBlock is not null)
                     {

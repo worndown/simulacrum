@@ -16,6 +16,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         private readonly ServerToolUseBlock? serverToolUseBlock;
         private readonly WebSearchToolResultBlock? webSearchToolResultBlock;
         private List<TextCitation>? citations;
+        private bool hasCitationDeltas;
         private TextBlock? textBlock;
         private ThinkingBlock? thinkingBlock;
 
@@ -29,6 +30,8 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
 
             if (startEvent.ContentBlock.TryPickText(out this.textBlock))
             {
+                this.contentBuilder.Append(this.textBlock.Text);
+                this.citations = this.textBlock.Citations?.ToList();
             }
             else if (startEvent.ContentBlock.TryPickThinking(out this.thinkingBlock))
             {
@@ -127,28 +130,9 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             {
                 Contract.Assert(this.textBlock is not null);
 
-                this.citations = this.textBlock.Citations?.ToList() ?? new List<TextCitation>();
-
-                if (citationsDelta.Citation.TryPickCitationsWebSearchResultLocation(out CitationsWebSearchResultLocation? webSearch))
-                {
-                    this.citations.Add(new TextCitation(webSearch));
-                }
-                else if (citationsDelta.Citation.TryPickCitationsSearchResultLocation(out CitationsSearchResultLocation? search))
-                {
-                    this.citations.Add(new TextCitation(search));
-                }
-                else if (citationsDelta.Citation.TryPickCharLocation(out CitationCharLocation? charLocation))
-                {
-                    this.citations.Add(new TextCitation(charLocation));
-                }
-                else if (citationsDelta.Citation.TryPickContentBlockLocation(out CitationContentBlockLocation? blockLocation))
-                {
-                    this.citations.Add(new TextCitation(blockLocation));
-                }
-                else if (citationsDelta.Citation.TryPickPageLocation(out CitationPageLocation? pageLocation))
-                {
-                    this.citations.Add(new TextCitation(pageLocation));
-                }
+                this.hasCitationDeltas = true;
+                (this.citations ??= []).Add(citationsDelta.Citation.Match<TextCitation>(
+                    citation => citation, citation => citation, citation => citation, citation => citation, citation => citation));
             }
 
             return string.Empty;
@@ -161,11 +145,14 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         {
             if (this.textBlock is not null)
             {
-                this.textBlock = new TextBlock
+                this.textBlock = this.textBlock with
                 {
-                    Text = this.contentBuilder.ToString(),
-                    Citations = this.citations
+                    Text = this.contentBuilder.ToString()
                 };
+                if (this.hasCitationDeltas)
+                {
+                    this.textBlock = this.textBlock with { Citations = this.citations };
+                }
             }
             else if (this.thinkingBlock is not null)
             {

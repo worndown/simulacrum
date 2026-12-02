@@ -697,8 +697,9 @@ public sealed class ChatClientResponseMappingTests
             });
 
         StringAssert.Contains(failure.Message, "Overloaded");
-        Assert.AreEqual("Checking.", updates.Single().Text);
-        Assert.IsNull(updates[0].FinishReason);
+        Assert.HasCount(2, updates);
+        Assert.AreEqual("Checking.", string.Concat(updates.Select(update => update.Text)));
+        Assert.IsTrue(updates.All(update => update.FinishReason is null));
         Assert.IsEmpty(functions.Calls);
     }
 

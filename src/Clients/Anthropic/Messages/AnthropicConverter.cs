@@ -438,23 +438,45 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         {
             CitationAnnotation annotation = new CitationAnnotation
             {
-                Title = citation.Title,
+                Title = citation.Title ?? citation.DocumentTitle,
                 Snippet = citation.CitedText,
                 FileId = citation.FileID,
-                AnnotatedRegions =
-                [
-                    new TextSpanAnnotatedRegion
-                    {
-                        StartIndex = (int?)citation.StartBlockIndex,
-                        EndIndex = (int?)citation.EndBlockIndex,
-
-                    }
-                ]
+                RawRepresentation = citation,
+                AdditionalProperties = new()
+                {
+                    ["anthropic.citation_type"] = citation.Type.Raw()
+                }
             };
 
-            if (citation.Value is CitationsWebSearchResultLocation webCitation)
+            // Provider coordinates locate the source, not characters in the answer.
+            switch (citation.Value)
             {
-                annotation.Url = Uri.TryCreate(webCitation.Url, UriKind.Absolute, out Uri? url) ? url : null;
+                case CitationCharLocation location:
+                    annotation.AdditionalProperties["anthropic.document_index"] = location.DocumentIndex;
+                    annotation.AdditionalProperties["anthropic.start_char_index"] = location.StartCharIndex;
+                    annotation.AdditionalProperties["anthropic.end_char_index"] = location.EndCharIndex;
+                    break;
+                case CitationPageLocation location:
+                    annotation.AdditionalProperties["anthropic.document_index"] = location.DocumentIndex;
+                    annotation.AdditionalProperties["anthropic.start_page_number"] = location.StartPageNumber;
+                    annotation.AdditionalProperties["anthropic.end_page_number"] = location.EndPageNumber;
+                    break;
+                case CitationContentBlockLocation location:
+                    annotation.AdditionalProperties["anthropic.document_index"] = location.DocumentIndex;
+                    annotation.AdditionalProperties["anthropic.start_block_index"] = location.StartBlockIndex;
+                    annotation.AdditionalProperties["anthropic.end_block_index"] = location.EndBlockIndex;
+                    break;
+                case CitationsSearchResultLocation location:
+                    annotation.AdditionalProperties["anthropic.search_result_index"] = location.SearchResultIndex;
+                    annotation.AdditionalProperties["anthropic.source"] = location.Source;
+                    annotation.AdditionalProperties["anthropic.start_block_index"] = location.StartBlockIndex;
+                    annotation.AdditionalProperties["anthropic.end_block_index"] = location.EndBlockIndex;
+                    annotation.Url = Uri.TryCreate(location.Source, UriKind.Absolute, out Uri? source) ? source : null;
+                    break;
+                case CitationsWebSearchResultLocation location:
+                    annotation.AdditionalProperties["anthropic.encrypted_index"] = location.EncryptedIndex;
+                    annotation.Url = Uri.TryCreate(location.Url, UriKind.Absolute, out Uri? url) ? url : null;
+                    break;
             }
 
             return annotation;
@@ -542,7 +564,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             return new TextContent(text)
             {
                 Annotations = annotations,
-                RawRepresentation = new ContentBlockParam(new TextBlockParam { Text = text })
+                RawRepresentation = new ContentBlockParam(TextBlockParam.FromRawUnchecked(textBlock.RawData))
             };
         }
 

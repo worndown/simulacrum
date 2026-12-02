@@ -53,8 +53,8 @@ public sealed class AnthropicHostedWebSearchErrorTests
 
         if (streaming)
         {
-            Assert.HasCount(4, updates);
-            Assert.AreSame(assistant.Contents[1], updates[1].Contents.Single());
+            Assert.HasCount(6, updates);
+            Assert.AreSame(assistant.Contents[1], updates[2].Contents.Single());
             AssertStreamingMetadata(updates, response);
         }
 
@@ -115,9 +115,9 @@ public sealed class AnthropicHostedWebSearchErrorTests
         Assert.IsEmpty(contents.OfType<FunctionCallContent>());
         if (streaming)
         {
-            Assert.HasCount(6, updates);
-            Assert.AreSame(contents[1], updates[1].Contents.Single());
-            Assert.AreSame(contents[3], updates[3].Contents.Single());
+            Assert.HasCount(9, updates);
+            Assert.AreSame(contents[1], updates[2].Contents.Single());
+            Assert.AreSame(contents[3], updates[5].Contents.Single());
             AssertStreamingMetadata(updates, response);
         }
         await AssertReplayAsync(client, handler, response, blocks);
@@ -151,7 +151,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
         while (await stream.MoveNextAsync()) updates.Add(stream.Current);
 
         ChatResponse response = updates.ToChatResponseWithRawRepresentation();
-        Assert.HasCount(3, updates);
+        Assert.HasCount(4, updates);
         Assert.AreEqual("After.", response.Text);
         Assert.AreSame(errorUpdate.Contents.Single(), response.Messages.Single().Contents[0]);
         AssertStreamingMetadata(updates, response);
@@ -236,9 +236,9 @@ public sealed class AnthropicHostedWebSearchErrorTests
             () => GetResponseAsync(client, true, updates));
 
         StringAssert.Contains(failure.Message, "Overloaded");
-        Assert.HasCount(2, updates);
+        Assert.HasCount(3, updates);
         Assert.AreEqual("Before.", updates[0].Text);
-        AssertError(updates[1].Contents.Single(), block);
+        AssertError(updates[2].Contents.Single(), block);
         Assert.IsTrue(updates.All(update => update.FinishReason is null));
         Assert.IsEmpty(updates.SelectMany(update => update.Contents).OfType<FunctionCallContent>());
         Assert.HasCount(1, handler.Requests);

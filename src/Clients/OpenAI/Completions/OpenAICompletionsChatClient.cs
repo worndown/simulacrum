@@ -203,6 +203,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             UsageDetails? usageDetails = null;
             ChatFinishReason? finishReason = null;
             List<AIContent> contents = [];
+            StringBuilder? refusal = null;
 
             ConfiguredCancelableAsyncEnumerable<StreamingChatCompletionUpdate> updates =
                 this.chatClient.CompleteChatStreamingAsync(inputMessages, completionOptions, cancellationToken).ConfigureAwait(false);
@@ -213,6 +214,11 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                     modelId = completionUpdate.Model;
                     createdAt = completionUpdate.CreatedAt;
                     responseId = completionUpdate.CompletionId;
+                }
+
+                if (!string.IsNullOrEmpty(completionUpdate.RefusalUpdate))
+                {
+                    (refusal ??= new StringBuilder()).Append(completionUpdate.RefusalUpdate);
                 }
 
                 // Reasoning updates
@@ -299,6 +305,14 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             }
 
             // Final update with finish reason and usage details
+            if (refusal is not null)
+            {
+                contents.Add(new ErrorContent(refusal.ToString())
+                {
+                    ErrorCode = nameof(AssistantChatMessage.Refusal)
+                });
+            }
+
             contents.Add(usageDetails is null ? new UsageContent() : new UsageContent(usageDetails));
             yield return new ChatResponseUpdate(ChatRole.Assistant, contents)
             {

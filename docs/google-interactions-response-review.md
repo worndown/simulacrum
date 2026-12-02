@@ -9,7 +9,7 @@ Reviewed revisions:
 - Simulacrum: `815a64509941a5f79684055615d56dc2936e84c0`
 - Google SDK: `d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb`, exactly matching the installed Google.GenAI 2.2.0 package.
 
-Findings **#1, #2, #3, #4, and #5 are closed** by the approved implementations, verified on December 2, 2026. Findings #6, #7, #8, and #9 remain open. The original evidence and remaining closure proposals are recorded below.
+Findings **#1, #2, #3, #4, #5, and #6 are closed** by the approved implementations, verified on December 2, 2026. Findings #7, #8, and #9 remain open. The original evidence and remaining closure proposals are recorded below.
 
 ## Findings to document
 
@@ -39,12 +39,12 @@ Findings **#1, #2, #3, #4, and #5 are closed** by the approved implementations, 
 
 5. **Usage is gated by content and finish reason, then overwritten by absent usage.**  
    Before the fix, usage conversion occurred inside the content guard and required a mapped finish reason. Streaming then assigned the resulting nullable usage on every event. Consequently, content-free responses lost usage, and a later metadata-only event could erase counts already received. An actual SDK/adapter SSE probe with a finish-bearing response followed by usage-only metadata returned null input, output, and total counts.  
-   **Closed:** Every non-null usage object is now converted independently of content and finish status. Streaming retains the latest supplied object, leaves it unchanged for absent/null usage, and emits one terminal `UsageContent` after SDK enumeration completes. SDK cumulative counts are used without summing events again. Existing missing-usage behavior and token-count conversion are preserved. The regressions below pass.  
+   **Closed:** Every non-null usage object is now converted independently of content and finish status. Streaming retains the latest supplied object, leaves it unchanged for absent/null usage, and emits one terminal `UsageContent` after SDK enumeration completes. SDK cumulative counts are used without summing events again. That retention fix preserved existing missing-usage behavior and token-count conversion; finding #6 below corrects normalized output. The regressions below pass.\
    **Worthwhile:** **Yes.** Small correction to accounting and persisted usage. The trailing usage-only case was a local protocol fixture; its production frequency was not established.
 
 6. **Normalized output counts exclude reasoning tokens.**  
-   Google reports candidate and thought tokens separately. Microsoft's `UsageDetails` contract requires reasoning tokens to be included in `OutputTokenCount`. The converter copies only `CandidatesTokenCount`. A recorded Gemini response contains input `8`, candidate tokens `8`, thoughts `24`, and total `40`; conversion reports output `8` instead of `32`.  
-   **Closure:** Include known thought tokens in normalized output counts while retaining the reasoning breakdown and provider total. Handle thinking-only responses consistently.  
+   Google reports candidate and thought tokens separately. Microsoft's `UsageDetails` contract requires reasoning tokens to be included in `OutputTokenCount`. Before the fix, the converter copied only `CandidatesTokenCount`. A recorded Gemini response contains input `8`, candidate tokens `8`, thoughts `24`, and total `40`; conversion reported output `8` instead of `32`.\
+   **Closed:** The shared converter now sums known candidate and thought counts as `long`, treating a missing component as zero. When both are missing/null, output remains `0` if prompt count exists (including zero), otherwise null. Native reasoning, provider total, cached input, and tool-use prompt counts remain intact. The recorded example now reports input/output/reasoning/total **8 / 32 / 24 / 40** in both completion modes, streaming aggregation, and conversation responses. Saved usage retains output **32** and reasoning **24**. The regressions below pass.\
    **Worthwhile:** **Yes.** Small correction affecting thinking models and downstream usage reporting.
 
 7. **Attribution handling omits Google Search grounding and some citation responses.**  
@@ -68,7 +68,7 @@ The original review evidence distinguishes SDK recordings, SDK-documented respon
 
 Implementation references:
 
-- [Response adapter](../src/Clients/Google/Interactions/GoogleInteractionsChatClient.cs) and [unchanged finish/usage conversion](../src/Clients/Google/Interactions/GoogleInteractionsConverter.cs).
+- [Response adapter](../src/Clients/Google/Interactions/GoogleInteractionsChatClient.cs) and [finish/usage conversion](../src/Clients/Google/Interactions/GoogleInteractionsConverter.cs).
 - SDK [prompt-feedback contract](https://github.com/googleapis/dotnet-genai/blob/d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb/Google.GenAI/types/GenerateContentResponse.cs), [candidate diagnostics](https://github.com/googleapis/dotnet-genai/blob/d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb/Google.GenAI/types/Candidate.cs), [response conversion and enumeration](https://github.com/googleapis/dotnet-genai/blob/d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb/Google.GenAI/Models.cs), and [continuation usage accumulation](https://github.com/googleapis/dotnet-genai/blob/d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb/Google.GenAI/ContinuationHelper.cs).
 - [Blocked/content-free regressions](../tests/Core.Tests/Converters/GoogleInteractionsBlockedResponseTests.cs), [usage regressions](../tests/Core.Tests/Converters/GoogleInteractionsUsageTests.cs), [conversation regressions](../tests/AI.Tests/Chat/ConversationGoogleBlockedResponseTests.cs), and [shared JSON/SSE fixtures](../tests/Core.Tests/Utilities/GoogleInteractionsTestSupport.cs).
 - [Stream termination regressions](../tests/Core.Tests/Converters/GoogleInteractionsStreamTerminationTests.cs) and [conversation rollback/recovery regressions](../tests/AI.Tests/Chat/ConversationGoogleStreamTerminationTests.cs).
@@ -217,14 +217,46 @@ dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~Goog
 dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogleUsageTests'
 ```
 
-The broader selections retain successful content-free, blocked-response, continuation, cancellation, read-failure, and early-disposal checks. Both continuation response paths still report cumulative usage **15 / 5 / 20**, confirming no double counting. Missing-usage defaults and partial/zero-count conversion remain successful. All verification uses the installed Google SDK, fixed test credentials, and local JSON/SSE fixtures without live API calls. Public interfaces, dependencies, token-count conversion, and conversation production code remain unchanged; reasoning-token normalization remains separate finding #6.
+The broader selections retained successful content-free, blocked-response, continuation, cancellation, read-failure, and early-disposal checks. At that stage, both continuation response paths reported cumulative usage **15 / 5 / 20**, confirming no double counting. Missing-usage defaults and partial/zero-count conversion remained successful. All verification used the installed Google SDK, fixed test credentials, and local JSON/SSE fixtures without live API calls. Public interfaces, dependencies, token-count conversion, and conversation production code were unchanged; reasoning-token normalization was still separate finding #6.
 
 References: [Core usage regressions](../tests/Core.Tests/Converters/GoogleInteractionsUsageTests.cs), [conversation usage regressions](../tests/AI.Tests/Chat/ConversationGoogleUsageTests.cs), and [shared JSON/SSE fixtures](../tests/Core.Tests/Utilities/GoogleInteractionsTestSupport.cs).
 
-Future regressions for the open findings remain thinking-token normalization, attribution, code-result correlation, and finish classification.
+### Reasoning-token normalization verification
+
+Finding #6 is **closed**. On December 2, 2026, the new and updated usage tests ran against unchanged production code first. The focused Core usage suite had **63 passed / 36 failed**; the revised SDK recovery checks had **0 passed / 2 failed**. The combined Google conversation and conversation-service usage selection had **18 passed / 18 failed**. Failures reproduced output **8** instead of **32**, missing output on thoughts-only responses, exclusion of cumulative thoughts, and undercounted persisted usage. After updating the shared converter, the focused suites and both approved broader selections passed with zero failures or skips:
+
+| Test group | Before normalization passed / failed | With normalization passed / failed |
+|---|---:|---:|
+| `GoogleInteractionsUsageTests` | 63 / 36 | 99 / 0 |
+| Revised SDK checkpoint/continuation recovery checks | 0 / 2 | 2 / 0 |
+| `ConversationGoogleUsageTests` | 0 / 16 | 16 / 0 |
+| `ConversationServiceUsageTests` | 18 / 2 | 20 / 0 |
+| Approved broader Core selection (468 retained plus 79 new) | — | 547 / 0 |
+| Approved broader AI selection (173 retained plus 12 new Google cases and 20 service cases) | — | 205 / 0 |
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~GoogleInteractionsUsageTests'
+dotnet test tests/Core.Tests/Core.Tests.csproj --no-build --filter 'FullyQualifiedName~GoogleInteractionsStreamTerminationTests.SdkRecovery_CheckpointEofAndExplicitContinuationForwardTokenAndCumulativeUsage'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogleUsageTests|FullyQualifiedName~ConversationServiceUsageTests'
+
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~GoogleInteractions|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~JsonUtilTests|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogle|FullyQualifiedName~ConversationUsageTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationToolLoopTests|FullyQualifiedName~StreamingFunctionCallAccumulatorCallerTests|FullyQualifiedName~ConversationServiceUsageTests'
+```
+
+The focused usage selections ran before and after the production change; the revised recovery checks ran before it and then passed within the broader Core selection. Runs also used the TRX logger and `--results-directory artifacts/google-usage-verification` to retain results locally.
+
+The installed Google.GenAI 2.2.0 SDK and local JSON/SSE fixtures exercise canonical usage, omitted/null/zero candidate counts with thoughts, omitted/null thoughts with candidates, zero counts, prompt-only usage (including prompt zero), and absent counts. Two `int.MaxValue` operands produce **4,294,967,294** output tokens without overflowing. If either candidate or thought count is supplied, their known values are added after promotion to `long`. If both are missing/null, output is **0** when prompt count is supplied, otherwise **null**. Reasoning remains the native thought count. Provider totals remain authoritative, including fixtures whose total differs from normalized input plus output; output is never derived from total minus input. Cached input and tool-use prompt counts retain their native values.
+
+Ordinary plus reasoning content, reasoning-only content, and content-free `MAX_TOKENS` responses all retain normalized usage. Both `ToChatResponse()` and `ToChatResponseWithRawRepresentation()` match every count in the single terminal `UsageContent`. Finding #5 coverage remains successful: usage before finish, trailing usage, omitted/null events, zero counts, prompt-only replacement, and empty-object replacement. A new thoughts-only replacement discards earlier candidate, input, total, cached input, and tool-use prompt counts and reports output/reasoning **24 / 24**.
+
+SDK continuation in both completion modes, plus checkpoint EOF and explicit streaming continuation recovery, now reports cumulative input/output/reasoning/total **15 / 13 / 8 / 20**: candidates **5** plus thoughts **8**, included once. The provider total remains **20**. Conversation tests verify `LastTurnResponses` and committed messages in both completion modes with `AutoInvokeTools` enabled and disabled, including reasoning-only and content-free completions. The existing conversation-service harness without a summarizer saves exactly one usage record with input **8**, output **32**, reasoning **24**, and cached input **3** in both modes, linked to the saved assistant message.
+
+References: [Core usage regressions](../tests/Core.Tests/Converters/GoogleInteractionsUsageTests.cs), [SDK recovery regressions](../tests/Core.Tests/Converters/GoogleInteractionsStreamTerminationTests.cs), [Google conversation usage regressions](../tests/AI.Tests/Chat/ConversationGoogleUsageTests.cs), [conversation-service usage regressions](../tests/AI.Tests/Chat/ConversationServiceUsageTests.cs), and [shared JSON/SSE fixtures](../tests/Core.Tests/Utilities/GoogleInteractionsTestSupport.cs). All verification uses local fixtures and fixed credentials without live API calls. The correction applies to newly converted responses; historical usage is not backfilled. Public signatures, dependencies, schemas, and conversation production code are unchanged.
+
+Future regressions for the open findings remain attribution, code-result correlation, and finish classification.
 
 ## Boundaries and defaults
 
-These implementations close only findings #1, #2, #3, #4, and #5. Public signatures, dependencies, non-streaming completion mapping, and conversation production code remain unchanged; diagnostics and function-call provider IDs use existing extension properties. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming mapping remains unchanged. Genuine terminal reasons, including unknown values, retain the existing first-candidate selection and finish classification. Finish-reason reclassification, reasoning-token normalization, broader attribution, and the other open findings remain separate work.
+These implementations close findings #1, #2, #3, #4, #5, and #6. Public signatures, dependencies, schemas, non-streaming completion mapping, and conversation production code remain unchanged; diagnostics and function-call provider IDs use existing extension properties. Normalized output includes known candidate and thought counts for newly converted responses, preserving prompt-dependent defaults when both are missing and retaining native provider totals; historical usage is not backfilled. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming mapping remains unchanged. Genuine terminal reasons, including unknown values, retain the existing first-candidate selection and finish classification. Broader attribution, code-result correlation, and finish-reason reclassification remain separate findings #7–#9.
 
 Existing null/empty function arguments and signed function-call replay remain successful. Interactions API events, multiple requested candidates, incremental function arguments, and server tool transcripts remain capability boundaries: this adapter does not enable those protocols or options. Existing HTTP errors, malformed SSE segments, and SDK exception propagation are unchanged.

@@ -55,18 +55,13 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             {
                 InputTokenCount = usageMetadata.PromptTokenCount,
                 CachedInputTokenCount = usageMetadata.CachedContentTokenCount,
-                OutputTokenCount = usageMetadata.CandidatesTokenCount,
+                // Normalized output includes known candidate and thought tokens; a missing component contributes zero.
+                OutputTokenCount = usageMetadata.CandidatesTokenCount is not null || usageMetadata.ThoughtsTokenCount is not null
+                    ? (long)(usageMetadata.CandidatesTokenCount ?? 0) + (long)(usageMetadata.ThoughtsTokenCount ?? 0)
+                    : usageMetadata.PromptTokenCount is not null ? 0 : null,
                 ReasoningTokenCount = usageMetadata.ThoughtsTokenCount,
                 TotalTokenCount = usageMetadata.TotalTokenCount,
             };
-
-            // In a rare situations when thinking exceeded the max output tokens before a single candidate token was generated,
-            // We might end up with null CandidatesTokenCount, which is somewhat inconsistent given other counts are set.
-            // Detecting and setting output token count explicitly to 0 in this case.
-            if (details.InputTokenCount is not null && details.OutputTokenCount is null)
-            {
-                details.OutputTokenCount = 0;
-            }
 
             AddIfPresent(nameof(usageMetadata.ToolUsePromptTokenCount), usageMetadata.ToolUsePromptTokenCount);
             return details;

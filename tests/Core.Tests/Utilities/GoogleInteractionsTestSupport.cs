@@ -62,9 +62,9 @@ internal static class GoogleInteractionsTestSupport
         return response.ToJsonString();
     }
 
-    internal static string Usage(int input = 10, int output = 2, int total = 12) => $$"""
+    internal static string Usage(int input = 10, int output = 2, int total = 12, int thoughts = 4) => $$"""
         {"promptTokenCount":{{input}},"candidatesTokenCount":{{output}},"totalTokenCount":{{total}},
-         "cachedContentTokenCount":3,"thoughtsTokenCount":4,"toolUsePromptTokenCount":5}
+         "cachedContentTokenCount":3,"thoughtsTokenCount":{{thoughts}},"toolUsePromptTokenCount":5}
         """;
 
     internal static string TextCandidate(string text, string? reason = null, string? token = null)
@@ -192,7 +192,7 @@ internal static class GoogleInteractionsTestSupport
         Assert.AreEqual(false, ratings[1].Blocked);
     }
 
-    internal static void AssertUsage(UsageDetails? usage, long input = 10, long output = 2, long total = 12)
+    internal static void AssertUsage(UsageDetails? usage, long input = 10, long output = 6, long total = 12)
     {
         Assert.IsNotNull(usage);
         Assert.AreEqual(input, usage.InputTokenCount);
@@ -212,6 +212,18 @@ internal static class GoogleInteractionsTestSupport
         foreach (ChatResponse response in captured.Responses)
         {
             Assert.AreEqual(finishReason, response.FinishReason);
+            Assert.IsNotNull(response.Usage);
+            Assert.AreEqual(usage.Details.InputTokenCount, response.Usage.InputTokenCount);
+            Assert.AreEqual(usage.Details.OutputTokenCount, response.Usage.OutputTokenCount);
+            Assert.AreEqual(usage.Details.TotalTokenCount, response.Usage.TotalTokenCount);
+            Assert.AreEqual(usage.Details.CachedInputTokenCount, response.Usage.CachedInputTokenCount);
+            Assert.AreEqual(usage.Details.ReasoningTokenCount, response.Usage.ReasoningTokenCount);
+            if (usage.Details.AdditionalCounts is null) Assert.IsNull(response.Usage.AdditionalCounts);
+            else
+            {
+                Assert.IsNotNull(response.Usage.AdditionalCounts);
+                CollectionAssert.AreEquivalent(usage.Details.AdditionalCounts.ToArray(), response.Usage.AdditionalCounts.ToArray());
+            }
             if (terminal.AdditionalProperties is not null)
                 foreach ((string key, object? value) in terminal.AdditionalProperties)
                     Assert.AreSame(value, response.AdditionalProperties![key]);

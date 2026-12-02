@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Tests.Providers;
 using Simulacrum.AI.Tests.Utilities;
@@ -10,6 +11,110 @@ namespace Simulacrum.AI.Tests.Converters;
 [TestCategory("Unit")]
 public sealed class GoogleInteractionsUsageTests
 {
+    public static IEnumerable<object[]> CountCases()
+    {
+        foreach (bool streaming in new[] { false, true })
+        {
+            yield return [streaming, "8", "24", "8", 32L];
+            foreach (string prompt in new[] { "8", "omitted" })
+            {
+                foreach (string candidates in new[] { "omitted", "null", "0" })
+                    yield return [streaming, candidates, "24", prompt, 24L];
+                foreach (string thoughts in new[] { "omitted", "null" })
+                {
+                    yield return [streaming, "8", thoughts, prompt, 8L];
+                    yield return [streaming, "0", thoughts, prompt, 0L];
+                }
+            }
+            yield return [streaming, "0", "0", "omitted", 0L];
+            foreach (string candidates in new[] { "omitted", "null" })
+            foreach (string thoughts in new[] { "omitted", "null" })
+            foreach (string prompt in new[] { "8", "0", "omitted", "null" })
+                yield return [streaming, candidates, thoughts, prompt, prompt is "8" or "0" ? 0L : null!];
+            yield return [streaming, "2147483647", "2147483647", "omitted", 4_294_967_294L];
+        }
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(CountCases))]
+    public async Task Usage_NormalizesKnownCandidateAndThoughtCountsThroughSdk(
+        bool streaming, string candidates, string thoughts, string prompt, long? expectedOutput)
+    {
+        // The provider total deliberately differs from input + output in partial/synthetic cases.
+        JsonObject metadata = new()
+        {
+            ["totalTokenCount"] = 40,
+            ["cachedContentTokenCount"] = 3,
+            ["toolUsePromptTokenCount"] = 5
+        };
+        foreach ((string key, string value) in new[]
+        {
+            ("candidatesTokenCount", candidates), ("thoughtsTokenCount", thoughts), ("promptTokenCount", prompt)
+        })
+            if (value != "omitted") metadata[key] = JsonNode.Parse(value);
+
+        using ScriptedHttpHandler handler = Handler(streaming,
+            Envelope(Candidate(reason: "MAX_TOKENS"), usage: metadata.ToJsonString()));
+        using var client = ChatClient(handler);
+        CapturedResponses captured = await Capture(client, streaming);
+        foreach (ChatResponse response in captured.Responses)
+        {
+            Assert.IsNotNull(response.Usage);
+            Assert.AreEqual(ParseCount(prompt), response.Usage.InputTokenCount);
+            Assert.AreEqual(expectedOutput, response.Usage.OutputTokenCount);
+            Assert.AreEqual(ParseCount(thoughts), response.Usage.ReasoningTokenCount);
+            Assert.AreEqual(40L, response.Usage.TotalTokenCount);
+            Assert.AreEqual(3L, response.Usage.CachedInputTokenCount);
+            Assert.HasCount(1, response.Usage.AdditionalCounts!);
+            Assert.AreEqual(5L, response.Usage.AdditionalCounts!["ToolUsePromptTokenCount"]);
+            AssertEmptyAssistant(response, ChatFinishReason.Length);
+        }
+        if (streaming) AssertTerminal(captured, ChatFinishReason.Length);
+        Assert.HasCount(1, handler.Requests);
+
+        static long? ParseCount(string value) => value is "omitted" or "null" ? null : long.Parse(value);
+    }
+
+    public static IEnumerable<object[]> ContentCases()
+    {
+        foreach (bool streaming in new[] { false, true })
+        foreach (bool thinkingOnly in new[] { false, true })
+        foreach (string content in new[] { "answer", "reasoning", "empty" })
+            yield return [streaming, thinkingOnly, content];
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(ContentCases))]
+    public async Task MaxTokens_RetainsNormalizedUsageWithOrdinaryReasoningOrNoContent(
+        bool streaming, bool thinkingOnly, string content)
+    {
+        JsonObject metadata = (JsonObject)JsonNode.Parse(Usage(8, 8, 40, thoughts: 24))!;
+        if (thinkingOnly) metadata.Remove("candidatesTokenCount");
+        string candidate = content switch
+        {
+            "answer" => PartsCandidate("MAX_TOKENS", [TextPart("answer"), TextPart("thinking", thought: true)]),
+            "reasoning" => PartsCandidate("MAX_TOKENS", [TextPart("thinking", thought: true)]),
+            _ => Candidate(reason: "MAX_TOKENS")
+        };
+        using ScriptedHttpHandler handler = Handler(streaming, Envelope(candidate, usage: metadata.ToJsonString()));
+        using var client = ChatClient(handler);
+        CapturedResponses captured = await Capture(client, streaming);
+        foreach (ChatResponse response in captured.Responses)
+        {
+            AssertUsage(response.Usage, 8, thinkingOnly ? 24 : 32, 40);
+            Assert.AreEqual(24L, response.Usage!.ReasoningTokenCount);
+            Assert.AreEqual(3L, response.Usage.CachedInputTokenCount);
+            Assert.AreEqual(5L, response.Usage.AdditionalCounts!["ToolUsePromptTokenCount"]);
+            Assert.AreEqual(ChatFinishReason.Length, response.FinishReason);
+            Assert.AreEqual(content == "answer" ? "answer" : "", response.Text);
+            CollectionAssert.AreEqual(content == "empty" ? Array.Empty<string>() : new[] { "thinking" },
+                response.Messages.Single().Contents.OfType<TextReasoningContent>().Select(item => item.Text).ToArray());
+            if (content == "empty") AssertEmptyAssistant(response, ChatFinishReason.Length);
+        }
+        if (streaming) AssertTerminal(captured, ChatFinishReason.Length);
+        Assert.HasCount(1, handler.Requests);
+    }
+
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
@@ -44,7 +149,7 @@ public sealed class GoogleInteractionsUsageTests
             "before_finish" => [Envelope(TextCandidate("answer"), usage: Usage()), finish, Envelope(usage: "null"), Envelope()],
             "trailing" => [finish, Envelope(usage: Usage()), Envelope()],
             "latest" => [Envelope(usage: Usage(1, 1, 2)), finish, Envelope(usage: Usage()), Envelope(usage: "null")],
-            _ => [finish, Envelope(usage: Usage(0, 0, 0)), Envelope()]
+            _ => [finish, Envelope(usage: Usage(0, 0, 0, thoughts: 0)), Envelope()]
         };
         using ScriptedHttpHandler handler = Handler(true, events);
         using var client = GoogleTestSupport.ChatClient(handler);
@@ -98,6 +203,30 @@ public sealed class GoogleInteractionsUsageTests
             Assert.IsNull(response.Usage.AdditionalCounts);
         }
         AssertTerminal(captured, ChatFinishReason.Stop);
+    }
+
+    [TestMethod]
+    public async Task Streaming_ThoughtsOnlyUsageReplacesEarlierCandidateCountsWithoutMerging()
+    {
+        using ScriptedHttpHandler handler = Handler(true,
+            Envelope(Candidate(reason: "MAX_TOKENS"), usage: Usage(8, 8, 40, thoughts: 24)),
+            Envelope(usage: """{"thoughtsTokenCount":24}"""), Envelope(usage: "null"), Envelope());
+        using var client = ChatClient(handler);
+        CapturedResponses captured = await Capture(client, true);
+        foreach (ChatResponse response in captured.Responses)
+        {
+            Assert.IsNotNull(response.Usage);
+            Assert.IsNull(response.Usage.InputTokenCount);
+            Assert.AreEqual(24L, response.Usage.OutputTokenCount);
+            Assert.AreEqual(24L, response.Usage.ReasoningTokenCount);
+            Assert.IsNull(response.Usage.TotalTokenCount);
+            Assert.IsNull(response.Usage.CachedInputTokenCount);
+            Assert.IsNull(response.Usage.AdditionalCounts);
+            AssertEmptyAssistant(response, ChatFinishReason.Length);
+        }
+        AssertTerminal(captured, ChatFinishReason.Length);
+        Assert.HasCount(1, captured.Updates);
+        Assert.HasCount(1, handler.Requests);
     }
 
     [TestMethod]
@@ -174,7 +303,7 @@ public sealed class GoogleInteractionsUsageTests
         {
             Assert.AreEqual("firstsecond", response.Text);
             Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
-            AssertUsage(response.Usage, 15, 5, 20);
+            AssertUsage(response.Usage, 15, 13, 20);
             Assert.AreEqual(6L, response.Usage!.CachedInputTokenCount);
             Assert.AreEqual(8L, response.Usage.ReasoningTokenCount);
             Assert.AreEqual(10L, response.Usage.AdditionalCounts!["ToolUsePromptTokenCount"]);

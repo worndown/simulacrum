@@ -5,12 +5,62 @@ using Simulacrum.AI.Tests.Utilities;
 using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
 using static Simulacrum.AI.Tests.Utilities.AnthropicStreamTestSupport;
 using Responses = Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
+using GoogleUsage = Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
 
 namespace AI.Tests.Chat;
 
 [TestClass]
 public sealed class ConversationServiceUsageTests
 {
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task GoogleCompletion_PersistsNormalizedOutputAndReasoningUsageOnce(bool streaming)
+    {
+        using ConversationServiceHarness harness = ConversationServiceHarness.Create(withSummarizer: false);
+        Guid id = harness.SeedConversation();
+        using ScriptedHttpHandler handler = GoogleUsage.Handler(streaming,
+            GoogleUsage.Envelope(GoogleUsage.PartsCandidate("STOP",
+                [GoogleUsage.TextPart("answer"), GoogleUsage.TextPart("thinking", thought: true)]),
+                usage: GoogleUsage.Usage(8, 8, 40, thoughts: 24)));
+        using var client = GoogleUsage.ChatClient(handler);
+        List<ChatResponseUpdate> updates = [];
+        if (streaming)
+        {
+            await foreach (ChatResponseUpdate update in harness.Service.CompleteStreamingAsync(id, client, Chat.User("hi")))
+                updates.Add(update);
+        }
+        else
+        {
+            IReadOnlyList<ChatResponse> responses = await harness.Service.CompleteAsync(id, client, Chat.User("hi"));
+            Assert.HasCount(1, responses);
+            GoogleUsage.AssertUsage(responses.Single().Usage, 8, 32, 40);
+            Assert.AreEqual(24L, responses.Single().Usage!.ReasoningTokenCount);
+        }
+
+        ConversationData saved = (await harness.Store.GetConversationAsync(id))!;
+        Assert.HasCount(2, saved.Messages);
+        Assert.AreEqual("hi", saved.Messages[0].Text);
+        Assert.AreEqual("answer", saved.Messages[1].Text);
+        Assert.AreEqual("thinking", saved.Messages[1].Contents.OfType<TextReasoningContent>().Single().Text);
+        Assert.HasCount(1, harness.Store.UsageRecords);
+        UsageRecord usage = harness.Store.UsageRecords.Single();
+        Assert.AreEqual(8, usage.InputTokens);
+        Assert.AreEqual(32, usage.OutputTokens);
+        Assert.AreEqual(24, usage.ReasoningTokens);
+        Assert.AreEqual(3, usage.CachedInputTokens);
+        Assert.AreEqual(id, usage.ConversationId);
+        Assert.AreEqual(Guid.Parse(saved.Messages[1].MessageId!), usage.MessageId);
+        if (streaming)
+        {
+            UsageDetails terminal = updates.SelectMany(update => update.Contents).OfType<UsageContent>().Single().Details;
+            GoogleUsage.AssertUsage(terminal, 8, 32, 40);
+            Assert.AreEqual(24L, terminal.ReasoningTokenCount);
+        }
+        Assert.HasCount(1, handler.Requests);
+        Assert.AreEqual(0, harness.Summarizer.CallCount);
+    }
+
     [TestMethod]
     [DataRow(0)]
     [DataRow(1)]

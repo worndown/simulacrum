@@ -243,7 +243,8 @@ public sealed class GoogleInteractionsStreamTerminationTests
         foreach (ChatResponse response in captured.Responses)
         {
             Assert.AreEqual("firstsecond", response.Text);
-            AssertUsage(response.Usage, 15, 5, 20);
+            AssertUsage(response.Usage, 15, 13, 20);
+            Assert.AreEqual(8L, response.Usage!.ReasoningTokenCount);
         }
         AssertContinuationRequests(handler, 2);
         Assert.IsTrue(firstBody.Disposed);

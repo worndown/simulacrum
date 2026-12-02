@@ -9,7 +9,7 @@ Reviewed revisions:
 - Simulacrum: `815a64509941a5f79684055615d56dc2936e84c0`
 - Google SDK: `d388e083a6a4a7a9e4bcfa69a07090e66ed8e3bb`, exactly matching the installed Google.GenAI 2.2.0 package.
 
-Findings **#1, #2, #3, #4, #5, #6, and #7 are closed** by the approved implementations, verified on December 2, 2026. Findings #8 and #9 remain open. The original evidence and remaining closure proposals are recorded below.
+Findings **#1, #2, #3, #4, #5, #6, #7, and #8 are closed** by the approved implementations, verified on December 2, 2026. Finding #9 remains open. The original evidence and remaining closure proposal are recorded below.
 
 ## Findings to document
 
@@ -53,8 +53,10 @@ Findings **#1, #2, #3, #4, #5, #6, and #7 are closed** by the approved implement
    **Worthwhile:** **Yes for Google Search usage.** Moderate effort with recorded evidence. Metadata-only and multipart citation handling has lower demonstrated exposure and should accompany attribution work.
 
 8. **Hosted code execution loses identifiers and output-free results.**  
-   The SDK supports matching IDs on `ExecutableCode` and `CodeExecutionResult`, but the adapter replaces them with `"wants_call_id_here"`. It also drops a result unless `Output` is non-null, although output is optional. A probe containing two identified executions returned the same placeholder for every retained item and omitted the output-free result.  
-   **Closure:** Preserve native IDs, correlate ID-less executions within each response/stream, and retain results and outcomes even when stdout is absent.  
+   Before the fix, the adapter replaced matching SDK IDs on `ExecutableCode` and `CodeExecutionResult` with `"wants_call_id_here"`. It also dropped a result unless `Output` was non-null, although output is optional. A probe containing two identified executions returned the same placeholder for every retained item and omitted the output-free result.
+
+   **Closed:** Nonempty provider IDs remain verbatim. Invocation-local FIFO matching correlates ID-less calls/results across a complete response or stream, including SDK continuation and recovery. Every supplied result, including `{}`, survives without stdout; supplied non-success outcomes retain their native code in `ErrorContent`. Serializable hosted payload metadata supports JSON/SQLite history replay with original provider IDs and signatures. The [contract and verification below](#closure-verification-for-finding-8) close finding #8.
+
    **Worthwhile:** **Yes when hosted code execution is used; otherwise lower priority.** Small-to-moderate effort. The demonstrated impact is transcript and correlation loss.
 
 9. **Some finish reasons are classified inaccurately.**  
@@ -313,10 +315,65 @@ The focused suites ran before the broader selections; each command also used `--
 
 References: [attribution accumulator](../src/Clients/Google/Interactions/GoogleAttributionAccumulator.cs), [streaming aggregation](../src/Core/StreamingResponseExtensions.cs), [Core regressions](../tests/Core.Tests/Converters/GoogleInteractionsAttributionTests.cs), [conversation regressions](../tests/AI.Tests/Chat/ConversationGoogleAttributionTests.cs), and [persistence regressions](../tests/Storage.Sqlite.Tests/GoogleAttributionPersistenceTests.cs). Rendering, historical backfill, and findings #8–#9 are outside this implementation.
 
-Future regressions for the open findings remain code-result correlation and finish classification.
+## Closure verification for finding 8
+
+Hosted code conversion uses the existing `CodeInterpreterToolCallContent` and `CodeInterpreterToolResultContent` types. Every nonempty native call/result ID is preserved exactly, including whitespace and Unicode. Each null/empty call ID receives a distinct opaque internal ID and enters an invocation-local FIFO queue. An ID-less result consumes the oldest pending ID-less call; an orphan receives an independent opaque ID. Identified results never consume the queue, and later calls cannot change already delivered results. Streaming retains the queue across all SDK continuation/recovery events. Separate invocations start with empty queues.
+
+Executable code still requires non-null `Code`. Empty code is retained, Python uses `text/x-python`, and every other/missing language uses `text/x-source-code`. Hosted content is emitted immediately in original part order with the native `Part` reference and existing signature attachment. Previously delivered updates are not mutated.
+
+Every supplied `CodeExecutionResult`, including an empty object, produces result content with a non-null output list:
+
+| Native outcome/output | Normalized outputs |
+|---|---|
+| `OUTCOME_OK` with supplied output, including `""` | One `TextContent`, preserving output exactly |
+| `OUTCOME_OK` with missing/null output | Empty list |
+| Supplied non-success outcome, including unknown values | One `ErrorContent`, native outcome as `ErrorCode`, output or `""` as message |
+| Missing/null outcome with supplied output | Existing `ErrorContent` mapping, including empty `ErrorCode` |
+| Missing/null outcome and output | Empty list |
+
+Every converted call stores its native `ExecutableCode` under `google.executable_code`; every converted result stores its native `CodeExecutionResult` under `google.code_execution_result`. These payloads preserve provider ID, language/code, outcome, and output independently of the internal correlation ID. SDK-collapsed missing/null values remain null; explicit empty strings remain empty. The SDK omits null fields on the outbound wire.
+
+Request conversion prefers native `Part` replay. Once native objects disappear, corresponding metadata reconstructs hosted parts from native SDK payload objects or JSON-restored object values, including dictionaries. Replay retains provider IDs, payload order, and signatures; generated correlation IDs never enter the request. Unmarked hosted content keeps its existing conversion behavior. Malformed supplied metadata fails before HTTP dispatch with `ArgumentException`, naming the metadata key and `CallId`, with parameter `messages`. Validation rejects non-object metadata, invalid/duplicate/unknown fields, wrong SDK payload types, and missing/null executable code; empty result objects remain valid.
+
+The focused suites first ran against unchanged production code: Core had **21 passed / 166 failed** across 187 cases, AI had **0 / 12**, and SQLite had **0 / 4**. After adding non-streaming SDK continuation and native-metadata rejection cases and correcting the conversation fixture's null-field wire expectation, the final suites ran again against the original mapper and then the implementation:
+
+| Test group | Final baseline passed / failed | Implemented passed / failed |
+|---|---:|---:|
+| `GoogleInteractionsCodeExecutionTests` | 21 / 169 | 190 / 0 |
+| `ConversationGoogleCodeExecutionTests` | 0 / 12 | 12 / 0 |
+| `GoogleCodeExecutionPersistenceTests` | 0 / 4 | 4 / 0 |
+| Broader Core selection | — | 1,148 / 0 |
+| Broader AI selection | — | 308 / 0 |
+| SQLite CRUD and journal selection | — | 265 / 0 |
+
+All final runs have zero skips. TRX files and logs are retained locally under `artifacts/google-code-execution-verification`: `*-final-baseline.trx`, `*-focused-final.trx`, and `*-broader-final.trx`, with corresponding logs, retain the complete final comparison and verification. The broader selections include the focused cases, totaling **1,721 passed**.
+
+The installed Google.GenAI 2.2.0 SDK runs against local JSON/SSE fixtures, scripted HTTP handlers, and fixed credentials. Correlation cases cover two identified executions with reversed results, sequential/multiple pending ID-less calls, mixed IDs, null/empty IDs, orphan results, unmatched calls, and result-before-call order in single responses, single stream events, and separate events. Repeated invocations and SDK non-streaming continuation, explicit streaming continuation, checkpoint EOF recovery, and recoverable read failures verify queue isolation and retention.
+
+The payload matrix crosses success, failure, deadline exceeded, unspecified, unknown, missing, and null outcomes with missing/null/empty/whitespace/Unicode output. Code/language cases cover missing/null/empty code, exact source bytes, Python, unspecified/unknown/missing/null language, native parts, and signatures. Both aggregation helpers preserve hosted identities, outcomes, order, and references without modifying updates. JSON response and update round trips retain payloads after native objects disappear; captured follow-up requests match native replay, including output absence and empty strings.
+
+Both conversation completion modes commit hosted transcripts to `Messages` and `LastTurnResponses` with automatic tools enabled/disabled, without invoking a supplied local function or creating another hosted-code tool round. SQLite create, append, close/reopen, and journal initial/saved snapshot reopening preserve content, identities, metadata, outcomes, and signatures. Follow-up requests from restored CRUD messages, journal messages, and both aggregations of persisted updates match the native hosted payloads in both request modes.
+
+Incomplete exhaustion, original read failure, cancellation, and early disposal deliver available hosted content without a terminal update and preserve conversation rollback of messages, last-turn responses, and timestamps. Subsequent completion uses clean history and a fresh correlation queue. Successful streams still emit exactly one terminal finish/usage update.
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~GoogleInteractionsCodeExecutionTests'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogleCodeExecutionTests'
+dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --filter 'FullyQualifiedName~GoogleCodeExecutionPersistenceTests'
+
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~Google|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~JsonUtilTests|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests|FullyQualifiedName~AnthropicCitation|FullyQualifiedName~OpenAIResponsesCitation|FullyQualifiedName~OpenAIResponsesHostedSearch|FullyQualifiedName~AnthropicHostedWebSearch'
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationGoogle|FullyQualifiedName~ConversationUsageTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationToolLoopTests|FullyQualifiedName~StreamingFunctionCallAccumulatorCallerTests|FullyQualifiedName~ConversationServiceUsageTests|FullyQualifiedName~ConversationCitation|FullyQualifiedName~ConversationHostedSearch|FullyQualifiedName~ConversationRollback'
+dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --filter 'FullyQualifiedName~GoogleCodeExecutionPersistenceTests|FullyQualifiedName~GoogleAttributionPersistenceTests|FullyQualifiedName~StoreCrudTests|FullyQualifiedName~Journal'
+```
+
+Each run also used `--logger 'trx;LogFileName=<run>.trx' --results-directory artifacts/google-code-execution-verification`. The Core selection expands the prior review's `GoogleInteractions` filter to `Google` to include existing provider/cache/search checks. Existing response mapping, cloud tool-result, JSON, streaming aggregation, conversation tool-loop/disposal/rollback, attribution, and SQLite CRUD/journal checks remain successful.
+
+References: [response adapter](../src/Clients/Google/Interactions/GoogleInteractionsChatClient.cs), [request converter](../src/Clients/Google/Interactions/GoogleInteractionsConverter.cs), [Core regressions](../tests/Core.Tests/Converters/GoogleInteractionsCodeExecutionTests.cs), [conversation regressions](../tests/AI.Tests/Chat/ConversationGoogleCodeExecutionTests.cs), [persistence regressions](../tests/Storage.Sqlite.Tests/GoogleCodeExecutionPersistenceTests.cs), and [shared hosted-code fixtures](../tests/Core.Tests/Utilities/GoogleCodeExecutionTestSupport.cs).
+
+Finding #8 is closed. Finish classification remains the open finding #9.
 
 ## Boundaries and defaults
 
-These implementations close findings #1, #2, #3, #4, #5, #6, and #7. Public signatures, dependencies (Google.GenAI 2.2.0 and Microsoft.Extensions.AI 11.0.1), schemas, non-streaming completion mapping, and conversation production code remain unchanged. Attribution, diagnostics, and function-call provider IDs use existing content types and extension properties. Exact streaming attribution association/replay uses `ToChatResponseWithRawRepresentation()` and `Conversation`; standard SDK aggregation supports display and attribution retention. Normalized output includes known candidate and thought counts for newly converted responses, preserving prompt-dependent defaults when both are missing and retaining native provider totals; historical usage and attribution are not backfilled. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming mapping remains unchanged. Genuine terminal reasons, including unknown values, retain the existing first-candidate selection and finish classification. Code-result correlation and finish-reason reclassification remain separate findings #8–#9.
+These implementations close findings #1, #2, #3, #4, #5, #6, #7, and #8. Public signatures, dependencies (Google.GenAI 2.2.0 and Microsoft.Extensions.AI 11.0.1), schemas, non-streaming completion mapping, and conversation production code remain unchanged. Attribution, diagnostics, function-call provider IDs, and hosted code payloads use existing content types and extension properties. Exact streaming attribution association/replay uses `ToChatResponseWithRawRepresentation()` and `Conversation`; standard SDK aggregation supports display and attribution retention. Normalized output includes known candidate and thought counts for newly converted responses, preserving prompt-dependent defaults when both are missing and retaining native provider totals; historical usage, attribution, and hosted code transcripts are not backfilled or repaired. Streaming `FINISH_REASON_UNSPECIFIED` is rejected without later completion evidence, while its non-streaming mapping remains unchanged. Genuine terminal reasons, including unknown values, retain the existing first-candidate selection and finish classification. Finish-reason reclassification remains the separate finding #9.
 
-Existing null/empty function arguments and signed function-call replay remain successful. Interactions API events, multiple requested candidates, incremental function arguments, and server tool transcripts remain capability boundaries: this adapter does not enable those protocols or options. Existing HTTP errors, malformed SSE segments, and SDK exception propagation are unchanged.
+Existing null/empty function arguments and signed function-call replay remain successful. Interactions API events and server tool transcripts, multiple requested candidates, and incremental function arguments remain capability boundaries: this adapter does not enable those protocols or options. Existing HTTP errors, malformed SSE segments, and SDK exception propagation are unchanged.

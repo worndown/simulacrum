@@ -32,6 +32,11 @@ namespace Simulacrum.AI.Clients.Google.Interactions
     /// <c>google.search_entry_point</c> on the search result. Grounding byte offsets become UTF-16
     /// spans on the referenced ordinary text; legacy answer indices are rebased per affected part.
     /// Invalid or ambiguous associations retain spanless citations and original serializable metadata.
+    /// Hosted code calls and results preserve nonempty provider IDs; ID-less results match pending
+    /// ID-less calls in invocation order, including SDK continuation and recovery. Content-level
+    /// <c>google.executable_code</c> and <c>google.code_execution_result</c> retain the original SDK
+    /// payloads for replay after serialization. Every supplied execution result is retained, including
+    /// results without output; supplied non-success outcomes become <see cref="ErrorContent"/>.
     /// </remarks>
     public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     {
@@ -90,7 +95,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             // Convert response
             List<AIContent> aiContents = [];
             GoogleAttributionAccumulator attribution = new(streaming: false);
-            ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents, attribution);
+            ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents, attribution, new Queue<string>());
             AdditionalPropertiesDictionary? properties = responseDetails.AdditionalProperties;
             attribution.Complete(aiContents, ref properties);
 
@@ -149,6 +154,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             UsageDetails? usageDetails = null;
             AdditionalPropertiesDictionary? additionalProperties = null;
             GoogleAttributionAccumulator attribution = new(streaming: true);
+            Queue<string> pendingCodeCalls = new();
 
             // Process streaming updates
             await foreach (GenerateContentResponse generatedResponse in contentStream)
@@ -161,7 +167,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 }
 
                 List<AIContent> aiContents = new List<AIContent>();
-                ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents, attribution);
+                ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents, attribution, pendingCodeCalls);
                 if (responseDetails.UsageDetails is { } suppliedUsage)
                 {
                     usageDetails = suppliedUsage;
@@ -268,7 +274,8 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         private ResponseDetails PopulateResponseContents(
             GenerateContentResponse googleResponse,
             IList<AIContent> responseContents,
-            GoogleAttributionAccumulator attribution)
+            GoogleAttributionAccumulator attribution,
+            Queue<string> pendingCodeCalls)
         {
             ResponseDetails responseDetails = new ResponseDetails();
             attribution.Observe(googleResponse);
@@ -341,27 +348,49 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         }
                         else if (part.ExecutableCode is { Code: not null } executableCode)
                         {
-                            content = new CodeInterpreterToolCallContent("wants_call_id_here") // TODO: review the call id requirement
+                            string? callId = executableCode.Id;
+                            if (string.IsNullOrEmpty(callId))
                             {
-                                Inputs = new List<AIContent>
-                                    {
-                                        new DataContent(Encoding.UTF8.GetBytes(executableCode.Code), executableCode.Language switch
-                                        {
-                                          var lang when lang == Language.Python => "text/x-python", _ => "text/x-source-code",
-                                        })
-                                    }
+                                callId = Guid.NewGuid().ToString("N");
+                                pendingCodeCalls.Enqueue(callId);
+                            }
+                            content = new CodeInterpreterToolCallContent(callId)
+                            {
+                                Inputs = [new DataContent(Encoding.UTF8.GetBytes(executableCode.Code),
+                                    executableCode.Language == Language.Python ? "text/x-python" : "text/x-source-code")],
+                                AdditionalProperties = new()
+                                {
+                                    [GoogleInteractionsConverter.ExecutableCodeProperty] = executableCode
+                                }
                             };
                         }
-                        else if (part.CodeExecutionResult is { Output: { } codeOutput } codeExecutionResult)
+                        else if (part.CodeExecutionResult is { } codeExecutionResult)
                         {
-                            content = new CodeInterpreterToolResultContent("wants_call_id_here") // TODO: review the call id requirement
+                            string? resultId = codeExecutionResult.Id;
+                            if (string.IsNullOrEmpty(resultId))
                             {
-                                Outputs = new List<AIContent>
-                                    {
-                                        codeExecutionResult.Outcome == Outcome.OutcomeOk
-                                            ? new TextContent(codeOutput)
-                                            : new ErrorContent(codeOutput) { ErrorCode = codeExecutionResult.Outcome.ToString() }
-                                    }
+                                resultId = pendingCodeCalls.TryDequeue(out string? pendingId)
+                                    ? pendingId : Guid.NewGuid().ToString("N");
+                            }
+                            List<AIContent> outputs = [];
+                            if (codeExecutionResult.Outcome == Outcome.OutcomeOk)
+                            {
+                                if (codeExecutionResult.Output is { } output) outputs.Add(new TextContent(output));
+                            }
+                            else if (codeExecutionResult.Outcome is not null || codeExecutionResult.Output is not null)
+                            {
+                                outputs.Add(new ErrorContent(codeExecutionResult.Output ?? "")
+                                {
+                                    ErrorCode = codeExecutionResult.Outcome?.ToString() ?? ""
+                                });
+                            }
+                            content = new CodeInterpreterToolResultContent(resultId)
+                            {
+                                Outputs = outputs,
+                                AdditionalProperties = new()
+                                {
+                                    [GoogleInteractionsConverter.CodeExecutionResultProperty] = codeExecutionResult
+                                }
                             };
                         }
 

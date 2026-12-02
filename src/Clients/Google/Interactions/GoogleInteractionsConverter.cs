@@ -10,6 +10,8 @@ namespace Simulacrum.AI.Clients.Google.Interactions
     internal static class GoogleInteractionsConverter
     {
         internal const string FunctionCallIdProperty = "google.function_call_id";
+        internal const string ExecutableCodeProperty = "google.executable_code";
+        internal const string CodeExecutionResultProperty = "google.code_execution_result";
 
         private sealed record FunctionCallBinding(string Name, string? ProviderId);
 
@@ -344,6 +346,14 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         part = rawPart;
                         break;
 
+                    case CodeInterpreterToolCallContent call when call.AdditionalProperties?.ContainsKey(ExecutableCodeProperty) == true:
+                        part = new() { ExecutableCode = ReadCodeExecutionPayload<ExecutableCode>(call, ExecutableCodeProperty, call.CallId) };
+                        break;
+
+                    case CodeInterpreterToolResultContent result when result.AdditionalProperties?.ContainsKey(CodeExecutionResultProperty) == true:
+                        part = new() { CodeExecutionResult = ReadCodeExecutionPayload<CodeExecutionResult>(result, CodeExecutionResultProperty, result.CallId) };
+                        break;
+
                     case TextContent textContent:
                         part = new() { Text = textContent.Text };
                         break;
@@ -515,6 +525,42 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                     part.ThoughtSignature ??= thoughtSignature;
                     parts.Add(part);
                 }
+            }
+        }
+
+        private static T ReadCodeExecutionPayload<T>(AIContent content, string key, string callId) where T : class
+        {
+            object? value = content.AdditionalProperties![key];
+            try
+            {
+                // Native payloads retain their references. Restored payloads must be objects with
+                // nullable string fields; do not let deserialization silently discard malformed data.
+                if (value is T native)
+                {
+                    if (native is ExecutableCode { Code: null }) throw new JsonException("Executable code is required.");
+                    return native;
+                }
+                if (value is ExecutableCode or CodeExecutionResult) throw new JsonException("Unexpected SDK payload type.");
+
+                JsonElement payload = value is JsonElement element ? element : JsonSerializer.SerializeToElement(value);
+                if (payload.ValueKind != JsonValueKind.Object) throw new JsonException("Expected an object.");
+                HashSet<string> fields = new(StringComparer.Ordinal);
+                foreach (JsonProperty property in payload.EnumerateObject())
+                {
+                    bool known = typeof(T) == typeof(ExecutableCode)
+                        ? property.Name is "id" or "language" or "code"
+                        : property.Name is "id" or "outcome" or "output";
+                    if (!known || !fields.Add(property.Name) || property.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                        throw new JsonException($"Invalid payload field '{property.Name}'.");
+                }
+
+                T result = payload.Deserialize<T>() ?? throw new JsonException("Missing payload.");
+                if (result is ExecutableCode { Code: null }) throw new JsonException("Executable code is required.");
+                return result;
+            }
+            catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                throw new ArgumentException($"Invalid Google hosted code metadata '{key}' for CallId '{callId}'.", "messages", exception);
             }
         }
 

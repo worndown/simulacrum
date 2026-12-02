@@ -79,6 +79,19 @@ internal static class OpenAIResponsesTestSupport
     internal static string ItemDone(string item, int outputIndex = 0)
         => $$"""{"type":"response.output_item.done","sequence_number":3,"output_index":{{outputIndex}},"item":{{item}}}""";
 
+    internal static string SearchItem(string type, string? status = "failed", string? id = "search1", bool omitStatus = false)
+    {
+        Dictionary<string, object?> item = new() { ["type"] = type + "_call" };
+        if (id is not null) item["id"] = id;
+        if (!omitStatus) item["status"] = status;
+        if (type == "web_search") item["action"] = new { type = "search", query = "test query" };
+        else item["queries"] = new[] { "test query" };
+        return JsonSerializer.Serialize(item);
+    }
+
+    internal static string SearchNotification(string type, string status, int outputIndex = 0)
+        => $$"""{"type":{{JsonSerializer.Serialize("response." + type + "_call." + status)}},"sequence_number":2,"item_id":"search1","output_index":{{outputIndex}}}""";
+
     internal static string TextDelta(string text, int outputIndex = 0, int contentIndex = 0, string itemId = "msg1")
         => $$"""{"type":"response.output_text.delta","sequence_number":2,"item_id":{{JsonSerializer.Serialize(itemId)}},"output_index":{{outputIndex}},"content_index":{{contentIndex}},"delta":{{JsonSerializer.Serialize(text)}}}""";
 

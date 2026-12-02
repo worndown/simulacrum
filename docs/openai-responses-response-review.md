@@ -139,6 +139,9 @@ mechanism, not its frequency in successful OpenAI traffic.
 
 ### 7. Hosted-search failure handling differs between response paths
 
+**Status:** Closed by the [issue #7 implementation](#issue-7-implementation-and-verification--2026-12-02).
+The following conditions describe the original reviewed behavior.
+
 **Conditions and evidence:** Web or file search returns `Failed`. Non-streaming
 throws and discards accompanying assistant text; streaming ignores the search
 status and returns the answer with `Stop`.
@@ -790,3 +793,160 @@ This change closes only issue #6; issues #1–#5 remain closed by their earlier
 implementations. Hosted-search statuses and premature EOF remain separate open
 issues #7 and #8. Fixtures establish compatibility behavior without claiming how
 frequently successful OpenAI responses omit usage or detail objects.
+
+## Issue #7 implementation and verification — 2026-12-02
+
+Issue #7 is implemented in
+[OpenAIResponsesConverter](../src/Clients/OpenAI/Responses/OpenAIResponsesConverter.cs)
+and [OpenAIResponsesChatClient](../src/Clients/OpenAI/Responses/OpenAIResponsesChatClient.cs).
+Both response paths now return hosted-search diagnostics alongside usable
+assistant content. Public signatures and OpenAI SDK **2.15.0** remain unchanged.
+Client and converter XML comments document the observable contract. No
+aggregation or persistence changes were needed.
+
+### Diagnostic and streaming contract
+
+| SDK search status | Returned content |
+|---|---|
+| `Completed` | None, preserving successful-search behavior |
+| `Failed` | `ErrorContent`, code `openai_responses_hosted_search_failed` |
+| File-search `Incomplete`, either search's `InProgress` or `Searching`, or absent status | `ErrorContent`, code `openai_responses_hosted_search_incomplete` |
+
+Failure messages are `Hosted web search call failed.` or
+`Hosted file search call failed.`; unfinished-search messages end in
+`did not complete.`. Each diagnostic retains the original native search item by
+reference in `RawRepresentation`. Additional properties include
+`openai.responses.hosted_search_type` (`web_search` or `file_search`), available
+`openai.responses.item_id`, and available `openai.responses.hosted_search_status`.
+Statuses use canonical SDK wire strings such as `in_progress`; absent IDs and
+statuses are omitted. The SDK uses enums and accepts case-insensitive wire
+strings, so original wire casing is unavailable.
+
+Streaming buffers function calls and both search item types from
+`response.output_item.done` by output index. Search progress/completion
+notification events remain ignored. At completed or incomplete terminal
+responses, provider failure checks run first. Authoritative terminal items
+replace buffered copies, and retained items are converted in output-index order,
+including terminal-only and buffered-only searches. A terminal `Completed`
+search suppresses an earlier unfinished copy. Every search index is finalized
+once, including successful searches and redundant terminal copies. Distinct
+indices remain distinct even when their diagnostics and native IDs are equal.
+The buffer is cleared after finalization and available usage stays last.
+
+Search diagnostics do not throw or trigger retries. Response-level failures
+still throw before conversion, and enumeration continues after terminal events
+so late failures propagate while already-yielded content remains available.
+Search status does not change finish reasons: completed responses use `Stop` or
+`ToolCalls`; incomplete responses use `ContentFilter` or `Length`, with missing
+incomplete details retaining `Length`. Completed function calls remain executable.
+Text, refusal, reasoning, usage, response identity and incomplete metadata retain
+their existing behavior. Both search diagnostic codes are skipped before native
+request replay; returned messages and in-memory history retain diagnostics,
+while follow-up requests retain usable text and completed calls/results.
+Premature EOF does not flush buffered searches; EOF detection remains issue #8.
+
+SDK sources were checked in `D:\Repos\openai-dotnet` at revision
+`df2ac26b0f466aa022d5418833cdf70d86cfd40a`:
+
+- [WebSearchCallStatus: supported enum values](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Custom/Items/WebSearchTool/WebSearchCallStatus.cs)
+- [FileSearchCallStatus: supported enum values, including Incomplete](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Custom/Items/FileSearchTool/FileSearchCallStatus.cs)
+- [Web status: canonical wire values and case-insensitive parsing](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/WebSearchCallStatus.Serialization.cs)
+- [File status: canonical wire values and case-insensitive parsing](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/FileSearchCallStatus.Serialization.cs)
+- [Web search item: nullable/omitted status deserialization](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/WebSearchCallResponseItem.Serialization.cs)
+- [File search item: nullable/omitted status deserialization](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/FileSearchCallResponseItem.Serialization.cs)
+- [Output-item completion event: native item and output index](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/StreamingResponseOutputItemDoneUpdate.cs)
+- [Completed terminal response event](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/StreamingResponseCompletedUpdate.cs)
+- [Incomplete terminal response event](https://github.com/openai/openai-dotnet/blob/df2ac26b0f466aa022d5418833cdf70d86cfd40a/OpenAI.Responses/src/Generated/Models/StreamingResponseIncompleteUpdate.cs)
+
+### Regression evidence and exact commands
+
+[OpenAIResponsesHostedSearchTests](../tests/Core.Tests/Converters/OpenAIResponsesHostedSearchTests.cs)
+adds **192 cases**: 104 status cases across both response paths with text/search-only
+output and available/null usage; 32 response-precedence cases; 16 streaming
+finalization cases; 2 mixed-order cases; 2 search-notification cases; 8 replay
+cases covering both diagnostic codes and all four initial/follow-up streaming
+combinations; 4 absent-ID cases; 18 provider-failure cases including late failures;
+4 cancellation/early-disposal cases; and 2 premature-EOF cases. Both aggregation
+methods preserve diagnostics and native references. Repeated item events,
+redundant terminal copies, terminal-only/buffered-only searches, authoritative
+status replacement, successful-search finalization, equal diagnostics at
+distinct indices, function/search ordering, and no diagnostics before terminal
+finalization are covered.
+
+[ConversationHostedSearchTests](../tests/AI.Tests/Chat/ConversationHostedSearchTests.cs)
+adds **60 cases**: 32 text-plus-diagnostic/diagnostic-only turns and follow-ups;
+8 mixed completed-call cases preserving automatic non-streaming and manual
+streaming behavior; 16 provider-failure/rollback cases, including late failures
+after already-yielded diagnostics; and 4 cancellation/early-disposal cases.
+Successful turns commit message references, `LastTurnResponses` and `UpdatedAt`
+without retry. Failed or interrupted turns retain prior conversation state,
+and subsequent recovery requests exclude rolled-back turns.
+
+Fixtures extend the shared
+[JSON/SSE builders](../tests/Core.Tests/Utilities/OpenAIResponsesTestSupport.cs)
+and use shared
+[search assertions](../tests/Core.Tests/Utilities/OpenAIResponsesHostedSearchTestSupport.cs),
+the actual SDK and adapter through `ScriptedHttpHandler`, and in-memory response
+bodies. No live API calls were made. Body disposal is checked on the stream the
+SDK consumes; an initial fixture assertion on `HttpContent` disposal was
+corrected and the pre-production selections were rerun before production edits.
+
+The corrected before-fix runs demonstrated **204 failures**: **156 Core** and
+**48 AI**. Non-streaming threw hosted-search exceptions, while streaming omitted
+required diagnostics. The **48 passing controls** comprised **36 Core** and
+**12 AI** cases: completed searches, successful terminal replacements,
+provider-failure precedence before finalization, cancellation, early disposal,
+and no buffered-search flush at EOF. These counts come from the preserved
+`core-before.trx` and `ai-before.trx` files.
+
+| Before-fix selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core hosted-search regressions | 36 | 156 | 0 |
+| AI conversation hosted-search regressions | 12 | 48 | 0 |
+
+Commands ran sequentially from the repository root. TRX evidence is outside the
+repository in `$env:TEMP\simulacrum-openai-responses-hosted-search`, resolved to
+`C:\Users\Vadim\AppData\Local\Temp\simulacrum-openai-responses-hosted-search`.
+The test invocations, including their log redirections, were:
+
+```powershell
+# Before changing production code (rerun after correcting the disposal fixture):
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter FullyQualifiedName~OpenAIResponsesHostedSearchTests --logger 'trx;LogFileName=core-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-hosted-search" --verbosity quiet *> "$env:TEMP\simulacrum-hosted-search-core-before.log"
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter FullyQualifiedName~ConversationHostedSearchTests --logger 'trx;LogFileName=ai-before.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-hosted-search" --verbosity quiet *> "$env:TEMP\simulacrum-hosted-search-ai-before.log"
+
+# After implementation, rerun both new classes:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter FullyQualifiedName~OpenAIResponsesHostedSearchTests --logger 'trx;LogFileName=core-targeted-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-hosted-search" --verbosity quiet *> "$env:TEMP\simulacrum-hosted-search-core-after.log"
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter FullyQualifiedName~ConversationHostedSearchTests --logger 'trx;LogFileName=ai-targeted-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-hosted-search" --verbosity quiet *> "$env:TEMP\simulacrum-hosted-search-ai-after.log"
+
+# Exact issue #6 broad selections, adding the two hosted-search classes:
+dotnet test tests/Core.Tests/Core.Tests.csproj --filter 'FullyQualifiedName~OpenAIResponsesHostedSearchTests|FullyQualifiedName~OpenAIResponsesUsageTests|FullyQualifiedName~OpenAIResponsesIncompleteTests|FullyQualifiedName~OpenAIResponsesFailureTests|FullyQualifiedName~OpenAIResponsesRefusalTests|FullyQualifiedName~OpenAIResponsesCitationTests|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~ReasoningResponseTests|FullyQualifiedName~ReasoningConverterTests|FullyQualifiedName~OpenAIResponsesToolResultTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~StreamingResponseExtensionsTests|FullyQualifiedName~StreamingFunctionCallAccumulatorTests' --logger 'trx;LogFileName=core-baseline-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-hosted-search" --verbosity quiet *> "$env:TEMP\simulacrum-hosted-search-core-baseline.log"
+dotnet test tests/AI.Tests/AI.Tests.csproj --filter 'FullyQualifiedName~ConversationHostedSearchTests|FullyQualifiedName~ConversationUsageTests|FullyQualifiedName~ConversationIncompleteTests|FullyQualifiedName~ConversationRefusalTests|FullyQualifiedName~ConversationCitationTests|FullyQualifiedName~ConversationTests|FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests' --logger 'trx;LogFileName=ai-baseline-after.trx' --results-directory "$env:TEMP\simulacrum-openai-responses-hosted-search" --verbosity quiet *> "$env:TEMP\simulacrum-hosted-search-ai-baseline.log"
+
+git -c core.whitespace=cr-at-eol diff --check
+```
+
+Fresh post-implementation results:
+
+| Selection | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Core hosted-search regressions | 192 | 0 | 0 |
+| AI conversation hosted-search regressions | 60 | 0 | 0 |
+| Core.Tests, exact issue #6 selection plus hosted-search class | 789 | 0 | 0 |
+| AI.Tests, exact issue #6 selection plus hosted-search class | 202 | 0 | 0 |
+
+The broad selections contain the approved planning baseline of **597 Core** and
+**142 AI** cases plus **192 Core** and **60 AI** new regressions. Targeted reruns
+are subsets of these totals. All selected tests passed with zero skips, and
+the whitespace check passed. Acceptance is satisfied.
+
+### Historical verification and closure
+
+The original review's **94 passing targeted tests**, with zero failures or skips,
+remain separate historical evidence, as do the prior issue implementation
+results and the planning baseline. The before/after counts above belong only
+to issue #7. Fixtures establish the adapter's observable compatibility contract
+without making production-frequency claims about hosted-search failures or
+unfinished statuses.
+
+This change closes issue #7. Issues #1–#6 remain closed by their earlier
+implementations; issue #8 (premature EOF detection) remains open.

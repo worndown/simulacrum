@@ -11,11 +11,69 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
     /// <summary>
     /// Converts between Microsoft.Extensions.AI types and OpenAI Responses API types.
     /// </summary>
+    /// <remarks>
+    /// Completed hosted searches produce no content. Failed or unfinished searches produce diagnostics
+    /// retaining native items by reference and canonical SDK wire status. Diagnostics remain in returned
+    /// history but are omitted from requests before native replay; search status does not determine finish reasons.
+    /// </remarks>
     internal class OpenAIResponsesConverter
     {
         internal const string IncompleteFunctionCallErrorCode = "openai_responses_function_call_incomplete";
+        internal const string FailedHostedSearchErrorCode = "openai_responses_hosted_search_failed";
+        internal const string IncompleteHostedSearchErrorCode = "openai_responses_hosted_search_incomplete";
 
         #region OpenAI to Microsoft.Extensions.AI conversion
+
+        /// <summary>Converts an unsuccessful hosted web search to a diagnostic without throwing.</summary>
+        /// <param name="source">The native search item, retained by reference on the diagnostic.</param>
+        /// <returns>Null for Completed; a failure diagnostic for Failed; an unfinished diagnostic for other or absent statuses.</returns>
+        public static ErrorContent? ToAIContent(WebSearchCallResponseItem source)
+        {
+            if (source.Status == WebSearchCallStatus.Completed) return null;
+            string? status = source.Status switch
+            {
+                null => null,
+                WebSearchCallStatus.InProgress => "in_progress",
+                WebSearchCallStatus.Searching => "searching",
+                WebSearchCallStatus.Failed => "failed",
+                _ => source.Status.Value.ToString()
+            };
+            return CreateHostedSearchDiagnostic(source, "web_search", status, source.Status == WebSearchCallStatus.Failed);
+        }
+
+        /// <summary>Converts an unsuccessful hosted file search to a diagnostic without throwing.</summary>
+        /// <param name="source">The native search item, retained by reference on the diagnostic.</param>
+        /// <returns>Null for Completed; a failure diagnostic for Failed; an unfinished diagnostic for other or absent statuses.</returns>
+        public static ErrorContent? ToAIContent(FileSearchCallResponseItem source)
+        {
+            if (source.Status == FileSearchCallStatus.Completed) return null;
+            string? status = source.Status switch
+            {
+                null => null,
+                FileSearchCallStatus.InProgress => "in_progress",
+                FileSearchCallStatus.Searching => "searching",
+                FileSearchCallStatus.Incomplete => "incomplete",
+                FileSearchCallStatus.Failed => "failed",
+                _ => source.Status.Value.ToString()
+            };
+            return CreateHostedSearchDiagnostic(source, "file_search", status, source.Status == FileSearchCallStatus.Failed);
+        }
+
+        private static ErrorContent CreateHostedSearchDiagnostic(ResponseItem source, string searchType, string? status, bool failed)
+        {
+            AdditionalPropertiesDictionary properties = new()
+            {
+                ["openai.responses.hosted_search_type"] = searchType
+            };
+            if (source.Id is not null) properties["openai.responses.item_id"] = source.Id;
+            if (status is not null) properties["openai.responses.hosted_search_status"] = status;
+            return new ErrorContent($"Hosted {(searchType == "web_search" ? "web" : "file")} search call {(failed ? "failed." : "did not complete.")}")
+            {
+                ErrorCode = failed ? FailedHostedSearchErrorCode : IncompleteHostedSearchErrorCode,
+                RawRepresentation = source,
+                AdditionalProperties = properties
+            };
+        }
 
         /// <summary>
         /// Converts a completed function call to executable content, or an unfinished call to a diagnostic.
@@ -352,8 +410,8 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
             foreach (AIContent content in aiContents)
             {
-                // Unfinished calls remain in returned history but cannot be replayed as native calls.
-                if (content is ErrorContent { ErrorCode: IncompleteFunctionCallErrorCode })
+                // Diagnostics remain in returned history but cannot be replayed as native calls.
+                if (IsNonReplayableDiagnostic(content))
                 {
                     continue;
                 }
@@ -389,6 +447,10 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             return result;
         }
 
+        private static bool IsNonReplayableDiagnostic(AIContent content)
+            => content is ErrorContent { ErrorCode: IncompleteFunctionCallErrorCode or
+                FailedHostedSearchErrorCode or IncompleteHostedSearchErrorCode };
+
         /// <summary>
         /// Converts a <see cref="ChatMessage"/> to a list of OpenAI <see cref="ResponseContentPart"/> objects.
         /// </summary>
@@ -400,6 +462,8 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
             foreach (AIContent content in message.Contents)
             {
+                if (IsNonReplayableDiagnostic(content)) continue;
+
                 if (content.RawRepresentation is ResponseContentPart rawRepresentation)
                 {
                     parts.Add(rawRepresentation);

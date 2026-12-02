@@ -8,6 +8,47 @@ namespace AI.Tests.Chat
     public sealed class ConversationStreamingTests
     {
         [TestMethod]
+        [DataRow("model_context_window_exceeded", "length")]
+        [DataRow("pause_turn", "pause_turn")]
+        public async Task CompleteStreamingAsync_PreservesStopReasonWithoutAutomaticContinuation(
+            string nativeReason, string finishReason)
+        {
+            DateTimeOffset createdAt = DateTimeOffset.UtcNow;
+            ChatResponseUpdate terminal = new(ChatRole.Assistant,
+                [new UsageContent(new() { InputTokenCount = 10, OutputTokenCount = 2 })])
+            {
+                ResponseId = "r1", ModelId = "test-model", CreatedAt = createdAt,
+                FinishReason = new ChatFinishReason(finishReason),
+                AdditionalProperties = new() { ["anthropic.stop_reason"] = nativeReason }
+            };
+            FakeChatClient client = new FakeChatClient().StreamWith(
+                new ChatResponseUpdate(ChatRole.Assistant, "partial answer")
+                { ResponseId = "r1", ModelId = "test-model", CreatedAt = createdAt }, terminal);
+            Conversation conversation = new(client) { AutoInvokeTools = true };
+            List<ChatResponseUpdate> collected = [];
+
+            await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(Chat.User("question")))
+                collected.Add(update);
+
+            Assert.HasCount(2, collected);
+            Assert.AreSame(terminal, collected[^1]);
+            Assert.AreEqual(1, client.CallCount, "Neither truncation nor pause should automatically continue the turn.");
+            Assert.HasCount(1, conversation.LastTurnResponses);
+            ChatResponse response = conversation.LastTurnResponses[0];
+            Assert.AreEqual(new ChatFinishReason(finishReason), response.FinishReason);
+            Assert.AreEqual(nativeReason, response.AdditionalProperties!["anthropic.stop_reason"]);
+            Assert.AreEqual("partial answer", response.Text);
+            Assert.AreEqual("r1", response.ResponseId);
+            Assert.AreEqual("test-model", response.ModelId);
+            Assert.AreEqual(createdAt, response.CreatedAt);
+            Assert.AreEqual(10L, response.Usage!.InputTokenCount);
+            Assert.AreEqual(2L, response.Usage.OutputTokenCount);
+            Assert.HasCount(2, conversation.Messages);
+            Assert.AreSame(response.Messages[0], conversation.Messages[1]);
+            Assert.AreNotEqual(true, conversation.Messages[1].AdditionalProperties?.ContainsKey("anthropic.stop_reason"));
+        }
+
+        [TestMethod]
         [DataRow("<think>reason</think>answer")]
         [DataRow("<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>final<|message|>answer")]
         public async Task CompleteStreamingAsync_PreservesCompletedRawDataForNextTurn(string raw)

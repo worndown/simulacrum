@@ -229,6 +229,11 @@ Prioritize preserving citations before adding richer presentation metadata.
 
 ### 7. Two known stop reasons become ordinary completion
 
+**Status (2026-12-02).** Closed in the verified, uncommitted working tree. See
+[closure verification](#closure-verification-for-finding-7) for the implemented
+contract, regression coverage, and test results. The conditions and evidence
+below describe the original reviewed revision.
+
 **Conditions and behavior.** The API returns `model_context_window_exceeded` or
 `pause_turn`. Both currently map to `ChatFinishReason.Stop`, and the native reason
 is not retained (`AnthropicConverter.ToChatFinishReason`, line 411).
@@ -449,6 +454,69 @@ thinking/tool content handling remain outside this change. Initial text handling
 is included because displayed text must match citation-bearing replay blocks;
 the broader block-start work in finding 8 remains separate.
 
+## Closure verification for finding 7
+
+Verified on 2026-12-02 in the uncommitted working tree based on Simulacrum commit
+`14acc52e62553d9d6c5e451ee47ec45b1e802b28`, using Anthropic SDK 13.15.0 and
+Microsoft.Extensions.AI.Abstractions 11.0.1. The verified implementation changes
+are in [AnthropicConverter](../src/Clients/Anthropic/Messages/AnthropicConverter.cs)
+and [AnthropicMessagesChatClient](../src/Clients/Anthropic/Messages/AnthropicMessagesChatClient.cs),
+with new [AnthropicStopReasonTests](../tests/Core.Tests/Converters/AnthropicStopReasonTests.cs)
+and additions to [ConversationStreamingTests](../tests/AI.Tests/Chat/ConversationStreamingTests.cs).
+This review records their closure after verification. No new commit was created;
+public types, method signatures, and package versions are unchanged.
+
+**Implemented behavior.** Both response paths map
+`model_context_window_exceeded` to `ChatFinishReason.Length` and `pause_turn` to
+the custom `new ChatFinishReason("pause_turn")`. The existing `end_turn`,
+`stop_sequence`, `max_tokens`, `tool_use`, and `refusal` mappings are preserved.
+Null remains null, and unknown strings retain the fallback to `Stop`.
+
+Every supplied non-null native reason is retained as the exact SDK `Raw()` string
+in response-scoped `AdditionalProperties["anthropic.stop_reason"]`; the key is
+omitted when no non-null reason is available. Streaming retains the latest
+non-null `message_delta` reason in enumeration-local state. Repeated reasons do
+not duplicate completion metadata, and later null or omitted reasons preserve
+the last supplied value. The existing `message_stop` terminal update emits its
+normalized finish reason and native string together, alongside usage, response
+ID, model ID, and creation time.
+
+Standard SDK aggregation and `ToChatResponseWithRawRepresentation` both preserve
+the finish reason and native string on the assembled response. The metadata is
+not copied to content blocks or message history, and the repository aggregation
+helper required no changes. Available text and metadata are returned without
+throwing or issuing additional requests because of either corrected outcome.
+Both methods document this finish-reason contract.
+
+**Regression coverage.** `AnthropicStopReasonTests` adds **27 cases** using the
+actual adapter and SDK with local HTTP/SSE fixtures. Coverage includes all seven
+known reasons through both response paths, exact native strings, null and omitted
+reasons, an unknown string, streams without reason deltas, repeated deltas,
+replacement by the latest non-null reason, later null/omitted reasons, and
+consecutive enumerations of the same enumerable without state leakage.
+Assertions verify terminal-only completion metadata, both aggregation paths,
+text, IDs, timestamps, usage including cache and reasoning counts, response
+scoping, and request counts.
+
+`ConversationStreamingTests` adds **2 parameterized cases** using the existing
+fake-client pattern. Both corrected outcomes survive in `LastTurnResponses`
+with their native reason and available content/metadata. Streaming makes one
+client call even with `AutoInvokeTools` enabled and does not automatically
+continue either outcome.
+
+**Verification results.** The required Core command passed **231 tests**, and the
+required AI command passed **17 tests**. Both runs had zero failures or skips:
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj --no-restore --filter 'FullyQualifiedName~AnthropicStopReasonTests|FullyQualifiedName~AnthropicCitationTests|FullyQualifiedName~AnthropicHostedWebSearchErrorTests|FullyQualifiedName~ChatClientResponseMappingTests|FullyQualifiedName~ReasoningConverterTests|FullyQualifiedName~CloudToolResultTests|FullyQualifiedName~AnthropicUsageAccountingTests|FullyQualifiedName~StreamingResponseExtensionsTests' --verbosity quiet
+
+dotnet test tests/AI.Tests/AI.Tests.csproj --no-restore --filter 'FullyQualifiedName~ConversationStreamingTests|FullyQualifiedName~ConversationStreamingDisposalTests|FullyQualifiedName~ConversationRollbackTests' --verbosity quiet
+```
+
+Verification made no live API calls. Automatic paused-turn continuation,
+hosted-tool transcript repair under finding 5, and conversation completion-policy
+changes remain separate work.
+
 ## Covered behavior and exclusions
 
 - Normal tool-argument assembly and signed streaming-thinking replay are covered
@@ -458,8 +526,8 @@ the broader block-start work in finding 8 remains separate.
 - Redacted thinking has explicit handling in both response paths.
 - SDK handling already skips pings, raises SSE error events, and propagates
   cancellation. These are not missing client branches.
-- The adapter maps `end_turn`, `stop_sequence`, `max_tokens`, `tool_use`, and
-  `refusal`; the specific known stop-reason gaps are described in finding 7.
+- The adapter maps all seven known stop reasons and preserves their native
+  strings as response metadata; finding 7 records the correction and verification.
 - Web fetch, code execution, tool search, uploads, and beta-only response blocks
   require capabilities this adapter does not enable. They are feature limits,
   not current reachable response-handling defects. Adding those capabilities

@@ -424,6 +424,8 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 StopReason.StopSequence => ChatFinishReason.Stop,
                 StopReason.Refusal => ChatFinishReason.ContentFilter,
                 StopReason.MaxTokens => ChatFinishReason.Length,
+                StopReason.ModelContextWindowExceeded => ChatFinishReason.Length,
+                StopReason.PauseTurn => new ChatFinishReason("pause_turn"),
                 StopReason.ToolUse => ChatFinishReason.ToolCalls,
                 _ => ChatFinishReason.Stop,
             };

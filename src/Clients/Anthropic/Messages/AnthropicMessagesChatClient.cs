@@ -1,6 +1,7 @@
 ﻿using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Anthropic;
+using Anthropic.Core;
 using Anthropic.Models.Messages;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Services;
@@ -77,6 +78,17 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         /// contains <c>anthropic.tool_use_id</c> with the original tool-use ID.
         /// <see cref="AIContent.RawRepresentation"/> retains the native error block as a
         /// <see cref="ContentBlockParam"/> for replay. Transport errors and cancellation still propagate.
+        /// <para>
+        /// Finish reasons map <c>end_turn</c> and <c>stop_sequence</c> to <see cref="ChatFinishReason.Stop"/>,
+        /// <c>max_tokens</c> and <c>model_context_window_exceeded</c> to <see cref="ChatFinishReason.Length"/>,
+        /// <c>tool_use</c> to <see cref="ChatFinishReason.ToolCalls"/>, <c>refusal</c> to
+        /// <see cref="ChatFinishReason.ContentFilter"/>, and <c>pause_turn</c> to a custom
+        /// <see cref="ChatFinishReason"/> with value <c>pause_turn</c>. Unknown reasons map to
+        /// <see cref="ChatFinishReason.Stop"/>; null remains null. Every non-null native reason is
+        /// retained as its exact SDK wire string in <see cref="ChatResponse.AdditionalProperties"/>
+        /// under <c>anthropic.stop_reason</c>; the key is omitted for null. These outcomes return
+        /// available content and metadata without automatically continuing the turn.
+        /// </para>
         /// </remarks>
         public async Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages,
@@ -208,6 +220,9 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 Messages = [chatMessage],
                 CreatedAt = DateTimeOffset.UtcNow,
                 FinishReason = AnthropicConverter.ToChatFinishReason(message.StopReason),
+                AdditionalProperties = message.StopReason is { } stopReason
+                    ? new() { ["anthropic.stop_reason"] = stopReason.Raw() }
+                    : null,
                 Usage = AnthropicConverter.ToUsageDetails(message.Usage),
                 ModelId = message.Model.Raw(),
                 ResponseId = message.ID
@@ -241,6 +256,20 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         /// This error is diagnostic content and is ignored when converting messages into requests;
         /// it does not represent an executable or replayable tool invocation.
         /// </para>
+        /// <para>
+        /// Finish reasons map <c>end_turn</c> and <c>stop_sequence</c> to <see cref="ChatFinishReason.Stop"/>,
+        /// <c>max_tokens</c> and <c>model_context_window_exceeded</c> to <see cref="ChatFinishReason.Length"/>,
+        /// <c>tool_use</c> to <see cref="ChatFinishReason.ToolCalls"/>, <c>refusal</c> to
+        /// <see cref="ChatFinishReason.ContentFilter"/>, and <c>pause_turn</c> to a custom
+        /// <see cref="ChatFinishReason"/> with value <c>pause_turn</c>. Unknown reasons map to
+        /// <see cref="ChatFinishReason.Stop"/>; null remains null. The latest non-null
+        /// <c>message_delta</c> reason is retained across null or omitted reasons. At <c>message_stop</c>,
+        /// the terminal update emits its finish reason and exact SDK wire string together in
+        /// <see cref="ChatResponseUpdate.AdditionalProperties"/> under <c>anthropic.stop_reason</c>.
+        /// The key is omitted if no non-null reason was supplied. This metadata remains response-scoped
+        /// after aggregation. These outcomes return available content and metadata without automatically
+        /// continuing the turn.
+        /// </para>
         /// </remarks>
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,
@@ -252,7 +281,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
             MessageCreateParams parameters = AnthropicConverter.ToMessageCreateParams(messages, this.ModelInfo, options);
             Dictionary<long, AnthropicEventProcessor> blockMap = new Dictionary<long, AnthropicEventProcessor>();
 
-            ChatFinishReason? finishReason = null;
+            ApiEnum<string, StopReason>? stopReason = null;
             string? messageId = null;
             string? modelId = null;
             DateTimeOffset? createdAt = null;
@@ -288,7 +317,7 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 }
                 else if (streamEvent.TryPickDelta(out RawMessageDeltaEvent? messageDelta))
                 {
-                    finishReason = AnthropicConverter.ToChatFinishReason(messageDelta.Delta.StopReason);
+                    stopReason = messageDelta.Delta.StopReason ?? stopReason;
                     if (messageDelta.Usage is { } deltaUsage)
                     {
                         // Deltas report cumulative snapshots; absent optional counters retain their previous values.
@@ -310,7 +339,10 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                     {
                         Role = ChatRole.Assistant,
                         Contents = contents,
-                        FinishReason = finishReason,
+                        FinishReason = AnthropicConverter.ToChatFinishReason(stopReason),
+                        AdditionalProperties = stopReason is not null
+                            ? new() { ["anthropic.stop_reason"] = stopReason.Raw() }
+                            : null,
                         CreatedAt = createdAt,
                         ResponseId = messageId,
                         ModelId = modelId

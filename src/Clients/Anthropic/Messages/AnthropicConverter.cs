@@ -504,6 +504,23 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         }
 
         /// <summary>
+        /// Converts a hosted web-search error to nonfatal content with its native replay block.
+        /// </summary>
+        internal static ErrorContent ToWebSearchErrorContent(WebSearchToolResultBlock block, WebSearchToolResultError error)
+        {
+            string code = error.ErrorCode.Raw();
+            return new ErrorContent($"Hosted web search failed: {code}.")
+            {
+                ErrorCode = code,
+                AdditionalProperties = new()
+                {
+                    ["anthropic.tool_use_id"] = block.ToolUseID
+                },
+                RawRepresentation = new ContentBlockParam(WebSearchToolResultBlockParam.FromRawUnchecked(block.RawData))
+            };
+        }
+
+        /// <summary>
         /// Converts an Anthropic <see cref="TextBlock"/> to a <see cref="TextContent"/> object, preserving its text and associated annotations.
         /// </summary>
         /// <param name="textBlock">The text block to convert.</param>

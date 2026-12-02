@@ -31,6 +31,16 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
     /// Streaming defers function-call conversion until a completed or incomplete terminal response and merges
     /// buffered items with authoritative terminal output by output index. No calls are flushed on premature EOF,
     /// failure before finalization, cancellation or early disposal. Terminal metadata survives response aggregation.
+    /// Completed output-text parts and their annotations retain native SDK objects for replay. URL citations
+    /// expose unchanged text spans; file citations expose filenames as titles and retain indices and subtypes
+    /// under <c>openai.responses.annotation_index</c> and <c>openai.responses.citation_type</c>.
+    /// Streaming text deltas and completion carriers have integer <c>openai.responses.output_index</c> and
+    /// <c>openai.responses.content_index</c> properties. Each output-text part completes once from
+    /// <c>response.output_item.done</c>, retaining its exact text under <c>openai.responses.completed_text</c>.
+    /// A carrier displays no text if deltas already supplied it; otherwise it displays the completed text once.
+    /// Ordinary SDK aggregation supports display. Exact part association and replay require
+    /// <see cref="StreamingResponseExtensions.ToChatResponseWithRawRepresentation"/> or an in-memory Conversation.
+    /// Native replay is authoritative; generic citations with insufficient metadata are omitted.
     /// </remarks>
     public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
     {
@@ -177,6 +187,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             string? modelId = null;
             string? responseId = null;
             SortedDictionary<int, FunctionCallResponseItem> functionCalls = new();
+            HashSet<(int OutputIndex, int ContentIndex)> textPartsWithDeltas = [];
+            HashSet<(int OutputIndex, int ContentIndex)> completedTextParts = [];
+            HashSet<(int OutputIndex, int ContentIndex)> completedRefusalParts = [];
 
             AsyncStreamingResult<StreamingResponseUpdate> responseUpdates = await this.client.CreateResponseStreamingAsync(responseOptions, cancellationToken);
 
@@ -231,9 +244,15 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
                 if (update is StreamingResponseOutputTextDeltaUpdate textUpdate)
                 {
-                    if (!string.IsNullOrEmpty(textUpdate.Delta))
+                    var key = (textUpdate.OutputIndex, textUpdate.ContentIndex);
+                    if (!string.IsNullOrEmpty(textUpdate.Delta) && !completedTextParts.Contains(key))
                     {
-                        yield return new ChatResponseUpdate(ChatRole.Assistant, textUpdate.Delta)
+                        textPartsWithDeltas.Add(key);
+                        yield return new ChatResponseUpdate(ChatRole.Assistant,
+                            [new TextContent(textUpdate.Delta)
+                            {
+                                AdditionalProperties = TextPartProperties(key.OutputIndex, key.ContentIndex)
+                            }])
                         {
                             CreatedAt = createdAt,
                             ModelId = modelId,
@@ -248,18 +267,23 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 {
                     if (outputItemDoneUpdate.Item is MessageResponseItem messageItem)
                     {
-                        // Refusals are published once, from the completed item. Text
-                        // already arrived as deltas; retain only its annotations here.
+                        // Item completion is authoritative for text, annotations and refusal placement.
                         List<AIContent> completedContents = [];
-                        foreach (AIContent content in OpenAIResponsesConverter.ToAIContent(messageItem))
+                        List<AIContent> converted = OpenAIResponsesConverter.ToAIContent(messageItem);
+                        for (int contentIndex = 0; contentIndex < converted.Count; contentIndex++)
                         {
-                            if (content is ErrorContent)
+                            AIContent content = converted[contentIndex];
+                            var key = (OutputIndex: outputItemDoneUpdate.OutputIndex, ContentIndex: contentIndex);
+                            if (content is ErrorContent && completedRefusalParts.Add(key))
                             {
                                 completedContents.Add(content);
                             }
-                            else if (content is TextContent text && text.Annotations is { Count: > 0 })
+                            else if (content is TextContent text && messageItem.Content[contentIndex].Kind == ResponseContentPartKind.OutputText &&
+                                completedTextParts.Add(key))
                             {
-                                text.Text = string.Empty;
+                                text.AdditionalProperties = TextPartProperties(key.OutputIndex, key.ContentIndex);
+                                text.AdditionalProperties["openai.responses.completed_text"] = text.Text;
+                                if (textPartsWithDeltas.Contains(key)) text.Text = string.Empty;
                                 completedContents.Add(text);
                             }
                         }
@@ -317,6 +341,12 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 }
             }
         }
+
+        private static AdditionalPropertiesDictionary TextPartProperties(int outputIndex, int contentIndex) => new()
+        {
+            ["openai.responses.output_index"] = outputIndex,
+            ["openai.responses.content_index"] = contentIndex
+        };
 
         /// <summary>Asks the chat client for an object of the specified type.</summary>
         /// <param name="serviceType">The type of object being requested.</param>

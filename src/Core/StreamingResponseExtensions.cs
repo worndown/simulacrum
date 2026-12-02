@@ -9,6 +9,9 @@ public static class StreamingResponseExtensions
 {
     private const string LlamaRawResponseProperty = "llama.raw_response";
     private const string AnthropicContentBlockIndexProperty = "anthropic.content_block_index";
+    private const string OpenAIOutputIndexProperty = "openai.responses.output_index";
+    private const string OpenAIContentIndexProperty = "openai.responses.content_index";
+    private const string OpenAICompletedTextProperty = "openai.responses.completed_text";
 
     /// <summary>
     /// Combines streaming updates into a response and preserves raw reasoning, completed text blocks, and Llama message framing.
@@ -23,6 +26,12 @@ public static class StreamingResponseExtensions
     /// with a raw representation is kept as a separate entry so SDK coalescing cannot discard
     /// the provider data needed for replay. Tagged Anthropic text fragments are assembled per response
     /// and block index using the empty completion content's annotations and raw representation.
+    /// OpenAI text parts use integer output and content indices under <c>openai.responses.output_index</c>
+    /// and <c>openai.responses.content_index</c>. Parts are associated by provider, response ID and indices.
+    /// A completion carrier's <c>openai.responses.completed_text</c> replaces that part's fragments with
+    /// exact completed text at the carrier's position, retaining native objects and annotation references.
+    /// Duplicate carriers do not repeat text or citations. Ordinary SDK aggregation supports display;
+    /// exact OpenAI part association and replay require this helper, also used by in-memory Conversation.
     /// Incomplete blocks retain their original fragments. Other content retains the SDK's aggregation behavior.
     /// </remarks>
     public static ChatResponse ToChatResponseWithRawRepresentation(this IEnumerable<ChatResponseUpdate> updates)
@@ -55,7 +64,7 @@ public static class StreamingResponseExtensions
         foreach (ChatResponseUpdate update in updates)
         {
             if (!update.Contents.Any(content => content is TextReasoningContent { RawRepresentation: not null } ||
-                TryGetTextBlockIndex(content, out _)))
+                TryGetTextPartKey(content, update.ResponseId, out _)))
             {
                 yield return update;
                 continue;
@@ -66,38 +75,53 @@ public static class StreamingResponseExtensions
             {
                 if (content is TextReasoningContent { RawRepresentation: not null } reasoning)
                     return (AIContent)new PreservedReasoningContent(reasoning);
-                if (TryGetTextBlockIndex(content, out long index))
-                    return new PreservedTextContent((TextContent)content, update.ResponseId, index);
+                if (TryGetTextPartKey(content, update.ResponseId, out TextPartKey key))
+                    return new PreservedTextContent((TextContent)content, key);
                 return content;
             }).ToList();
             yield return copy;
         }
     }
 
-    private static bool TryGetTextBlockIndex(AIContent content, out long index)
+    private static bool TryGetTextPartKey(AIContent content, string? responseId, out TextPartKey key)
     {
+        if (content is TextContent &&
+            content.AdditionalProperties?.TryGetValue(OpenAIOutputIndexProperty, out object? output) == true && output is int outputIndex &&
+            content.AdditionalProperties.TryGetValue(OpenAIContentIndexProperty, out object? part) && part is int contentIndex)
+        {
+            key = new(TextProvider.OpenAI, responseId, outputIndex, contentIndex);
+            return true;
+        }
+
         if (content is TextContent &&
             content.AdditionalProperties?.TryGetValue(AnthropicContentBlockIndexProperty, out object? value) == true &&
             value is long blockIndex)
         {
-            index = blockIndex;
+            key = new(TextProvider.Anthropic, responseId, 0, blockIndex);
             return true;
         }
 
-        index = default;
+        key = default;
         return false;
     }
 
     private static void RestoreTextBlocks(ChatMessage message)
     {
-        Dictionary<(string? ResponseId, long BlockIndex), TextBlockGroup> groups = [];
+        Dictionary<TextPartKey, TextBlockGroup> groups = [];
         for (int i = 0; i < message.Contents.Count; i++)
         {
             if (message.Contents[i] is not PreservedTextContent preserved) continue;
-            var key = (preserved.ResponseId, preserved.BlockIndex);
+            TextPartKey key = preserved.Key;
             if (!groups.TryGetValue(key, out TextBlockGroup? group))
                 groups.Add(key, group = new TextBlockGroup(i));
-            if (preserved.IsCompletion) group.Completion = preserved.Content;
+            if (preserved.IsCompletion)
+            {
+                if (key.Provider == TextProvider.Anthropic || group.Completion is null)
+                {
+                    group.Completion = preserved.Content;
+                    group.CompletionPosition = i;
+                }
+            }
             else group.Text.Append(preserved.Content.Text);
         }
 
@@ -112,14 +136,17 @@ public static class StreamingResponseExtensions
                 continue;
             }
 
-            TextBlockGroup group = groups[(preserved.ResponseId, preserved.BlockIndex)];
+            TextBlockGroup group = groups[preserved.Key];
             if (group.Completion is not { } completion)
             {
                 contents.Add(preserved.Content);
             }
-            else if (i == group.FirstPosition)
+            else if (i == (preserved.Key.Provider == TextProvider.OpenAI ? group.CompletionPosition : group.FirstPosition))
             {
-                contents.Add(new TextContent(group.Text.ToString())
+                string text = preserved.Key.Provider == TextProvider.OpenAI
+                    ? (string)completion.AdditionalProperties![OpenAICompletedTextProperty]!
+                    : group.Text.ToString();
+                contents.Add(new TextContent(text)
                 {
                     Annotations = completion.Annotations,
                     RawRepresentation = completion.RawRepresentation,
@@ -131,17 +158,23 @@ public static class StreamingResponseExtensions
     }
 
     // These wrappers intentionally depend only on the common AI types, not any provider SDK.
-    private sealed class PreservedTextContent(TextContent content, string? responseId, long blockIndex) : AIContent
+    private enum TextProvider { Anthropic, OpenAI }
+
+    private readonly record struct TextPartKey(TextProvider Provider, string? ResponseId, long OutputIndex, long ContentIndex);
+
+    private sealed class PreservedTextContent(TextContent content, TextPartKey key) : AIContent
     {
         internal TextContent Content { get; } = content;
-        internal string? ResponseId { get; } = responseId;
-        internal long BlockIndex { get; } = blockIndex;
-        internal bool IsCompletion => this.Content.Text.Length == 0 && this.Content.RawRepresentation is not null;
+        internal TextPartKey Key { get; } = key;
+        internal bool IsCompletion => this.Key.Provider == TextProvider.OpenAI
+            ? this.Content.AdditionalProperties?.TryGetValue(OpenAICompletedTextProperty, out object? text) == true && text is string
+            : this.Content.Text.Length == 0 && this.Content.RawRepresentation is not null;
     }
 
     private sealed class TextBlockGroup(int firstPosition)
     {
         internal int FirstPosition { get; } = firstPosition;
+        internal int CompletionPosition { get; set; }
         internal System.Text.StringBuilder Text { get; } = new();
         internal TextContent? Completion { get; set; }
     }

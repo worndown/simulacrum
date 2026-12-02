@@ -79,8 +79,8 @@ internal static class OpenAIResponsesTestSupport
     internal static string ItemDone(string item, int outputIndex = 0)
         => $$"""{"type":"response.output_item.done","sequence_number":3,"output_index":{{outputIndex}},"item":{{item}}}""";
 
-    internal static string TextDelta(string text)
-        => $$"""{"type":"response.output_text.delta","sequence_number":2,"item_id":"msg1","output_index":0,"content_index":0,"delta":{{JsonSerializer.Serialize(text)}}}""";
+    internal static string TextDelta(string text, int outputIndex = 0, int contentIndex = 0, string itemId = "msg1")
+        => $$"""{"type":"response.output_text.delta","sequence_number":2,"item_id":{{JsonSerializer.Serialize(itemId)}},"output_index":{{outputIndex}},"content_index":{{contentIndex}},"delta":{{JsonSerializer.Serialize(text)}}}""";
 
     internal static string RefusalPart(string refusal)
         => $$"""{"type":"refusal","refusal":{{JsonSerializer.Serialize(refusal)}}}""";

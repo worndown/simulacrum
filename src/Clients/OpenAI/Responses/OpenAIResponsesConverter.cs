@@ -97,6 +97,11 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         /// </summary>
         /// <param name="source">The message response item to convert.</param>
         /// <returns>A list of AI content extracted from the message response item.</returns>
+        /// <remarks>
+        /// Output text and annotations retain their native SDK objects by reference for authoritative replay.
+        /// URL regions retain SDK indices unchanged. File citations expose their filename as the title;
+        /// file citations and paths retain their index and subtype in additional properties.
+        /// </remarks>
         public static List<AIContent> ToAIContent(MessageResponseItem source)
         {
             List<AIContent> content = [];
@@ -104,7 +109,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             {
                 if (part.Kind == ResponseContentPartKind.OutputText)
                 {
-                    TextContent textContent = new TextContent(part.Text);
+                    TextContent textContent = new TextContent(part.Text) { RawRepresentation = part };
 
                     if (part.OutputTextAnnotations is not null)
                     {
@@ -407,9 +412,11 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                         string text = tc.Text;
                         if (message.Role == ChatRole.Assistant)
                         {
-                            text = text.TrimEnd();
-                            List<ResponseMessageAnnotation> annotations = ToResponseMessageAnnotations(tc.Annotations);
-                            if (!string.IsNullOrWhiteSpace(text))
+                            // Citation coordinates refer to the unchanged text, including trailing whitespace.
+                            bool hasAnnotations = tc.Annotations is { Count: > 0 };
+                            if (!hasAnnotations) text = text.TrimEnd();
+                            List<ResponseMessageAnnotation> annotations = ToResponseMessageAnnotations(tc.Annotations, text);
+                            if (!string.IsNullOrWhiteSpace(text) || annotations.Count > 0)
                             {
                                 raw = ResponseContentPart.CreateOutputTextPart(text, annotations);
                                 content.RawRepresentation = raw;
@@ -469,9 +476,17 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         /// <summary>
         /// Converts a list of AI annotations to a list of OpenAI response message annotations.
         /// </summary>
-        /// <param name="annotations">The AI annotations to convert.</param>
+        /// <param name="annotations">The AI annotations to convert in their original order, including duplicates.</param>
+        /// <param name="text">The unchanged text used to validate caller-supplied spans.</param>
         /// <returns>A list of OpenAI response message annotations.</returns>
-        private static List<ResponseMessageAnnotation> ToResponseMessageAnnotations(IList<AIAnnotation>? annotations)
+        /// <remarks>
+        /// Native annotations take precedence. Generic URL citations require a title and complete nonempty
+        /// spans within the text; each usable span becomes one annotation. Generic file citations require
+        /// a file ID, filename/title and nonnegative integer <c>openai.responses.annotation_index</c>.
+        /// The explicit <c>openai.responses.citation_type</c> value <c>file_path</c> reconstructs a path
+        /// using its file ID and index. Insufficient metadata is omitted without inventing values.
+        /// </remarks>
+        private static List<ResponseMessageAnnotation> ToResponseMessageAnnotations(IList<AIAnnotation>? annotations, string text)
         {
             List<ResponseMessageAnnotation> result = new List<ResponseMessageAnnotation>();
 
@@ -479,17 +494,38 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             {
                 foreach (AIAnnotation annotation in annotations)
                 {
-                    // TODO: better conversion needed
+                    if (annotation.RawRepresentation is ResponseMessageAnnotation native)
+                    {
+                        result.Add(native);
+                        continue;
+                    }
+
                     if (annotation is CitationAnnotation citation)
                     {
-                        if (citation.Url is not null)
+                        if (citation.Url is not null && !string.IsNullOrEmpty(citation.Title))
                         {
-                            result.Add(new UriCitationMessageAnnotation(citation.Url, 1, 2, citation.Title));
+                            foreach (AnnotatedRegion region in citation.AnnotatedRegions ?? [])
+                            {
+                                if (region is TextSpanAnnotatedRegion { StartIndex: int start, EndIndex: int end } &&
+                                    start >= 0 && end > start && end <= text.Length)
+                                {
+                                    result.Add(new UriCitationMessageAnnotation(citation.Url, start, end, citation.Title));
+                                }
+                            }
                         }
-                        else if (citation.FileId is not null)
+                        else if (citation.Url is null && !string.IsNullOrEmpty(citation.FileId) &&
+                            citation.AdditionalProperties?.TryGetValue("openai.responses.annotation_index", out object? value) == true &&
+                            value is int index && index >= 0)
                         {
-                            // TODO: is citation.Title is file name?
-                            result.Add(new FileCitationMessageAnnotation(citation.FileId, 1, citation.Title));
+                            if (citation.AdditionalProperties.TryGetValue("openai.responses.citation_type", out object? subtype) &&
+                                subtype is "file_path")
+                            {
+                                result.Add(new FilePathMessageAnnotation(citation.FileId, index));
+                            }
+                            else if (!string.IsNullOrEmpty(citation.Title))
+                            {
+                                result.Add(new FileCitationMessageAnnotation(citation.FileId, index, citation.Title));
+                            }
                         }
                     }
                 }
@@ -676,20 +712,27 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         {
             if (annotation is UriCitationMessageAnnotation uriCitation)
             {
-                // Hosted web search tool
                 return new CitationAnnotation
                 {
                     Url = uriCitation.Uri,
-                    Title = uriCitation.Title
+                    Title = uriCitation.Title,
+                    AnnotatedRegions = [new TextSpanAnnotatedRegion { StartIndex = uriCitation.StartIndex, EndIndex = uriCitation.EndIndex }],
+                    RawRepresentation = annotation
                 };
             }
 
             if (annotation is FileCitationMessageAnnotation fileCitation)
             {
-                // Hosted vector store file citation
                 return new CitationAnnotation
                 {
                     FileId = fileCitation.FileId,
+                    Title = fileCitation.Filename,
+                    RawRepresentation = annotation,
+                    AdditionalProperties = new()
+                    {
+                        ["openai.responses.annotation_index"] = fileCitation.Index,
+                        ["openai.responses.citation_type"] = "file_citation"
+                    }
                 };
             }
 
@@ -697,7 +740,13 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             {
                 return new CitationAnnotation
                 {
-                    FileId = filePath.FileId
+                    FileId = filePath.FileId,
+                    RawRepresentation = annotation,
+                    AdditionalProperties = new()
+                    {
+                        ["openai.responses.annotation_index"] = filePath.Index,
+                        ["openai.responses.citation_type"] = "file_path"
+                    }
                 };
             }
 

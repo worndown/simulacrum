@@ -95,7 +95,7 @@ public sealed class OpenAIResponsesRefusalTests
         string second = MessageItem($"{RefusalPart(Refusal)},{RefusalPart("Another refusal.")}", "msg2");
         string envelope = Envelope(output: $"[{first},{second}]");
         string sse = Sse(ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)),
-            TextDelta("Cited "), TextDelta("answer."), TextDelta("Plain answer."),
+            TextDelta("Cited "), TextDelta("answer."), TextDelta("Plain answer.", contentIndex: 2),
             ItemDone(first), ItemDone(second, 1), ResponseEvent("response.completed", envelope));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(streaming
             ? SseResponse(sse) : ScriptedHttpHandler.JsonResponse(envelope)));
@@ -109,11 +109,14 @@ public sealed class OpenAIResponsesRefusalTests
             await Collect(client.GetStreamingResponseAsync(Messages), updates);
             response = updates.ToChatResponseWithRawRepresentation();
             Assert.HasCount(6, updates);
-            Assert.HasCount(3, updates[3].Contents);
+            Assert.HasCount(4, updates[3].Contents);
             TextContent annotation = (TextContent)updates[3].Contents[0];
             Assert.AreEqual("", annotation.Text);
             Assert.IsInstanceOfType<ErrorContent>(updates[3].Contents[1]);
-            Assert.IsInstanceOfType<ErrorContent>(updates[3].Contents[2]);
+            TextContent plain = (TextContent)updates[3].Contents[2];
+            Assert.AreEqual("", plain.Text);
+            Assert.AreEqual("Plain answer.", plain.AdditionalProperties!["openai.responses.completed_text"]);
+            Assert.IsInstanceOfType<ErrorContent>(updates[3].Contents[3]);
             Assert.HasCount(2, updates[4].Contents);
         }
         else response = await client.GetResponseAsync(Messages);

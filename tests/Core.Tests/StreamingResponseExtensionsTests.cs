@@ -6,6 +6,108 @@ namespace Simulacrum.AI.Tests;
 public sealed class StreamingResponseExtensionsTests
 {
     [TestMethod]
+    public void OpenAITextParts_UseAuthoritativeCompletionOrderWithoutMutatingOrEnumeratingTwice()
+    {
+        object firstRaw = new();
+        object secondRaw = new();
+        CitationAnnotation firstCitation = new() { Title = "First" };
+        CitationAnnotation secondCitation = new() { Title = "Second" };
+        TextContent first = OpenAIText("partial first", 0, 0);
+        TextContent second = OpenAIText("partial second", 1, 0);
+        TextContent firstCompletion = OpenAIText("", 0, 0, "First exact.  ", firstRaw, [firstCitation]);
+        TextContent secondCompletion = OpenAIText("Second exact.  ", 1, 0, "Second exact.  ", secondRaw, [secondCitation]);
+        TextContent emptyCompletion = OpenAIText("", 0, 2, "", new());
+        TextContent whitespaceCompletion = OpenAIText(" \t\r\n ", 0, 3, " \t\r\n ", new());
+        TextContent incomplete = OpenAIText("unfinished", 3, 0);
+        TextContent incompleteTail = OpenAIText(" tail", 3, 0);
+        ErrorContent refusal = new("between parts");
+        object reasoningRaw = new();
+        TextReasoningContent reasoning = new("") { RawRepresentation = reasoningRaw, ProtectedData = "signature" };
+        ChatResponseUpdate[] updates =
+        [
+            new(ChatRole.Assistant, [second, first]) { ResponseId = "r1" },
+            new(ChatRole.Assistant, [refusal, firstCompletion, emptyCompletion, whitespaceCompletion]) { ResponseId = "r1" },
+            new(ChatRole.Assistant, [secondCompletion, firstCompletion, incomplete, incompleteTail, reasoning]) { ResponseId = "r1", FinishReason = ChatFinishReason.Stop }
+        ];
+        IList<AIContent>[] originalContents = updates.Select(update => update.Contents).ToArray();
+        AIContent[][] originalItems = updates.Select(update => update.Contents.ToArray()).ToArray();
+        int enumerations = 0;
+        IEnumerable<ChatResponseUpdate> Once()
+        {
+            Assert.AreEqual(1, ++enumerations);
+            foreach (ChatResponseUpdate update in updates) yield return update;
+        }
+
+        ChatResponse response = Once().ToChatResponseWithRawRepresentation();
+
+        AIContent[] actual = response.Messages.Single().Contents.ToArray();
+        Assert.HasCount(8, actual);
+        Assert.AreSame(refusal, actual[0]);
+        Assert.AreEqual("First exact.  ", ((TextContent)actual[1]).Text);
+        Assert.AreEqual("", ((TextContent)actual[2]).Text);
+        Assert.AreEqual(" \t\r\n ", ((TextContent)actual[3]).Text);
+        Assert.AreEqual("Second exact.  ", ((TextContent)actual[4]).Text);
+        Assert.AreSame(firstRaw, actual[1].RawRepresentation);
+        Assert.AreSame(secondRaw, actual[4].RawRepresentation);
+        Assert.AreSame(firstCitation, actual[1].Annotations!.Single());
+        Assert.AreSame(secondCitation, actual[4].Annotations!.Single());
+        Assert.AreSame(incomplete, actual[5]);
+        Assert.AreSame(incompleteTail, actual[6]);
+        Assert.AreSame(reasoning, actual[7]);
+        Assert.AreNotSame(firstCompletion.AdditionalProperties, actual[1].AdditionalProperties);
+        Assert.AreEqual("First exact.  Second exact.  unfinished tail", response.Text.Replace(" \t\r\n ", ""));
+        Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+        Assert.AreEqual(1, enumerations);
+        for (int i = 0; i < updates.Length; i++)
+        {
+            Assert.AreSame(originalContents[i], updates[i].Contents);
+            CollectionAssert.AreEqual(originalItems[i], updates[i].Contents.ToArray());
+        }
+        Assert.AreEqual("partial first", first.Text);
+        Assert.AreEqual("partial second", second.Text);
+        Assert.AreEqual("", firstCompletion.Text);
+        Assert.AreSame(firstRaw, firstCompletion.RawRepresentation);
+    }
+
+    [TestMethod]
+    [DataRow("response")]
+    [DataRow("message")]
+    [DataRow("output")]
+    [DataRow("content")]
+    [DataRow("provider")]
+    public void OpenAITextParts_RespectAllAssociationBoundaries(string boundary)
+    {
+        TextContent incomplete = OpenAIText("fragment ", 0, 0);
+        TextContent completed = boundary == "provider" ? TaggedText("", 0, new())
+            : OpenAIText("", boundary == "output" ? 1 : 0, boundary == "content" ? 1 : 0, "complete", new());
+        ChatResponseUpdate[] updates =
+        [
+            new(ChatRole.Assistant, [incomplete]) { ResponseId = "r1", MessageId = "m1" },
+            new(ChatRole.Assistant, [completed]) { ResponseId = boundary == "response" ? "r2" : "r1", MessageId = boundary == "message" ? "m2" : "m1" }
+        ];
+
+        ChatResponse response = updates.ToChatResponseWithRawRepresentation();
+
+        AIContent[] contents = response.Messages.SelectMany(message => message.Contents).ToArray();
+        Assert.HasCount(2, contents);
+        Assert.AreSame(incomplete, contents[0]);
+        Assert.AreSame(completed.RawRepresentation, contents[1].RawRepresentation);
+        Assert.AreEqual(boundary == "provider" ? "fragment " : boundary == "message" ? $"fragment {Environment.NewLine}complete" : "fragment complete", response.Text);
+    }
+
+    private static TextContent OpenAIText(string text, int outputIndex, int contentIndex, string? completedText = null,
+        object? raw = null, IList<AIAnnotation>? annotations = null)
+    {
+        TextContent content = new(text)
+        {
+            RawRepresentation = raw, Annotations = annotations,
+            AdditionalProperties = new() { ["openai.responses.output_index"] = outputIndex, ["openai.responses.content_index"] = contentIndex }
+        };
+        if (completedText is not null) content.AdditionalProperties["openai.responses.completed_text"] = completedText;
+        return content;
+    }
+
+    [TestMethod]
     public void TaggedTextBlocks_AreAssembledAtTheirFirstPositionWithoutMutationOrRepeatedEnumeration()
     {
         object firstRaw = new();

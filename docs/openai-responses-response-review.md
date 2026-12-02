@@ -3,8 +3,9 @@
 ## Summary
 
 The review is complete. This document records the original findings and closure
-plans, followed by separate implementation and verification records for issues
-#1 and #2. The historical review evidence is preserved below.
+plans, followed by implementation and verification records for issues #1–#3 and
+a [separate issue #4 record](openai-responses-citations-implementation.md).
+The historical review evidence is preserved below.
 
 Both repositories use OpenAI SDK **2.15.0**. The reviewed revisions are:
 
@@ -78,6 +79,9 @@ consistently. Retain the response's incomplete cause independently of its calls.
 output and possible execution of unfinished calls.
 
 ### 4. Citation conversion breaks replay and loses metadata
+
+**Status:** Closed by the [issue #4 implementation and verification](openai-responses-citations-implementation.md).
+The following conditions describe the original reviewed behavior.
 
 **Conditions and evidence:** Hosted search produces citations. File citations
 lose `Filename`; replay then constructs an SDK annotation with a null filename

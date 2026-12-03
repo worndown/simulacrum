@@ -4,29 +4,89 @@ using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Clients.LLama;
 
+/// <summary>
+/// Contains a snapshotted function name, description, and parameter schema without an invocable implementation.
+/// </summary>
+/// <param name="Name">The unique function name exposed to the model.</param>
+/// <param name="Description">The function description exposed to the model.</param>
+/// <param name="Schema">The snapshotted JSON schema for named function arguments.</param>
 internal sealed record LlamaFunction(string Name, string Description, JsonElement Schema);
+
+/// <summary>
+/// Contains a historical function call's correlation identifier, name, and snapshotted JSON arguments.
+/// </summary>
+/// <param name="CallId">The identifier correlating the historical call with its result.</param>
+/// <param name="Name">The name of the requested function.</param>
+/// <param name="Arguments">The snapshotted JSON arguments for the call.</param>
 internal sealed record LlamaFunctionCallPart(string CallId, string Name, JsonElement Arguments) : LlamaRequestPart;
+
+/// <summary>
+/// Contains a correlated function result, its optional JSON value, and an error indicator.
+/// </summary>
+/// <param name="CallId">The identifier of the historical call that produced the result.</param>
+/// <param name="Name">The name of the function that produced the result.</param>
+/// <param name="Result">The snapshotted JSON value, or null when following typed parts carry the result.</param>
+/// <param name="IsError">Whether the historical function result represents a failure.</param>
 internal sealed record LlamaFunctionResultPart(string CallId, string Name, JsonElement? Result, bool IsError) : LlamaRequestPart;
 
 /// <summary>Provider-owned function protocol. Holds declarations only, never invocable functions.</summary>
 internal sealed class LlamaToolProtocol
 {
     internal const string GrammarKey = "llama.internal.tool_grammar";
+    /// <summary>
+    /// Determines whether the model has a selected tool profile.
+    /// </summary>
     internal static bool IsEnabled(IModelInfo model) => LlamaToolProfile.Get(model) is not null;
 
+    /// <summary>
+    /// Initializes the protocol with a profile, function declarations, and requested tool selection limits.
+    /// </summary>
     private LlamaToolProtocol(LlamaToolProfile profile, IReadOnlyList<LlamaFunction> functions, ChatToolMode mode, bool multiple)
         => (this.Profile, this.Functions, this.Mode, this.AllowMultiple) = (profile, functions, mode, multiple);
 
+    /// <summary>
+    /// Gets the selected tool protocol profile.
+    /// </summary>
     internal LlamaToolProfile Profile { get; }
 
+    /// <summary>
+    /// Gets the snapshotted function declarations available to the model.
+    /// </summary>
     internal IReadOnlyList<LlamaFunction> Functions { get; }
+
+    /// <summary>
+    /// Gets the requested tool selection mode.
+    /// </summary>
     internal ChatToolMode Mode { get; }
+
+    /// <summary>
+    /// Gets whether both the profile and request allow multiple function calls in one response.
+    /// </summary>
     internal bool AllowMultiple { get; }
+
+    /// <summary>
+    /// Gets whether the request requires a function call.
+    /// </summary>
     internal bool Required => this.Mode is RequiredChatToolMode;
+
+    /// <summary>
+    /// Gets the specifically required function name, or null when no particular function is required.
+    /// </summary>
     internal string? RequiredName => (this.Mode as RequiredChatToolMode)?.RequiredFunctionName;
+
+    /// <summary>
+    /// Gets the compiled generation grammar, or an empty string when grammar enforcement is not enabled.
+    /// </summary>
     internal string Grammar { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Gets schema constraints enforced during response validation rather than by the generation grammar.
+    /// </summary>
     internal IReadOnlyList<string> ValidationOnlyConstraints { get; private set; } = [];
 
+    /// <summary>
+    /// Snapshots and validates function declarations and tool modes for the model's selected profile.
+    /// </summary>
     internal static LlamaToolProtocol? Create(IModelInfo model, ChatOptions? options)
     {
         LlamaToolProfile? profile = LlamaToolProfile.Get(model);
@@ -57,6 +117,9 @@ internal sealed class LlamaToolProtocol
         return protocol;
     }
 
+    /// <summary>
+    /// Compiles the response grammar and records constraints that require validation after generation.
+    /// </summary>
     internal void Compile()
     {
         LlamaJsonGrammar grammar = new();
@@ -65,6 +128,9 @@ internal sealed class LlamaToolProtocol
         this.ValidationOnlyConstraints = Array.AsReadOnly(grammar.ValidationOnlyConstraints.Order(StringComparer.Ordinal).ToArray());
     }
 
+    /// <summary>
+    /// Gets generic JSON response instructions containing function declarations and requested call constraints.
+    /// </summary>
     internal string Instructions =>
         "Use the following JSON response protocol. Output exactly one JSON object, with no Markdown or other framing. " +
         "An answer is {\"kind\":\"answer\",\"text\":\"...\"}. " +
@@ -77,6 +143,9 @@ internal sealed class LlamaToolProtocol
         "Arguments must satisfy the declared schemas. Function declarations: " +
         JsonSerializer.Serialize(this.Functions.Select(f => new { name = f.Name, description = f.Description, parameters = f.Schema }));
 
+    /// <summary>
+    /// Parses and validates a complete native or generic JSON response, retaining raw text for replay or diagnostics.
+    /// </summary>
     internal ChatMessage Parse(string raw, IModelInfo model, string responseId, string assistantPrefix = "")
     {
         try
@@ -120,6 +189,9 @@ internal sealed class LlamaToolProtocol
         }
     }
 
+    /// <summary>
+    /// Validates a generated call's name, argument schema, and call limits and creates correlated function content.
+    /// </summary>
     internal FunctionCallContent ValidateCall(string name, JsonElement arguments, string responseId, int index)
     {
         if (this.Mode == ChatToolMode.None) throw new JsonException("ToolMode.None forbids function calls.");
@@ -142,6 +214,9 @@ internal sealed class LlamaToolProtocol
             }, StringComparer.Ordinal));
     }
 
+    /// <summary>
+    /// Requires a JSON object to contain exactly the specified fields.
+    /// </summary>
     private static void RequireFields(JsonElement value, params string[] fields)
     {
         if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Count() != fields.Length ||
@@ -149,6 +224,9 @@ internal sealed class LlamaToolProtocol
             throw new JsonException($"Expected exactly these JSON fields: {string.Join(", ", fields)}.");
     }
 
+    /// <summary>
+    /// Recursively rejects duplicate property names in JSON objects and nested arrays.
+    /// </summary>
     internal static void RejectDuplicateKeys(JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.Object)

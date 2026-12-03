@@ -116,6 +116,9 @@ internal class AzureProvider : AIProvider, IAIProvider
         throw new NotSupportedException($"Azure has no configured chat protocol for publisher '{modelInfo.Publisher}'.");
     }
 
+    /// <summary>
+    /// Reads the Azure endpoint URI from the environment.
+    /// </summary>
     private static Uri ReadEndpoint()
     {
         string endpoint = SystemUtil.GetEnvironmentVariableValue(AzureEndpointEnvVar)

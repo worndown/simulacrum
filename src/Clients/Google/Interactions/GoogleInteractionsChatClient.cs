@@ -23,7 +23,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
     /// message, and ratings. Missing diagnostics are omitted.
     /// Function calls without a nonempty provider ID receive an opaque internal correlation ID.
     /// Content-level <c>google.function_call_id</c> retains the original nullable provider ID for replay
-    /// after serialization; callers use the internal <see cref="FunctionCallContent.CallId"/> for results.
+    /// after serialization; callers use the internal <c>CallId</c> for results.
     /// Nonempty ordinary and reasoning text parts are preserved exactly, including whitespace-only
     /// parts and whitespace at stream boundaries. Grounding and citation snapshots, including supplied
     /// empty objects, are retained in ordered <c>google.grounding_metadata</c> and
@@ -46,6 +46,9 @@ namespace Simulacrum.AI.Clients.Google.Interactions
     {
         private readonly Client client;
 
+        /// <summary>
+        /// Initializes the Google adapter with an SDK client and model information.
+        /// </summary>
         internal GoogleInteractionsChatClient(Client client, IModelInfo modelInfo)
             : base(modelInfo, Provider.Google, new Uri("https://generativelanguage.googleapis.com/"))
         {
@@ -280,6 +283,9 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             return null;
         }
 
+        /// <summary>
+        /// Converts the first response candidate into content while collecting completion, usage, and attribution details.
+        /// </summary>
         private ResponseDetails PopulateResponseContents(
             GenerateContentResponse googleResponse,
             IList<AIContent> responseContents,
@@ -439,6 +445,9 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             }
         }
 
+        /// <summary>
+        /// Resolves the normalized finish reason, recognizing function calls when no stronger completion reason applies.
+        /// </summary>
         private static ChatFinishReason? ResolveFinishReason(ResponseDetails details, bool hasFunctionCalls)
         {
             return hasFunctionCalls && !details.IsBlockedPromptCompletion &&
@@ -447,16 +456,46 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 ? ChatFinishReason.ToolCalls : details.FinishReason;
         }
 
+        /// <summary>
+        /// Collects completion state, usage, and provider diagnostics from a Google response.
+        /// </summary>
         private record ResponseDetails
         {
+            /// <summary>
+            /// Gets or sets the finish reason supplied by the Google candidate.
+            /// </summary>
             public GoogleFinishReason? NativeFinishReason { get; set; }
+
+            /// <summary>
+            /// Gets or sets whether prompt feedback without candidates indicates a blocked request.
+            /// </summary>
             public bool IsBlockedPromptCompletion { get; set; }
+
+            /// <summary>
+            /// Gets or sets whether the response contains function calls.
+            /// </summary>
             public bool HasFunctionCalls { get; set; }
+
+            /// <summary>
+            /// Gets whether the provider has reported a blocked prompt or a terminal candidate finish reason.
+            /// </summary>
             public bool HasProviderCompletion => this.IsBlockedPromptCompletion ||
                 this.NativeFinishReason is { } reason &&
                 reason != GoogleFinishReason.FinishReasonUnspecified && reason != GoogleFinishReason.Continuation;
+
+            /// <summary>
+            /// Gets or sets the normalized chat finish reason.
+            /// </summary>
             public ChatFinishReason? FinishReason { get; set; }
+
+            /// <summary>
+            /// Gets or sets the token usage converted from provider metadata.
+            /// </summary>
             public UsageDetails? UsageDetails { get; set; }
+
+            /// <summary>
+            /// Gets or sets the provider diagnostics retained with the response.
+            /// </summary>
             public AdditionalPropertiesDictionary? AdditionalProperties { get; set; }
         }
     }

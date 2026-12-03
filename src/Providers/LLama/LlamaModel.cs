@@ -4,8 +4,14 @@ using LLama.Native;
 
 namespace Simulacrum.AI.Providers
 {
+    /// <summary>
+    /// Builds local model information and capability evidence from GGUF metadata and resolved configuration.
+    /// </summary>
     internal static class LlamaModel
     {
+        /// <summary>
+        /// Creates model information with metadata-based capability reports without loading native model weights.
+        /// </summary>
         internal static IModelInfo Discover(
             GgufModelFile model,
             LlamaModelConfiguration configuration,
@@ -141,9 +147,15 @@ namespace Simulacrum.AI.Providers
                 new ReadOnlyDictionary<string, object>(properties));
         }
 
+        /// <summary>
+        /// Creates an unverified capability report from provider availability, inferred support, and evidence.
+        /// </summary>
         private static LLamaCapability Capability(bool available, LLamaSupportState support, IEnumerable<LLamaCapabilityEvidence> evidence) =>
             new LLamaCapability(available, support, LLamaVerificationStatus.Unverified, evidence);
 
+        /// <summary>
+        /// Describes PDF preprocessing support for the configured input mode and available vision pipeline.
+        /// </summary>
         private static LLamaCapability PdfCapability(LLamaInputOptions input, bool vision, LLamaVerificationStatus verification)
         {
             PdfMode mode = input.PdfMode == PdfMode.Auto ? (vision ? PdfMode.TextAndImages : PdfMode.TextOnly) : input.PdfMode;

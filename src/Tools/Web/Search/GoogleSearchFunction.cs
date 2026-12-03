@@ -423,19 +423,40 @@ namespace Simulacrum.AI.Web.Search
             return client;
         }
 
+        /// <summary>
+        /// Identifies a cached search by its query, date restriction, sort order, and result limit.
+        /// </summary>
+        /// <param name="Query">The search query.</param>
+        /// <param name="PastDays">The date restriction in days, or zero for no restriction.</param>
+        /// <param name="Sort">The sort expression, or an empty string for relevance ordering.</param>
+        /// <param name="MaxResults">The maximum number of results.</param>
         private readonly record struct QueryKey(string Query, int PastDays, string Sort, int MaxResults);
 
+        /// <summary>
+        /// Stores search results with an insertion time for cache expiration.
+        /// </summary>
+        /// <param name="Content">The cached search results and their extracted page content.</param>
         private sealed record CachedQuery(List<WebContent> Content)
         {
             private readonly DateTime insertedAt = DateTime.UtcNow;
 
+            /// <summary>
+            /// Gets whether the cached search results have exceeded the cache lifetime.
+            /// </summary>
             public bool IsExpired => DateTime.UtcNow - this.insertedAt > CacheTtl;
         }
 
+        /// <summary>
+        /// Stores extracted page text with an insertion time for cache expiration.
+        /// </summary>
+        /// <param name="Content">The cached, truncated page text.</param>
         private sealed record CachedPage(string Content)
         {
             private readonly DateTime insertedAt = DateTime.UtcNow;
 
+            /// <summary>
+            /// Gets whether the cached page text has exceeded the cache lifetime.
+            /// </summary>
             public bool IsExpired => DateTime.UtcNow - this.insertedAt > CacheTtl;
         }
     }

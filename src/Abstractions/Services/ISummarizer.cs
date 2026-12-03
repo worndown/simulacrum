@@ -2,6 +2,9 @@
 
 namespace Simulacrum.AI.Services;
 
+/// <summary>
+/// Generates summaries from chat messages.
+/// </summary>
 public interface ISummarizer
 {
     /// <summary>

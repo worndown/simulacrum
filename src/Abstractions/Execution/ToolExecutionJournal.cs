@@ -21,6 +21,9 @@ public sealed class ToolExecutionJournal
     internal TimeProvider TimeProvider { get; }
     internal ToolExecutionJournalOptions Options { get; }
 
+    /// <summary>
+    /// Gets the current detached review for a turn, or null if the turn does not exist.
+    /// </summary>
     public async Task<ExecutionReviewRecord?> GetReviewAsync(Guid turnId, CancellationToken cancellationToken = default)
     {
         if (turnId == Guid.Empty) { throw new ArgumentException("Turn ID must not be empty.", nameof(turnId)); }
@@ -28,6 +31,9 @@ public sealed class ToolExecutionJournal
         return review?.FromJournal(this.Store);
     }
 
+    /// <summary>
+    /// Gets a page of detached execution reviews matching the supplied filters and continuation cursor.
+    /// </summary>
     public async Task<ExecutionReviewPage> QueryReviewsAsync(ExecutionReviewQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);

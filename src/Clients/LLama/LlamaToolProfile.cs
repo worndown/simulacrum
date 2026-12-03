@@ -8,12 +8,26 @@ namespace Simulacrum.AI.Clients.LLama;
 /// Fingerprints use LF line endings. References and rendering fixtures live in
 /// tests/LLama.Tests/Fixtures/tool-profiles; changing a template requires reviewing its branches.
 /// </summary>
+/// <param name="Id">The selected native or generic tool protocol identifier.</param>
+/// <param name="TemplateHash">The SHA-256 fingerprint of the normalized chat template, or an empty string for generic JSON.</param>
 internal sealed record LlamaToolProfile(string Id, string TemplateHash)
 {
     internal const string TemplateKey = "llama.chat_template";
     internal const string ProfileKey = "llama.tool_profile";
+
+    /// <summary>
+    /// Gets whether the selected protocol uses a reviewed native template.
+    /// </summary>
     internal bool IsNative => this.Id != "generic-json";
+
+    /// <summary>
+    /// Gets whether the selected protocol supports multiple function calls in one response.
+    /// </summary>
     internal bool SupportsMultiple => this.Id is "generic-json" or "qwen-json" or "qwen-xml";
+
+    /// <summary>
+    /// Gets whether the reviewed Qwen template preserves assistant thinking in tool history.
+    /// </summary>
     internal bool PreserveQwenThinking => this.TemplateHash == "c3cf9e34abf4f9e36c2d72165aa9c132d3e2a725b6c2586aaa3a8af9d7a81041";
 
     private static readonly IReadOnlyDictionary<string, string> Templates = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -26,6 +40,9 @@ internal sealed record LlamaToolProfile(string Id, string TemplateHash)
         ["a4c9919cbbd4acdd51ccffe22da049264b1b73e59055fa58811a99efbd7c8146"] = "gpt-oss-harmony"
     };
 
+    /// <summary>
+    /// Selects a tool profile by configured mode, architecture, and normalized chat-template fingerprint.
+    /// </summary>
     internal static LlamaToolProfile? Select(string selection, IReadOnlyDictionary<string, string> metadata)
     {
         if (selection == "none") return null;
@@ -47,6 +64,9 @@ internal sealed record LlamaToolProfile(string Id, string TemplateHash)
         return detected;
     }
 
+    /// <summary>
+    /// Selects the model's tool profile from its stored options, architecture, and chat template.
+    /// </summary>
     internal static LlamaToolProfile? Get(IModelInfo model)
     {
         string selection = (model.Properties?.GetValueOrDefault("llama.options") as LLamaModelOptions)?.ToolProfile ?? "auto";

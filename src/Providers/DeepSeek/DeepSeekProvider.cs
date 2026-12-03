@@ -25,6 +25,9 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     {
     }
 
+    /// <summary>
+    /// Initializes a DeepSeek provider with the specified API key.
+    /// </summary>
     public DeepSeekProvider(string apiKey)
         : this(apiKey, null)
     {
@@ -95,6 +98,9 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
         }, cacheDirectory);
     }
 
+    /// <summary>
+    /// Retrieves model metadata and builds the catalog and its raw response cache payload.
+    /// </summary>
     private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         JsonResponse<DeepSeekModelsResponse> response = await this.client.SendWithJsonAsync<DeepSeekModelsResponse>(
@@ -104,6 +110,9 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
             JsonSerializer.SerializeToElement(new { responses = new[] { response.Json } }, ModelCatalogCache.JsonOptions));
     }
 
+    /// <summary>
+    /// Validates model metadata and converts it to model information in response order.
+    /// </summary>
     private static IReadOnlyList<IModelInfo> ConvertModels(DeepSeekModelsResponse response, CancellationToken cancellationToken)
     {
         if (response.Data is null)
@@ -138,6 +147,9 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
         return Array.AsReadOnly(models);
     }
 
+    /// <summary>
+    /// Maps advertised modality names to flags, defaulting to text when metadata is absent.
+    /// </summary>
     private static Modalities ConvertModalities(string[]? modalities)
     {
         if (modalities is null) return Modalities.Text;
@@ -160,6 +172,9 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
         return result;
     }
 
+    /// <summary>
+    /// Maps advertised effort levels to reasoning capabilities, using DeepSeek defaults when metadata is absent.
+    /// </summary>
     private static ReasoningCapabilities ConvertReasoning(DeepSeekEffort? effort)
     {
         if (effort is null) return ReasoningCapabilities.DeepSeek4;

@@ -67,6 +67,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
     {
         private readonly ResponsesClient client;
 
+        /// <summary>
+        /// Initializes the Responses adapter with an OpenAI Responses client and model information.
+        /// </summary>
         internal OpenAIResponsesChatClient(ResponsesClient client, IModelInfo modelInfo)
             : base(modelInfo, Provider.OpenAI)
         {
@@ -380,6 +383,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             }
         }
 
+        /// <summary>
+        /// Creates metadata that identifies a text part's output item and content indices.
+        /// </summary>
         private static AdditionalPropertiesDictionary TextPartProperties(int outputIndex, int contentIndex) => new()
         {
             ["openai.responses.output_index"] = outputIndex,
@@ -426,6 +432,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             return null;
         }
 
+        /// <summary>
+        /// Finalizes buffered calls and search diagnostics and creates the terminal update with usage and completion metadata.
+        /// </summary>
         private ChatResponseUpdate CreateTerminalUpdate(ResponseResult response,
             SortedDictionary<int, ResponseItem> bufferedItems, HashSet<int> finalizedSearches,
             DateTimeOffset? createdAt, string? modelId, string? responseId)
@@ -482,6 +491,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             };
         }
 
+        /// <summary>
+        /// Throws a model-specific chat exception when the provider reports response failure or an error.
+        /// </summary>
         private void ThrowIfFailed(ResponseResult response)
         {
             if (response.Status == ResponseStatus.Failed || response.Error is not null)
@@ -490,9 +502,15 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             }
         }
 
+        /// <summary>
+        /// Creates a model-specific chat exception from the provider's response error.
+        /// </summary>
         private SimulacrumChatException CreateFailure(ResponseError? error)
             => this.CreateFailure(error?.Code.ToString(), error?.Message);
 
+        /// <summary>
+        /// Creates a chat exception that retains the provider's error code and message.
+        /// </summary>
         private SimulacrumChatException CreateFailure(string? code, string? message)
         {
             string description = "OpenAI Responses provider reported a failure.";

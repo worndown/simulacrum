@@ -5,6 +5,9 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>Decodes the first image frame to owned packed RGB, bounding dimensions before allocation.</summary>
 internal sealed class LlamaImageProcessor(int maxPixels) : ILlamaImageProcessor
 {
+    /// <summary>
+    /// Decodes an encoded image's first frame into owned RGB pixels within the configured pixel limit.
+    /// </summary>
     public ILlamaImage Decode(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -21,6 +24,9 @@ internal sealed class LlamaImageProcessor(int maxPixels) : ILlamaImageProcessor
         return FromBitmap(bitmap, maxPixels, cancellationToken);
     }
 
+    /// <summary>
+    /// Copies bitmap pixels into packed RGB, compositing transparency onto white and enforcing the pixel limit.
+    /// </summary>
     internal static ILlamaImage FromBitmap(SKBitmap source, int maxPixels, CancellationToken cancellationToken)
     {
         if (source.Width <= 0 || source.Height <= 0 || (long)source.Width * source.Height > maxPixels)
@@ -52,12 +58,31 @@ internal sealed class LlamaImageProcessor(int maxPixels) : ILlamaImageProcessor
         return new RgbImage(info.Width, info.Height, rgb);
     }
 
+    /// <summary>
+    /// Owns packed RGB pixels and the dimensions of a decoded image.
+    /// </summary>
     private sealed class RgbImage(int width, int height, byte[] pixels) : ILlamaImage
     {
         private byte[]? pixels = pixels;
+
+        /// <summary>
+        /// Gets the image width in pixels.
+        /// </summary>
         public int Width => width;
+
+        /// <summary>
+        /// Gets the image height in pixels.
+        /// </summary>
         public int Height => height;
+
+        /// <summary>
+        /// Gets the packed RGB pixels, throwing if the image has been disposed.
+        /// </summary>
         public ReadOnlyMemory<byte> RgbPixels => this.pixels ?? throw new ObjectDisposedException(nameof(RgbImage));
+
+        /// <summary>
+        /// Releases the image's reference to its owned pixel buffer.
+        /// </summary>
         public void Dispose() => this.pixels = null;
     }
 }

@@ -143,34 +143,149 @@
             return contentType is null ? null : KnownTypes.Find(x => x.Name.Equals(contentType, StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>
+        /// The MIME type for ZIP archives.
+        /// </summary>
         public static readonly MimeType ApplicationZip = new MimeType("application/zip", ".zip", TypeFlags.Binary);
+
+        /// <summary>
+        /// The MIME type for gzip compressed files.
+        /// </summary>
         public static readonly MimeType ApplicationGzip = new MimeType("application/gzip", ".gz", TypeFlags.Binary);
+
+        /// <summary>
+        /// The MIME type for JSON text.
+        /// </summary>
         public static readonly MimeType ApplicationJson = new MimeType("application/json", ".json", TypeFlags.Text);
+
+        /// <summary>
+        /// The MIME type for PDF documents.
+        /// </summary>
         public static readonly MimeType ApplicationPdf = new MimeType("application/pdf", ".pdf", TypeFlags.Binary);
+
+        /// <summary>
+        /// The MIME type for Word documents in the legacy .doc format.
+        /// </summary>
         public static readonly MimeType ApplicationMsWord = new MimeType("application/msword", ".doc", TypeFlags.Binary | TypeFlags.Office);
+
+        /// <summary>
+        /// The MIME type for Excel workbooks in the legacy .xls format.
+        /// </summary>
         public static readonly MimeType ApplicationMsExcel = new MimeType("application/vnd.ms-excel", ".xls", TypeFlags.Binary | TypeFlags.Office);
+
+        /// <summary>
+        /// The MIME type for PowerPoint presentations in the legacy .pps format.
+        /// </summary>
         public static readonly MimeType ApplicationMsPowerpoint = new MimeType("application/vnd.ms-powerpoint", ".pps", TypeFlags.Binary | TypeFlags.Office);
+
+        /// <summary>
+        /// The MIME type for Word documents in the .docx format.
+        /// </summary>
         public static readonly MimeType ApplicationOfficeDocument = new MimeType("application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx", TypeFlags.Binary | TypeFlags.Office);
+
+        /// <summary>
+        /// The MIME type for Excel workbooks in the .xlsx format.
+        /// </summary>
         public static readonly MimeType ApplicationOfficeSheet = new MimeType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx", TypeFlags.Binary | TypeFlags.Office);
+
+        /// <summary>
+        /// The MIME type for PowerPoint presentations in the .pptx format.
+        /// </summary>
         public static readonly MimeType ApplicationOfficePresentation = new MimeType("application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pptx", TypeFlags.Binary | TypeFlags.Office);
+
+        /// <summary>
+        /// The MIME type for JavaScript text.
+        /// </summary>
         public static readonly MimeType TextJavaScript = new MimeType("text/javascript", ".js", TypeFlags.Text);
+
+        /// <summary>
+        /// The MIME type for plain text.
+        /// </summary>
         public static readonly MimeType TextPlain = new MimeType("text/plain", ".txt", TypeFlags.Text);
+
+        /// <summary>
+        /// The MIME type for HTML text.
+        /// </summary>
         public static readonly MimeType TextHtml = new MimeType("text/html", ".html", TypeFlags.Text);
+
+        /// <summary>
+        /// The MIME type for comma-separated values.
+        /// </summary>
         public static readonly MimeType TextCsv = new MimeType("text/csv", ".csv", TypeFlags.Text);
+
+        /// <summary>
+        /// The MIME type for CSS text.
+        /// </summary>
         public static readonly MimeType TextCss = new MimeType("text/css", ".css", TypeFlags.Text);
+
+        /// <summary>
+        /// The MIME type for Markdown text.
+        /// </summary>
         public static readonly MimeType TextMarkdown = new MimeType("text/markdown", ".md", TypeFlags.Text);
+
+        /// <summary>
+        /// The MIME type for animated PNG images.
+        /// </summary>
         public static readonly MimeType ImageApng = new MimeType("image/apng", ".apng", TypeFlags.Binary | TypeFlags.Image);
+
+        /// <summary>
+        /// The MIME type for AVIF images.
+        /// </summary>
         public static readonly MimeType ImageAvif = new MimeType("image/avif", ".avif", TypeFlags.Binary | TypeFlags.Image);
+
+        /// <summary>
+        /// The MIME type for BMP images.
+        /// </summary>
         public static readonly MimeType ImageBmp = new MimeType("image/bmp", ".bmp", TypeFlags.Binary | TypeFlags.Image);
+
+        /// <summary>
+        /// The MIME type for GIF images.
+        /// </summary>
         public static readonly MimeType ImageGif = new MimeType("image/gif", ".gif", TypeFlags.Binary | TypeFlags.Image);
+
+        /// <summary>
+        /// The MIME type for icon images.
+        /// </summary>
         public static readonly MimeType ImageIco = new MimeType("image/vnd.microsoft.icon", ".ico", TypeFlags.Binary | TypeFlags.Image);
+
+        /// <summary>
+        /// The MIME type for JPEG images.
+        /// </summary>
         public static readonly MimeType ImageJpeg = new MimeType("image/jpeg", ".jpg", TypeFlags.Binary | TypeFlags.Image);
+
+        /// <summary>
+        /// The MIME type for PNG images.
+        /// </summary>
         public static readonly MimeType ImagePng = new MimeType("image/png", ".png", TypeFlags.Binary | TypeFlags.Image);
+
+        /// <summary>
+        /// The MIME type for SVG images.
+        /// </summary>
         public static readonly MimeType ImageSvg = new MimeType("image/svg+xml", ".svg", TypeFlags.Binary | TypeFlags.Image);
+
+        /// <summary>
+        /// The MIME type for TIFF images.
+        /// </summary>
         public static readonly MimeType ImageTiff = new MimeType("image/tiff", ".tiff", TypeFlags.Binary | TypeFlags.Image);
+
+        /// <summary>
+        /// The MIME type for WebP images.
+        /// </summary>
         public static readonly MimeType ImageWebp = new MimeType("image/webp", ".webp", TypeFlags.Binary | TypeFlags.Image);
+
+        /// <summary>
+        /// The MIME type for MP4 video.
+        /// </summary>
         public static readonly MimeType VideoMp4 = new MimeType("video/mp4", ".mp4", TypeFlags.Binary | TypeFlags.Video);
+
+        /// <summary>
+        /// The MIME type for MPEG video.
+        /// </summary>
         public static readonly MimeType VideoMpeg = new MimeType("video/mpeg", ".mpeg", TypeFlags.Binary | TypeFlags.Video);
+
+        /// <summary>
+        /// The MIME type for MPEG audio files with the .mp3 extension.
+        /// </summary>
         public static readonly MimeType AudioMpeg = new MimeType("audio/mpeg", ".mp3", TypeFlags.Binary | TypeFlags.Audio);
 
         /// <summary>

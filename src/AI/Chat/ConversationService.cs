@@ -44,6 +44,9 @@ namespace Simulacrum.AI.Chat
         {
         }
 
+        /// <summary>
+        /// Creates the service with explicit execution dependencies and a validated copy of journal options.
+        /// </summary>
         internal ConversationService(
             IConversationStore store, TimeProvider timeProvider, IServiceScopeFactory scopeFactory,
             ILogger<ConversationService> logger, ConversationJournalDependencies journalDependencies,
@@ -60,10 +63,15 @@ namespace Simulacrum.AI.Chat
             this.journalDependencies = journalDependencies with { Options = options };
         }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Occurs on a background thread after a conversation is automatically named.
+        /// </summary>
         public event EventHandler<ConversationRenamedEventArgs>? ConversationRenamed;
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Runs and persists a turn for an existing conversation, records per-call usage and schedules
+        /// auto-naming. Uses atomic history and journal completion when journaling is enabled.
+        /// </summary>
         public async Task<IReadOnlyList<ChatResponse>> CompleteAsync(
             Guid conversationId,
             IChatClient client,
@@ -96,7 +104,10 @@ namespace Simulacrum.AI.Chat
             return responses;
         }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Streams a turn for an existing conversation, then persists its messages, records usage and
+        /// schedules auto-naming after successful stream completion.
+        /// </summary>
         public async IAsyncEnumerable<ChatResponseUpdate> CompleteStreamingAsync(
             Guid conversationId,
             IChatClient client,
@@ -129,7 +140,10 @@ namespace Simulacrum.AI.Chat
             this.MaybeTriggerNaming(data, userMessage);
         }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Creates a conversation in the requested folder, optionally completing its first turn before
+        /// persisting it, and returns the new conversation identifier.
+        /// </summary>
         public async Task<Guid> CreateConversationAsync(
             IChatClient? client,
             ChatMessage? initialMessage,
@@ -257,6 +271,9 @@ namespace Simulacrum.AI.Chat
                 await this.store.RecordUsageAsync(record, cancellationToken).ConfigureAwait(false);
         }
 
+        /// <summary>
+        /// Creates one usage record per response using the shared turn identity and client metadata.
+        /// </summary>
         private UsageRecord[] PrepareTurnUsage(Guid conversationId, Guid turnId, IReadOnlyList<ChatResponse> responses, IChatClient client)
         {
             (string provider, string? defaultModel) = GetClientInfo(client);

@@ -62,11 +62,34 @@ public interface IModelInfo : IEquatable<IModelInfo>
 [Flags]
 public enum Modalities
 {
+    /// <summary>
+    /// Text content.
+    /// </summary>
     Text = 1,
+
+    /// <summary>
+    /// Image content.
+    /// </summary>
     Image = 2,
+
+    /// <summary>
+    /// Audio content.
+    /// </summary>
     Audio = 4,
+
+    /// <summary>
+    /// Video content.
+    /// </summary>
     Video = 8,
+
+    /// <summary>
+    /// PDF documents.
+    /// </summary>
     Pdf = 16,
+
+    /// <summary>
+    /// File attachments.
+    /// </summary>
     File = 32,
 }
 
@@ -76,6 +99,13 @@ public enum Modalities
 [Flags]
 public enum Features
 {
+    /// <summary>
+    /// No optional features are advertised.
+    /// </summary>
     None = 0,
+
+    /// <summary>
+    /// Function calling is supported.
+    /// </summary>
     Functions = 1
 }

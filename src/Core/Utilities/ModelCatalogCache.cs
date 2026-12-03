@@ -6,13 +6,18 @@ using System.Text.Json.Serialization;
 
 namespace Simulacrum.AI.Utilities;
 
-/// <summary>Provider-scoped storage; decoding never depends on a constructed provider.</summary>
+/// <summary>
+/// Provider-scoped storage; decoding never depends on a constructed provider.
+/// </summary>
 internal sealed class ModelCatalogCache
 {
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly Provider provider;
     private readonly Func<JsonElement, IReadOnlyList<IModelInfo>> decode;
 
+    /// <summary>
+    /// Initializes provider-scoped model storage with a payload decoder and a cache path derived from the scope.
+    /// </summary>
     internal ModelCatalogCache(
         Provider provider,
         string scope,
@@ -36,8 +41,14 @@ internal sealed class ModelCatalogCache
         this.FilePath = Path.Combine(Path.GetFullPath(root), $"{provider.ToString().ToLowerInvariant()}-{hash}.models.json");
     }
 
+    /// <summary>
+    /// Gets the cache file path, or null when no cache storage directory is available.
+    /// </summary>
     internal string? FilePath { get; }
 
+    /// <summary>
+    /// Returns an endpoint URI whose path ends with a single slash.
+    /// </summary>
     internal static Uri NormalizeEndpoint(Uri endpoint)
     {
         return new UriBuilder(endpoint)
@@ -46,6 +57,9 @@ internal sealed class ModelCatalogCache
         }.Uri;
     }
 
+    /// <summary>
+    /// Creates a cloud model cache scoped to the provider, endpoint, and credentials.
+    /// </summary>
     internal static ModelCatalogCache Cloud(
         Provider provider,
         Uri endpoint,
@@ -65,6 +79,9 @@ internal sealed class ModelCatalogCache
             cacheDirectory);
     }
 
+    /// <summary>
+    /// Creates a registry-backed cache that validates cached identifiers against the current built-in model list.
+    /// </summary>
     internal static ModelCatalogCache Registry(
         Provider provider,
         Uri endpoint,
@@ -90,11 +107,17 @@ internal sealed class ModelCatalogCache
             cacheDirectory);
     }
 
+    /// <summary>
+    /// Creates a catalog with the supplied models and their ordered identifiers as the cached payload.
+    /// </summary>
     internal static ModelCatalog RegistryCatalog(IReadOnlyList<IModelInfo> models)
     {
         return new(models, JsonSerializer.SerializeToElement(models.Select(model => model.Id).ToArray(), JsonOptions));
     }
 
+    /// <summary>
+    /// Tries to load and validate cached models, returning false when the cache is unavailable or invalid.
+    /// </summary>
     internal bool TryLoad(out IReadOnlyList<IModelInfo> models)
     {
         models = [];
@@ -133,6 +156,9 @@ internal sealed class ModelCatalogCache
         }
     }
 
+    /// <summary>
+    /// Writes a versioned catalog payload through an atomic file replacement and traces storage failures.
+    /// </summary>
     internal void Store(JsonElement payload)
     {
         if (this.FilePath is null) return;
@@ -165,10 +191,21 @@ internal sealed class ModelCatalogCache
         }
     }
 
+    /// <summary>
+    /// Contains the cache format version, provider identity, and serialized catalog payload.
+    /// </summary>
+    /// <param name="Version">The model cache format version.</param>
+    /// <param name="Provider">The provider whose model catalog is cached.</param>
+    /// <param name="Payload">The serialized model catalog payload.</param>
     private sealed record Envelope(
         [property: JsonRequired] int Version,
         [property: JsonRequired] Provider Provider,
         [property: JsonRequired] JsonElement Payload);
 }
 
+/// <summary>
+/// Contains the decoded model definitions and their cacheable JSON payload.
+/// </summary>
+/// <param name="Models">The decoded model definitions.</param>
+/// <param name="Payload">The JSON payload to persist in the model cache.</param>
 internal sealed record ModelCatalog(IReadOnlyList<IModelInfo> Models, JsonElement Payload);

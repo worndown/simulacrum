@@ -8,6 +8,9 @@ namespace Simulacrum.AI.Clients.LLama;
 /// </summary>
 internal interface ILlamaPreparedPrompt : IDisposable
 {
+    /// <summary>
+    /// Gets the assistant generation prefix used to interpret generated text.
+    /// </summary>
     string AssistantPrefix { get; }
 
     /// <summary>Input usage, including media embeddings and required special tokens.</summary>
@@ -29,6 +32,9 @@ internal sealed class LlamaTextPreparedPrompt : ILlamaPreparedPrompt
     private readonly ILlamaGenerationBackend backend;
     private readonly LLamaToken[] tokens;
 
+    /// <summary>
+    /// Initializes a text prompt with its backend, rendered assistant prefix, and tokenized input.
+    /// </summary>
     private LlamaTextPreparedPrompt(ILlamaGenerationBackend backend, LlamaPrompt prompt, LLamaToken[] tokens)
     {
         this.backend = backend;
@@ -36,10 +42,24 @@ internal sealed class LlamaTextPreparedPrompt : ILlamaPreparedPrompt
         this.tokens = tokens;
     }
 
+    /// <summary>
+    /// Gets the assistant generation prefix extracted from the rendered text prompt.
+    /// </summary>
     public string AssistantPrefix { get; }
+
+    /// <summary>
+    /// Gets the number of tokens in the prepared text prompt.
+    /// </summary>
     public int InputTokenCount => this.tokens.Length;
+
+    /// <summary>
+    /// Gets the context capacity consumed by the text prompt tokens.
+    /// </summary>
     public int ContextTokenCount => this.tokens.Length;
 
+    /// <summary>
+    /// Renders and tokenizes a snapshotted text request, checking cancellation during preparation.
+    /// </summary>
     internal static LlamaTextPreparedPrompt Create(
         ILlamaGenerationBackend backend, LlamaRequest request, CancellationToken cancellationToken)
     {
@@ -51,6 +71,9 @@ internal sealed class LlamaTextPreparedPrompt : ILlamaPreparedPrompt
         return new(backend, prompt, tokens);
     }
 
+    /// <summary>
+    /// Evaluates text tokens in backend-sized batches and returns the next decoder position.
+    /// </summary>
     public int Evaluate(CancellationToken cancellationToken)
     {
         int batchSize = this.backend.BatchSize;
@@ -65,5 +88,8 @@ internal sealed class LlamaTextPreparedPrompt : ILlamaPreparedPrompt
         return this.tokens.Length;
     }
 
+    /// <summary>
+    /// Completes prompt disposal; text prompts own no unmanaged resources.
+    /// </summary>
     public void Dispose() { } // Text prompts own no unmanaged resources.
 }

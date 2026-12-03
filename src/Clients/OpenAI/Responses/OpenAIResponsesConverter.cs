@@ -59,6 +59,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             return CreateHostedSearchDiagnostic(source, "file_search", status, source.Status == FileSearchCallStatus.Failed);
         }
 
+        /// <summary>
+        /// Creates diagnostic content for a failed or incomplete hosted search while retaining provider metadata.
+        /// </summary>
         private static ErrorContent CreateHostedSearchDiagnostic(ResponseItem source, string searchType, string? status, bool failed)
         {
             AdditionalPropertiesDictionary properties = new()
@@ -447,6 +450,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             return result;
         }
 
+        /// <summary>
+        /// Determines whether diagnostic content describes an unusable call or search that cannot be replayed.
+        /// </summary>
         private static bool IsNonReplayableDiagnostic(AIContent content)
             => content is ErrorContent { ErrorCode: IncompleteFunctionCallErrorCode or
                 FailedHostedSearchErrorCode or IncompleteHostedSearchErrorCode };

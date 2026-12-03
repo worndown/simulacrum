@@ -477,6 +477,9 @@ namespace Simulacrum.AI.Converters
         {
             private readonly Dictionary<int, NumInstance> numInstances;
 
+            /// <summary>
+            /// Initializes a mapper with the document's numbering instances.
+            /// </summary>
             private NumberingMapper(Dictionary<int, NumInstance> numInstances)
             {
                 this.numInstances = numInstances;

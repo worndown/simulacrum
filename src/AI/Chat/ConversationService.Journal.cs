@@ -4,16 +4,27 @@ using Simulacrum.AI.Execution;
 
 namespace Simulacrum.AI.Chat;
 
+/// <summary>Groups the tool executor, optional journal facade and journal options used by the conversation service.</summary>
+/// <param name="Executor">The executor used for journaled tool calls.</param>
+/// <param name="Journal">The configured journal facade, or <c>null</c> to use the conversation backend's journal.</param>
+/// <param name="Options">The journal configuration for conversation turns.</param>
 internal sealed record ConversationJournalDependencies(
     IToolExecutor Executor, ToolExecutionJournal? Journal, ToolExecutionJournalOptions Options)
 {
+    /// <summary>
+	/// Creates default execution dependencies with automatic conversation journaling disabled.
+	/// </summary>
     internal static ConversationJournalDependencies Disabled(TimeProvider timeProvider)
         => new(new ToolExecutor(timeProvider, new()), null, new());
 }
 
+/// <summary>Provides journaled turn creation, execution and atomic conversation-history completion.</summary>
 public sealed partial class ConversationService
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Begins an explicit manual journaled turn with the supplied client, deferring history persistence
+    /// until commit. Does not require automatic conversation journaling to be enabled.
+    /// </summary>
     public async Task<IConversationTurn> BeginTurnAsync(
         ConversationTurnRequest request, IChatClient client, CancellationToken cancellationToken = default)
     {
@@ -31,6 +42,10 @@ public sealed partial class ConversationService
         });
     }
 
+    /// <summary>
+    /// Runs an automatic journaled exchange and atomically commits it when complete, retaining evidence
+    /// for interrupted exchanges and reporting ancillary failures after a confirmed commit.
+    /// </summary>
     private async Task<ConversationTurnCommitResult> CompleteJournaledAsync(
         ConversationTurnRequest request, IChatClient client, CancellationToken cancellationToken)
     {
@@ -57,6 +72,10 @@ public sealed partial class ConversationService
         }
     }
 
+    /// <summary>
+    /// Validates the request and atomic store capability, loads or prepares conversation data, shapes
+    /// completed history and begins a journal scope for the current turn.
+    /// </summary>
     private async Task<(JournaledTurnScope Scope, ConversationData Data,
         IJournaledConversationCommitStore CommitStore, ToolExecutionJournalOptions Options)> BeginJournaledScopeAsync(
         ConversationTurnRequest request, IChatClient client, CancellationToken cancellationToken)
@@ -90,6 +109,10 @@ public sealed partial class ConversationService
         return (scope, data, commitStore, options);
     }
 
+    /// <summary>
+    /// Atomically commits prepared turn messages and journal completion, reconciles acknowledgement
+    /// failures against stored evidence and records ancillary post-commit diagnostics.
+    /// </summary>
     private async Task<(ConversationTurnCommitResult Result, Exception? PostCommitError)> CommitJournaledTurnAsync(
         JournaledTurnScope scope, IJournaledConversationCommitStore store, ConversationData? creation,
         IChatClient client, ToolExecutionJournalOptions options, CancellationToken cancellationToken)
@@ -167,6 +190,9 @@ public sealed partial class ConversationService
         return await this.FinishJournaledCommitAsync(scope, prepared, completed, client, diagnostics, postCommitError, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Reads authoritative journal state for commit reconciliation within the configured cleanup timeout.
+    /// </summary>
     private async Task<ExecutionReviewRecord> ReadCommitStateAsync(IToolExecutionJournalStore store,
         Guid turnId, ToolExecutionJournalOptions options)
     {
@@ -175,6 +201,9 @@ public sealed partial class ConversationService
         return review ?? throw new InvalidOperationException("The journal disappeared during commit reconciliation.");
     }
 
+    /// <summary>
+    /// Checks whether a stored completed turn matches the prepared commit's identity, version and final messages.
+    /// </summary>
     private static bool MatchesCompletion(ExecutionTurnRecord turn, PreparedTurnCompletion prepared)
         => turn.Status == ExecutionTurnStatus.Completed && turn.Identity == prepared.Identity &&
             turn.PersistenceMode == ExecutionPersistenceMode.ConversationStore && turn.Interruption is null &&
@@ -182,6 +211,9 @@ public sealed partial class ConversationService
             turn.Snapshots.Count > 0 && turn.Snapshots[^1].Sequence == prepared.FinalSnapshot.Sequence &&
             turn.Snapshots[^1].Messages.Select(m => m.MessageId).SequenceEqual(prepared.Messages.Select(m => m.MessageId));
 
+    /// <summary>
+    /// Records per-call usage after a confirmed commit and returns the result with any ancillary failure diagnostics.
+    /// </summary>
     private async Task<(ConversationTurnCommitResult Result, Exception? PostCommitError)> FinishJournaledCommitAsync(
         JournaledTurnScope scope, PreparedTurnCompletion prepared, ExecutionTurnRecord completed, IChatClient client,
         List<PostCommitDiagnostic> diagnostics, Exception? postCommitError, CancellationToken cancellationToken)

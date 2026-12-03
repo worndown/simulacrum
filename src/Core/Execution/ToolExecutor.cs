@@ -12,6 +12,9 @@ internal sealed class ToolExecutor : IToolExecutor
     private readonly TimeProvider timeProvider;
     private readonly TimeSpan cleanupTimeout;
 
+    /// <summary>
+    /// Initializes the executor with a time provider and validated journal cleanup options.
+    /// </summary>
     public ToolExecutor(TimeProvider timeProvider, ToolExecutionJournalOptions options)
     {
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -21,6 +24,9 @@ internal sealed class ToolExecutor : IToolExecutor
         this.cleanupTimeout = options.CleanupTimeout;
     }
 
+    /// <summary>
+    /// Invokes the matching function with optional journal checkpoints and outcome recording, returning ordinary tool errors as results.
+    /// </summary>
     public async Task<FunctionResultContent> InvokeAsync(
         FunctionCallContent call, ChatOptions? options, ToolCallPosition position,
         IToolExecutionContext? context = null, CancellationToken cancellationToken = default)
@@ -127,9 +133,15 @@ internal sealed class ToolExecutor : IToolExecutor
         return result!;
     }
 
+    /// <summary>
+    /// Creates a function result carrying the tool call identifier, error message, and live exception.
+    /// </summary>
     private static FunctionResultContent ErrorResult(FunctionCallContent call, Exception error)
         => new(call.CallId, error.Message) { Exception = error };
 
+    /// <summary>
+    /// Records cancellation before function entry when journaled, then throws the cancellation exception.
+    /// </summary>
     private async Task CheckCancellationBeforeEntryAsync(IToolExecutionContext? context, ToolInvocationCheckpoint? checkpoint,
         CancellationToken requestToken, Activity? activity)
     {
@@ -145,6 +157,9 @@ internal sealed class ToolExecutor : IToolExecutor
         throw cancelled;
     }
 
+    /// <summary>
+    /// Persists cleanup evidence using the context's shared timeout budget.
+    /// </summary>
     private async Task PersistCleanupAsync(IToolExecutionContext context, string operation, Guid? attemptId,
         ToolInvocationOutcome? outcome, FunctionResultContent? result, Exception? executionError,
         Func<CancellationToken, Task> write, Activity? activity)
@@ -158,6 +173,9 @@ internal sealed class ToolExecutor : IToolExecutor
         await PersistAsync(context, operation, attemptId, outcome, result, executionError, write, token, activity, cleanup: true).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Executes a journal write and wraps persistence failures with the available invocation evidence.
+    /// </summary>
     private static async Task PersistAsync(IToolExecutionContext context, string operation, Guid? attemptId,
         ToolInvocationOutcome? outcome, FunctionResultContent? result, Exception? executionError,
         Func<CancellationToken, Task> write, CancellationToken token, Activity? activity, bool cleanup = false)
@@ -178,6 +196,9 @@ internal sealed class ToolExecutor : IToolExecutor
         }
     }
 
+    /// <summary>
+    /// Creates a journal failure that retains authoritative durable evidence and any observed tool outcome.
+    /// </summary>
     private static ToolExecutionJournalException JournalFailure(IToolExecutionContext context, string operation,
         string stage, Guid? attemptId, ToolInvocationOutcome? outcome, FunctionResultContent? result,
         Exception? executionError, Exception error)

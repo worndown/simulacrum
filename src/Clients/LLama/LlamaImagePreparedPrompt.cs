@@ -3,23 +3,63 @@ using LLama.Native;
 
 namespace Simulacrum.AI.Clients.LLama;
 
+/// <summary>
+/// Owns a media embedding used to tokenize and evaluate a multimodal prompt.
+/// </summary>
 internal interface ILlamaMediaEmbedding : IDisposable { }
 
 /// <summary>Owns tokenized media chunks; evaluation returns native decoder positions, not token counts.</summary>
 internal interface ILlamaMediaChunks : IDisposable
 {
+    /// <summary>
+    /// Gets the total token usage of the text and media chunks.
+    /// </summary>
     int TokenCount { get; }
+
+    /// <summary>
+    /// Gets the number of chunks to evaluate.
+    /// </summary>
     int Count { get; }
+
+    /// <summary>
+    /// Gets the first text token, or null when no initial text token is available.
+    /// </summary>
     LLamaToken? FirstToken { get; }
+
+    /// <summary>
+    /// Evaluates a chunk at the supplied decoder position and returns the next position.
+    /// </summary>
     int EvaluateChunk(int index, int position, bool logitsLast);
 }
 
+/// <summary>
+/// Provides media markers, vocabulary settings, embeddings, and tokenization for multimodal prompts.
+/// </summary>
 internal interface ILlamaMediaBackend
 {
+    /// <summary>
+    /// Gets the reserved marker that represents an image in the rendered prompt.
+    /// </summary>
     string Marker { get; }
+
+    /// <summary>
+    /// Gets whether the model requires a beginning-of-sequence token.
+    /// </summary>
     bool ShouldAddBos { get; }
+
+    /// <summary>
+    /// Gets the vocabulary's beginning-of-sequence token, if defined.
+    /// </summary>
     LLamaToken? Bos { get; }
+
+    /// <summary>
+    /// Creates a caller-owned media embedding from decoded RGB image pixels.
+    /// </summary>
     ILlamaMediaEmbedding CreateEmbedding(ILlamaImage image);
+
+    /// <summary>
+    /// Tokenizes prompt text and ordered embeddings into caller-owned media chunks.
+    /// </summary>
     ILlamaMediaChunks Tokenize(string prompt, IReadOnlyList<ILlamaMediaEmbedding> embeddings);
 }
 
@@ -33,13 +73,30 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
     private LLamaToken? bosPrefix;
     private bool disposed;
 
+    /// <summary>
+    /// Initializes an image prompt with its generation backend and snapshotted request.
+    /// </summary>
     private LlamaImagePreparedPrompt(ILlamaGenerationBackend backend, LlamaRequest request)
         => (this.backend, this.request) = (backend, request);
 
+    /// <summary>
+    /// Gets the assistant generation prefix extracted from the rendered prompt.
+    /// </summary>
     public string AssistantPrefix { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Gets prompt token usage, including media embeddings and any required beginning-of-sequence token.
+    /// </summary>
     public int InputTokenCount { get; private set; }
+
+    /// <summary>
+    /// Gets the context capacity consumed by the prepared text and media prompt.
+    /// </summary>
     public int ContextTokenCount => this.InputTokenCount;
 
+    /// <summary>
+    /// Renders and validates image placeholders, prepares embeddings and chunks, and releases partial resources on failure.
+    /// </summary>
     internal static LlamaImagePreparedPrompt Create(ILlamaGenerationBackend backend, ILlamaMediaBackend media,
         ILlamaImageProcessor processor, LlamaRequest request, CancellationToken cancellationToken)
     {
@@ -112,6 +169,9 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
         }
     }
 
+    /// <summary>
+    /// Evaluates the required prefix token and media chunks, checking cancellation between native operations.
+    /// </summary>
     public int Evaluate(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(this.disposed, this);
@@ -140,6 +200,9 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
         }
     }
 
+    /// <summary>
+    /// Releases owned chunks, embeddings, and decoded images in reverse acquisition order.
+    /// </summary>
     public void Dispose()
     {
         if (this.disposed) return;

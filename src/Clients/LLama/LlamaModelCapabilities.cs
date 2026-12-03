@@ -6,21 +6,38 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Native checks collected after weights are loaded and the template renders successfully.
 /// </summary>
+/// <param name="Metadata">The metadata read from the loaded weights.</param>
+/// <param name="ContextLength">The context capacity reported by the loaded model.</param>
+/// <param name="HasEncoder">Whether the loaded model has an encoder.</param>
+/// <param name="HasDecoder">Whether the loaded model has a decoder.</param>
+/// <param name="IsDiffusion">Whether the loaded model uses diffusion.</param>
+/// <param name="TemplateVerified">Whether the loaded model's chat template rendered successfully.</param>
 internal sealed record LlamaLoadedModelChecks(
     IReadOnlyDictionary<string, string> Metadata, int ContextLength,
     bool HasEncoder, bool HasDecoder, bool IsDiffusion, bool TemplateVerified);
 
+/// <summary>
+/// Verifies loaded model capabilities and updates the model information and supporting evidence.
+/// </summary>
 internal static class LlamaModelCapabilities
 {
+    /// <summary>
+    /// Determines whether metadata identifies an architecture with a positive text context length.
+    /// </summary>
     internal static bool IsTextModel(IReadOnlyDictionary<string, string> metadata) =>
         metadata.TryGetValue("general.architecture", out string? arch) && !string.IsNullOrWhiteSpace(arch) &&
         ReadContextLength(metadata, arch) > 0;
 
+    /// <summary>
+    /// Reads an architecture's context length using invariant culture, returning zero when unavailable or invalid.
+    /// </summary>
     internal static int ReadContextLength(IReadOnlyDictionary<string, string> metadata, string arch) =>
         metadata.TryGetValue($"{arch}.context_length", out string? value) &&
         int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int length) ? length : 0;
 
-
+    /// <summary>
+    /// Verifies decoder and template support and produces model information with runtime text and tool evidence.
+    /// </summary>
     internal static IModelInfo VerifyText(IModelInfo discovery, LlamaLoadedModelChecks checks)
     {
         if (checks.HasEncoder || !checks.HasDecoder || checks.IsDiffusion)
@@ -91,6 +108,9 @@ internal static class LlamaModelCapabilities
             discovery.Reasoning);
     }
 
+    /// <summary>
+    /// Retrieves the stored capability report or creates a default report when none is available.
+    /// </summary>
     internal static LLamaCapabilityReport GetReport(IModelInfo model) =>
         model.Properties?.GetValueOrDefault("llama.capabilities") as LLamaCapabilityReport ?? new LLamaCapabilityReport(
             Capability(true, LLamaSupportState.Unknown, []),
@@ -99,6 +119,9 @@ internal static class LlamaModelCapabilities
             Capability(false, LLamaSupportState.Unsupported, []),
             Capability(false, LLamaSupportState.Unknown, []));
 
+    /// <summary>
+    /// Updates image, PDF, and audio capabilities from the loaded projector and configured input options.
+    /// </summary>
     internal static IModelInfo VerifyImages(IModelInfo model, ILlamaProjector? projector)
     {
         if (projector is not null && !projector.SupportsVision)
@@ -143,9 +166,15 @@ internal static class LlamaModelCapabilities
             model.OutputModality, new ReadOnlyDictionary<string, object>(properties), model.Reasoning);
     }
 
+    /// <summary>
+    /// Creates an unverified capability with its availability, support state, and evidence.
+    /// </summary>
     private static LLamaCapability Capability(bool available, LLamaSupportState support, IEnumerable<LLamaCapabilityEvidence> evidence) =>
         new(available, support, LLamaVerificationStatus.Unverified, evidence);
 
+    /// <summary>
+    /// Determines PDF availability from the selected processing mode and vision support.
+    /// </summary>
     private static LLamaCapability PdfCapability(LLamaInputOptions input, bool vision, LLamaVerificationStatus verification)
     {
         PdfMode mode = input.PdfMode == PdfMode.Auto ? (vision ? PdfMode.TextAndImages : PdfMode.TextOnly) : input.PdfMode;

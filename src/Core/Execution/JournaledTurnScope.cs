@@ -43,6 +43,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
     private bool streamCompleted;
     private bool preserveCommitEvidence;
 
+    /// <summary>
+    /// Initializes a turn scope with its journal, execution services, and copies of the starting messages.
+    /// </summary>
     private JournaledTurnScope(ToolExecutionJournal journal, JournaledTurnStart start,
         IToolExecutor executor, TimeProvider timeProvider, ToolExecutionJournalOptions options)
     {
@@ -57,20 +60,74 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         this.messages = LiveMessages(start.InitialMessages).ToList();
     }
 
+    /// <summary>
+    /// Gets the identifier of this execution turn.
+    /// </summary>
     public Guid TurnId => this.Identity.TurnId;
+
+    /// <summary>
+    /// Gets the associated conversation identifier, if any.
+    /// </summary>
     public Guid? ConversationId => this.Identity.ConversationId;
+
+    /// <summary>
+    /// Gets the identifier of the journal owner for this turn.
+    /// </summary>
     public string OwnerId => this.Identity.OwnerId;
+
+    /// <summary>
+    /// Gets the persistence mode selected when the turn began.
+    /// </summary>
     public ExecutionPersistenceMode PersistenceMode { get; }
+
+    /// <summary>
+    /// Gets the turn status, including an interruption observed before it is persisted.
+    /// </summary>
     public ExecutionTurnStatus Status => this.interruption is not null ? ExecutionTurnStatus.Interrupted : this.turn.Status;
+
+    /// <summary>
+    /// Gets a copy of the current turn messages that retains live content and provider state.
+    /// </summary>
     public IReadOnlyList<ChatMessage> Transcript => LiveMessages(this.messages);
+
+    /// <summary>
+    /// Gets copies of the accepted model responses that retain live content and provider state.
+    /// </summary>
     public IReadOnlyList<ChatResponse> Responses => Array.AsReadOnly(this.responses.Select(LiveResponse).ToArray());
+
+    /// <summary>
+    /// Gets the collected tool call references that still require results.
+    /// </summary>
     public IReadOnlyList<ToolCallReference> PendingToolCalls => Array.AsReadOnly(this.calls.Where(c => this.outstanding.Contains(c.Position)).ToArray());
+
+    /// <summary>
+    /// Gets whether a scope operation is currently in progress.
+    /// </summary>
     public bool IsBusy => Volatile.Read(ref this.operation) != 0;
+
+    /// <summary>
+    /// Gets the turn, conversation, and owner identity used for journal writes.
+    /// </summary>
     internal JournaledTurnIdentity Identity { get; }
+
+    /// <summary>
+    /// Gets the journal identity used by the tool executor.
+    /// </summary>
     JournaledTurnIdentity IToolExecutionContext.Identity => this.Identity;
+
+    /// <summary>
+    /// Gets the latest known journal version for concurrency checks.
+    /// </summary>
     internal long JournalVersion => this.turn.Version;
+
+    /// <summary>
+    /// Gets a copy of the history supplied when this scope began.
+    /// </summary>
     internal IReadOnlyList<ChatMessage> CompletedHistory => LiveMessages(this.history);
 
+    /// <summary>
+    /// Begins and journals a raw or in-memory turn with the supplied messages and optional history.
+    /// </summary>
     public static Task<JournaledTurnScope> BeginAsync(ToolExecutionJournal journal,
         IReadOnlyList<ChatMessage> initialMessages, IReadOnlyList<ChatMessage>? history = null,
         ExecutionPersistenceMode mode = ExecutionPersistenceMode.Raw, Guid? conversationId = null,
@@ -87,6 +144,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         return BeginAsync(journal, start, new ToolExecutor(journal.TimeProvider, options), journal.TimeProvider, options, cancellationToken);
     }
 
+    /// <summary>
+    /// Validates the starting messages and creates a journaled turn with the supplied execution services.
+    /// </summary>
     internal static async Task<JournaledTurnScope> BeginAsync(ToolExecutionJournal journal, JournaledTurnStart start,
         IToolExecutor executor, TimeProvider timeProvider, ToolExecutionJournalOptions options,
         CancellationToken cancellationToken = default)
@@ -123,6 +183,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
     private IReadOnlyList<ChatMessage> initialEvidence = [];
     private int initialMessageCount;
 
+    /// <summary>
+    /// Begins an application-managed model capture after every outstanding tool call has been resolved.
+    /// </summary>
     public ModelRequestCapture BeginModelRequest(ChatOptions? options = null)
     {
         this.EnterOperation();
@@ -139,6 +202,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         catch { this.ExitOperation(); throw; }
     }
 
+    /// <summary>
+    /// Requests and accepts a model response, interrupting the turn if the request fails or is cancelled.
+    /// </summary>
     public async Task<ChatResponse> GenerateResponseAsync(IChatClient client, ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
@@ -161,6 +227,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Streams model updates and accepts the response only after successful exhaustion and provider disposal.
+    /// </summary>
     public async IAsyncEnumerable<ChatResponseUpdate> GenerateStreamingResponseAsync(IChatClient client,
         ChatOptions? options = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
@@ -221,6 +290,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Invokes a tool call issued by the current completed response and records its journal evidence.
+    /// </summary>
     public async Task<FunctionResultContent> InvokeToolAsync(ToolCallReference call, ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
@@ -253,6 +325,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Completes a raw or in-memory turn after all tool results and a final model continuation have been accepted.
+    /// </summary>
     public async Task CompleteAsync(CancellationToken cancellationToken = default)
     {
         if (this.PersistenceMode == ExecutionPersistenceMode.ConversationStore)
@@ -276,6 +351,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         finally { this.ReleaseCleanup(); this.ExitOperation(); }
     }
 
+    /// <summary>
+    /// Freezes a complete conversation-store turn and captures detached evidence for an atomic commit.
+    /// </summary>
     internal PreparedTurnCompletion PrepareCommit()
     {
         this.EnterOperation();
@@ -312,6 +390,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
 
     // Manual callers may resolve outstanding calls after a rejected commit. Keep validation separate
     // from freezing/capture so an ordinary incomplete exchange does not trigger interruption cleanup.
+    /// <summary>
+    /// Checks whether the exchange can be committed without freezing it or capturing evidence.
+    /// </summary>
     internal void ValidateCommitEligibility()
     {
         this.EnterOperation();
@@ -319,6 +400,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         finally { this.ExitOperation(); }
     }
 
+    /// <summary>
+    /// Validates and applies the authoritative completion record returned by an atomic conversation commit.
+    /// </summary>
     internal void ApplyCommittedCompletion(ExecutionTurnRecord completedTurn)
     {
         ArgumentNullException.ThrowIfNull(completedTurn);
@@ -340,6 +424,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         finally { this.ExitOperation(); }
     }
 
+    /// <summary>
+    /// Interrupts an active turn with the specified reason.
+    /// </summary>
     public async Task AbortAsync(TurnInterruptionReason reason = TurnInterruptionReason.ExplicitAbort,
         CancellationToken cancellationToken = default)
     {
@@ -353,6 +440,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         finally { this.ReleaseCleanup(); this.ExitOperation(); }
     }
 
+    /// <summary>
+    /// Interrupts an active turn while retaining the supplied error diagnostic.
+    /// </summary>
     internal async Task AbortWithErrorAsync(Exception error, TurnInterruptionReason reason)
     {
         this.EnterOperation(allowTerminal: true, allowPrepared: true);
@@ -365,8 +455,14 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
     }
 
     // An uncertain commit is resolved by read-only review. Disposal must not mutate its evidence.
+    /// <summary>
+    /// Preserves evidence for an uncertain commit by preventing disposal from interrupting the turn.
+    /// </summary>
     internal void PreserveCommitEvidence() => this.preserveCommitEvidence = true;
 
+    /// <summary>
+    /// Interrupts an abandoned active turn when appropriate and releases the scope's retained state.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         if (this.disposed) return;
@@ -397,6 +493,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Retains a copy of a streaming update after verifying that the capture owns the active scope operation.
+    /// </summary>
     internal void AddUpdate(ModelRequestCapture request, ChatResponseUpdate update)
     {
         this.ValidateCapture(request);
@@ -406,6 +505,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         this.partialUpdates.Add(copy);
     }
 
+    /// <summary>
+    /// Accepts a completed model response, collects its tool calls, and releases the model capture operation.
+    /// </summary>
     internal void AcceptResponse(ModelRequestCapture request, ChatResponse response, bool streaming)
     {
         this.ValidateCapture(request);
@@ -427,6 +529,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         this.ExitOperation();
     }
 
+    /// <summary>
+    /// Assembles buffered streaming updates into a response while verifying that every collected tool call survives.
+    /// </summary>
     internal ChatResponse AssembleStream(ModelRequestCapture request)
     {
         this.ValidateCapture(request);
@@ -438,6 +543,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         return response;
     }
 
+    /// <summary>
+    /// Interrupts the turn for a failed or abandoned model capture and releases its scope operation.
+    /// </summary>
     internal async Task AbortCaptureAsync(ModelRequestCapture request, Exception? error, TurnInterruptionReason reason)
     {
         this.ValidateCapture(request, allowInterrupted: true);
@@ -450,11 +558,20 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Latches a model capture failure so the turn cannot continue.
+    /// </summary>
     internal void CaptureFailed(Exception error, TurnInterruptionReason reason) => this.Latch(error, reason);
 
+    /// <summary>
+    /// Gets the shared cleanup token, starting its timeout budget on the first request.
+    /// </summary>
     CancellationToken IToolExecutionContext.GetCleanupToken(TimeSpan timeout, TimeProvider timeProvider)
         => (this.cleanup ??= new(timeout, timeProvider)).Token;
 
+    /// <summary>
+    /// Persists the tool invocation checkpoint and retains the corresponding local attempt record.
+    /// </summary>
     async Task<ToolInvocationCheckpoint> IToolExecutionContext.CheckpointInvocationAsync(FunctionCallContent call,
         ToolCallPosition position, CancellationToken cancellationToken)
     {
@@ -465,6 +582,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         return checkpoint;
     }
 
+    /// <summary>
+    /// Records a tool call that was not invoked and appends any resulting tool message after persistence succeeds.
+    /// </summary>
     async Task IToolExecutionContext.RecordNotInvokedAsync(FunctionCallContent call, ToolCallPosition position,
         NotInvokedReason reason, FunctionResultContent? result, CancellationToken cancellationToken)
     {
@@ -478,6 +598,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         this.AppendProvisional();
     }
 
+    /// <summary>
+    /// Persists a tool invocation outcome and appends any resulting tool message after persistence succeeds.
+    /// </summary>
     async Task IToolExecutionContext.RecordOutcomeAsync(ToolInvocationOutcome outcome, FunctionResultContent? result,
         CancellationToken cancellationToken)
     {
@@ -488,6 +611,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         this.AppendProvisional();
     }
 
+    /// <summary>
+    /// Appends the provisional tool result and resolves its outstanding call after a successful journal write.
+    /// </summary>
     private void AppendProvisional()
     {
         if (this.provisionalResult is null) return;
@@ -496,6 +622,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         this.outstanding.Remove(this.invocation!.Position);
     }
 
+    /// <summary>
+    /// Latches an interruption and persists the current evidence within the shared cleanup budget.
+    /// </summary>
     private async Task InterruptAsync(Exception? error, TurnInterruptionReason reason)
     {
         this.Latch(error, reason);
@@ -521,6 +650,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Retains the first interruption and any authoritative journal failure evidence.
+    /// </summary>
     private void Latch(Exception? error, TurnInterruptionReason reason)
     {
         if (error is ToolExecutionJournalException failure)
@@ -536,10 +668,16 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         this.interruption ??= new(reason, this.Now(), error is null ? null : JournalCodec.CaptureException(error));
     }
 
+    /// <summary>
+    /// Returns an existing journal failure or wraps an error with this turn's identity and write context.
+    /// </summary>
     private ToolExecutionJournalException AsJournalFailure(string operation, Exception error)
         => error as ToolExecutionJournalException ?? new(this.Identity, null, operation, "Write", error, false,
             error as OperationCanceledException);
 
+    /// <summary>
+    /// Creates the next journal write with current transcript evidence, partial updates, and concurrency information.
+    /// </summary>
     private ExecutionWrite Write()
     {
         DateTimeOffset now = this.Now();
@@ -552,12 +690,18 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
                 this.partialUpdates.ToArray(), [], this.capture?.ModelRequestIndex, this.streamCompleted), now);
     }
 
+    /// <summary>
+    /// Gets the current time without moving backward from the latest persisted turn update.
+    /// </summary>
     private DateTimeOffset Now()
     {
         DateTimeOffset now = this.timeProvider.GetUtcNow();
         return this.turn is not null && now < this.turn.UpdatedAt ? this.turn.UpdatedAt : now;
     }
 
+    /// <summary>
+    /// Checks that every tool call is resolved and a successful final model continuation permits completion.
+    /// </summary>
     private void ValidateComplete()
     {
         if (this.capture is not null || this.invocation is not null || this.outstanding.Count != 0 ||
@@ -567,6 +711,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         ExecutionJournalInvariants.ValidateExchangeComplete(this.turn, this.Write().Snapshot, true, this.attempts);
     }
 
+    /// <summary>
+    /// Checks that a capture still owns the scope operation and is permitted to use the current state.
+    /// </summary>
     private void ValidateCapture(ModelRequestCapture request, bool allowInterrupted = false)
     {
         if (!ReferenceEquals(this.capture, request) || !this.IsBusy || this.disposed ||
@@ -574,6 +721,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
             throw new InvalidOperationException("This model request no longer owns an active scope operation.");
     }
 
+    /// <summary>
+    /// Acquires exclusive scope access and checks whether the current turn state permits the operation.
+    /// </summary>
     private void EnterOperation(bool allowTerminal = false, bool allowPrepared = false)
     {
         if (Interlocked.CompareExchange(ref this.operation, 1, 0) != 0)
@@ -586,8 +736,19 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Releases exclusive scope access.
+    /// </summary>
     private void ExitOperation() => Volatile.Write(ref this.operation, 0);
+
+    /// <summary>
+    /// Disposes and clears the shared cleanup timeout source.
+    /// </summary>
     private void ReleaseCleanup() { this.cleanup?.Dispose(); this.cleanup = null; }
+
+    /// <summary>
+    /// Checks that the message collection, its messages, and their contents contain no null entries.
+    /// </summary>
     private static void ValidateMessages(IEnumerable<ChatMessage> messages)
     {
         ArgumentNullException.ThrowIfNull(messages);
@@ -595,6 +756,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
             throw new ArgumentException("Messages and content must not contain null entries.", nameof(messages));
     }
 
+    /// <summary>
+    /// Copies message containers and additional properties while retaining live content and provider representations.
+    /// </summary>
     private static IReadOnlyList<ChatMessage> LiveMessages(IEnumerable<ChatMessage> messages)
         => Array.AsReadOnly(messages.Select(m =>
         {
@@ -604,6 +768,9 @@ public sealed class JournaledTurnScope : IToolExecutionContext, IAsyncDisposable
             return copy;
         }).ToArray());
 
+    /// <summary>
+    /// Copies a response's messages, usage, and additional properties while retaining live provider representations.
+    /// </summary>
     private static ChatResponse LiveResponse(ChatResponse response)
     {
         UsageDetails? usage = null;

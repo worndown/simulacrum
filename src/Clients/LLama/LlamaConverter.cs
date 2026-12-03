@@ -19,8 +19,14 @@ internal static class LlamaConverter
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
+    /// <summary>
+    /// Quotes and escapes an attachment name for use in a prompt label.
+    /// </summary>
     internal static string FormatAttachmentName(string name) => JsonSerializer.Serialize(name, AttachmentNameOptions);
 
+    /// <summary>
+    /// Renders a snapshotted request with the selected native tool protocol or the backend's chat template.
+    /// </summary>
     internal static LlamaPrompt FormatPrompt(ILlamaGenerationBackend backend, LlamaRequest request, Func<LlamaImageRequestPart, string>? renderImage = null)
         => request.Tools is { Profile.IsNative: true } ? LlamaNativeToolRenderer.Render(request, renderImage)
             : backend.FormatPrompt(ToChatHistory(request, renderImage));
@@ -55,6 +61,9 @@ internal static class LlamaConverter
     public static ChatHistory ToChatHistory(IModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options = null)
         => ToChatHistory(LlamaRequest.Create(modelInfo, messages, options));
 
+    /// <summary>
+    /// Builds chat history from snapshotted parts, combining system instructions and preserving eligible raw framing.
+    /// </summary>
     internal static ChatHistory ToChatHistory(LlamaRequest request, Func<LlamaImageRequestPart, string>? renderImage = null)
     {
         List<string> systemMessages = [];
@@ -83,6 +92,9 @@ internal static class LlamaConverter
         return history;
     }
 
+    /// <summary>
+    /// Renders ordered request parts as prompt text, using the supplied renderer for typed images.
+    /// </summary>
     internal static string RenderParts(IReadOnlyList<LlamaRequestPart> parts, Func<LlamaImageRequestPart, string>? renderImage = null)
     {
         StringBuilder rendered = new();

@@ -13,9 +13,15 @@ internal static class LlamaNativeToolRenderer
     private const string Qwen38Reasoning = "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.";
     private static readonly JsonSerializerOptions JsonOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
+    /// <summary>
+    /// Determines whether a name is safe to use as a native function or parameter identifier.
+    /// </summary>
     internal static bool IsIdentifier(string name) => name.Length > 0 &&
         (char.IsAsciiLetter(name[0]) || name[0] == '_') && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.');
 
+    /// <summary>
+    /// Renders request history and function declarations using the selected native tool template.
+    /// </summary>
     internal static LlamaPrompt Render(LlamaRequest request, Func<LlamaImageRequestPart, string>? image = null, DateTime? date = null)
     {
         LlamaToolProtocol tools = request.Tools!;
@@ -30,11 +36,17 @@ internal static class LlamaNativeToolRenderer
         };
     }
 
+    /// <summary>
+    /// Creates the template's function declaration object from a snapshotted function.
+    /// </summary>
     private static object Declaration(LlamaFunction function) => new
     {
         type = "function", function = new { name = function.Name, description = function.Description, parameters = function.Schema }
     };
 
+    /// <summary>
+    /// Renders a Qwen JSON or parameter-block prompt with tool history and the assistant generation prefix.
+    /// </summary>
     private static LlamaPrompt Qwen(LlamaRequest request, string system, Func<LlamaImageRequestPart, string>? image)
     {
         LlamaToolProtocol tools = request.Tools!;
@@ -101,6 +113,9 @@ internal static class LlamaNativeToolRenderer
         return new(text.Append(prefix).ToString(), prefix);
     }
 
+    /// <summary>
+    /// Renders a Llama 3 prompt with function declarations, historical results, and the assistant prefix.
+    /// </summary>
     private static LlamaPrompt Llama3(LlamaRequest request, string system, Func<LlamaImageRequestPart, string>? image, DateTime date)
     {
         LlamaToolProtocol tools = request.Tools!;
@@ -138,6 +153,9 @@ internal static class LlamaNativeToolRenderer
         return new(text.Append(prefix).ToString(), prefix);
     }
 
+    /// <summary>
+    /// Renders a Harmony prompt with channel framing, function declarations, and historical calls and results.
+    /// </summary>
     private static LlamaPrompt Harmony(LlamaRequest request, string system, Func<LlamaImageRequestPart, string>? image, DateTime date)
     {
         LlamaToolProtocol tools = request.Tools!;
@@ -212,6 +230,9 @@ internal static class LlamaNativeToolRenderer
         return new(text.Append(prefix).ToString(), prefix);
     }
 
+    /// <summary>
+    /// Renders a historical function call using the selected native protocol and validates its identifiers.
+    /// </summary>
     internal static string RenderCall(LlamaToolProfile profile, LlamaFunctionCallPart call)
     {
         if (!IsIdentifier(call.Name)) throw new NotSupportedException($"Unsafe historical native function name '{call.Name}'.");
@@ -229,6 +250,9 @@ internal static class LlamaNativeToolRenderer
         };
     }
 
+    /// <summary>
+    /// Appends instructions that enforce the requested tool selection and multiple-call limits.
+    /// </summary>
     private static void AppendMode(StringBuilder text, LlamaToolProtocol tools)
     {
         if (tools.Mode == ChatToolMode.None) text.Append("\n\nDo not call functions. Answer normally using the available information.");
@@ -237,8 +261,14 @@ internal static class LlamaNativeToolRenderer
         if (!tools.AllowMultiple && tools.Profile.SupportsMultiple) text.Append("\n\nCall at most one function per response.");
     }
 
+    /// <summary>
+    /// Determines whether an object schema lists a property as required.
+    /// </summary>
     private static bool IsRequired(JsonElement schema, string name) => schema.TryGetProperty("required", out JsonElement required) && required.EnumerateArray().Any(p => p.GetString() == name);
 
+    /// <summary>
+    /// Renders a bounded TypeScript representation of a function parameter schema for Harmony declarations.
+    /// </summary>
     private static string TypeScript(JsonElement root, JsonElement schema, int depth = 0)
     {
         if (depth > 16) return "any";
@@ -263,21 +293,33 @@ internal static class LlamaNativeToolRenderer
         }
     }
 
+    /// <summary>
+    /// Renders message text and attachments while excluding calls, results, and reasoning parts.
+    /// </summary>
     private static string Body(LlamaRequestMessage message, Func<LlamaImageRequestPart, string>? image) =>
         LlamaConverter.RenderParts(message.Parts.Where(p => p is not (LlamaFunctionCallPart or LlamaFunctionResultPart or LlamaReasoningPart)).ToArray(), image);
 
+    /// <summary>
+    /// Renders a tool result as plain text when its value is a string, or as template JSON otherwise.
+    /// </summary>
     private static string ResultBody(LlamaFunctionResultPart result, LlamaRequestMessage content, Func<LlamaImageRequestPart, string>? image)
     {
         JsonElement value = ResultValue(result, content, image);
         return value.ValueKind == JsonValueKind.String ? value.GetString()! : TemplateJson(value);
     }
 
+    /// <summary>
+    /// Obtains a tool result's JSON value and wraps failed results with an error indicator.
+    /// </summary>
     private static JsonElement ResultValue(LlamaFunctionResultPart result, LlamaRequestMessage content, Func<LlamaImageRequestPart, string>? image)
     {
         JsonElement value = result.Result ?? JsonSerializer.SerializeToElement(Body(content, image));
         return result.IsError ? JsonSerializer.SerializeToElement(new { is_error = true, result = value }) : value;
     }
 
+    /// <summary>
+    /// Associates each tool result with the following content parts up to the next result.
+    /// </summary>
     private static IEnumerable<(LlamaFunctionResultPart Result, LlamaRequestMessage Content)> Results(LlamaRequestMessage message)
     {
         for (int i = 0; i < message.Parts.Count; i++)
@@ -289,8 +331,14 @@ internal static class LlamaNativeToolRenderer
         }
     }
 
-    // Jinja tojson sorts keys, uses spaces and HTML-safe ASCII string escapes.
+    /// <summary>
+    /// Serializes values with the sorted keys, spacing, and HTML-safe ASCII escaping used by Jinja templates.
+    /// </summary>
     internal static string TemplateJson(object? value, int? indent = null) => Json(value is JsonElement element ? element : JsonSerializer.SerializeToElement(value), indent, 0);
+
+    /// <summary>
+    /// Recursively renders JSON values with sorted object keys and optional indentation.
+    /// </summary>
     private static string Json(JsonElement value, int? indent, int depth)
     {
         string padding = indent is { } size ? new string(' ', size * (depth + 1)) : "";
@@ -309,6 +357,10 @@ internal static class LlamaNativeToolRenderer
                 : open + "\n" + padding + string.Join(",\n" + padding, entries) + "\n" + closing + close;
         }
     }
+
+    /// <summary>
+    /// Escapes non-ASCII and HTML-sensitive characters in a serialized JSON string.
+    /// </summary>
     private static string Escape(string value)
     {
         StringBuilder escaped = new();

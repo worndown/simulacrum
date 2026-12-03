@@ -7,6 +7,9 @@ using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.Clients.LLama
 {
+    /// <summary>
+    /// Generates chat responses with a loaded LLamaSharp model, serializing access to its native resources.
+    /// </summary>
     public sealed class LLamaChatClient : ChatClientBase, IChatClient
     {
         private readonly Func<ChatOptions?, ILlamaGenerationBackend> createBackend;
@@ -16,11 +19,17 @@ namespace Simulacrum.AI.Clients.LLama
         private readonly CancellationTokenSource streamingDisposal = new();
         private int disposed;
 
+        /// <summary>
+        /// Loads and verifies a model and optional vision projector using the requested context size and GPU layer count.
+        /// </summary>
         public LLamaChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount = -1)
             : this(LoadModel(modelInfo, contextSize, gpuLayerCount), contextSize)
         {
         }
 
+        /// <summary>
+        /// Initializes a chat client that owns the verified model weights and optional projector.
+        /// </summary>
         private LLamaChatClient(LoadedModel loaded, int contextSize)
             : base(loaded.ModelInfo, Provider.LLama)
         {
@@ -35,6 +44,9 @@ namespace Simulacrum.AI.Clients.LLama
                 loaded.Projector?.Weights);
         }
 
+        /// <summary>
+        /// Initializes a chat client with a backend factory and an optional model resource owned by the client.
+        /// </summary>
         internal LLamaChatClient(IModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILlamaGenerationBackend> createBackend, IDisposable? modelResource = null)
             : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Provider.LLama)
         {
@@ -171,6 +183,9 @@ namespace Simulacrum.AI.Clients.LLama
             return serviceType.IsInstanceOfType(this) ? this : null;
         }
 
+        /// <summary>
+        /// Streams parsed content and final usage from a generation worker, coordinating cancellation and resource release.
+        /// </summary>
         private async IAsyncEnumerable<ChatResponseUpdate> StreamResponseAsync(
             LlamaRequest request,
             [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -312,8 +327,14 @@ namespace Simulacrum.AI.Clients.LLama
             }
         }
 
+        /// <summary>
+        /// Throws when the chat client has been disposed.
+        /// </summary>
         private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref this.disposed) != 0, this);
 
+        /// <summary>
+        /// Loads model resources, verifies text and vision capabilities, and releases partial resources on failure.
+        /// </summary>
         private static LoadedModel LoadModel(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
         {
             ArgumentNullException.ThrowIfNull(modelInfo);
@@ -383,12 +404,22 @@ namespace Simulacrum.AI.Clients.LLama
             }
         }
 
+        /// <summary>
+        /// Ensures the requested context size is positive and within the model's context capacity.
+        /// </summary>
         private static void ValidateContextSize(IModelInfo modelInfo, int contextSize)
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextSize);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(contextSize, modelInfo.ContextLength);
         }
 
+        /// <summary>
+        /// Contains verified model information, loaded weights, context parameters, and the optional vision projector.
+        /// </summary>
+        /// <param name="ModelInfo">The model information updated with verified capabilities.</param>
+        /// <param name="Weights">The loaded text model weights owned by the chat client.</param>
+        /// <param name="Parameters">The settings used to create native generation contexts.</param>
+        /// <param name="Projector">The optional loaded vision projector owned by the chat client.</param>
         private sealed record LoadedModel(
             IModelInfo ModelInfo,
             LLamaWeights Weights,

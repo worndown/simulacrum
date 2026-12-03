@@ -36,11 +36,17 @@ public sealed class ReasoningCapabilities
 
     #region Presets
 
+    /// <summary>
+    /// A preset for models that do not support reasoning.
+    /// </summary>
     public static readonly ReasoningCapabilities None = new()
     {
         IsSupported = false
     };
 
+    /// <summary>
+    /// A preset for mandatory reasoning with medium, high, and extra-high effort levels.
+    /// </summary>
     public static readonly ReasoningCapabilities MandatoryPro = new()
     {
         IsSupported = true,
@@ -49,6 +55,9 @@ public sealed class ReasoningCapabilities
         SupportedEfforts = [ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh]
     };
 
+    /// <summary>
+    /// A preset for optional reasoning with standard effort levels and no minimal or max control.
+    /// </summary>
     public static readonly ReasoningCapabilities Optional = new()
     {
         IsSupported = true,
@@ -58,6 +67,9 @@ public sealed class ReasoningCapabilities
         SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh]
     };
 
+    /// <summary>
+    /// A preset for mandatory reasoning with standard nonzero effort levels and a max control.
+    /// </summary>
     public static readonly ReasoningCapabilities MandatoryMax = new()
     {
         IsSupported = true,
@@ -66,6 +78,9 @@ public sealed class ReasoningCapabilities
         SupportedEfforts = [ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh]
     };
 
+    /// <summary>
+    /// A preset for optional reasoning with standard effort levels and a max control.
+    /// </summary>
     public static readonly ReasoningCapabilities OptionalMax = new()
     {
         IsSupported = true,
@@ -75,6 +90,9 @@ public sealed class ReasoningCapabilities
         SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh]
     };
 
+    /// <summary>
+    /// A preset for Gemini models with mandatory low, medium, or high reasoning effort.
+    /// </summary>
     public static readonly ReasoningCapabilities Gemini4 = new()
     {
         IsSupported = true,
@@ -83,6 +101,9 @@ public sealed class ReasoningCapabilities
         SupportedEfforts = [ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High]
     };
 
+    /// <summary>
+    /// A preset for DeepSeek models with optional low or high reasoning effort and a max control.
+    /// </summary>
     public static readonly ReasoningCapabilities DeepSeek4 = new()
     {
         IsSupported = true,

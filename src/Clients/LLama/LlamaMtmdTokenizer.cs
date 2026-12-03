@@ -13,6 +13,9 @@ namespace Simulacrum.AI.Clients.LLama;
 /// </summary>
 internal static class LlamaMtmdTokenizer
 {
+    /// <summary>
+    /// Represents the native MTMD text input layout, including its explicit UTF-8 byte length.
+    /// </summary>
     [StructLayout(LayoutKind.Sequential)]
     internal struct InputText
     {
@@ -30,9 +33,19 @@ internal static class LlamaMtmdTokenizer
     private delegate int TokenizeNative(SafeMtmdModelHandle model, SafeMtmdInputChunks chunks, in InputText text,
         [In] IntPtr[] embeddings, nuint count);
 
+    /// <summary>
+    /// Holds native chunk allocation, release, and tokenization delegates and the safe-handle constructor.
+    /// </summary>
+    /// <param name="Init">The native chunk allocation delegate.</param>
+    /// <param name="Free">The native chunk release delegate.</param>
+    /// <param name="Tokenize">The native text and embedding tokenization delegate.</param>
+    /// <param name="Constructor">The constructor that transfers native chunk ownership to a safe handle.</param>
     private sealed record Binding(InitChunks Init, FreeChunks Free, TokenizeNative Tokenize, ConstructorInfo Constructor);
     private static readonly Lazy<Binding> Native = new(CreateBinding);
 
+    /// <summary>
+    /// Binds the tokenizer shim to LLamaSharp's loaded MTMD library after checking the expected binding layout.
+    /// </summary>
     private static Binding CreateBinding()
     {
         // This package's assembly version is 0.0.0.0; check the affected binding shape instead.
@@ -51,6 +64,9 @@ internal static class LlamaMtmdTokenizer
             Export<TokenizeNative>("mtmd_tokenize"), constructor);
     }
 
+    /// <summary>
+    /// Tokenizes text and explicit embeddings using the exact UTF-8 length, returning caller-owned native chunks.
+    /// </summary>
     internal static SafeMtmdInputChunks Tokenize(MtmdWeights projector, string prompt, SafeMtmdEmbed[] embeddings)
     {
         if (prompt.Contains('\0')) throw new InvalidDataException("MTMD chat prompts cannot contain embedded NUL characters.");

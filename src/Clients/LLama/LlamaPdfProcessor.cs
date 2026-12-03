@@ -7,9 +7,14 @@ using UglyToad.PdfPig.Exceptions;
 
 namespace Simulacrum.AI.Clients.LLama;
 
-/// <summary>Extracts text with PdfPig and renders selected pages with PDFium, bounding dimensions before allocation.</summary>
+/// <summary>
+/// Extracts text with PdfPig and renders selected pages with PDFium, bounding dimensions before allocation.
+/// </summary>
 internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
 {
+    /// <summary>
+    /// Opens a caller-owned PDF document with strict parsing, rejecting encrypted input.
+    /// </summary>
     public ILlamaPdfDocument Open(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -29,11 +34,21 @@ internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
         catch { document?.Dispose(); throw; }
     }
 
+    /// <summary>
+    /// Owns a parsed PDF and its encoded data for text extraction and bounded page rendering.
+    /// </summary>
     private sealed class Document(PdfDocument document, ReadOnlyMemory<byte> data, int maxPixels) : ILlamaPdfDocument
     {
         private bool disposed;
+
+        /// <summary>
+        /// Gets the page count, throwing if the document has been disposed.
+        /// </summary>
         public int PageCount { get { ObjectDisposedException.ThrowIf(this.disposed, this); return document.NumberOfPages; } }
 
+        /// <summary>
+        /// Extracts a valid one-based page's text in content order, checking cancellation before and after extraction.
+        /// </summary>
         public string ExtractText(int pageNumber, CancellationToken cancellationToken)
         {
             this.ValidatePage(pageNumber, cancellationToken);
@@ -42,6 +57,9 @@ internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
             return text;
         }
 
+        /// <summary>
+        /// Renders a one-based page to owned RGB pixels within the requested edge and configured pixel limits.
+        /// </summary>
         [SuppressMessage("Interoperability", "CA1416", Justification = "PDFium rendering is guarded to Windows, Linux, and macOS; PDFtoImage 5.4.0's platform annotations are not recognized by the analyzer.")]
         public ILlamaImage RenderPage(int pageNumber, int dpi, int maximumEdge, CancellationToken cancellationToken)
         {
@@ -68,6 +86,9 @@ internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
             return LlamaImageProcessor.FromBitmap(bitmap, maxPixels, cancellationToken);
         }
 
+        /// <summary>
+        /// Checks document lifetime, cancellation, and the one-based page number.
+        /// </summary>
         private void ValidatePage(int pageNumber, CancellationToken cancellationToken)
         {
             ObjectDisposedException.ThrowIf(this.disposed, this);
@@ -75,6 +96,9 @@ internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
             if (pageNumber <= 0 || pageNumber > document.NumberOfPages) throw new ArgumentOutOfRangeException(nameof(pageNumber));
         }
 
+        /// <summary>
+        /// Releases the parsed PDF document once.
+        /// </summary>
         public void Dispose() { if (this.disposed) return; this.disposed = true; document.Dispose(); }
     }
 }

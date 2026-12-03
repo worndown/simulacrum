@@ -5,31 +5,103 @@ using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.Clients.LLama;
 
+/// <summary>
+/// Represents a snapshotted part of a LLaMA request message.
+/// </summary>
 internal abstract record LlamaRequestPart;
+
+/// <summary>
+/// Contains an immutable snapshot of message text.
+/// </summary>
+/// <param name="Text">The snapshotted message text.</param>
 internal sealed record LlamaTextPart(string Text) : LlamaRequestPart;
+
+/// <summary>
+/// Contains assistant reasoning retained for supported history replay.
+/// </summary>
+/// <param name="Text">The snapshotted assistant reasoning text.</param>
 internal sealed record LlamaReasoningPart(string Text) : LlamaRequestPart;
+
+/// <summary>
+/// Contains decoded text attachment content and its display and media type metadata.
+/// </summary>
+/// <param name="Text">The decoded UTF-8 attachment text.</param>
+/// <param name="Name">The optional attachment display name.</param>
+/// <param name="MediaType">The attachment's original media type.</param>
 internal sealed record LlamaTextAttachmentPart(string Text, string? Name, string MediaType) : LlamaRequestPart;
+
+/// <summary>
+/// Represents a typed image request part with an optional display name.
+/// </summary>
+/// <param name="Name">The optional image display name.</param>
 internal abstract record LlamaImageRequestPart(string? Name) : LlamaRequestPart;
+
+/// <summary>
+/// References a decoded image whose lifetime is owned by the enclosing PDF prompt.
+/// </summary>
+/// <param name="Image">The decoded page image owned by the enclosing PDF prompt.</param>
+/// <param name="ImageName">The display name identifying the rendered page image.</param>
 internal sealed record LlamaRenderedImagePart(ILlamaImage Image, string? ImageName) : LlamaImageRequestPart(ImageName);
+
+/// <summary>
+/// Contains an owned copy of encoded image data and its media type.
+/// </summary>
 internal sealed record LlamaImagePart : LlamaImageRequestPart
 {
     private readonly byte[] data;
+
+    /// <summary>
+    /// Copies encoded image data and records its optional name and media type.
+    /// </summary>
     internal LlamaImagePart(ReadOnlySpan<byte> data, string? name, string mediaType) : base(name)
         => (this.data, this.MediaType) = (data.ToArray(), mediaType);
+
+    /// <summary>
+    /// Gets the snapshotted encoded image bytes.
+    /// </summary>
     public ReadOnlyMemory<byte> Data => this.data;
+
+    /// <summary>
+    /// Gets the encoded image's media type.
+    /// </summary>
     public string MediaType { get; }
 }
+
+/// <summary>
+/// Contains snapshotted PDF data, its optional name, and the selected pages.
+/// </summary>
 internal sealed record LlamaPdfPart : LlamaRequestPart
 {
     private readonly byte[] data;
+
+    /// <summary>
+    /// Copies PDF data and records the optional attachment name and page selection.
+    /// </summary>
     internal LlamaPdfPart(ReadOnlySpan<byte> data, string? name, IReadOnlyList<int>? pages)
         => (this.data, this.Name, this.Pages) = (data.ToArray(), name, pages);
+
+    /// <summary>
+    /// Gets the snapshotted encoded PDF bytes.
+    /// </summary>
     public ReadOnlyMemory<byte> Data => this.data;
+
+    /// <summary>
+    /// Gets the optional PDF attachment name.
+    /// </summary>
     public string? Name { get; }
+
+    /// <summary>
+    /// Gets selected one-based page numbers in document order, or null to process all pages.
+    /// </summary>
     public IReadOnlyList<int>? Pages { get; }
 }
 
-/// <summary>Ordered, immutable content and optional raw framing for history replay.</summary>
+/// <summary>
+/// Ordered, immutable content and optional raw framing for history replay.
+/// </summary>
+/// <param name="Role">The message's chat role.</param>
+/// <param name="Parts">The ordered, snapshotted content parts.</param>
+/// <param name="RawResponse">Optional raw assistant framing retained for eligible history replay.</param>
 internal sealed record LlamaRequestMessage(ChatRole Role, IReadOnlyList<LlamaRequestPart> Parts, string? RawResponse);
 
 /// <summary>
@@ -42,6 +114,9 @@ internal sealed class LlamaRequest
     // This private copy is never handed to a backend; each backend receives its own clone.
     private readonly ChatOptions? options;
 
+    /// <summary>
+    /// Initializes a request from snapshotted messages, options, input limits, and tool declarations.
+    /// </summary>
     private LlamaRequest(IModelInfo modelInfo, LLamaInputOptions inputOptions, IReadOnlyList<LlamaRequestMessage> messages, ChatOptions? options, LlamaToolProtocol? tools)
     {
         this.ModelInfo = modelInfo;
@@ -52,16 +127,54 @@ internal sealed class LlamaRequest
         this.StopSequences = Array.AsReadOnly(options?.StopSequences?.ToArray() ?? []);
     }
 
+    /// <summary>
+    /// Gets the ordered, snapshotted messages to render for generation.
+    /// </summary>
     public IReadOnlyList<LlamaRequestMessage> Messages { get; }
+
+    /// <summary>
+    /// Gets the model information used to validate and prepare the request.
+    /// </summary>
     public IModelInfo ModelInfo { get; }
+
+    /// <summary>
+    /// Gets attachment processing modes and limits for the request.
+    /// </summary>
     public LLamaInputOptions InputOptions { get; }
+
+    /// <summary>
+    /// Gets whether any message contains a typed image part.
+    /// </summary>
     public bool HasImages => this.Messages.Any(message => message.Parts.Any(part => part is LlamaImageRequestPart));
+
+    /// <summary>
+    /// Gets whether any message contains a PDF attachment.
+    /// </summary>
     public bool HasPdfs => this.Messages.Any(message => message.Parts.Any(part => part is LlamaPdfPart));
+
+    /// <summary>
+    /// Gets optional instructions from the snapshotted chat options.
+    /// </summary>
     public string? Instructions => this.options?.Instructions;
+
+    /// <summary>
+    /// Gets the requested maximum number of output tokens, if specified.
+    /// </summary>
     public int? MaxOutputTokens => this.options?.MaxOutputTokens;
+
+    /// <summary>
+    /// Gets the snapshotted sequences that stop generation when matched.
+    /// </summary>
     public IReadOnlyList<string> StopSequences { get; }
+
+    /// <summary>
+    /// Gets the selected tool protocol and snapshotted function declarations, if enabled.
+    /// </summary>
     internal LlamaToolProtocol? Tools { get; }
 
+    /// <summary>
+    /// Creates independent backend options containing non-invocable function declarations and any compiled grammar.
+    /// </summary>
     internal ChatOptions? CreateBackendOptions()
     {
         ChatOptions? copy = this.options?.Clone();
@@ -77,14 +190,24 @@ internal sealed class LlamaRequest
         else copy?.AdditionalProperties?.Remove(LlamaToolProtocol.GrammarKey);
         return copy;
     }
+
+    /// <summary>
+    /// Creates a request with replacement messages while retaining the model, input options, and tool protocol.
+    /// </summary>
     internal LlamaRequest WithMessages(IReadOnlyList<LlamaRequestMessage> messages)
         => new(this.ModelInfo, this.InputOptions, messages, this.options, this.Tools);
 
+    /// <summary>
+    /// Gets the configured PDF mode, resolving automatic mode from verified vision support.
+    /// </summary>
     internal PdfMode EffectivePdfMode => this.InputOptions.PdfMode == PdfMode.Auto
         ? (LlamaModelCapabilities.GetReport(this.ModelInfo).Image is { IsSupported: true, Verification: LLamaVerificationStatus.Verified }
             ? PdfMode.TextAndImages : PdfMode.TextOnly)
         : this.InputOptions.PdfMode;
 
+    /// <summary>
+    /// Validates and snapshots messages, attachments, chat options, and correlated tool history before generation.
+    /// </summary>
     internal static LlamaRequest Create(IModelInfo modelInfo, IEnumerable<ChatMessage> messages,
         ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -228,6 +351,9 @@ internal sealed class LlamaRequest
         return new(modelInfo, input, snapshot.AsReadOnly(), snapshotOptions, tools);
     }
 
+    /// <summary>
+    /// Snapshots an optional PDF page selection, requiring positive, unique pages in document order within the limit.
+    /// </summary>
     private static IReadOnlyList<int>? SnapshotPdfPages(DataContent data, int limit, CancellationToken cancellationToken)
     {
         if (data.AdditionalProperties?.TryGetValue("llama.pdf.pages", out object? value) != true) return null;
@@ -253,6 +379,9 @@ internal sealed class LlamaRequest
         return snapshot.AsReadOnly();
     }
 
+    /// <summary>
+    /// Decodes a supported UTF-8 text attachment after validating its media type and declared charset.
+    /// </summary>
     private static LlamaTextAttachmentPart SnapshotTextAttachment(IModelInfo modelInfo, DataContent data)
     {
         ContentType mediaType = new(data.MediaType);

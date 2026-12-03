@@ -8,6 +8,9 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>Parses complete native responses. All calls are validated before any content escapes.</summary>
 internal static partial class LlamaNativeToolParser
 {
+    /// <summary>
+    /// Parses native assistant framing and validates all function calls before returning response content.
+    /// </summary>
     internal static ChatMessage Parse(LlamaToolProtocol tools, string raw, IModelInfo model, string responseId, string prefix)
     {
         LlamaNativeTextParser framing = new(tools.Profile, prefix, _ => { });
@@ -143,11 +146,17 @@ internal static partial class LlamaNativeToolParser
         return new(ChatRole.Assistant, contents) { RawRepresentation = replay };
     }
 
+    /// <summary>
+    /// Converts alternative Harmony token spellings to the parser's canonical framing markers.
+    /// </summary>
     internal static string NormalizeHarmony(string text) => text.Replace("<|meta_sep|>", "<|channel|>", StringComparison.Ordinal)
         .Replace("<|im_start|>", "<|start|>", StringComparison.Ordinal).Replace("<|im_sep|>", "<|message|>", StringComparison.Ordinal)
         .Replace("<|im_end|>", "<|end|>", StringComparison.Ordinal).Replace("<|ghissue|>", "<|call|>", StringComparison.Ordinal)
         .Replace("<|fim_suffix|>", "<|return|>", StringComparison.Ordinal);
 
+    /// <summary>
+    /// Recognizes supported assistant text channels without function recipients and identifies reasoning channels.
+    /// </summary>
     internal static bool TryTextChannel(string header, out bool reasoning)
     {
         reasoning = false;
@@ -161,6 +170,9 @@ internal static partial class LlamaNativeToolParser
         return channel is "analysis" or "final" or "commentary" or "";
     }
 
+    /// <summary>
+    /// Requires a function call object to contain exactly a name and the expected argument field, without duplicate keys.
+    /// </summary>
     private static void RequireCallFields(JsonElement value, string arguments)
     {
         LlamaToolProtocol.RejectDuplicateKeys(value);
@@ -168,6 +180,9 @@ internal static partial class LlamaNativeToolParser
             throw new JsonException($"Expected exactly name and {arguments} fields.");
     }
 
+    /// <summary>
+    /// Parses a Qwen function block and converts its parameter values using the declared schema.
+    /// </summary>
     private static (string Name, JsonElement Arguments) Xml(LlamaToolProtocol tools, string payload)
     {
         if (!payload.StartsWith("<function=", StringComparison.Ordinal)) throw new JsonException("Expected a Qwen XML function block.");
@@ -196,8 +211,15 @@ internal static partial class LlamaNativeToolParser
         return (name, LlamaXmlArguments.Convert(function, parameters));
     }
 
+    /// <summary>
+    /// Gets the regular expression that identifies a Harmony function recipient.
+    /// </summary>
     [GeneratedRegex(@"(?:^| )to=functions\.([A-Za-z_][A-Za-z0-9_.-]*)(?: |<|$)", RegexOptions.CultureInvariant)]
     private static partial Regex Recipient();
+
+    /// <summary>
+    /// Gets the regular expression that identifies a terminal Harmony frame marker.
+    /// </summary>
     [GeneratedRegex(@"<\|(?:end|return|call)\|>", RegexOptions.CultureInvariant)]
     private static partial Regex Terminal();
 }

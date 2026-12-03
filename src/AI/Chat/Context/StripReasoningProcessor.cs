@@ -11,6 +11,9 @@ namespace Simulacrum.AI.Chat.Context
     /// </summary>
     public sealed class StripReasoningProcessor : IContextProcessor
     {
+        /// <summary>
+        /// Removes reasoning content and drops messages left empty, preserving the original messages.
+        /// </summary>
         /// <inheritdoc />
         public ValueTask<IReadOnlyList<ChatMessage>> ProcessAsync(
             IReadOnlyList<ChatMessage> messages,

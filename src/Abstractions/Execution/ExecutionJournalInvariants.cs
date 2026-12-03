@@ -9,6 +9,9 @@ namespace Simulacrum.AI.Execution;
 /// </summary>
 internal static class ExecutionJournalInvariants
 {
+    /// <summary>
+    /// Validates a new turn's identity, persistence mode, baseline history count, and initial snapshot.
+    /// </summary>
     public static void ValidateBegin(BeginExecutionTurn request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -28,6 +31,9 @@ internal static class ExecutionJournalInvariants
         }
     }
 
+    /// <summary>
+    /// Validates an active snapshot update and rejects unresolved attempts, capture failures, or observed cancellation.
+    /// </summary>
     public static void ValidateSnapshotWrite(
         ExecutionTurnRecord turn, ExecutionWrite write, IReadOnlyList<ToolExecutionRecord> attempts)
     {
@@ -36,6 +42,9 @@ internal static class ExecutionJournalInvariants
         Require(attempts.All(a => a.Outcome is not null), turn, "An unresolved attempt permits only an outcome or interruption.");
     }
 
+    /// <summary>
+    /// Validates a new invocation checkpoint against the turn identity, current evidence, and timestamp bounds.
+    /// </summary>
     public static void ValidateCheckpoint(ExecutionTurnRecord turn, ExecutionWrite write,
         ToolInvocationCheckpoint checkpoint, IReadOnlyList<ToolExecutionRecord> attempts)
     {
@@ -49,6 +58,9 @@ internal static class ExecutionJournalInvariants
             "Invalid checkpoint timestamp.");
     }
 
+    /// <summary>
+    /// Validates a new non-dispatched attempt with a reason, no invocation start time, and a consistent result capture.
+    /// </summary>
     public static void ValidateNotInvoked(ExecutionTurnRecord turn, ExecutionWrite write,
         FunctionCallContent call, ToolCallPosition position, ToolInvocationOutcome outcome, IReadOnlyList<ToolExecutionRecord> attempts)
     {
@@ -64,6 +76,9 @@ internal static class ExecutionJournalInvariants
         Require(outcome.ResultCaptured || outcome.Result is null, turn, "Uncaptured results must not contain a value.");
     }
 
+    /// <summary>
+    /// Validates the first terminal observation for an unresolved checkpointed attempt.
+    /// </summary>
     public static void ValidateOutcomeWrite(ExecutionTurnRecord turn, ExecutionWrite write,
         ToolInvocationOutcome outcome, IReadOnlyList<ToolExecutionRecord> attempts)
     {
@@ -77,6 +92,9 @@ internal static class ExecutionJournalInvariants
         ValidateOutcome(turn, attempt, outcome, write.UpdatedAt);
     }
 
+    /// <summary>
+    /// Validates an active turn's interruption reason and observation time.
+    /// </summary>
     public static void ValidateInterruption(ExecutionTurnRecord turn, ExecutionWrite write, TurnInterruption interruption)
     {
         ValidateActiveMutation(turn, write);
@@ -84,6 +102,9 @@ internal static class ExecutionJournalInvariants
         Require(interruption.ObservedAt >= turn.CreatedAt && interruption.ObservedAt <= write.UpdatedAt, turn, "Invalid interruption timestamp.");
     }
 
+    /// <summary>
+    /// Validates successful completion for a raw or in-memory turn with complete evidence and resolved tool calls.
+    /// </summary>
     public static void ValidateStandaloneCompletion(ExecutionTurnRecord turn, ExecutionWrite write,
         bool exchangeComplete, IReadOnlyList<ToolExecutionRecord> attempts)
     {
@@ -94,7 +115,9 @@ internal static class ExecutionJournalInvariants
         ValidateExchangeComplete(turn, write.Snapshot, exchangeComplete, attempts);
     }
 
-    /// <summary>Used by the conversation adapter inside its atomic history/journal transaction.</summary>
+    /// <summary>
+    /// Used by the conversation adapter inside its atomic history/journal transaction.
+    /// </summary>
     public static void ValidateAtomicCompletion(
         ExecutionTurnRecord turn, JournaledTurnIdentity identity, long expectedVersion,
         TurnTranscriptSnapshot finalSnapshot, DateTimeOffset updatedAt, bool exchangeComplete,
@@ -107,6 +130,9 @@ internal static class ExecutionJournalInvariants
         ValidateExchangeComplete(turn, finalSnapshot, exchangeComplete, attempts);
     }
 
+    /// <summary>
+    /// Validates the reviewer identifier and the expected execution and review revisions.
+    /// </summary>
     public static void ValidateAcknowledgement(ExecutionTurnRecord turn, Guid turnId,
         long expectedExecutionVersion, long expectedReviewVersion, string reviewerId)
     {
@@ -114,6 +140,9 @@ internal static class ExecutionJournalInvariants
         ValidateReviewVersions(turn, turnId, expectedExecutionVersion, expectedReviewVersion);
     }
 
+    /// <summary>
+    /// Validates the expected execution and review revisions and requires opt-in to purge an active turn.
+    /// </summary>
     public static void ValidatePurge(ExecutionTurnRecord turn, Guid turnId,
         long expectedExecutionVersion, long expectedReviewVersion, bool allowActiveTurn)
     {

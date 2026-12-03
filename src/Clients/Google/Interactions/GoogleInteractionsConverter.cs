@@ -13,6 +13,11 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         internal const string ExecutableCodeProperty = "google.executable_code";
         internal const string CodeExecutionResultProperty = "google.code_execution_result";
 
+        /// <summary>
+        /// Correlates a normalized function call with its name and original, possibly absent, provider identifier.
+        /// </summary>
+        /// <param name="Name">The function name used to replay a correlated result.</param>
+        /// <param name="ProviderId">The original provider identifier, which may be absent.</param>
         private sealed record FunctionCallBinding(string Name, string? ProviderId);
 
         /// <summary>A thought signature that can be used to skip thought validation when sending foreign function calls.</summary>
@@ -526,6 +531,9 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             }
         }
 
+        /// <summary>
+        /// Reads and validates native or restored metadata for a hosted code execution call or result.
+        /// </summary>
         private static T ReadCodeExecutionPayload<T>(AIContent content, string key, string callId) where T : class
         {
             object? value = content.AdditionalProperties![key];
@@ -562,6 +570,9 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             }
         }
 
+        /// <summary>
+        /// Retrieves the original provider function call identifier, preserving an explicitly absent identifier.
+        /// </summary>
         private static string? GetProviderFunctionCallId(FunctionCallContent call)
         {
             // Native data takes precedence, including a null ID. Persisted metadata supplies the

@@ -23,8 +23,9 @@ internal sealed class LlamaResponseParser
     private bool hasReasoning;
     private bool hasText;
 
-    // Collection uses section boundaries to preserve completed message entries.
-    // Streaming only needs deltas and does not retain completed sections.
+    /// <summary>
+    /// Initializes an incremental response parser using the model's architecture, assistant prefix, and content callbacks.
+    /// </summary>
     public LlamaResponseParser(IModelInfo modelInfo, string assistantPrefix, Action<AIContent> emit, Action<bool>? onSectionCompleted = null)
     {
         this.assistantPrefix = assistantPrefix;
@@ -35,18 +36,27 @@ internal sealed class LlamaResponseParser
             architecture.Equals("gpt-oss", StringComparison.OrdinalIgnoreCase) ? Mode.GptStart : Mode.Plain;
     }
 
+    /// <summary>
+    /// Appends generated text and emits complete content while retaining incomplete framing markers.
+    /// </summary>
     public void Append(string text)
     {
         this.pending += text;
         Process(complete: false);
     }
 
+    /// <summary>
+    /// Finishes parsing buffered text and ensures the response contains an answer text entry.
+    /// </summary>
     public void Complete()
     {
         Process(complete: true);
         if (!this.hasText) this.emit(new TextContent(string.Empty));
     }
 
+    /// <summary>
+    /// Processes pending text through the plain, reasoning-tag, or Harmony framing states.
+    /// </summary>
     private void Process(bool complete)
     {
         while (true)
@@ -181,6 +191,9 @@ internal sealed class LlamaResponseParser
         }
     }
 
+    /// <summary>
+    /// Emits reasoning-tag section text while trimming boundary line breaks and buffering trailing line breaks.
+    /// </summary>
     private void EmitThinkText(string text, bool final)
     {
         string value = this.lineBreaks + text;
@@ -191,6 +204,9 @@ internal sealed class LlamaResponseParser
         EmitBody(trimmed);
     }
 
+    /// <summary>
+    /// Emits answer or reasoning content, omitting reasoning sections that remain entirely whitespace.
+    /// </summary>
     private void EmitBody(string text)
     {
         if (text.Length == 0) return;
@@ -214,6 +230,9 @@ internal sealed class LlamaResponseParser
         }
     }
 
+    /// <summary>
+    /// Resets text and whitespace state at the start of a new response section.
+    /// </summary>
     private void ResetBody()
     {
         this.bodyStarted = false;
@@ -222,6 +241,9 @@ internal sealed class LlamaResponseParser
         this.blankReasoning = string.Empty;
     }
 
+    /// <summary>
+    /// Returns the text length that can be emitted without exposing a possible incomplete framing marker.
+    /// </summary>
     private static int SafeLength(string text, IReadOnlyList<string> markers, StringComparison comparison)
     {
         int held = 0;
@@ -235,5 +257,8 @@ internal sealed class LlamaResponseParser
         return text.Length - held;
     }
 
+    /// <summary>
+    /// Identifies the current plain-text, reasoning-tag, or Harmony parsing state.
+    /// </summary>
     private enum Mode { Plain, ThinkStart, ThinkReasoning, ThinkText, GptStart, GptHeader, GptBody, GptBetween }
 }

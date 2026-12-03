@@ -8,6 +8,9 @@ namespace Simulacrum.AI.Execution;
 /// </summary>
 internal interface IToolExecutor
 {
+    /// <summary>
+    /// Invokes a matching function as a fresh attempt, recording required evidence when a context is supplied.
+    /// </summary>
     Task<FunctionResultContent> InvokeAsync(
         FunctionCallContent call, ChatOptions? options, ToolCallPosition position,
         IToolExecutionContext? context = null, CancellationToken cancellationToken = default);
@@ -20,6 +23,9 @@ internal interface IToolExecutor
 /// </summary>
 internal interface IToolExecutionContext
 {
+    /// <summary>
+    /// Gets the turn and owner identity for the execution scope.
+    /// </summary>
     JournaledTurnIdentity Identity { get; }
     /// <summary>
     /// Starts an independent cleanup budget on first use, then returns that same token during
@@ -28,11 +34,23 @@ internal interface IToolExecutionContext
     /// request cancellation or reset it in a nested finally. The function await uses no such timer.
     /// </summary>
     CancellationToken GetCleanupToken(TimeSpan timeout, TimeProvider timeProvider);
+
+    /// <summary>
+    /// Persists a fresh invocation checkpoint and the current transcript before tool entry.
+    /// </summary>
     Task<ToolInvocationCheckpoint> CheckpointInvocationAsync(
         FunctionCallContent call, ToolCallPosition position, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Records a fresh attempt that was not dispatched, together with its reason and optional function result.
+    /// </summary>
     Task RecordNotInvokedAsync(
         FunctionCallContent call, ToolCallPosition position, NotInvokedReason reason,
         FunctionResultContent? result, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Persists a checkpointed attempt's terminal observation and optional function result.
+    /// </summary>
     Task RecordOutcomeAsync(
         ToolInvocationOutcome outcome, FunctionResultContent? result, CancellationToken cancellationToken);
 }

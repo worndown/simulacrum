@@ -20,6 +20,9 @@ namespace Simulacrum.AI
             this.Type = type;
         }
 
+        /// <summary>
+        /// Initializes a provider and loads its supported models from the catalog cache when available.
+        /// </summary>
         internal AIProvider(Provider type, ModelCatalogCache modelCache)
             : this(type)
         {
@@ -42,6 +45,9 @@ namespace Simulacrum.AI
         public IReadOnlyList<IModelInfo> SupportedModels { get; protected set; } = [];
 
         // Called only after derived clients and configuration are initialized.
+        /// <summary>
+        /// Refreshes the model catalog when no cached catalog was loaded, after provider initialization.
+        /// </summary>
         internal void InitializeModels(Func<CancellationToken, Task> refresh)
         {
             if (!this.loadedModelCache)
@@ -50,6 +56,9 @@ namespace Simulacrum.AI
             }
         }
 
+        /// <summary>
+        /// Serializes asynchronous catalog refreshes and publishes the resulting catalog.
+        /// </summary>
         internal async Task RefreshModelCatalogAsync(
             Func<CancellationToken, Task<ModelCatalog>> enumerate,
             CancellationToken cancellationToken)
@@ -67,6 +76,9 @@ namespace Simulacrum.AI
             }
         }
 
+        /// <summary>
+        /// Serializes synchronous catalog refreshes and publishes the resulting catalog.
+        /// </summary>
         internal void RefreshModelCatalog(Func<ModelCatalog> enumerate, CancellationToken cancellationToken)
         {
             this.refreshGate.Wait(cancellationToken);
@@ -81,6 +93,9 @@ namespace Simulacrum.AI
             }
         }
 
+        /// <summary>
+        /// Throws if the model's publisher does not match the expected publisher.
+        /// </summary>
         protected static void EnsureModelPublisher(IModelInfo modelInfo, string publisher)
         {
             ArgumentNullException.ThrowIfNull(modelInfo);
@@ -90,6 +105,9 @@ namespace Simulacrum.AI
             }
         }
 
+        /// <summary>
+        /// Stores and publishes a catalog after checking for cancellation.
+        /// </summary>
         private void PublishCatalog(ModelCatalog catalog, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

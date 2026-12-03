@@ -47,8 +47,19 @@ public sealed record LLamaModelOptions
 /// </summary>
 public enum PdfMode
 {
+    /// <summary>
+    /// Extracts text and renders pages for verified vision clients; otherwise extracts text only.
+    /// </summary>
     Auto,
+
+    /// <summary>
+    /// Extracts PDF text without rendering pages.
+    /// </summary>
     TextOnly,
+
+    /// <summary>
+    /// Extracts PDF text and renders selected pages as images.
+    /// </summary>
     TextAndImages
 }
 
@@ -62,6 +73,9 @@ public sealed record LLamaInputOptions
     /// </summary>
     public PdfMode PdfMode { get; init; } = PdfMode.Auto;
     
+    /// <summary>
+    /// Gets the maximum total attachment size in bytes across the request history.
+    /// </summary>
     public long MaxAttachmentBytes { get; init; } = 64L * 1024 * 1024;
     
     /// <summary>
@@ -74,9 +88,18 @@ public sealed record LLamaInputOptions
     /// </summary>
     public int MaxPdfPages { get; init; } = 20;
 
+    /// <summary>
+    /// Gets the maximum pixel count for an individual decoded image or rendered PDF page.
+    /// </summary>
     public int MaxImagePixels { get; init; } = 16_000_000;
     
+    /// <summary>
+    /// Gets the target resolution in dots per inch for rendering PDF pages.
+    /// </summary>
     public int PdfRenderDpi { get; init; } = 144;
     
+    /// <summary>
+    /// Gets the maximum width or height in pixels for a rendered PDF page.
+    /// </summary>
     public int PdfMaxEdgePixels { get; init; } = 2048;
 }

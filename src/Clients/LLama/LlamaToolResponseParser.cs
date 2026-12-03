@@ -4,7 +4,9 @@ using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.Clients.LLama;
 
-/// <summary>Streams stable native text prefixes; complete protocol validation alone publishes calls.</summary>
+/// <summary>
+/// Streams stable native text prefixes; complete protocol validation alone publishes calls.
+/// </summary>
 internal sealed class LlamaToolResponseParser
 {
     private readonly LlamaToolProtocol tools;
@@ -16,6 +18,9 @@ internal sealed class LlamaToolResponseParser
     private readonly StringBuilder text = new();
     private readonly StringBuilder reasoning = new();
 
+    /// <summary>
+    /// Initializes streaming tool response parsing with the selected protocol and a content callback.
+    /// </summary>
     internal LlamaToolResponseParser(LlamaToolProtocol tools, IModelInfo model, string responseId, string prefix, Action<AIContent> emit)
     {
         (this.tools, this.model, this.responseId, this.prefix, this.emit) = (tools, model, responseId, prefix, emit);
@@ -28,8 +33,14 @@ internal sealed class LlamaToolResponseParser
             });
     }
 
+    /// <summary>
+    /// Feeds a generated delta to the native text parser when the selected protocol supports incremental text.
+    /// </summary>
     internal void Append(string delta) => this.textParser?.Append(delta);
 
+    /// <summary>
+    /// Validates the complete response and publishes remaining text and calls after checking emitted prefixes.
+    /// </summary>
     internal ChatMessage Complete(string raw)
     {
         // This is the same parser and schema validation used by GetResponseAsync.
@@ -52,6 +63,9 @@ internal sealed class LlamaToolResponseParser
         return message;
     }
 
+    /// <summary>
+    /// Publishes a text or reasoning suffix after skipping characters already emitted during streaming.
+    /// </summary>
     private void PublishRemainder(string value, ref int skip, bool isReasoning)
     {
         int consumed = Math.Min(skip, value.Length);
@@ -83,6 +97,9 @@ internal sealed class LlamaNativeTextParser
     private bool reasoningStarted;
     private bool invalidTerminal;
 
+    /// <summary>
+    /// Initializes native framing recognition with the profile, assistant prefix, and content callback.
+    /// </summary>
     internal LlamaNativeTextParser(LlamaToolProfile profile, string prefix, Action<AIContent> emit)
     {
         (this.profile, this.prefix, this.emit) = (profile, prefix, emit);
@@ -91,6 +108,9 @@ internal sealed class LlamaNativeTextParser
             this.pending = prefix["<|im_start|>assistant\n".Length..];
     }
 
+    /// <summary>
+    /// Processes a generated delta, emitting stable text and reasoning while withholding possible tool payloads.
+    /// </summary>
     internal void Append(string delta)
     {
         if (this.state == State.Buffered) return;
@@ -189,6 +209,9 @@ internal sealed class LlamaNativeTextParser
         }
     }
 
+    /// <summary>
+    /// Rejects incomplete protocol markers and unexpected content following a terminal native frame.
+    /// </summary>
     internal void ValidateTerminal()
     {
         if (this.invalidTerminal) throw new JsonException("Unexpected content after a terminal native frame.");
@@ -198,6 +221,9 @@ internal sealed class LlamaNativeTextParser
             throw new JsonException("Incomplete native protocol marker.");
     }
 
+    /// <summary>
+    /// Emits stable text while buffering trailing whitespace and suppressing entirely blank reasoning.
+    /// </summary>
     private void EmitTrimmed(string value)
     {
         value = this.whitespace + value;
@@ -216,6 +242,9 @@ internal sealed class LlamaNativeTextParser
         Emit(trimmed);
     }
 
+    /// <summary>
+    /// Emits buffered section whitespace after removing trailing line-break separators.
+    /// </summary>
     private void FlushWhitespace()
     {
         // At a Qwen section boundary only CR/LF separators are removed. At EOF
@@ -224,25 +253,47 @@ internal sealed class LlamaNativeTextParser
         this.whitespace = string.Empty;
     }
 
+    /// <summary>
+    /// Emits a nonempty value as answer or reasoning content for the current channel.
+    /// </summary>
     private void Emit(string value)
     {
         if (value.Length > 0) this.emit(this.reasoning ? new TextReasoningContent(value) : new TextContent(value));
     }
 
+    /// <summary>
+    /// Stops incremental emission so the complete response parser can validate the remaining payload.
+    /// </summary>
     private void Buffer() { this.state = State.Buffered; this.pending = string.Empty; }
+
+    /// <summary>
+    /// Records trailing content and transitions the parser to its completed state.
+    /// </summary>
     private void Finish()
     {
         this.invalidTerminal |= !string.IsNullOrWhiteSpace(this.pending);
         this.pending = string.Empty;
         this.state = State.Done;
     }
+
+    /// <summary>
+    /// Consumes a complete marker at the beginning of the pending text.
+    /// </summary>
     private bool Consume(string marker)
     {
         if (!this.pending.StartsWith(marker, StringComparison.Ordinal)) return false;
         this.pending = this.pending[marker.Length..];
         return true;
     }
+
+    /// <summary>
+    /// Determines whether pending text could be the beginning of a protocol marker.
+    /// </summary>
     private static bool IsPrefix(string value, string[] markers) => markers.Any(m => m.StartsWith(value, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Finds the earliest complete protocol marker in the supplied text.
+    /// </summary>
     private static (int Index, string? Marker) FindMarker(string value, string[] markers)
     {
         int first = -1;
@@ -254,6 +305,10 @@ internal sealed class LlamaNativeTextParser
         }
         return (first, found);
     }
+
+    /// <summary>
+    /// Returns an emission length that preserves incomplete protocol markers and surrogate pairs.
+    /// </summary>
     private static int SafeLength(string value, string[] markers)
     {
         int held = 0;
@@ -264,5 +319,9 @@ internal sealed class LlamaNativeTextParser
         if (safe > 0 && char.IsHighSurrogate(value[safe - 1])) safe--;
         return safe;
     }
+
+    /// <summary>
+    /// Identifies native text, reasoning, Harmony framing, validation buffering, and completion states.
+    /// </summary>
     private enum State { Start, Reasoning, LlamaTextStart, Text, HarmonyStart, HarmonyHeader, HarmonyBody, Buffered, Done }
 }

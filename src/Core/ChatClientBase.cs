@@ -4,14 +4,22 @@ using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI
 {
+    /// <summary>
+    /// Provides common model validation, client metadata, and function invocation support for chat clients.
+    /// </summary>
     public abstract class ChatClientBase
     {
+        /// <summary>
+        /// The default timeout for provider requests.
+        /// </summary>
         protected static readonly TimeSpan RequestTimeout = TimeSpan.FromMinutes(10);
 
         /// <summary>
         /// Initializes a new instance of the ClientBase class.
         /// </summary>
         /// <param name="modelInfo">Model information.</param>
+        /// <param name="provider">The hosting provider, when known.</param>
+        /// <param name="providerUri">The hosting provider endpoint, when known.</param>
         protected ChatClientBase(IModelInfo modelInfo, Provider? provider = null, Uri? providerUri = null)
         {
             this.ModelInfo = ReasoningValidation.ValidateModel(modelInfo);
@@ -92,6 +100,9 @@ namespace Simulacrum.AI
             return JsonSerializer.Serialize(response);
         }
 
+        /// <summary>
+        /// Returns an endpoint URI whose path ends with a single slash.
+        /// </summary>
         protected static Uri NormalizeEndpoint(Uri endpoint)
         {
             return new UriBuilder(endpoint)

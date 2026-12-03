@@ -2,6 +2,9 @@
 
 namespace Simulacrum.AI.Extensions;
 
+/// <summary>
+/// Provides extension members for additional per-request reasoning controls.
+/// </summary>
 public static class ChatOptionsExtensions
 {
     private const string ReasoningEffortOverrideKey = "reasoning.effort.override";
@@ -20,6 +23,9 @@ public static class ChatOptionsExtensions
         }
     }
 
+    /// <summary>
+    /// Retrieves a typed additional option value, returning its default when absent and rejecting an unexpected value type.
+    /// </summary>
     private static T? GetProperty<T>(ChatOptions options, string key)
     {
         if (options.AdditionalProperties is null ||
@@ -37,6 +43,9 @@ public static class ChatOptionsExtensions
         throw new ArgumentException($"Unexpected value type of the '{key}' property: {value.GetType().Name}. Expected {typeof(T).Name}.");
     }
 
+    /// <summary>
+    /// Sets an additional option value, creating the properties dictionary when necessary.
+    /// </summary>
     private static void SetProperty<T>(ChatOptions options, string key, T value)
     {
         options.AdditionalProperties ??= new AdditionalPropertiesDictionary();

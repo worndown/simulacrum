@@ -2,6 +2,9 @@
 
 using Microsoft.Extensions.AI;
 
+/// <summary>
+/// Provides extension members for retrieving chat client model metadata.
+/// </summary>
 public static class ChatClientExtensions
 {
     extension(IChatClient chatClient)

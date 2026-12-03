@@ -29,6 +29,9 @@ public static class ConversationServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    /// Registers default time, journal options and tool executor services when they are not already registered.
+    /// </summary>
     private static void AddExecutionDefaults(IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);

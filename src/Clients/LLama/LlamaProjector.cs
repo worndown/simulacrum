@@ -2,19 +2,50 @@ using LLama;
 
 namespace Simulacrum.AI.Clients.LLama;
 
+/// <summary>
+/// Owns a loaded multimodal projector and exposes its native vision and audio support.
+/// </summary>
 internal interface ILlamaProjector : IDisposable
 {
+    /// <summary>
+    /// Gets whether the loaded projector supports vision.
+    /// </summary>
     bool SupportsVision { get; }
+
+    /// <summary>
+    /// Gets whether the loaded projector supports audio.
+    /// </summary>
     bool SupportsAudio { get; }
 }
 
+/// <summary>
+/// Owns LLamaSharp multimodal projector weights and exposes their capabilities.
+/// </summary>
 internal sealed class LlamaProjector(MtmdWeights weights) : ILlamaProjector
 {
+    /// <summary>
+    /// Gets the loaded multimodal projector weights.
+    /// </summary>
     public MtmdWeights Weights => weights;
+
+    /// <summary>
+    /// Gets whether the native projector weights support vision.
+    /// </summary>
     public bool SupportsVision => weights.SupportsVision;
+
+    /// <summary>
+    /// Gets whether the native projector weights support audio.
+    /// </summary>
     public bool SupportsAudio => weights.SupportsAudio;
+
+    /// <summary>
+    /// Releases the loaded projector weights.
+    /// </summary>
     public void Dispose() => weights.Dispose();
 
+    /// <summary>
+    /// Loads and verifies a configured vision projector, returning null when vision is disabled or unconfigured.
+    /// </summary>
     internal static ILlamaProjector? Load(IModelInfo model, Func<string, ILlamaProjector> load)
     {
         LLamaModelOptions? options = model.Properties?.GetValueOrDefault("llama.options") as LLamaModelOptions;
@@ -47,9 +78,14 @@ internal sealed class LlamaProjector(MtmdWeights weights) : ILlamaProjector
     }
 }
 
-/// <summary>Requests release chunks and contexts before this client-owned pair, projector before text weights.</summary>
+/// <summary>
+/// Requests release chunks and contexts before this client-owned pair, projector before text weights.
+/// </summary>
 internal sealed class LlamaModelResources(IDisposable weights, IDisposable? projector) : IDisposable
 {
+    /// <summary>
+    /// Releases the projector before the model weights, ensuring the weights are released if projector disposal fails.
+    /// </summary>
     public void Dispose()
     {
         try { projector?.Dispose(); }

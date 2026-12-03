@@ -63,11 +63,38 @@ public interface IAIProvider : IDisposable
 /// </summary>
 public enum Provider
 {
+    /// <summary>
+    /// OpenAI's hosted models.
+    /// </summary>
     OpenAI,
+
+    /// <summary>
+    /// Models deployed to an Azure resource.
+    /// </summary>
     Azure,
+
+    /// <summary>
+    /// Anthropic's hosted models.
+    /// </summary>
     Anthropic,
+
+    /// <summary>
+    /// Google's hosted models.
+    /// </summary>
     Google,
+
+    /// <summary>
+    /// DeepSeek's hosted models.
+    /// </summary>
     DeepSeek,
+
+    /// <summary>
+    /// Local GGUF models executed through the LLaMA runtime.
+    /// </summary>
     LLama,
+
+    /// <summary>
+    /// Models hosted through OpenRouter.
+    /// </summary>
     OpenRouter
 }

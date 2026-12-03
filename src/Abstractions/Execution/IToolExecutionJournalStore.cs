@@ -13,6 +13,9 @@ internal interface IToolExecutionJournalStore
     /// </summary>
     Task<ExecutionTurnRecord> BeginTurnAsync(BeginExecutionTurn request, CancellationToken cancellationToken = default);
     
+    /// <summary>
+    /// Persists the next transcript snapshot and advances the active turn's execution revision atomically.
+    /// </summary>
     Task<ExecutionTurnRecord> SaveSnapshotAsync(ExecutionWrite write, CancellationToken cancellationToken = default);
     
     /// <summary>
@@ -20,6 +23,9 @@ internal interface IToolExecutionJournalStore
     /// </summary>
     Task<ExecutionTurnRecord> CheckpointInvocationAsync(ExecutionWrite write, ToolInvocationCheckpoint checkpoint, CancellationToken cancellationToken = default);
     
+    /// <summary>
+    /// Persists a new non-dispatched attempt, its terminal observation, and the correlated snapshot together.
+    /// </summary>
     Task<ExecutionTurnRecord> RecordNotInvokedAsync(ExecutionWrite write, Microsoft.Extensions.AI.FunctionCallContent call,
         ToolCallPosition position, ToolInvocationOutcome outcome, CancellationToken cancellationToken = default);
     
@@ -39,6 +45,9 @@ internal interface IToolExecutionJournalStore
     /// </summary>
     Task<ExecutionTurnRecord> CompleteTurnAsync(ExecutionWrite write, bool exchangeComplete, CancellationToken cancellationToken = default);
     
+    /// <summary>
+    /// Gets detached execution evidence for a turn, or null if the turn does not exist.
+    /// </summary>
     Task<ExecutionReviewRecord?> GetReviewAsync(Guid turnId, CancellationToken cancellationToken = default);
     
     /// <summary>

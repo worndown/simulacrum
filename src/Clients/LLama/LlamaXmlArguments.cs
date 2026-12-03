@@ -2,9 +2,14 @@ using System.Text.Json;
 
 namespace Simulacrum.AI.Clients.LLama;
 
-/// <summary>Schema-directed conversion of Qwen parameter blocks; no XML entities, DTDs or external resources.</summary>
+/// <summary>
+/// Schema-directed conversion of Qwen parameter blocks; no XML entities, DTDs or external resources.
+/// </summary>
 internal static class LlamaXmlArguments
 {
+    /// <summary>
+    /// Follows local schema references, rejecting cycles that cannot resolve to a concrete schema.
+    /// </summary>
     internal static JsonElement Dereference(JsonElement root, JsonElement schema)
     {
         HashSet<string> seen = new(StringComparer.Ordinal);
@@ -17,6 +22,9 @@ internal static class LlamaXmlArguments
         return schema;
     }
 
+    /// <summary>
+    /// Collects possible value types from schema declarations, branches, constants, and enumerations.
+    /// </summary>
     internal static HashSet<string> Types(JsonElement root, JsonElement schema, int depth = 0)
     {
         if (depth > 64) throw new JsonException("XML schema nesting limit exceeded.");
@@ -31,12 +39,18 @@ internal static class LlamaXmlArguments
         return schema.TryGetProperty("properties", out _) ? ["object"] : schema.TryGetProperty("items", out _) ? ["array"] : [];
     }
 
+    /// <summary>
+    /// Maps a JSON value to its schema type name.
+    /// </summary>
     private static string Type(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.String => "string", JsonValueKind.Number => "number", JsonValueKind.True or JsonValueKind.False => "boolean",
         JsonValueKind.Null => "null", JsonValueKind.Array => "array", _ => "object"
     };
 
+    /// <summary>
+    /// Resolves a parameter's schema through declared properties, schema branches, or additional properties.
+    /// </summary>
     private static JsonElement Property(JsonElement root, JsonElement schema, string name, int depth = 0)
     {
         if (depth > 64) throw new JsonException("XML schema nesting limit exceeded.");
@@ -52,6 +66,9 @@ internal static class LlamaXmlArguments
         return schema.TryGetProperty("additionalProperties", out JsonElement additional) ? additional : default;
     }
 
+    /// <summary>
+    /// Converts raw Qwen parameter values to JSON arguments according to the function schema.
+    /// </summary>
     internal static JsonElement Convert(LlamaFunction function, IReadOnlyDictionary<string, string> parameters)
     {
         Dictionary<string, JsonElement> arguments = new(StringComparer.Ordinal);
@@ -72,6 +89,9 @@ internal static class LlamaXmlArguments
         return JsonSerializer.SerializeToElement(arguments);
     }
 
+    /// <summary>
+    /// Determines whether a raw value can remain a string under the schema's type, constant, enum, and branch constraints.
+    /// </summary>
     private static bool AcceptsString(JsonElement root, JsonElement schema, string value, int depth = 0)
     {
         if (depth > 64) throw new JsonException("XML schema nesting limit exceeded.");

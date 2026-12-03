@@ -15,8 +15,14 @@ internal sealed class LlamaJsonGrammar
     private readonly Dictionary<string, string> references = new(StringComparer.Ordinal);
     private readonly HashSet<string> unguardedReferences = new(StringComparer.Ordinal);
     private JsonElement rootSchema;
+    /// <summary>
+    /// Gets schema constraints that require validation after generation rather than enforcement by the grammar.
+    /// </summary>
     internal HashSet<string> ValidationOnlyConstraints { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Validates a function schema and rejects duplicate keys, external references, and nested schema resources.
+    /// </summary>
     internal static void ValidateSchema(JsonElement schema)
     {
         if (schema.ValueKind is not (JsonValueKind.Object or JsonValueKind.True or JsonValueKind.False))
@@ -39,6 +45,9 @@ internal sealed class LlamaJsonGrammar
         _ = JsonSchema.Build(schema);
     }
 
+    /// <summary>
+    /// Enumerates object schemas within recognized schema keywords.
+    /// </summary>
     private static IEnumerable<JsonElement> SchemaNodes(JsonElement schema)
     {
         if (schema.ValueKind != JsonValueKind.Object) yield break;
@@ -60,6 +69,9 @@ internal sealed class LlamaJsonGrammar
         }
     }
 
+    /// <summary>
+    /// Resolves a local schema reference through an anchor or JSON pointer.
+    /// </summary>
     internal static JsonElement ResolveReference(JsonElement schema, string reference)
     {
         string fragment = Uri.UnescapeDataString(reference[1..]);
@@ -78,6 +90,9 @@ internal sealed class LlamaJsonGrammar
         return target;
     }
 
+    /// <summary>
+    /// Compiles function declarations and tool selection constraints into a bounded GBNF response grammar.
+    /// </summary>
     internal string Compile(LlamaToolProtocol protocol)
     {
         // JSON strings exclude unescaped control characters; whitespace is bounded to reduce grammar work.
@@ -140,6 +155,9 @@ internal sealed class LlamaJsonGrammar
         return string.Join("\n", this.rules.Select(rule => $"{rule.Key} ::= {rule.Value}"));
     }
 
+    /// <summary>
+    /// Builds grammar for a Qwen function block and its schema-directed parameter blocks.
+    /// </summary>
     private string BuildXmlFunction(LlamaFunction function)
     {
         // Qwen's parameter blocks are a tag protocol, not an XML document. Strings are raw;
@@ -172,6 +190,9 @@ internal sealed class LlamaJsonGrammar
         return Literal("<function=" + function.Name + ">") + " space " + string.Join(" ", parameters) + " " + Literal("</function>") + " space";
     }
 
+    /// <summary>
+    /// Builds a grammar rule for a schema, enforcing nesting limits and productive local references.
+    /// </summary>
     private string Build(JsonElement schema, int depth)
     {
         if (depth > 64) throw new ArgumentException("Function schema exceeds the grammar nesting limit (64).");
@@ -205,6 +226,9 @@ internal sealed class LlamaJsonGrammar
             schema.TryGetProperty("additionalProperties", out _) ? "object" : "value", schema, depth);
     }
 
+    /// <summary>
+    /// Builds grammar for a schema type, including ordered object members and homogeneous arrays.
+    /// </summary>
     private string BuildType(string type, JsonElement schema, int depth)
     {
         if (type == "array" && schema.TryGetProperty("prefixItems", out _))
@@ -248,6 +272,9 @@ internal sealed class LlamaJsonGrammar
         return this.Add($"\"{{\" space {empty} \"}}\" space");
     }
 
+    /// <summary>
+    /// Registers a generated grammar rule and returns its name, enforcing the rule count limit.
+    /// </summary>
     private string Add(string rule)
     {
         if (this.rules.Count >= MaxRules) throw new ArgumentException($"Function schemas exceed the grammar rule limit ({MaxRules}).");
@@ -255,6 +282,9 @@ internal sealed class LlamaJsonGrammar
         this.rules.Add(name, rule);
         return name;
     }
+    /// <summary>
+    /// Builds a nested schema rule after an object or array has made recursive references productive.
+    /// </summary>
     private string BuildNested(JsonElement schema, int depth)
     {
         string[] references = this.unguardedReferences.ToArray();
@@ -262,6 +292,13 @@ internal sealed class LlamaJsonGrammar
         try { return this.Build(schema, depth); }
         finally { this.unguardedReferences.UnionWith(references); }
     }
+    /// <summary>
+    /// Escapes a value as a quoted literal for a GBNF rule.
+    /// </summary>
     private static string Literal(string value) => JsonSerializer.Serialize(value);
+
+    /// <summary>
+    /// Builds a grammar literal for a JSON string followed by bounded whitespace.
+    /// </summary>
     private static string JsonLiteral(string value) => Literal(JsonSerializer.Serialize(value)) + " space";
 }

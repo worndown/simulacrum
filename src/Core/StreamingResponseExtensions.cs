@@ -69,6 +69,9 @@ public static class StreamingResponseExtensions
         return response;
     }
 
+    /// <summary>
+    /// Wraps reasoning and identified text parts so SDK aggregation preserves their original content and metadata.
+    /// </summary>
     private static IEnumerable<ChatResponseUpdate> PreserveContent(IEnumerable<ChatResponseUpdate> updates)
     {
         foreach (ChatResponseUpdate update in updates)
@@ -93,6 +96,9 @@ public static class StreamingResponseExtensions
         }
     }
 
+    /// <summary>
+    /// Tries to identify a provider text part using its response identifier and provider-specific indices or fragment identity.
+    /// </summary>
     private static bool TryGetTextPartKey(AIContent content, string? responseId, out TextPartKey key)
     {
         if (content is TextContent &&
@@ -121,6 +127,9 @@ public static class StreamingResponseExtensions
         return false;
     }
 
+    /// <summary>
+    /// Restores completed provider text blocks and their metadata at the appropriate message positions.
+    /// </summary>
     private static void RestoreTextBlocks(ChatMessage message)
     {
         Dictionary<TextPartKey, TextBlockGroup> groups = [];
@@ -182,15 +191,55 @@ public static class StreamingResponseExtensions
         message.Contents = contents;
     }
 
-    // These wrappers intentionally depend only on the common AI types, not any provider SDK.
-    private enum TextProvider { Anthropic, OpenAI, Google }
+    /// <summary>
+    /// Identifies the provider whose text parts are preserved during stream aggregation.
+    /// </summary>
+    private enum TextProvider
+    {
+        /// <summary>
+        /// Text identified by an Anthropic content block index.
+        /// </summary>
+        Anthropic,
 
+        /// <summary>
+        /// Text identified by OpenAI output and content indices.
+        /// </summary>
+        OpenAI,
+
+        /// <summary>
+        /// Text identified by an opaque Google fragment identity.
+        /// </summary>
+        Google
+    }
+
+    /// <summary>
+    /// Identifies a text part by provider, response, output and content indices, and optional fragment identity.
+    /// </summary>
+    /// <param name="Provider">The provider whose text part is identified.</param>
+    /// <param name="ResponseId">The response identifier, when available.</param>
+    /// <param name="OutputIndex">The provider output index, or zero when unused.</param>
+    /// <param name="ContentIndex">The provider content part or block index, or zero when unused.</param>
+    /// <param name="FragmentId">The opaque fragment identifier, when supplied by the provider.</param>
     private readonly record struct TextPartKey(TextProvider Provider, string? ResponseId, long OutputIndex, long ContentIndex, string? FragmentId = null);
 
+    /// <summary>
+    /// Wraps an original text part and its identity to prevent SDK text coalescing.
+    /// </summary>
     private sealed class PreservedTextContent(TextContent content, TextPartKey key) : AIContent
     {
+        /// <summary>
+        /// Gets the original text content and its provider metadata.
+        /// </summary>
         internal TextContent Content { get; } = content;
+
+        /// <summary>
+        /// Gets the identity of the preserved provider text part.
+        /// </summary>
         internal TextPartKey Key { get; } = key;
+
+        /// <summary>
+        /// Gets whether the content carries the completed text or metadata for its text part.
+        /// </summary>
         internal bool IsCompletion => this.Key.Provider switch
         {
             TextProvider.OpenAI => this.Content.AdditionalProperties?.TryGetValue(OpenAICompletedTextProperty, out object? text) == true && text is string,
@@ -199,23 +248,53 @@ public static class StreamingResponseExtensions
         };
     }
 
+    /// <summary>
+    /// Tracks the positions, accumulated text, and completion content for a provider text block.
+    /// </summary>
     private sealed class TextBlockGroup(int firstPosition)
     {
+        /// <summary>
+        /// Gets the first position occupied by this text block in the message.
+        /// </summary>
         internal int FirstPosition { get; } = firstPosition;
+
+        /// <summary>
+        /// Gets or sets the position of the selected completion carrier in the message.
+        /// </summary>
         internal int CompletionPosition { get; set; }
+
+        /// <summary>
+        /// Gets the text accumulated from this block's streaming fragments.
+        /// </summary>
         internal System.Text.StringBuilder Text { get; } = new();
+
+        /// <summary>
+        /// Gets or sets the selected completion content carrying the block's final text or metadata.
+        /// </summary>
         internal TextContent? Completion { get; set; }
     }
 
+    /// <summary>
+    /// Wraps original reasoning content to prevent SDK aggregation from discarding replay metadata.
+    /// </summary>
     private sealed class PreservedReasoningContent(TextReasoningContent content) : AIContent
     {
+        /// <summary>
+        /// Gets the original reasoning content, including protected data and provider metadata.
+        /// </summary>
         internal TextReasoningContent Content { get; } = content;
     }
 
+    /// <summary>
+    /// Determines whether reasoning content carries raw, protected, or fragment data that must survive aggregation.
+    /// </summary>
     private static bool ShouldPreserveReasoning(AIContent content) => content is TextReasoningContent reasoning &&
         (reasoning.RawRepresentation is not null || reasoning.ProtectedData is not null ||
          reasoning.AdditionalProperties?.ContainsKey(GoogleFragmentIdProperty) == true);
 
+    /// <summary>
+    /// Retrieves a string from a native string or JSON string value, returning null for other values.
+    /// </summary>
     private static string? GetString(object? value) => value switch
     {
         string text => text,

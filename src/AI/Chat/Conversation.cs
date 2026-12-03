@@ -68,40 +68,64 @@ namespace Simulacrum.AI.Chat
             this.IsArchived = isArchived;
         }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets the unique conversation identifier.
+        /// </summary>
         public Guid Id { get; }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets the conversation title, or <c>null</c> when no title has been set.
+        /// </summary>
         public string? Name { get; }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets the absolute containing-folder path captured at construction or rehydration.
+        /// </summary>
         public string Path { get; }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets the conversation's creation timestamp.
+        /// </summary>
         public DateTimeOffset CreatedAt { get; }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets the last-modified timestamp, updated after a successful turn.
+        /// </summary>
         public DateTimeOffset UpdatedAt { get; private set; }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets whether the conversation is marked as a favorite.
+        /// </summary>
         public bool IsFavorite { get; }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets whether the conversation is archived.
+        /// </summary>
         public bool IsArchived { get; }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets a read-only live view of the ordered conversation messages.
+        /// </summary>
         public IReadOnlyList<ChatMessage> Messages => this.messages.AsReadOnly();
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets the chat client used to generate responses.
+        /// </summary>
         public IChatClient ChatClient { get; }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets or sets whether non-streaming turns automatically invoke tools. Defaults to <c>true</c>.
+        /// </summary>
         public bool AutoInvokeTools { get; set; } = true;
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets or sets the maximum number of tool-call iterations per turn. Defaults to <c>10</c>.
+        /// </summary>
         public int MaxToolRoundtrips { get; set; } = 10;
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Gets or sets the optional pipeline that shapes completed-turn history for model requests.
+        /// </summary>
         public IChatContextBuilder? ContextBuilder { get; set; }
 
         /// <summary>
@@ -111,7 +135,10 @@ namespace Simulacrum.AI.Chat
         /// </summary>
         internal IReadOnlyList<ChatResponse> LastTurnResponses => this.lastTurnResponses;
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Appends a user message, generates responses and optionally invokes tools, rolling back the
+        /// turn's messages on failure or cancellation. Returns one response per model call.
+        /// </summary>
         public async Task<IReadOnlyList<ChatResponse>> CompleteAsync(
             ChatMessage userMessage,
             ChatOptions? options = null,
@@ -155,7 +182,10 @@ namespace Simulacrum.AI.Chat
             }
         }
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Streams a response in manual tool mode and appends its messages after successful completion.
+        /// Rolls back the turn's messages on failure, cancellation or early stream disposal.
+        /// </summary>
         public async IAsyncEnumerable<ChatResponseUpdate> CompleteStreamingAsync(
             ChatMessage userMessage,
             ChatOptions? options = null,
@@ -349,6 +379,12 @@ namespace Simulacrum.AI.Chat
         }
     }
 
+    /// <summary>
+    /// Captures responses and completion eligibility from the automatic journaled tool loop.
+    /// </summary>
+    /// <param name="Responses">Responses produced by the turn's model calls.</param>
+    /// <param name="ExchangeComplete">Whether the exchange is eligible for history commit.</param>
+    /// <param name="IncompleteReason">Why the exchange is incomplete, or <c>null</c> when complete.</param>
     internal sealed record JournaledAutomaticTurnResult(
         IReadOnlyList<ChatResponse> Responses, bool ExchangeComplete, TurnInterruptionReason? IncompleteReason = null);
 }

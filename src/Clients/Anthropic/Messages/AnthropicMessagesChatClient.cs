@@ -20,6 +20,9 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
     {
         private readonly AnthropicClient client;
 
+        /// <summary>
+        /// Initializes the Messages adapter with an Anthropic client and model information.
+        /// </summary>
         internal AnthropicMessagesChatClient(AnthropicClient client, IModelInfo modelInfo)
             : base(modelInfo, Provider.Anthropic)
         {
@@ -544,6 +547,9 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
 
         #endregion
 
+        /// <summary>
+        /// Converts a completed tool block into a function call, retaining unusable input as diagnostic content.
+        /// </summary>
         private static AIContent ToToolContent(AnthropicEventProcessor processor)
         {
             ToolUseBlock toolUseBlock = processor.ToolUseBlock!;

@@ -54,6 +54,7 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
     /// <param name="modelParams">The settings used to create the native context and encode or decode text.</param>
     /// <param name="samplingPipeline">The sampling pipeline whose ownership is transferred to the backend.</param>
     /// <param name="decodeSpecialTokens">Whether generated special tokens are included in decoded text.</param>
+    /// <param name="projector">The optional caller-owned vision projector used for media tokenization and evaluation.</param>
     public LlamaNativeGenerationBackend(LLamaWeights weights, ModelParams modelParams, ISamplingPipeline samplingPipeline, bool decodeSpecialTokens, MtmdWeights? projector = null)
     {
         this.weights = weights;
@@ -95,24 +96,47 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
     /// </summary>
     public int BatchSize => checked((int)this.Context.BatchSize);
 
+    /// <summary>
+    /// Prepares text, image, or PDF input as a caller-owned prompt for native evaluation.
+    /// </summary>
     public ILlamaPreparedPrompt PreparePrompt(LlamaRequest request, CancellationToken cancellationToken)
         => request.HasPdfs
             ? LlamaPdfPreparedPrompt.Create(request, new LlamaPdfProcessor(request.InputOptions.MaxImagePixels), this.PrepareExpandedPrompt, cancellationToken)
             : this.PrepareExpandedPrompt(request, cancellationToken);
 
+    /// <summary>
+    /// Prepares a request whose PDFs have been expanded, choosing text or image prompt processing.
+    /// </summary>
     private ILlamaPreparedPrompt PrepareExpandedPrompt(LlamaRequest request, CancellationToken cancellationToken)
         => request.HasImages
             ? LlamaImagePreparedPrompt.Create(this, this, new LlamaImageProcessor(request.InputOptions.MaxImagePixels), request, cancellationToken)
             : LlamaTextPreparedPrompt.Create(this, request, cancellationToken);
 
+    /// <summary>
+    /// Gets the native MTMD marker used to represent media in prompt text.
+    /// </summary>
     public string Marker => NativeApi.MtmdDefaultMarker() ?? throw new InvalidOperationException("MTMD media marker is unavailable.");
+
+    /// <summary>
+    /// Gets whether the loaded vocabulary requires a beginning-of-sequence token.
+    /// </summary>
     public bool ShouldAddBos => this.weights.Vocab.ShouldAddBOS;
+
+    /// <summary>
+    /// Gets the loaded vocabulary's beginning-of-sequence token, if defined.
+    /// </summary>
     public LLamaToken? Bos => this.weights.Vocab.BOS;
 
+    /// <summary>
+    /// Creates a caller-owned native media embedding from decoded RGB image pixels.
+    /// </summary>
     public ILlamaMediaEmbedding CreateEmbedding(ILlamaImage image)
         => new NativeEmbedding(SafeMtmdEmbed.FromRgbBytes(checked((uint)image.Width), checked((uint)image.Height), image.RgbPixels.Span)
             ?? throw new InvalidOperationException("MTMD failed to allocate an RGB embedding."));
 
+    /// <summary>
+    /// Tokenizes prompt text and native embeddings with the loaded projector into caller-owned chunks.
+    /// </summary>
     public ILlamaMediaChunks Tokenize(string prompt, IReadOnlyList<ILlamaMediaEmbedding> embeddings)
     {
         MtmdWeights media = this.projector ?? throw new NotSupportedException("No vision projector is loaded.");
@@ -122,16 +146,33 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
         catch { chunks.Dispose(); throw; }
     }
 
+    /// <summary>
+    /// Owns the native handle for a media embedding.
+    /// </summary>
     private sealed class NativeEmbedding(SafeMtmdEmbed handle) : ILlamaMediaEmbedding
     {
+        /// <summary>
+        /// Gets the native media embedding handle.
+        /// </summary>
         public SafeMtmdEmbed Handle => handle;
+
+        /// <summary>
+        /// Releases the native media embedding.
+        /// </summary>
         public void Dispose() => handle.Dispose();
     }
 
+    /// <summary>
+    /// Owns native text and media chunks and evaluates them with the generation backend.
+    /// </summary>
     private sealed class NativeChunks : ILlamaMediaChunks
     {
         private readonly LlamaNativeGenerationBackend backend;
         private readonly SafeMtmdInputChunks chunks;
+
+        /// <summary>
+        /// Takes ownership of tokenized chunks and records their token count and initial text token.
+        /// </summary>
         public NativeChunks(LlamaNativeGenerationBackend backend, SafeMtmdInputChunks chunks)
         {
             this.backend = backend;
@@ -145,9 +186,25 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
                     this.FirstToken = (LLamaToken)first.GetTextTokensSpan()[0];
             }
         }
+
+        /// <summary>
+        /// Gets the total token usage reported by the native chunks.
+        /// </summary>
         public int TokenCount { get; }
+
+        /// <summary>
+        /// Gets the number of native chunks.
+        /// </summary>
         public int Count { get; }
+
+        /// <summary>
+        /// Gets the first text token, or null when the initial chunk has no text tokens.
+        /// </summary>
         public LLamaToken? FirstToken { get; }
+
+        /// <summary>
+        /// Evaluates a native chunk at the supplied decoder position and returns the updated position.
+        /// </summary>
         public int EvaluateChunk(int index, int position, bool logitsLast)
         {
             int result = this.backend.projector!.NativeHandle.EvaluateChunk(this.chunks.GetChunkPtr((ulong)index),
@@ -155,6 +212,10 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
             if (result != 0) throw new InvalidOperationException($"MTMD chunk {index} evaluation failed (error {result}).");
             return position;
         }
+
+        /// <summary>
+        /// Waits for pending context work and releases the native chunks.
+        /// </summary>
         public void Dispose()
         {
             try { this.backend.context?.Synchronize(); }

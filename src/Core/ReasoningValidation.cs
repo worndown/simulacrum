@@ -8,6 +8,9 @@ namespace Simulacrum.AI;
 /// </summary>
 internal static class ReasoningValidation
 {
+    /// <summary>
+    /// Validates model identity, token limits, and reasoning capability consistency, returning the validated model.
+    /// </summary>
     public static IModelInfo ValidateModel(IModelInfo modelInfo)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
@@ -60,6 +63,9 @@ internal static class ReasoningValidation
         return modelInfo;
     }
 
+    /// <summary>
+    /// Validates request reasoning controls and resolves the supported effort, override, and output selection.
+    /// </summary>
     public static ReasoningSelection ResolveOptions(IModelInfo modelInfo, ChatOptions? options)
     {
         // SupportedEfforts is publicly mutable; validate the current metadata on each request.
@@ -131,8 +137,17 @@ internal static class ReasoningValidation
         return new(effort, effortOverride, output);
     }
 
+    /// <summary>
+    /// Creates an exception describing a reasoning setting unsupported by the model.
+    /// </summary>
     public static SimulacrumException Unsupported(IModelInfo modelInfo, string setting)
         => new(null, $"Model '{modelInfo.Id}' does not support {setting}.");
 }
 
+/// <summary>
+/// Contains the validated reasoning effort, effort override, and output selection for a model request.
+/// </summary>
+/// <param name="Effort">The validated reasoning effort, or null to use the provider default or override.</param>
+/// <param name="Override">The validated effort override, when specified.</param>
+/// <param name="Output">The requested reasoning output, when specified.</param>
 internal readonly record struct ReasoningSelection(ReasoningEffort? Effort, string? Override, ReasoningOutput? Output);

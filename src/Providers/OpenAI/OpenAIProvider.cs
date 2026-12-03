@@ -91,6 +91,9 @@ internal class OpenAIProvider : AIProvider, IAIProvider
     public Task RefreshModelsAsync(CancellationToken cancellationToken)
         => this.RefreshModelCatalogAsync(this.EnumerateModelsAsync, cancellationToken);
 
+    /// <summary>
+    /// Retrieves model metadata and builds the supported catalog and its raw response cache payload.
+    /// </summary>
     private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         JsonResponse<OpenAIModelsResponse> response = await this.restClient.SendWithJsonAsync<OpenAIModelsResponse>(

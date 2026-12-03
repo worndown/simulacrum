@@ -64,13 +64,38 @@
             return snapshots;
         }
 
+        /// <summary>
+        /// Contains the finalized index, identifiers, and accumulated argument bytes of a streamed tool call.
+        /// </summary>
+        /// <param name="Index">The provider's tool call index.</param>
+        /// <param name="CallId">The tool call identifier accumulated from the stream.</param>
+        /// <param name="FunctionName">The function name accumulated from the stream.</param>
+        /// <param name="FunctionArguments">The complete argument bytes accumulated in stream order.</param>
         internal sealed record ToolCallSnapshot(int Index, string? CallId, string? FunctionName, BinaryData FunctionArguments);
 
+        /// <summary>
+        /// Accumulates identifiers and argument segments for one streamed tool call.
+        /// </summary>
         private sealed class ToolCallState(int index)
         {
+            /// <summary>
+            /// Gets the provider's tool call index.
+            /// </summary>
             internal int Index { get; } = index;
+
+            /// <summary>
+            /// Gets or sets the tool call identifier received from the stream.
+            /// </summary>
             internal string? CallId { get; set; }
+
+            /// <summary>
+            /// Gets or sets the function name received from the stream.
+            /// </summary>
             internal string? FunctionName { get; set; }
+
+            /// <summary>
+            /// Gets the builder that accumulates streamed function argument bytes.
+            /// </summary>
             internal SequenceBuilder<byte> FunctionArguments { get; } = new();
         }
 
@@ -122,12 +147,21 @@
                 return new ReadOnlySequence<T>(this.first, 0, this.last!, this.last!.Memory.Length);
             }
 
+            /// <summary>
+            /// Links a memory segment into the accumulated read-only sequence.
+            /// </summary>
             private sealed class Segment : ReadOnlySequenceSegment<T>
             {
+                /// <summary>
+                /// Initializes the first memory segment with a running index of zero.
+                /// </summary>
                 public Segment(ReadOnlyMemory<T> items) : this(items, 0)
                 {
                 }
 
+                /// <summary>
+                /// Initializes a memory segment at the supplied sequence offset.
+                /// </summary>
                 private Segment(ReadOnlyMemory<T> items, long runningIndex)
                 {
                     Debug.Assert(runningIndex >= 0);
@@ -135,6 +169,9 @@
                     this.RunningIndex = runningIndex;
                 }
 
+                /// <summary>
+                /// Appends a memory segment and returns it as the new sequence tail.
+                /// </summary>
                 public Segment Append(ReadOnlyMemory<T> items)
                 {
                     long runningIndex;

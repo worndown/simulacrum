@@ -28,6 +28,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         private static readonly Regex InvalidAuthorNameRegex = new Regex("[^a-zA-Z0-9_]+", RegexOptions.Compiled);
         private readonly ChatClient chatClient;
 
+        /// <summary>
+        /// Initializes the Chat Completions adapter with an OpenAI chat client and model information.
+        /// </summary>
         internal OpenAICompletionsChatClient(ChatClient chatClient, IModelInfo modelInfo)
             : base(modelInfo, Provider.OpenAI)
         {
@@ -336,6 +339,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
             };
         }
 
+        /// <summary>
+        /// Converts a completed streaming tool call snapshot while retaining its native call or snapshot for diagnostics.
+        /// </summary>
         private static AIContent FromStreamingToolCall(StreamingToolCallsBuilder.ToolCallSnapshot snapshot)
         {
             // The SDK permits empty IDs, but requires a nonempty name to construct a native call.
@@ -347,6 +353,9 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
                 (object?)native ?? snapshot);
         }
 
+        /// <summary>
+        /// Creates function call content from usable provider data or diagnostic content when the call cannot be finalized.
+        /// </summary>
         private static AIContent FromToolCall(int index, string? callId, string? functionName,
             BinaryData? functionArguments, object rawRepresentation)
         {
@@ -897,7 +906,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Completions
         }
 
         /// <summary>
-        /// Converts a <see cref="ChatToolMode"/> to an OpenAI <see cref="ResponseToolChoice"/>.
+        /// Converts a <see cref="ChatToolMode"/> to an OpenAI <see cref="ChatToolChoice"/>.
         /// </summary>
         /// <param name="toolMode">The tool mode to convert.</param>
         /// <returns>The OpenAI tool choice, or null if tool mode is null.</returns>

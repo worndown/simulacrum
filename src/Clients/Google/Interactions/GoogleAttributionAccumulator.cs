@@ -31,6 +31,9 @@ internal sealed class GoogleAttributionAccumulator(bool streaming)
     private string? responseId;
     private bool continuation;
 
+    /// <summary>
+    /// Records citation and grounding snapshots, continuation scopes, and distinct web search queries and sources.
+    /// </summary>
     internal void Observe(GenerateContentResponse response)
     {
         this.eventIndex++;
@@ -63,6 +66,9 @@ internal sealed class GoogleAttributionAccumulator(bool streaming)
         }
     }
 
+    /// <summary>
+    /// Registers a native response part and assigns a stable fragment identifier to streamed text or reasoning.
+    /// </summary>
     internal void AddPart(Part part, int partIndex, AIContent? content)
     {
         string fragmentId = $"{this.invocationId}:{this.parts.Count}";
@@ -72,6 +78,9 @@ internal sealed class GoogleAttributionAccumulator(bool streaming)
         this.parts.Add(new(part, partIndex, this.scopeIndex, this.eventIndex, fragmentId, text, text?.Text));
     }
 
+    /// <summary>
+    /// Publishes resolved citations, native attribution metadata, and web search content for the completed response.
+    /// </summary>
     internal void Complete(IList<AIContent> contents, ref AdditionalPropertiesDictionary? properties)
     {
         if (this.grounding.Count > 0)
@@ -222,6 +231,9 @@ internal sealed class GoogleAttributionAccumulator(bool streaming)
         }
     }
 
+    /// <summary>
+    /// Resolves a grounding segment to text fragments when the possible native index interpretations agree.
+    /// </summary>
     private List<FragmentSpan>? ResolveSupport(Snapshot<GroundingMetadata> snapshot, Segment? segment)
     {
         if (segment is null || (segment.PartIndex ?? 0) < 0) return null;
@@ -254,6 +266,9 @@ internal sealed class GoogleAttributionAccumulator(bool streaming)
         }
     }
 
+    /// <summary>
+    /// Maps a validated text range to fragment spans, converting UTF-8 offsets when required.
+    /// </summary>
     private static List<FragmentSpan>? Resolve(NativePart[] fragments, int? start, int? end, bool utf8, string? expected)
     {
         if (start is not { } from || end is not { } to || from < 0 || to <= from ||
@@ -279,6 +294,9 @@ internal sealed class GoogleAttributionAccumulator(bool streaming)
         return result;
     }
 
+    /// <summary>
+    /// Converts a UTF-8 byte offset to a UTF-16 index only when it falls on a complete character boundary.
+    /// </summary>
     private static bool TryUtf16Index(string text, int byteIndex, out int index)
     {
         int bytes = 0;
@@ -292,11 +310,39 @@ internal sealed class GoogleAttributionAccumulator(bool streaming)
         return bytes == byteIndex;
     }
 
+    /// <summary>
+    /// Determines whether a text index is in range and does not split a surrogate pair.
+    /// </summary>
     private static bool IsBoundary(string text, int index) => index >= 0 && index <= text.Length &&
         !(index > 0 && index < text.Length && char.IsHighSurrogate(text[index - 1]) && char.IsLowSurrogate(text[index]));
 
+    /// <summary>
+    /// Parses an absolute URI, returning null when the supplied value is invalid or relative.
+    /// </summary>
     private static Uri? AbsoluteUri(string? value) => Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ? uri : null;
+    /// <summary>
+    /// Retains a native part, its response scope, and the text fragment used to resolve attribution spans.
+    /// </summary>
+    /// <param name="Part">The original native response part.</param>
+    /// <param name="Index">The part's index within the native response event.</param>
+    /// <param name="Scope">The continuation response scope that supplied the part.</param>
+    /// <param name="Event">The invocation event index that supplied the part.</param>
+    /// <param name="FragmentId">The stable identifier used to associate streamed text with attribution.</param>
+    /// <param name="Text">The converted ordinary text content, if available.</param>
+    /// <param name="Value">The snapshotted ordinary text used to resolve attribution offsets.</param>
     private sealed record NativePart(Part Part, int Index, int Scope, int Event, string FragmentId, TextContent? Text, string? Value);
+    /// <summary>
+    /// Associates native attribution metadata with the response scope and event that supplied it.
+    /// </summary>
+    /// <param name="Metadata">The original attribution metadata.</param>
+    /// <param name="Scope">The continuation response scope that supplied the metadata.</param>
+    /// <param name="Event">The invocation event index that supplied the metadata.</param>
     private sealed record Snapshot<T>(T Metadata, int Scope, int Event);
+    /// <summary>
+    /// Identifies an attributed UTF-16 range within a single text fragment.
+    /// </summary>
+    /// <param name="Part">The text fragment containing the attributed range.</param>
+    /// <param name="Start">The inclusive UTF-16 start index within the fragment.</param>
+    /// <param name="End">The exclusive UTF-16 end index within the fragment.</param>
     private sealed record FragmentSpan(NativePart Part, int Start, int End);
 }

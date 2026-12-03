@@ -17,12 +17,18 @@ internal static class GgufMetadataReader
     private const ulong MaxStringArrayElements = 1_048_576;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
+    /// <summary>
+    /// Reads discovery-relevant metadata from a GGUF file without reading tensors.
+    /// </summary>
     internal static IReadOnlyDictionary<string, string> Read(string path)
     {
         using FileStream stream = File.OpenRead(path);
         return Read(stream);
     }
 
+    /// <summary>
+    /// Reads and validates GGUF metadata at the stream's current position, leaving the stream open.
+    /// </summary>
     internal static IReadOnlyDictionary<string, string> Read(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -182,6 +188,9 @@ internal static class GgufMetadataReader
         };
     }
 
+    /// <summary>
+    /// Returns the byte size of a GGUF scalar type, rejecting unsupported type identifiers.
+    /// </summary>
     private static int ScalarSize(uint type) => type switch
     {
         0 or 1 or 7 => 1,
@@ -191,6 +200,9 @@ internal static class GgufMetadataReader
         _ => throw new InvalidDataException($"Invalid GGUF scalar/array element type {type}.")
     };
 
+    /// <summary>
+    /// Determines whether a metadata key is needed for model discovery or capability inference.
+    /// </summary>
     private static bool IsRelevant(string key) 
         => key is "general.architecture" or "general.name" or "general.author" or "general.type" or "general.file_type" or
         "tokenizer.chat_template" or "clip.has_vision_encoder" or "clip.has_audio_encoder" ||

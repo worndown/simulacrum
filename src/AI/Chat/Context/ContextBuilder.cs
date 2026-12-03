@@ -21,6 +21,9 @@ namespace Simulacrum.AI.Chat.Context
             this.processors = processors.ToList();
         }
 
+        /// <summary>
+        /// Applies each processor in order to build the outbound message context.
+        /// </summary>
         /// <inheritdoc />
         public async ValueTask<IReadOnlyList<ChatMessage>> BuildAsync(
             IReadOnlyList<ChatMessage> history,

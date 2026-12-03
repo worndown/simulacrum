@@ -9,10 +9,24 @@ internal sealed class LlamaPdfPreparedPrompt : ILlamaPreparedPrompt
     private ILlamaPreparedPrompt? inner;
     private bool disposed;
 
+    /// <summary>
+    /// Gets the assistant generation prefix of the expanded prompt.
+    /// </summary>
     public string AssistantPrefix => this.inner!.AssistantPrefix;
+
+    /// <summary>
+    /// Gets input token usage after PDF pages have been expanded into text and optional images.
+    /// </summary>
     public int InputTokenCount => this.inner!.InputTokenCount;
+
+    /// <summary>
+    /// Gets the context capacity consumed by the expanded prompt.
+    /// </summary>
     public int ContextTokenCount => this.inner!.ContextTokenCount;
 
+    /// <summary>
+    /// Expands selected PDF pages within request limits and prepares an inner prompt that retains rendered page images.
+    /// </summary>
     internal static LlamaPdfPreparedPrompt Create(LlamaRequest request, ILlamaPdfProcessor processor,
         Func<LlamaRequest, CancellationToken, ILlamaPreparedPrompt> prepare, CancellationToken cancellationToken)
     {
@@ -97,12 +111,18 @@ internal sealed class LlamaPdfPreparedPrompt : ILlamaPreparedPrompt
         }
     }
 
+    /// <summary>
+    /// Evaluates the expanded inner prompt and returns its next decoder position.
+    /// </summary>
     public int Evaluate(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(this.disposed, this);
         return this.inner!.Evaluate(cancellationToken);
     }
 
+    /// <summary>
+    /// Releases the inner prompt before disposing its rendered PDF page images.
+    /// </summary>
     public void Dispose()
     {
         if (this.disposed) return;

@@ -15,6 +15,9 @@ namespace Simulacrum.AI.Chat
         {
         }
 
+        /// <summary>
+        /// Rejects response generation because the conversation has no chat client.
+        /// </summary>
         /// <inheritdoc />
         public Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages,
@@ -22,6 +25,9 @@ namespace Simulacrum.AI.Chat
             CancellationToken cancellationToken = default)
             => throw new NotSupportedException("This conversation was created without a chat client.");
 
+        /// <summary>
+        /// Rejects streaming response generation because the conversation has no chat client.
+        /// </summary>
         /// <inheritdoc />
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,
@@ -29,9 +35,15 @@ namespace Simulacrum.AI.Chat
             CancellationToken cancellationToken = default)
             => throw new NotSupportedException("This conversation was created without a chat client.");
 
+        /// <summary>
+        /// Returns <c>null</c> because the placeholder client provides no services.
+        /// </summary>
         /// <inheritdoc />
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
 
+        /// <summary>
+        /// Completes disposal; the placeholder client owns no resources.
+        /// </summary>
         /// <inheritdoc />
         public void Dispose()
         {

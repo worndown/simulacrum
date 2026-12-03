@@ -9,9 +9,15 @@ using Simulacrum.AI.Storage.Sqlite;
 
 namespace Simulacrum.AI.Storage.Sqlite.Migrations;
 
+/// <summary>
+/// Captures the latest EF Core persistence model for computing future schema migrations.
+/// </summary>
 [DbContext(typeof(ConversationDbContext))]
 partial class ConversationDbContextModelSnapshot : ModelSnapshot
 {
+    /// <summary>
+    /// Builds the current conversation storage and execution journal model snapshot.
+    /// </summary>
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618

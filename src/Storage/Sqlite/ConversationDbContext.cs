@@ -19,26 +19,52 @@ internal sealed class ConversationDbContext : DbContext
     /// </summary>
     public const string FtsTableName = "ConversationFts";
 
+    /// <summary>
+    /// Creates a context using the supplied SQLite database options.
+    /// </summary>
     public ConversationDbContext(DbContextOptions<ConversationDbContext> options)
         : base(options)
     {
     }
 
+    /// <summary>
+    /// Conversation metadata rows.
+    /// </summary>
     public DbSet<ConversationEntity> Conversations => this.Set<ConversationEntity>();
 
+    /// <summary>
+    /// Persistent folder rows, including the root folder.
+    /// </summary>
     public DbSet<FolderEntity> Folders => this.Set<FolderEntity>();
 
+    /// <summary>
+    /// Message rows belonging to conversations.
+    /// </summary>
     public DbSet<MessageEntity> Messages => this.Set<MessageEntity>();
 
+    /// <summary>
+    /// Serialized content-part rows belonging to messages.
+    /// </summary>
     public DbSet<ContentPartEntity> ContentParts => this.Set<ContentPartEntity>();
 
+    /// <summary>
+    /// Append-only model-call usage rows.
+    /// </summary>
     public DbSet<UsageRecordEntity> UsageRecords => this.Set<UsageRecordEntity>();
 
+    /// <summary>
+    /// Journaled execution turn rows and their transcript evidence.
+    /// </summary>
     public DbSet<ExecutionTurnEntity> ExecutionTurns => this.Set<ExecutionTurnEntity>();
 
+    /// <summary>
+    /// Tool invocation attempt rows belonging to journaled turns.
+    /// </summary>
     public DbSet<ToolExecutionEntity> ToolExecutions => this.Set<ToolExecutionEntity>();
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Configures UTC-normalized, tick-precise string storage for all timestamps.
+    /// </summary>
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         // SQLite has no native DateTimeOffset. Persist every timestamp as a tick-precise, UTC-normalized
@@ -47,6 +73,9 @@ internal sealed class ConversationDbContext : DbContext
         configurationBuilder.Properties<DateTimeOffset>().HaveConversion<UtcDateTimeOffsetConverter>();
     }
 
+    /// <summary>
+    /// Configures persistence tables, relationships, indexes, and journal integrity constraints.
+    /// </summary>
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -174,6 +203,9 @@ internal sealed class ConversationDbContext : DbContext
         // e.g. 2026-06-12T10:11:12.1234567+00:00
         private const string Format = "yyyy-MM-ddTHH:mm:ss.fffffffK";
 
+        /// <summary>
+        /// Creates a converter between UTC timestamps and fixed-width ISO-8601 strings.
+        /// </summary>
         public UtcDateTimeOffsetConverter()
             : base(
                 v => v.ToUniversalTime().ToString(Format, CultureInfo.InvariantCulture),

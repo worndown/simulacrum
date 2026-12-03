@@ -87,6 +87,9 @@ internal static class MessageMapper
     private static string? ExtractText(AIContent part)
         => part is TextContent { Text.Length: > 0 } text ? text.Text : null;
 
+    /// <summary>
+    /// Serializes nonempty message properties as JSON, or returns <c>null</c> when absent or empty.
+    /// </summary>
     private static string? SerializeAdditionalProperties(AdditionalPropertiesDictionary? properties)
         => properties is { Count: > 0 } ? JsonSerializer.Serialize(properties, JsonOptions) : null;
 }

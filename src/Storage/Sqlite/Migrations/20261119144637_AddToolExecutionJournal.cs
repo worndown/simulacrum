@@ -4,8 +4,14 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Simulacrum.AI.Storage.Sqlite.Migrations;
 
+/// <summary>
+/// Adds execution turn and tool invocation evidence tables with review metadata and integrity constraints.
+/// </summary>
 public partial class AddToolExecutionJournal : Migration
 {
+    /// <summary>
+    /// Creates execution turn and tool attempt tables, their indexes, and journal integrity constraints.
+    /// </summary>
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.CreateTable(
@@ -107,6 +113,9 @@ public partial class AddToolExecutionJournal : Migration
             unique: true);
     }
 
+    /// <summary>
+    /// Removes tool attempt and execution turn tables.
+    /// </summary>
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.DropTable(

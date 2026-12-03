@@ -43,7 +43,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
     /// </summary>
     public ToolExecutionJournal Journal { get; }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Lists conversation metadata using the requested filters, ordering, and paging.
+    /// </summary>
     public async Task<IReadOnlyList<ConversationMetadata>> GetConversationsAsync(
         ConversationQuery query,
         CancellationToken cancellationToken = default)
@@ -58,7 +60,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         return await q.Select(ToMetadata).ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Loads a conversation and its ordered messages, or returns <c>null</c> if it does not exist.
+    /// </summary>
     public async Task<ConversationData?> GetConversationAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
@@ -84,7 +88,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
             entity.Id, entity.Name, entity.Path, entity.CreatedAt, entity.UpdatedAt, entity.IsFavorite, entity.IsArchived, messages);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Loads conversation metadata, including its concurrency token, or returns <c>null</c> if absent.
+    /// </summary>
     public async Task<ConversationMetadata?> GetConversationMetadataAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
@@ -97,7 +103,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
             .ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Searches conversation titles and message text for a literal phrase using the requested query options.
+    /// </summary>
     public Task<IReadOnlyList<ConversationMetadata>> SearchAsync(
         string searchText,
         ConversationQuery query,
@@ -112,7 +120,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         return this.SearchCoreAsync(ToFtsPhrase(searchText), query, raw: false, cancellationToken);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Searches conversation titles and message text using a raw FTS5 expression and the requested query options.
+    /// </summary>
     public Task<IReadOnlyList<ConversationMetadata>> SearchRawAsync(
         string ftsExpression,
         ConversationQuery query,
@@ -123,7 +133,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         return this.SearchCoreAsync(ftsExpression, query, raw: true, cancellationToken);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Atomically persists a new conversation, its initial messages, and any missing containing folders.
+    /// </summary>
     public async Task CreateAsync(Conversation conversation, CancellationToken cancellationToken = default)
     {
         ConversationPath.Validate(conversation.Path);
@@ -153,7 +165,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Atomically moves a conversation to a folder when its concurrency token matches, creating missing folders.
+    /// </summary>
     public async Task UpdatePathAsync(Guid id, string path, DateTimeOffset expectedUpdatedAt, CancellationToken cancellationToken = default)
     {
         ConversationPath.Validate(path);
@@ -174,7 +188,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Lists direct child folders or all descendants as absolute paths in ascending ordinal order.
+    /// </summary>
     public async Task<IReadOnlyList<string>> GetFoldersAsync(string path = ConversationPath.Root, bool recursive = false, CancellationToken cancellationToken = default)
     {
         ConversationPath.Validate(path);
@@ -190,7 +206,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         return paths;
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Atomically creates a folder and its missing ancestors, leaving existing folders intact.
+    /// </summary>
     public async Task CreateFolderAsync(string path, CancellationToken cancellationToken = default)
     {
         ConversationPath.Validate(path);
@@ -200,7 +218,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Atomically moves a folder subtree and its conversations, creating missing destination ancestors.
+    /// </summary>
     public async Task MoveFolderAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken = default)
     {
         ConversationPath.Validate(sourcePath);
@@ -250,7 +270,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Deletes an empty folder, or atomically deletes its subtree and conversations when recursive deletion is requested.
+    /// </summary>
     public async Task DeleteFolderAsync(string path, bool recursive = false, CancellationToken cancellationToken = default)
     {
         ConversationPath.Validate(path);
@@ -282,7 +304,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Atomically appends messages when the expected next message index matches the stored message count.
+    /// </summary>
     public async Task AppendMessagesAsync(
         Guid id,
         IReadOnlyList<ChatMessage> newMessages,
@@ -318,7 +342,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Updates a conversation's title and advances its concurrency token when the expected token matches.
+    /// </summary>
     public async Task UpdateNameAsync(
         Guid id,
         string name,
@@ -344,7 +370,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Updates the supplied favorite and archive flags and advances the concurrency token when the expected token matches.
+    /// </summary>
     public async Task UpdateFlagsAsync(
         Guid id,
         bool? isFavorite,
@@ -374,7 +402,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Deletes a conversation and its messages when the expected concurrency token matches, preserving usage and journal rows.
+    /// </summary>
     public async Task DeleteAsync(Guid id, DateTimeOffset expectedUpdatedAt, CancellationToken cancellationToken = default)
     {
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
@@ -393,7 +423,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Deletes the specified conversations and their messages without checking concurrency tokens.
+    /// </summary>
     public async Task DeleteMultipleAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken = default)
     {
         if (ids.Count == 0)
@@ -408,7 +440,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
             .ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Appends a model-call usage record, supplying an identifier and timestamp when omitted.
+    /// </summary>
     public async Task RecordUsageAsync(UsageRecord usage, CancellationToken cancellationToken = default)
     {
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
@@ -433,7 +467,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Queries usage records with optional filters, ordered by descending timestamp and then identifier.
+    /// </summary>
     public async Task<IReadOnlyList<UsageRecord>> GetUsageAsync(UsageQuery filter, CancellationToken cancellationToken = default)
     {
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
@@ -498,10 +534,14 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
             .ConfigureAwait(false);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Releases the synchronization resource used for lazy database initialization.
+    /// </summary>
     public void Dispose() => this.initLock.Dispose();
 
-    /// <summary>Eagerly migrates the schema and enables WAL, so the store is ready before first use.</summary>
+    /// <summary>
+    /// Eagerly migrates the schema and enables WAL, so the store is ready before first use.
+    /// </summary>
     internal Task InitializeAsync(CancellationToken cancellationToken = default)
         => this.EnsureInitializedAsync(cancellationToken);
 
@@ -557,14 +597,23 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         }
     }
 
+    /// <summary>
+    /// Returns the slash-terminated prefix used to match descendants of a canonical folder path.
+    /// </summary>
     private static string DescendantPrefix(string path) => path == ConversationPath.Root ? path : path + "/";
 
+    /// <summary>
+    /// Returns the containing folder of a canonical path, using root for a top-level folder.
+    /// </summary>
     private static string ParentPath(string path)
     {
         int separator = path.LastIndexOf('/');
         return separator > 0 ? path[..separator] : ConversationPath.Root;
     }
 
+    /// <summary>
+    /// Rejects attempts to move or delete the root folder.
+    /// </summary>
     private static void RejectRootMutation(string path)
     {
         if (path == ConversationPath.Root)
@@ -573,6 +622,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         }
     }
 
+    /// <summary>
+    /// Verifies that a folder exists, throwing <see cref="KeyNotFoundException"/> when absent.
+    /// </summary>
     private static async Task RequireFolderAsync(ConversationDbContext db, string path, CancellationToken cancellationToken)
     {
         if (!await db.Folders.AnyAsync(f => f.Path == path, cancellationToken).ConfigureAwait(false))
@@ -581,6 +633,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         }
     }
 
+    /// <summary>
+    /// Inserts missing folder ancestors in parent-first order within the caller's write transaction.
+    /// </summary>
     private static async Task EnsureFoldersAsync(ConversationDbContext db, string path, CancellationToken cancellationToken)
     {
         if (path == ConversationPath.Root)
@@ -600,6 +655,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         }
     }
 
+    /// <summary>
+    /// Deletes the supplied folders in child-first order to satisfy parent foreign-key constraints.
+    /// </summary>
     private static async Task DeleteFoldersAsync(ConversationDbContext db, IEnumerable<string> paths, CancellationToken cancellationToken)
     {
         foreach (string path in paths.OrderByDescending(p => p.Length))
@@ -608,7 +666,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         }
     }
 
-    /// <summary>Acquires the SQLite write lock before reading mutable state and enlists EF in it.</summary>
+    /// <summary>
+    /// Acquires the SQLite write lock before reading mutable state and enlists EF in it.
+    /// </summary>
     private static async Task<SqliteTransaction> BeginWriteTransactionAsync(ConversationDbContext db, CancellationToken cancellationToken)
     {
         await db.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -626,6 +686,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         }
     }
 
+    /// <summary>
+    /// Filters conversations to the requested folder and, optionally, its descendants.
+    /// </summary>
     private static IQueryable<ConversationEntity> ApplyFolderFilter(IQueryable<ConversationEntity> q, ConversationQuery query)
     {
         if (query.Path is not { } path)
@@ -668,10 +731,15 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         return ordered.ThenBy(c => c.Id);
     }
 
+    /// <summary>
+    /// Applies the requested result offset and limit to the conversation query.
+    /// </summary>
     private static IQueryable<ConversationEntity> ApplyPaging(IQueryable<ConversationEntity> q, ConversationQuery query)
         => q.Skip(query.Offset).Take(query.Limit);
 
-    /// <summary>Wraps the input as a single quoted FTS5 phrase so callers cannot inject FTS5 operators.</summary>
+    /// <summary>
+    /// Wraps the input as a single quoted FTS5 phrase so callers cannot inject FTS5 operators.
+    /// </summary>
     private static string ToFtsPhrase(string text) => "\"" + text.Replace("\"", "\"\"") + "\"";
 
     /// <summary>
@@ -702,14 +770,18 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         return now > current ? now : current.AddTicks(1);
     }
 
-    /// <summary>Creates a context, migrating the schema (and enabling WAL) on first use.</summary>
+    /// <summary>
+    /// Creates a context, migrating the schema (and enabling WAL) on first use.
+    /// </summary>
     private async Task<ConversationDbContext> CreateContextAsync(CancellationToken cancellationToken)
     {
         await this.EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
         return await this.contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Applies migrations and sets WAL journaling once, guarded for concurrent callers.</summary>
+    /// <summary>
+    /// Applies migrations and sets WAL journaling once, guarded for concurrent callers.
+    /// </summary>
     private async Task EnsureInitializedAsync(CancellationToken cancellationToken)
     {
         if (this.initialized)

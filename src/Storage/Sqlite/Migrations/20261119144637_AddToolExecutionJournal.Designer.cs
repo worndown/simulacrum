@@ -10,10 +10,16 @@ using Simulacrum.AI.Storage.Sqlite;
 
 namespace Simulacrum.AI.Storage.Sqlite.Migrations
 {
+    /// <summary>
+    /// EF Core migration metadata and target model for the execution journal schema addition.
+    /// </summary>
     [DbContext(typeof(ConversationDbContext))]
     [Migration("20261119144637_AddToolExecutionJournal")]
     partial class AddToolExecutionJournal
     {
+        /// <summary>
+        /// Builds the EF Core model produced by the execution journal migration.
+        /// </summary>
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {

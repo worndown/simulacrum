@@ -10,8 +10,14 @@ using Simulacrum.AI.Storage.Sqlite.Mapping;
 
 namespace Simulacrum.AI.Storage.Sqlite;
 
+/// <summary>
+/// Persists execution journal evidence and supports review, acknowledgement, and explicit maintenance.
+/// </summary>
 public sealed partial class SqliteConversationStore
 {
+    /// <summary>
+    /// Atomically begins a journaled turn with its initial transcript snapshot and a unique turn identifier.
+    /// </summary>
     async Task<ExecutionTurnRecord> IToolExecutionJournalStore.BeginTurnAsync(BeginExecutionTurn request, CancellationToken cancellationToken)
     {
         ExecutionJournalInvariants.ValidateBegin(request);
@@ -43,10 +49,16 @@ public sealed partial class SqliteConversationStore
         }
     }
 
+    /// <summary>
+    /// Appends a validated transcript snapshot and advances the turn's execution version.
+    /// </summary>
     Task<ExecutionTurnRecord> IToolExecutionJournalStore.SaveSnapshotAsync(ExecutionWrite write, CancellationToken cancellationToken)
         => this.MutateJournalAsync(write, "SaveSnapshot", null, null,
             (turn, attempts) => ExecutionJournalInvariants.ValidateSnapshotWrite(turn, write, attempts), _ => null, false, cancellationToken);
 
+    /// <summary>
+    /// Durably records tool arguments and a pre-invocation checkpoint together with the turn snapshot.
+    /// </summary>
     Task<ExecutionTurnRecord> IToolExecutionJournalStore.CheckpointInvocationAsync(
         ExecutionWrite write, ToolInvocationCheckpoint checkpoint, CancellationToken cancellationToken)
         => this.MutateJournalAsync(write, "CheckpointInvocation", checkpoint.AttemptId, null,
@@ -61,6 +73,9 @@ public sealed partial class SqliteConversationStore
                 return null;
             }, false, cancellationToken);
 
+    /// <summary>
+    /// Records a tool call that was not invoked, including its arguments, reason, and transcript snapshot.
+    /// </summary>
     Task<ExecutionTurnRecord> IToolExecutionJournalStore.RecordNotInvokedAsync(ExecutionWrite write,
         FunctionCallContent call, ToolCallPosition position, ToolInvocationOutcome outcome, CancellationToken cancellationToken)
         => this.MutateJournalAsync(write, "RecordNotInvoked", outcome.AttemptId, outcome,
@@ -75,12 +90,18 @@ public sealed partial class SqliteConversationStore
                 return error;
             }, false, cancellationToken);
 
+    /// <summary>
+    /// Records an invocation outcome and transcript snapshot, preserving diagnostics if evidence capture fails.
+    /// </summary>
     Task<ExecutionTurnRecord> IToolExecutionJournalStore.RecordOutcomeAsync(
         ExecutionWrite write, ToolInvocationOutcome outcome, CancellationToken cancellationToken)
         => this.MutateJournalAsync(write, "RecordOutcome", outcome.AttemptId, outcome,
             (turn, attempts) => ExecutionJournalInvariants.ValidateOutcomeWrite(turn, write, outcome, attempts),
             entity => ApplyOutcome(entity.Attempts.Single(a => a.AttemptId == outcome.AttemptId), outcome), true, cancellationToken);
 
+    /// <summary>
+    /// Marks a turn interrupted and persists its final evidence, interruption details, and cleanup errors.
+    /// </summary>
     Task<ExecutionTurnRecord> IToolExecutionJournalStore.InterruptTurnAsync(ExecutionWrite write, TurnInterruption interruption,
         IReadOnlyList<ToolErrorDiagnostic>? cleanupErrors, CancellationToken cancellationToken)
         => this.MutateJournalAsync(write, "InterruptTurn", null, null,
@@ -98,6 +119,9 @@ public sealed partial class SqliteConversationStore
                 return null;
             }, true, cancellationToken);
 
+    /// <summary>
+    /// Completes a standalone journaled turn after validating its exchange and invocation evidence.
+    /// </summary>
     Task<ExecutionTurnRecord> IToolExecutionJournalStore.CompleteTurnAsync(
         ExecutionWrite write, bool exchangeComplete, CancellationToken cancellationToken)
         => this.MutateJournalAsync(write, "CompleteTurn", null, null,
@@ -108,6 +132,9 @@ public sealed partial class SqliteConversationStore
                 return null;
             }, false, cancellationToken);
 
+    /// <summary>
+    /// Validates and atomically applies a journal mutation and snapshot, advancing the execution version.
+    /// </summary>
     private async Task<ExecutionTurnRecord> MutateJournalAsync(ExecutionWrite write, string operation, Guid? attemptId,
         ToolInvocationOutcome? observation, Action<ExecutionTurnRecord, IReadOnlyList<ToolExecutionRecord>> validate,
         Func<ExecutionTurnEntity, EvidenceCaptureError?> mutate, bool allowDiagnosticSnapshot, CancellationToken cancellationToken)
@@ -162,11 +189,17 @@ public sealed partial class SqliteConversationStore
         }
     }
 
+    /// <summary>
+    /// Creates a journal exception describing capture failure and any observed or durably written evidence.
+    /// </summary>
     private static ToolExecutionJournalException CaptureFailure(JournaledTurnIdentity identity, Guid? attemptId,
         string operation, EvidenceCaptureError error, ToolInvocationOutcome? observation = null, ExecutionTurnRecord? durable = null)
         => new(identity, attemptId, operation, "Capture", new InvalidOperationException(error.Message),
             observation?.InvocationStartedAt is not null, observation: observation, durableTurn: durable);
 
+    /// <summary>
+    /// Creates an invocation attempt row with its call position and the next sequence number for the turn.
+    /// </summary>
     private static ToolExecutionEntity NewAttempt(ExecutionTurnEntity entity, Guid id, ToolCallPosition position, string? callId, string toolName)
         => new()
         {
@@ -175,6 +208,9 @@ public sealed partial class SqliteConversationStore
             ContentIndex = position.ContentIndex, CallOccurrenceIndex = position.CallOccurrenceIndex, CallId = callId, ToolName = toolName,
         };
 
+    /// <summary>
+    /// Copies an observed outcome into an attempt row, captures its result, and returns any capture error.
+    /// </summary>
     private static EvidenceCaptureError? ApplyOutcome(ToolExecutionEntity attempt, ToolInvocationOutcome outcome)
     {
         EvidenceCaptureError? error = outcome.CaptureError is null ? null : JournalCodec.Bound(outcome.CaptureError);
@@ -200,10 +236,16 @@ public sealed partial class SqliteConversationStore
         return error;
     }
 
+    /// <summary>
+    /// Loads a tracked execution turn and its attempts, throwing <see cref="KeyNotFoundException"/> if absent.
+    /// </summary>
     private static async Task<ExecutionTurnEntity> LoadJournalAsync(ConversationDbContext db, Guid turnId, CancellationToken cancellationToken)
         => await db.ExecutionTurns.Include(t => t.Attempts).SingleOrDefaultAsync(t => t.TurnId == turnId, cancellationToken).ConfigureAwait(false)
             ?? throw new KeyNotFoundException("Execution turn not found.");
 
+    /// <summary>
+    /// Loads a turn and its invocation evidence for review, or returns <c>null</c> if the turn is absent.
+    /// </summary>
     async Task<ExecutionReviewRecord?> IToolExecutionJournalStore.GetReviewAsync(Guid turnId, CancellationToken cancellationToken)
     {
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
@@ -212,6 +254,9 @@ public sealed partial class SqliteConversationStore
         return entity is null ? null : JournalMapper.ToReview(entity);
     }
 
+    /// <summary>
+    /// Queries a page of journal reviews using validated filters and a continuation cursor.
+    /// </summary>
     async Task<ExecutionReviewPage> IToolExecutionJournalStore.QueryReviewsAsync(ExecutionReviewQuery query, CancellationToken cancellationToken)
     {
         query.Validate();
@@ -237,8 +282,22 @@ public sealed partial class SqliteConversationStore
         return new(page.Select(JournalMapper.ToReview).ToArray(), next);
     }
 
+    /// <summary>
+    /// Versioned continuation position bound to the filters of a journal review query.
+    /// </summary>
+    /// <param name="Version">Cursor encoding version.</param>
+    /// <param name="UpdatedAt">Execution update timestamp of the last returned turn.</param>
+    /// <param name="TurnId">Identifier of the last returned turn, used to break timestamp ties.</param>
+    /// <param name="ConversationId">Conversation filter bound to the cursor.</param>
+    /// <param name="OwnerId">Owner filter bound to the cursor.</param>
+    /// <param name="Status">Execution status filter bound to the cursor.</param>
+    /// <param name="IncludeReviewed">Whether acknowledged execution versions are included.</param>
     private sealed record ReviewCursor(int Version, DateTimeOffset UpdatedAt, Guid TurnId,
         Guid? ConversationId, string? OwnerId, ExecutionTurnStatus? Status, bool IncludeReviewed);
+
+    /// <summary>
+    /// Decodes a review cursor, verifies that it matches the query, and normalizes its timestamp to UTC.
+    /// </summary>
     private static ReviewCursor DecodeReviewCursor(string encoded, ExecutionReviewQuery query)
     {
         try
@@ -255,6 +314,9 @@ public sealed partial class SqliteConversationStore
         }
     }
 
+    /// <summary>
+    /// Records a review acknowledgement when both execution and review concurrency versions match.
+    /// </summary>
     async Task IToolExecutionJournalStore.AcknowledgeReviewAsync(Guid turnId, long expectedExecutionVersion, long expectedReviewVersion,
         string reviewerId, string? note, CancellationToken cancellationToken)
     {
@@ -272,6 +334,9 @@ public sealed partial class SqliteConversationStore
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Deletes a turn and its attempts after validating concurrency versions and permission to purge active evidence.
+    /// </summary>
     async Task IToolExecutionJournalStore.PurgeAsync(Guid turnId, long expectedExecutionVersion, long expectedReviewVersion,
         bool allowActiveTurn, CancellationToken cancellationToken)
     {
@@ -284,6 +349,9 @@ public sealed partial class SqliteConversationStore
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Purges conversation-store journal rows whose conversations are absent, honoring age and active-turn filters.
+    /// </summary>
     async Task<JournalPurgeResult> IJournalOrphanMaintenanceStore.PurgeOrphanedAsync(OrphanedJournalPurgeRequest request, CancellationToken cancellationToken)
     {
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);

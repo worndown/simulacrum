@@ -10,10 +10,16 @@ using Simulacrum.AI.Storage.Sqlite;
 
 namespace Simulacrum.AI.Storage.Sqlite.Migrations
 {
+    /// <summary>
+    /// EF Core migration metadata and target model for the initial conversation storage schema.
+    /// </summary>
     [DbContext(typeof(ConversationDbContext))]
     [Migration("20261116221642_InitialCreate")]
     partial class InitialCreate
     {
+        /// <summary>
+        /// Builds the EF Core model produced by the initial schema migration.
+        /// </summary>
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {

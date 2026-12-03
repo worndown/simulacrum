@@ -10,7 +10,13 @@ internal sealed class OptionsDbContextFactory : IDbContextFactory<ConversationDb
 {
     private readonly DbContextOptions<ConversationDbContext> options;
 
+    /// <summary>
+    /// Creates a factory that uses the supplied options for every new context.
+    /// </summary>
     public OptionsDbContextFactory(DbContextOptions<ConversationDbContext> options) => this.options = options;
 
+    /// <summary>
+    /// Creates a new context over the factory's fixed database options.
+    /// </summary>
     public ConversationDbContext CreateDbContext() => new(this.options);
 }

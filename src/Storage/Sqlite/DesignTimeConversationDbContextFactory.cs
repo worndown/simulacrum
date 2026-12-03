@@ -9,6 +9,9 @@ namespace Simulacrum.AI.Storage.Sqlite;
 /// </summary>
 internal sealed class DesignTimeConversationDbContextFactory : IDesignTimeDbContextFactory<ConversationDbContext>
 {
+    /// <summary>
+    /// Creates a context targeting the design-time SQLite database for EF Core migration tooling.
+    /// </summary>
     public ConversationDbContext CreateDbContext(string[] args)
     {
         DbContextOptions<ConversationDbContext> options = new DbContextOptionsBuilder<ConversationDbContext>()

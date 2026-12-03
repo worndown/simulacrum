@@ -4,10 +4,22 @@ using Simulacrum.AI.Storage.Sqlite.Entities;
 
 namespace Simulacrum.AI.Storage.Sqlite.Mapping;
 
+/// <summary>
+/// Versioned JSON envelope for turn interruption details and cleanup diagnostics.
+/// </summary>
+/// <param name="PayloadVersion">Encoding version of the interruption payload.</param>
+/// <param name="Interruption">Recorded interruption details.</param>
+/// <param name="CleanupErrors">Errors observed while cleaning up the interrupted turn.</param>
 internal sealed record InterruptionEnvelope(int PayloadVersion, TurnInterruption Interruption, IReadOnlyList<ToolErrorDiagnostic> CleanupErrors);
 
+/// <summary>
+/// Reconstructs execution journal records and reviews from persisted rows, preserving payload read diagnostics.
+/// </summary>
 internal static class JournalMapper
 {
+    /// <summary>
+    /// Reconstructs a turn record, retaining diagnostics and fallback evidence for unreadable transcript or interruption payloads.
+    /// </summary>
     public static ExecutionTurnRecord ToRecord(ExecutionTurnEntity entity)
     {
         List<EvidenceCaptureError> errors = [];
@@ -53,9 +65,13 @@ internal static class JournalMapper
             snapshots, interruption, acknowledgement, cleanup);
     }
 
+    /// <summary>
+    /// Reconstructs an invocation attempt and its outcome, attaching diagnostics for missing or invalid payloads.
+    /// </summary>
     public static ToolExecutionRecord ToRecord(ToolExecutionEntity entity, JournaledTurnIdentity identity)
     {
         EvidenceCaptureError? readError = null;
+        // Decodes an optional payload and retains the first encoding or deserialization error.
         T? Read<T>(string? json, string stage, Func<string, T> decode)
         {
             if (json is null) return default;
@@ -99,6 +115,9 @@ internal static class JournalMapper
             entity.CheckpointedAt ?? entity.ObservedAt!.Value, entity.AttemptSequence, outcome, readError);
     }
 
+    /// <summary>
+    /// Builds a review record containing the turn and invocation attempts in sequence order.
+    /// </summary>
     public static ExecutionReviewRecord ToReview(ExecutionTurnEntity entity)
     {
         ExecutionTurnRecord turn = ToRecord(entity);

@@ -8,10 +8,19 @@ using Simulacrum.AI.Storage.Sqlite.Mapping;
 
 namespace Simulacrum.AI.Storage.Sqlite;
 
+/// <summary>
+/// Commits conversation messages and journal completion together in a single SQLite transaction.
+/// </summary>
 public sealed partial class SqliteConversationStore : IJournaledConversationCommitStore
 {
+    /// <summary>
+    /// Journal store participating in this store's atomic conversation commits.
+    /// </summary>
     IToolExecutionJournalStore IJournaledConversationCommitStore.JournalStore => this;
 
+    /// <summary>
+    /// Atomically creates a conversation from the final turn snapshot and completes its journaled turn.
+    /// </summary>
     Task<JournaledConversationCommitResult> IJournaledConversationCommitStore.CommitCreateAsync(
         JournaledConversationCreate request, CancellationToken cancellationToken)
     {
@@ -22,6 +31,9 @@ public sealed partial class SqliteConversationStore : IJournaledConversationComm
             request.Identity, request.ExpectedJournalVersion, request.FinalSnapshot, request.Conversation, cancellationToken);
     }
 
+    /// <summary>
+    /// Atomically appends the final turn messages and completes the journal when concurrency checks succeed.
+    /// </summary>
     Task<JournaledConversationCommitResult> IJournaledConversationCommitStore.CommitAppendAsync(
         JournaledConversationAppend request, CancellationToken cancellationToken)
     {
@@ -30,6 +42,9 @@ public sealed partial class SqliteConversationStore : IJournaledConversationComm
             request.Identity, request.ExpectedJournalVersion, request.FinalSnapshot, null, cancellationToken);
     }
 
+    /// <summary>
+    /// Validates final transcript and invocation evidence, then atomically commits messages and journal completion.
+    /// </summary>
     private async Task<JournaledConversationCommitResult> CommitJournaledAsync(Guid conversationId,
         IReadOnlyList<ChatMessage> messages, int baseCount, JournaledTurnIdentity identity, long expectedVersion,
         TurnTranscriptSnapshot finalSnapshot, ConversationData? creation, CancellationToken cancellationToken)

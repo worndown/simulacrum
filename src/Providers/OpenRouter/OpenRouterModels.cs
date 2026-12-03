@@ -3,7 +3,9 @@ using System.Text.Json.Serialization;
 
 namespace Simulacrum.AI.Providers;
 
-/// <summary>A page of models returned by OpenRouter.</summary>
+/// <summary>
+/// A page of models returned by OpenRouter.
+/// </summary>
 internal sealed class OpenRouterModelsResponse
 {
     [JsonPropertyName("data")]
@@ -28,7 +30,9 @@ internal sealed class OpenRouterPaginationLinks
     public Dictionary<string, JsonElement>? AdditionalProperties { get; init; }
 }
 
-/// <summary>OpenRouter model metadata, before conversion to IModelInfo.</summary>
+/// <summary>
+/// OpenRouter model metadata, before conversion to IModelInfo.
+/// </summary>
 internal sealed class OpenRouterModel
 {
     [JsonPropertyName("id")]
@@ -121,7 +125,9 @@ internal sealed class OpenRouterArchitecture
     public Dictionary<string, JsonElement>? AdditionalProperties { get; init; }
 }
 
-/// <summary>Prices in their original string representation and API units.</summary>
+/// <summary>
+/// Prices in their original string representation and API units.
+/// </summary>
 internal sealed class OpenRouterPricing
 {
     [JsonPropertyName("prompt")]

@@ -3,7 +3,9 @@ using Simulacrum.AI.Extensions;
 
 namespace Simulacrum.AI;
 
-/// <summary>Validates model metadata and resolves per-request reasoning controls.</summary>
+/// <summary>
+/// Validates model metadata and resolves per-request reasoning controls.
+/// </summary>
 internal static class ReasoningValidation
 {
     public static IModelInfo ValidateModel(IModelInfo modelInfo)

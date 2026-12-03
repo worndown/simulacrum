@@ -15,9 +15,8 @@
     /// </remarks>
     internal class StreamingToolCallsBuilder
     {
-        private readonly Dictionary<int, string> indexToToolCallId = [];
-        private readonly Dictionary<int, string> indexToFunctionName = [];
-        private readonly Dictionary<int, SequenceBuilder<byte>> indexToFunctionArguments = [];
+        private readonly Dictionary<int, ToolCallState> indexToToolCall = [];
+        private readonly List<ToolCallState> toolCalls = [];
 
         /// <summary>
         /// Appends the next streamed tool call update to the accumulated state for its tool-call index.
@@ -25,49 +24,54 @@
         /// <param name="toolCallUpdate">The partial tool call update emitted by the streaming API.</param>
         public void Append(StreamingChatToolCallUpdate toolCallUpdate)
         {
+            if (!this.indexToToolCall.TryGetValue(toolCallUpdate.Index, out ToolCallState? state))
+            {
+                state = new ToolCallState(toolCallUpdate.Index);
+                this.indexToToolCall.Add(toolCallUpdate.Index, state);
+                this.toolCalls.Add(state);
+            }
+
             if (toolCallUpdate.ToolCallId != null)
             {
-                this.indexToToolCallId[toolCallUpdate.Index] = toolCallUpdate.ToolCallId;
+                state.CallId = toolCallUpdate.ToolCallId;
             }
 
             if (toolCallUpdate.FunctionName != null)
             {
-                this.indexToFunctionName[toolCallUpdate.Index] = toolCallUpdate.FunctionName;
+                state.FunctionName = toolCallUpdate.FunctionName;
             }
 
             if (toolCallUpdate.FunctionArgumentsUpdate != null && !toolCallUpdate.FunctionArgumentsUpdate.ToMemory().IsEmpty)
             {
-                if (!this.indexToFunctionArguments.TryGetValue(toolCallUpdate.Index, out SequenceBuilder<byte>? argumentsBuilder))
-                {
-                    argumentsBuilder = new SequenceBuilder<byte>();
-                    this.indexToFunctionArguments[toolCallUpdate.Index] = argumentsBuilder;
-                }
-
-                argumentsBuilder.Append(toolCallUpdate.FunctionArgumentsUpdate);
+                state.FunctionArguments.Append(toolCallUpdate.FunctionArgumentsUpdate);
             }
         }
 
         /// <summary>
-        /// Builds the finalized tool calls from the accumulated streamed fragments.
+        /// Takes snapshots of the accumulated fragments, including incomplete metadata and empty arguments.
         /// </summary>
-        /// <returns>The reconstructed tool calls, one per observed tool-call index.</returns>
-        public IReadOnlyList<ChatToolCall> Build()
+        /// <returns>One snapshot per observed tool-call index, in first-observed order.</returns>
+        public IReadOnlyList<ToolCallSnapshot> Build()
         {
-            List<ChatToolCall> toolCalls = [];
+            List<ToolCallSnapshot> snapshots = [];
 
-            foreach (KeyValuePair<int, string> indexToToolCallIdPair in this.indexToToolCallId)
+            foreach (ToolCallState state in this.toolCalls)
             {
-                ReadOnlySequence<byte> sequence = this.indexToFunctionArguments[indexToToolCallIdPair.Key].Build();
-
-                ChatToolCall toolCall = ChatToolCall.CreateFunctionToolCall(
-                    id: indexToToolCallIdPair.Value,
-                    functionName: this.indexToFunctionName[indexToToolCallIdPair.Key],
-                    functionArguments: BinaryData.FromBytes(sequence.ToArray()));
-
-                toolCalls.Add(toolCall);
+                snapshots.Add(new ToolCallSnapshot(state.Index, state.CallId, state.FunctionName,
+                    BinaryData.FromBytes(state.FunctionArguments.Build().ToArray())));
             }
 
-            return toolCalls;
+            return snapshots;
+        }
+
+        internal sealed record ToolCallSnapshot(int Index, string? CallId, string? FunctionName, BinaryData FunctionArguments);
+
+        private sealed class ToolCallState(int index)
+        {
+            internal int Index { get; } = index;
+            internal string? CallId { get; set; }
+            internal string? FunctionName { get; set; }
+            internal SequenceBuilder<byte> FunctionArguments { get; } = new();
         }
 
         /// <summary>

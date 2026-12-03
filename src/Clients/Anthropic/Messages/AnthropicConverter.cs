@@ -363,7 +363,8 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         /// <param name="usage">The usage data to convert.</param>
         /// <returns>A <see cref="UsageDetails"/> object representing the usage data.</returns>
         internal static UsageDetails ToUsageDetails(Usage usage) =>
-            ToUsageDetails(usage.InputTokens, usage.OutputTokens, usage.CacheCreationInputTokens, usage.CacheReadInputTokens);
+            ToUsageDetails(usage.InputTokens, usage.OutputTokens, usage.CacheCreationInputTokens, usage.CacheReadInputTokens,
+                usage.OutputTokensDetails?.ThinkingTokens);
 
         /// <summary>
         /// Converts Anthropic message delta usage data to <see cref="UsageDetails"/>.
@@ -371,7 +372,8 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         /// <param name="usage">The message delta usage data to convert.</param>
         /// <returns>A <see cref="UsageDetails"/> object representing the message delta usage data.</returns>
         internal static UsageDetails ToUsageDetails(MessageDeltaUsage usage) =>
-            ToUsageDetails(usage.InputTokens, usage.OutputTokens, usage.CacheCreationInputTokens, usage.CacheReadInputTokens);
+            ToUsageDetails(usage.InputTokens, usage.OutputTokens, usage.CacheCreationInputTokens, usage.CacheReadInputTokens,
+                usage.OutputTokensDetails?.ThinkingTokens);
 
         /// <summary>
         /// Converts Anthropic usage data to <see cref="UsageDetails"/>.
@@ -380,14 +382,19 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         /// <param name="outputTokens">The output token count.</param>
         /// <param name="cacheCreationInputTokens">The cache creation input token count.</param>
         /// <param name="cacheReadInputTokens">The cache read input token count.</param>
+        /// <param name="reasoningTokens">The reasoning token count, already included in output tokens.</param>
         /// <returns>A <see cref="UsageDetails"/> object representing the usage data.</returns>
-        internal static UsageDetails ToUsageDetails(long? inputTokens, long? outputTokens, long? cacheCreationInputTokens, long? cacheReadInputTokens)
+        internal static UsageDetails ToUsageDetails(long? inputTokens, long? outputTokens, long? cacheCreationInputTokens,
+            long? cacheReadInputTokens, long? reasoningTokens)
         {
+            long normalizedInputTokens = (inputTokens ?? 0) + (cacheCreationInputTokens ?? 0) + (cacheReadInputTokens ?? 0);
             UsageDetails usageDetails = new UsageDetails
             {
-                InputTokenCount = inputTokens,
+                InputTokenCount = normalizedInputTokens,
                 OutputTokenCount = outputTokens,
-                TotalTokenCount = (inputTokens ?? 0) + (outputTokens ?? 0),
+                TotalTokenCount = normalizedInputTokens + (outputTokens ?? 0),
+                CachedInputTokenCount = cacheReadInputTokens,
+                ReasoningTokenCount = reasoningTokens,
             };
 
             if (cacheCreationInputTokens is not null)
@@ -417,6 +424,8 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 StopReason.StopSequence => ChatFinishReason.Stop,
                 StopReason.Refusal => ChatFinishReason.ContentFilter,
                 StopReason.MaxTokens => ChatFinishReason.Length,
+                StopReason.ModelContextWindowExceeded => ChatFinishReason.Length,
+                StopReason.PauseTurn => new ChatFinishReason("pause_turn"),
                 StopReason.ToolUse => ChatFinishReason.ToolCalls,
                 _ => ChatFinishReason.Stop,
             };
@@ -431,23 +440,45 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         {
             CitationAnnotation annotation = new CitationAnnotation
             {
-                Title = citation.Title,
+                Title = citation.Title ?? citation.DocumentTitle,
                 Snippet = citation.CitedText,
                 FileId = citation.FileID,
-                AnnotatedRegions =
-                [
-                    new TextSpanAnnotatedRegion
-                    {
-                        StartIndex = (int?)citation.StartBlockIndex,
-                        EndIndex = (int?)citation.EndBlockIndex,
-
-                    }
-                ]
+                RawRepresentation = citation,
+                AdditionalProperties = new()
+                {
+                    ["anthropic.citation_type"] = citation.Type.Raw()
+                }
             };
 
-            if (citation.Value is CitationsWebSearchResultLocation webCitation)
+            // Provider coordinates locate the source, not characters in the answer.
+            switch (citation.Value)
             {
-                annotation.Url = Uri.TryCreate(webCitation.Url, UriKind.Absolute, out Uri? url) ? url : null;
+                case CitationCharLocation location:
+                    annotation.AdditionalProperties["anthropic.document_index"] = location.DocumentIndex;
+                    annotation.AdditionalProperties["anthropic.start_char_index"] = location.StartCharIndex;
+                    annotation.AdditionalProperties["anthropic.end_char_index"] = location.EndCharIndex;
+                    break;
+                case CitationPageLocation location:
+                    annotation.AdditionalProperties["anthropic.document_index"] = location.DocumentIndex;
+                    annotation.AdditionalProperties["anthropic.start_page_number"] = location.StartPageNumber;
+                    annotation.AdditionalProperties["anthropic.end_page_number"] = location.EndPageNumber;
+                    break;
+                case CitationContentBlockLocation location:
+                    annotation.AdditionalProperties["anthropic.document_index"] = location.DocumentIndex;
+                    annotation.AdditionalProperties["anthropic.start_block_index"] = location.StartBlockIndex;
+                    annotation.AdditionalProperties["anthropic.end_block_index"] = location.EndBlockIndex;
+                    break;
+                case CitationsSearchResultLocation location:
+                    annotation.AdditionalProperties["anthropic.search_result_index"] = location.SearchResultIndex;
+                    annotation.AdditionalProperties["anthropic.source"] = location.Source;
+                    annotation.AdditionalProperties["anthropic.start_block_index"] = location.StartBlockIndex;
+                    annotation.AdditionalProperties["anthropic.end_block_index"] = location.EndBlockIndex;
+                    annotation.Url = Uri.TryCreate(location.Source, UriKind.Absolute, out Uri? source) ? source : null;
+                    break;
+                case CitationsWebSearchResultLocation location:
+                    annotation.AdditionalProperties["anthropic.encrypted_index"] = location.EncryptedIndex;
+                    annotation.Url = Uri.TryCreate(location.Url, UriKind.Absolute, out Uri? url) ? url : null;
+                    break;
             }
 
             return annotation;
@@ -497,7 +528,24 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
         }
 
         /// <summary>
-        /// Converts an Anthropic <see cref="TextBlock"/> to a <see cref="TextContent"/> object, including any citations.
+        /// Converts a hosted web-search error to nonfatal content with its native replay block.
+        /// </summary>
+        internal static ErrorContent ToWebSearchErrorContent(WebSearchToolResultBlock block, WebSearchToolResultError error)
+        {
+            string code = error.ErrorCode.Raw();
+            return new ErrorContent($"Hosted web search failed: {code}.")
+            {
+                ErrorCode = code,
+                AdditionalProperties = new()
+                {
+                    ["anthropic.tool_use_id"] = block.ToolUseID
+                },
+                RawRepresentation = new ContentBlockParam(WebSearchToolResultBlockParam.FromRawUnchecked(block.RawData))
+            };
+        }
+
+        /// <summary>
+        /// Converts an Anthropic <see cref="TextBlock"/> to a <see cref="TextContent"/> object, preserving its text and associated annotations.
         /// </summary>
         /// <param name="textBlock">The text block to convert.</param>
         /// <returns>A <see cref="TextContent"/> object with the text and any associated annotations.</returns>
@@ -514,11 +562,11 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages
                 }
             }
 
-            string text = textBlock.Text.Trim();
+            string text = textBlock.Text;
             return new TextContent(text)
             {
                 Annotations = annotations,
-                RawRepresentation = new ContentBlockParam(new TextBlockParam { Text = text })
+                RawRepresentation = new ContentBlockParam(TextBlockParam.FromRawUnchecked(textBlock.RawData))
             };
         }
 

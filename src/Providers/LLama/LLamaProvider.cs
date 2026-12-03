@@ -134,6 +134,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
                             : model).ToArray());
             }
         }
+
         return client;
     }
 }

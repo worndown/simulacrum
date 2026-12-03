@@ -19,7 +19,7 @@ public sealed class LocalDiscoveryTests
             ("Llama-3.2-3B-Instruct-BF16", "BF16", true),
             ("Mistral-Small-24B-Instruct-2501-BF16", "BF16", false),
             ("gpt-oss-20b-BF16", "MXFP4_MOE", true),
-            ("Qwen3.8-27B-Q8_0", "Q8_0", true)
+            ("Qwen3.8-27B-BF16", "BF16", true)
         })
         {
             IModelInfo model = provider.SupportedModels.Single(m => m.Id == id);

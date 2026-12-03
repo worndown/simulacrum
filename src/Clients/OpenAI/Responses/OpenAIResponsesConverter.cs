@@ -11,15 +11,155 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
     /// <summary>
     /// Converts between Microsoft.Extensions.AI types and OpenAI Responses API types.
     /// </summary>
+    /// <remarks>
+    /// Completed hosted searches produce no content. Failed or unfinished searches produce diagnostics
+    /// retaining native items by reference and canonical SDK wire status. Diagnostics remain in returned
+    /// history but are omitted from requests before native replay; search status does not determine finish reasons.
+    /// </remarks>
     internal class OpenAIResponsesConverter
     {
+        internal const string IncompleteFunctionCallErrorCode = "openai_responses_function_call_incomplete";
+        internal const string FailedHostedSearchErrorCode = "openai_responses_hosted_search_failed";
+        internal const string IncompleteHostedSearchErrorCode = "openai_responses_hosted_search_incomplete";
+
         #region OpenAI to Microsoft.Extensions.AI conversion
+
+        /// <summary>Converts an unsuccessful hosted web search to a diagnostic without throwing.</summary>
+        /// <param name="source">The native search item, retained by reference on the diagnostic.</param>
+        /// <returns>Null for Completed; a failure diagnostic for Failed; an unfinished diagnostic for other or absent statuses.</returns>
+        public static ErrorContent? ToAIContent(WebSearchCallResponseItem source)
+        {
+            if (source.Status == WebSearchCallStatus.Completed) return null;
+            string? status = source.Status switch
+            {
+                null => null,
+                WebSearchCallStatus.InProgress => "in_progress",
+                WebSearchCallStatus.Searching => "searching",
+                WebSearchCallStatus.Failed => "failed",
+                _ => source.Status.Value.ToString()
+            };
+            return CreateHostedSearchDiagnostic(source, "web_search", status, source.Status == WebSearchCallStatus.Failed);
+        }
+
+        /// <summary>Converts an unsuccessful hosted file search to a diagnostic without throwing.</summary>
+        /// <param name="source">The native search item, retained by reference on the diagnostic.</param>
+        /// <returns>Null for Completed; a failure diagnostic for Failed; an unfinished diagnostic for other or absent statuses.</returns>
+        public static ErrorContent? ToAIContent(FileSearchCallResponseItem source)
+        {
+            if (source.Status == FileSearchCallStatus.Completed) return null;
+            string? status = source.Status switch
+            {
+                null => null,
+                FileSearchCallStatus.InProgress => "in_progress",
+                FileSearchCallStatus.Searching => "searching",
+                FileSearchCallStatus.Incomplete => "incomplete",
+                FileSearchCallStatus.Failed => "failed",
+                _ => source.Status.Value.ToString()
+            };
+            return CreateHostedSearchDiagnostic(source, "file_search", status, source.Status == FileSearchCallStatus.Failed);
+        }
+
+        private static ErrorContent CreateHostedSearchDiagnostic(ResponseItem source, string searchType, string? status, bool failed)
+        {
+            AdditionalPropertiesDictionary properties = new()
+            {
+                ["openai.responses.hosted_search_type"] = searchType
+            };
+            if (source.Id is not null) properties["openai.responses.item_id"] = source.Id;
+            if (status is not null) properties["openai.responses.hosted_search_status"] = status;
+            return new ErrorContent($"Hosted {(searchType == "web_search" ? "web" : "file")} search call {(failed ? "failed." : "did not complete.")}")
+            {
+                ErrorCode = failed ? FailedHostedSearchErrorCode : IncompleteHostedSearchErrorCode,
+                RawRepresentation = source,
+                AdditionalProperties = properties
+            };
+        }
+
+        /// <summary>
+        /// Converts a completed function call to executable content, or an unfinished call to a diagnostic.
+        /// </summary>
+        /// <param name="source">The native function call, retained by reference on the returned content.</param>
+        /// <param name="responseStatus">The enclosing response status.</param>
+        /// <returns>
+        /// A <see cref="FunctionCallContent"/> for a completed call, or a statusless call in a completed response.
+        /// Otherwise an <see cref="ErrorContent"/> with unparsed arguments and primitive native metadata.
+        /// </returns>
+        public static AIContent ToAIContent(FunctionCallResponseItem source, ResponseStatus? responseStatus)
+        {
+            if (source.Status == FunctionCallStatus.Completed ||
+                (source.Status is null && responseStatus == ResponseStatus.Completed))
+            {
+                return new FunctionCallContent(source.CallId, source.FunctionName,
+                    JsonUtil.ExtractArguments(source.FunctionArguments.ToString()))
+                {
+                    RawRepresentation = source
+                };
+            }
+
+            AdditionalPropertiesDictionary properties = new()
+            {
+                ["openai.responses.call_id"] = source.CallId,
+                ["openai.responses.function_name"] = source.FunctionName,
+                ["openai.responses.function_arguments"] = source.FunctionArguments.ToString()
+            };
+            if (source.Id is not null)
+            {
+                properties["openai.responses.item_id"] = source.Id;
+            }
+
+            if (source.Status is not null)
+            {
+                properties["openai.responses.function_call_status"] = source.Status.Value switch
+                {
+                    FunctionCallStatus.InProgress => "in_progress",
+                    FunctionCallStatus.Completed => "completed",
+                    FunctionCallStatus.Incomplete => "incomplete",
+                    _ => source.Status.Value.ToString()
+                };
+            }
+
+            return new ErrorContent("Function call did not complete.")
+            {
+                ErrorCode = IncompleteFunctionCallErrorCode,
+                RawRepresentation = source,
+                AdditionalProperties = properties
+            };
+        }
+
+        /// <summary>
+        /// Retains available native incomplete details and the exact supplied reason on the response.
+        /// </summary>
+        /// <param name="source">The terminal response.</param>
+        /// <returns>Response-scoped properties, or null when incomplete details are unavailable.</returns>
+        public static AdditionalPropertiesDictionary? ToAdditionalProperties(ResponseResult source)
+        {
+            if (source.IncompleteStatusDetails is not { } details)
+            {
+                return null;
+            }
+
+            AdditionalPropertiesDictionary properties = new()
+            {
+                ["openai.responses.incomplete_details"] = details
+            };
+            if (details.Reason is not null)
+            {
+                properties["openai.responses.incomplete_reason"] = details.Reason.Value.ToString();
+            }
+
+            return properties;
+        }
 
         /// <summary>
         /// Converts an OpenAI <see cref="MessageResponseItem"/> to a list of <see cref="AIContent"/>.
         /// </summary>
         /// <param name="source">The message response item to convert.</param>
         /// <returns>A list of AI content extracted from the message response item.</returns>
+        /// <remarks>
+        /// Output text and annotations retain their native SDK objects by reference for authoritative replay.
+        /// URL regions retain SDK indices unchanged. File citations expose their filename as the title;
+        /// file citations and paths retain their index and subtype in additional properties.
+        /// </remarks>
         public static List<AIContent> ToAIContent(MessageResponseItem source)
         {
             List<AIContent> content = [];
@@ -27,7 +167,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             {
                 if (part.Kind == ResponseContentPartKind.OutputText)
                 {
-                    TextContent textContent = new TextContent(part.Text);
+                    TextContent textContent = new TextContent(part.Text) { RawRepresentation = part };
 
                     if (part.OutputTextAnnotations is not null)
                     {
@@ -48,7 +188,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 }
                 else if (part.Kind == ResponseContentPartKind.Refusal)
                 {
-                    ErrorContent errorContent = new ErrorContent(part.Refusal);
+                    ErrorContent errorContent = new ErrorContent(part.Refusal) { RawRepresentation = part };
                     content.Add(errorContent);
                 }
                 else
@@ -84,34 +224,46 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         }
 
         /// <summary>
-        /// Converts an OpenAI <see cref="ResponseStatus"/> to a <see cref="ChatFinishReason"/>.
+        /// Chooses the finish reason, giving incomplete response status precedence over executable calls.
         /// </summary>
-        /// <param name="responseStatus">The response status to convert.</param>
-        /// <returns>The corresponding chat finish reason.</returns>
-        public static ChatFinishReason ToChatFinishReason(ResponseStatus? responseStatus)
+        /// <param name="source">The response containing the status and native incomplete reason.</param>
+        /// <param name="hasFunctionCalls">Whether executable function calls were returned.</param>
+        /// <returns>
+        /// ContentFilter for content-filtered incomplete responses; Length for token exhaustion or missing or
+        /// unrecognized incomplete reasons. Otherwise ToolCalls for executable calls, or Stop.
+        /// </returns>
+        /// <remarks>SDK reason equality is case-insensitive. Retained metadata is not trimmed or normalized.</remarks>
+        public static ChatFinishReason ToChatFinishReason(ResponseResult source, bool hasFunctionCalls)
         {
-            if (responseStatus is ResponseStatus.Incomplete)
+            if (source.Status == ResponseStatus.Incomplete)
             {
-                return ChatFinishReason.Length;
+                return source.IncompleteStatusDetails?.Reason == ResponseIncompleteStatusReason.ContentFilter
+                    ? ChatFinishReason.ContentFilter : ChatFinishReason.Length;
             }
 
-            return ChatFinishReason.Stop;
+            return hasFunctionCalls ? ChatFinishReason.ToolCalls : ChatFinishReason.Stop;
         }
 
         /// <summary>
         /// Converts an OpenAI <see cref="ResponseTokenUsage"/> to <see cref="UsageDetails"/>.
         /// </summary>
-        /// <param name="usage">The OpenAI response token usage to convert.</param>
-        /// <returns>A <see cref="UsageDetails"/> object representing the token usage.</returns>
-        public static UsageDetails ToUsageDetails(ResponseTokenUsage usage)
+        /// <param name="usage">The OpenAI response token usage to convert, or null when unavailable.</param>
+        /// <returns>Available token counts, or null when usage is absent. Missing detail objects yield null detail counts.</returns>
+        /// <remarks>Reported zero counts remain zero. Total tokens are calculated as input plus output.</remarks>
+        public static UsageDetails? ToUsageDetails(ResponseTokenUsage? usage)
         {
+            if (usage is null)
+            {
+                return null;
+            }
+
             return new UsageDetails
             {
                 InputTokenCount = usage.InputTokenCount,
                 OutputTokenCount = usage.OutputTokenCount,
                 TotalTokenCount = usage.InputTokenCount + usage.OutputTokenCount,
-                CachedInputTokenCount = usage.InputTokenDetails.CachedTokenCount,
-                ReasoningTokenCount = usage.OutputTokenDetails.ReasoningTokenCount
+                CachedInputTokenCount = usage.InputTokenDetails?.CachedTokenCount,
+                ReasoningTokenCount = usage.OutputTokenDetails?.ReasoningTokenCount
             };
         }
 
@@ -258,6 +410,12 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
             foreach (AIContent content in aiContents)
             {
+                // Diagnostics remain in returned history but cannot be replayed as native calls.
+                if (IsNonReplayableDiagnostic(content))
+                {
+                    continue;
+                }
+
                 // Canonical results are authoritative even when callers supply an old SDK output.
                 // Regenerate without caching so subsequent result changes reach the next request.
                 if (content is FunctionResultContent functionResult)
@@ -289,6 +447,10 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             return result;
         }
 
+        private static bool IsNonReplayableDiagnostic(AIContent content)
+            => content is ErrorContent { ErrorCode: IncompleteFunctionCallErrorCode or
+                FailedHostedSearchErrorCode or IncompleteHostedSearchErrorCode };
+
         /// <summary>
         /// Converts a <see cref="ChatMessage"/> to a list of OpenAI <see cref="ResponseContentPart"/> objects.
         /// </summary>
@@ -300,6 +462,8 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
             foreach (AIContent content in message.Contents)
             {
+                if (IsNonReplayableDiagnostic(content)) continue;
+
                 if (content.RawRepresentation is ResponseContentPart rawRepresentation)
                 {
                     parts.Add(rawRepresentation);
@@ -314,9 +478,11 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                         string text = tc.Text;
                         if (message.Role == ChatRole.Assistant)
                         {
-                            text = text.TrimEnd();
-                            List<ResponseMessageAnnotation> annotations = ToResponseMessageAnnotations(tc.Annotations);
-                            if (!string.IsNullOrWhiteSpace(text))
+                            // Citation coordinates refer to the unchanged text, including trailing whitespace.
+                            bool hasAnnotations = tc.Annotations is { Count: > 0 };
+                            if (!hasAnnotations) text = text.TrimEnd();
+                            List<ResponseMessageAnnotation> annotations = ToResponseMessageAnnotations(tc.Annotations, text);
+                            if (!string.IsNullOrWhiteSpace(text) || annotations.Count > 0)
                             {
                                 raw = ResponseContentPart.CreateOutputTextPart(text, annotations);
                                 content.RawRepresentation = raw;
@@ -376,9 +542,17 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         /// <summary>
         /// Converts a list of AI annotations to a list of OpenAI response message annotations.
         /// </summary>
-        /// <param name="annotations">The AI annotations to convert.</param>
+        /// <param name="annotations">The AI annotations to convert in their original order, including duplicates.</param>
+        /// <param name="text">The unchanged text used to validate caller-supplied spans.</param>
         /// <returns>A list of OpenAI response message annotations.</returns>
-        private static List<ResponseMessageAnnotation> ToResponseMessageAnnotations(IList<AIAnnotation>? annotations)
+        /// <remarks>
+        /// Native annotations take precedence. Generic URL citations require a title and complete nonempty
+        /// spans within the text; each usable span becomes one annotation. Generic file citations require
+        /// a file ID, filename/title and nonnegative integer <c>openai.responses.annotation_index</c>.
+        /// The explicit <c>openai.responses.citation_type</c> value <c>file_path</c> reconstructs a path
+        /// using its file ID and index. Insufficient metadata is omitted without inventing values.
+        /// </remarks>
+        private static List<ResponseMessageAnnotation> ToResponseMessageAnnotations(IList<AIAnnotation>? annotations, string text)
         {
             List<ResponseMessageAnnotation> result = new List<ResponseMessageAnnotation>();
 
@@ -386,17 +560,38 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             {
                 foreach (AIAnnotation annotation in annotations)
                 {
-                    // TODO: better conversion needed
+                    if (annotation.RawRepresentation is ResponseMessageAnnotation native)
+                    {
+                        result.Add(native);
+                        continue;
+                    }
+
                     if (annotation is CitationAnnotation citation)
                     {
-                        if (citation.Url is not null)
+                        if (citation.Url is not null && !string.IsNullOrEmpty(citation.Title))
                         {
-                            result.Add(new UriCitationMessageAnnotation(citation.Url, 1, 2, citation.Title));
+                            foreach (AnnotatedRegion region in citation.AnnotatedRegions ?? [])
+                            {
+                                if (region is TextSpanAnnotatedRegion { StartIndex: int start, EndIndex: int end } &&
+                                    start >= 0 && end > start && end <= text.Length)
+                                {
+                                    result.Add(new UriCitationMessageAnnotation(citation.Url, start, end, citation.Title));
+                                }
+                            }
                         }
-                        else if (citation.FileId is not null)
+                        else if (citation.Url is null && !string.IsNullOrEmpty(citation.FileId) &&
+                            citation.AdditionalProperties?.TryGetValue("openai.responses.annotation_index", out object? value) == true &&
+                            value is int index && index >= 0)
                         {
-                            // TODO: is citation.Title is file name?
-                            result.Add(new FileCitationMessageAnnotation(citation.FileId, 1, citation.Title));
+                            if (citation.AdditionalProperties.TryGetValue("openai.responses.citation_type", out object? subtype) &&
+                                subtype is "file_path")
+                            {
+                                result.Add(new FilePathMessageAnnotation(citation.FileId, index));
+                            }
+                            else if (!string.IsNullOrEmpty(citation.Title))
+                            {
+                                result.Add(new FileCitationMessageAnnotation(citation.FileId, index, citation.Title));
+                            }
                         }
                     }
                 }
@@ -583,20 +778,27 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         {
             if (annotation is UriCitationMessageAnnotation uriCitation)
             {
-                // Hosted web search tool
                 return new CitationAnnotation
                 {
                     Url = uriCitation.Uri,
-                    Title = uriCitation.Title
+                    Title = uriCitation.Title,
+                    AnnotatedRegions = [new TextSpanAnnotatedRegion { StartIndex = uriCitation.StartIndex, EndIndex = uriCitation.EndIndex }],
+                    RawRepresentation = annotation
                 };
             }
 
             if (annotation is FileCitationMessageAnnotation fileCitation)
             {
-                // Hosted vector store file citation
                 return new CitationAnnotation
                 {
                     FileId = fileCitation.FileId,
+                    Title = fileCitation.Filename,
+                    RawRepresentation = annotation,
+                    AdditionalProperties = new()
+                    {
+                        ["openai.responses.annotation_index"] = fileCitation.Index,
+                        ["openai.responses.citation_type"] = "file_citation"
+                    }
                 };
             }
 
@@ -604,7 +806,13 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             {
                 return new CitationAnnotation
                 {
-                    FileId = filePath.FileId
+                    FileId = filePath.FileId,
+                    RawRepresentation = annotation,
+                    AdditionalProperties = new()
+                    {
+                        ["openai.responses.annotation_index"] = filePath.Index,
+                        ["openai.responses.citation_type"] = "file_path"
+                    }
                 };
             }
 

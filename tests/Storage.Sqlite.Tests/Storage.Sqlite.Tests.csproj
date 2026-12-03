@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\src\AI\AI.csproj" />
     <ProjectReference Include="..\..\src\Abstractions\Abstractions.csproj" />
     <ProjectReference Include="..\..\src\Core\Core.csproj" />
+    <ProjectReference Include="..\Core.Tests\Core.Tests.csproj" />
     <ProjectReference Include="..\JournalCrashHarness\JournalCrashHarness.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

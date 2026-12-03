@@ -3,12 +3,14 @@ using System.ClientModel.Primitives;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Anthropic.Models.Messages;
 using Microsoft.Extensions.AI;
 using OpenAI;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Clients.Google.Interactions;
+using Simulacrum.AI.Chat;
 using Simulacrum.AI.Tests.Providers;
 using Simulacrum.AI.Tests.Utilities;
 
@@ -190,6 +192,134 @@ public sealed class ChatClientResponseMappingTests
     }
 
     [TestMethod]
+    [DataRow("first")]
+    [DataRow(" first ")]
+    [DataRow("\tfirst\r\n")]
+    [DataRow("\u00A0first\u2003")]
+    [DataRow(" \t\r\n")]
+    [DataRow("")]
+    public async Task Anthropic_NonStreamingPreservesSignedThinkingThroughToolExchange(string thinking)
+    {
+        string content = $$$"""
+            [{"type":"thinking","thinking":{{{JsonSerializer.Serialize(thinking)}}},"signature":"signature-one"},
+             {"type":"thinking","thinking":"second","signature":"signature-two"},
+             {"type":"redacted_thinking","data":"encrypted"},
+             {"type":"tool_use","id":"call1","name":"lookup","input":{"query":"North Bend"}}]
+            """;
+        string answer = AnthropicResponseEnvelope("""[{"type":"text","text":"Cloudy, 16 C."}]""");
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
+            AnthropicResponseEnvelope(content, "tool_use"), answer);
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+
+        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "Look up the weather.")]);
+
+        ChatMessage assistant = response.Messages.Single();
+        Assert.AreEqual(ChatRole.Assistant, assistant.Role);
+        Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
+        Assert.AreEqual(thinking + "second", assistant.ReasoningText);
+        TextReasoningContent[] reasoning = assistant.Contents.OfType<TextReasoningContent>().ToArray();
+        Assert.HasCount(3, reasoning);
+        CollectionAssert.AreEqual(new[] { thinking, "second" }, reasoning.Take(2).Select(item => item.Text).ToArray());
+        CollectionAssert.AreEqual(new[] { "signature-one", "signature-two", "encrypted" },
+            reasoning.Select(item => item.ProtectedData).ToArray());
+        AssertAnthropicRawBlocks(assistant, content);
+        FunctionCallContent call = assistant.Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("call1", call.CallId);
+        Assert.AreEqual("lookup", call.Name);
+        Assert.AreEqual("North Bend", call.Arguments!["query"]);
+
+        ChatResponse final = await client.GetResponseAsync([
+            new(ChatRole.User, "Look up the weather."), assistant,
+            new(ChatRole.Tool, [new FunctionResultContent(call.CallId, "Cloudy, 16 C.")])]);
+        Assert.AreEqual("Cloudy, 16 C.", final.Text);
+        Assert.HasCount(2, handler.Requests);
+        using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
+        JsonElement[] messages = request.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+        JsonElement replayedAssistant = messages.Single(message => message.GetProperty("role").GetString() == "assistant");
+        using JsonDocument original = JsonDocument.Parse(content);
+        Assert.IsTrue(JsonElement.DeepEquals(original.RootElement, replayedAssistant.GetProperty("content")),
+            "Thinking text, signatures, redacted data, tool input, and block order must survive replay unchanged.");
+        JsonElement result = messages.SelectMany(message => message.GetProperty("content").EnumerateArray())
+            .Single(block => block.GetProperty("type").GetString() == "tool_result");
+        Assert.AreEqual("call1", result.GetProperty("tool_use_id").GetString());
+        Assert.AreEqual("Cloudy, 16 C.", result.GetProperty("content").GetString());
+    }
+
+    [TestMethod]
+    [DataRow("first ", "second")]
+    [DataRow(" first", "second ")]
+    [DataRow("\tfirst\r\n", "\nsecond\t")]
+    [DataRow("\u00A0first\u2003", "\u2003second\u00A0")]
+    public async Task Anthropic_NonStreamingPreservesTextAndBlockBoundariesThroughReplay(string first, string second)
+    {
+        string content = $$"""
+            [{"type":"text","text":{{JsonSerializer.Serialize(first)}}},
+             {"type":"text","text":{{JsonSerializer.Serialize(second)}}}]
+            """;
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
+            AnthropicResponseEnvelope(content), AnthropicResponseEnvelope("""[{"type":"text","text":"ok"}]"""));
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+
+        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")]);
+
+        ChatMessage assistant = response.Messages.Single();
+        Assert.AreEqual(first + second, response.Text);
+        CollectionAssert.AreEqual(new[] { first, second },
+            assistant.Contents.OfType<TextContent>().Select(item => item.Text).ToArray());
+        AssertAnthropicRawBlocks(assistant, content);
+
+        ChatResponse final = await client.GetResponseAsync([
+            new(ChatRole.User, "question"), assistant, new(ChatRole.User, "follow up")]);
+        Assert.AreEqual("ok", final.Text);
+        Assert.HasCount(2, handler.Requests);
+        using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
+        JsonElement replayedAssistant = request.RootElement.GetProperty("messages").EnumerateArray()
+            .Single(message => message.GetProperty("role").GetString() == "assistant");
+        using JsonDocument original = JsonDocument.Parse(content);
+        Assert.IsTrue(JsonElement.DeepEquals(original.RootElement, replayedAssistant.GetProperty("content")),
+            "Each text block must retain its original whitespace and position during replay.");
+    }
+
+    [TestMethod]
+    [DataRow("", false)]
+    [DataRow(" \t\r\n", false)]
+    [DataRow("\u00A0\u2003", false)]
+    [DataRow("", true)]
+    [DataRow(" \t\r\n", true)]
+    [DataRow("\u00A0\u2003", true)]
+    public async Task Anthropic_NonStreamingFiltersOnlyUncitedEmptyText(string text, bool withCitations)
+    {
+        const string citation = """
+            {"type":"web_search_result_location","url":"https://example.com/news","title":"North Bend news",
+             "cited_text":"North Bend","encrypted_index":"encrypted-index"}
+            """;
+        string citations = withCitations ? $",\"citations\":[{citation}]" : string.Empty;
+        string content = $$"""[{"type":"text","text":{{JsonSerializer.Serialize(text)}}{{citations}}}]""";
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(AnthropicResponseEnvelope(content));
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+
+        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")]);
+
+        ChatMessage assistant = response.Messages.Single();
+        Assert.HasCount(withCitations ? 1 : 0, assistant.Contents);
+        if (!withCitations) return;
+
+        TextContent retained = (TextContent)assistant.Contents.Single();
+        Assert.AreEqual(text, retained.Text);
+        Assert.AreEqual(text, response.Text);
+        ContentBlockParam raw = (ContentBlockParam)retained.RawRepresentation!;
+        Assert.IsTrue(raw.TryPickText(out TextBlockParam? block));
+        Assert.AreEqual(text, block.Text);
+        CitationAnnotation annotation = retained.Annotations!.OfType<CitationAnnotation>().Single();
+        Assert.AreEqual(new Uri("https://example.com/news"), annotation.Url);
+        Assert.AreEqual("North Bend news", annotation.Title);
+        Assert.AreEqual("North Bend", annotation.Snippet);
+    }
+
+    [TestMethod]
     public async Task StreamingAnthropic_ReplaysOnlyOriginalSignedThinkingBlocks()
     {
         string sse = Sse(
@@ -255,6 +385,369 @@ public sealed class ChatClientResponseMappingTests
     private const string CreatedEvent = """
         {"type":"response.created","sequence_number":0,"response":{"id":"resp1","object":"response","created_at":1700000000,"status":"in_progress","model":"test-model","output":[]}}
         """;
+
+    [TestMethod]
+    public async Task StreamingAnthropic_TruncatedToolInputPreservesTextAndCompletionMetadata()
+    {
+        const string partialJson = """{"location":"Pa""";
+        string sse = Sse(
+            AnthropicMessageStart,
+            """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Checking the weather. "}}""",
+            AnthropicBlockStop(0),
+            AnthropicToolStart(1, "call1", "lookup", "{}"),
+            AnthropicInputDelta(1, partialJson),
+            AnthropicBlockStop(1),
+            AnthropicMessageDelta("max_tokens"),
+            AnthropicMessageStop);
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(EventStream(sse)));
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+        DateTimeOffset before = DateTimeOffset.UtcNow;
+
+        List<ChatResponseUpdate> updates = await CollectUpdatesAsync(client);
+
+        ChatResponseUpdate terminal = updates[^1];
+        Assert.AreEqual(ChatRole.Assistant, terminal.Role);
+        Assert.AreEqual(ChatFinishReason.Length, terminal.FinishReason);
+        Assert.AreEqual("msg1", terminal.ResponseId);
+        Assert.AreEqual("test-model", terminal.ModelId);
+        Assert.IsNotNull(terminal.CreatedAt);
+        Assert.IsTrue(terminal.CreatedAt >= before && terminal.CreatedAt <= DateTimeOffset.UtcNow);
+        UsageDetails usage = terminal.Contents.OfType<UsageContent>().Single().Details;
+        Assert.AreEqual(10L, usage.InputTokenCount);
+        Assert.AreEqual(2L, usage.OutputTokenCount);
+        Assert.AreEqual(12L, usage.TotalTokenCount);
+        ErrorContent error = terminal.Contents.OfType<ErrorContent>().Single();
+        Assert.IsEmpty(terminal.Contents.OfType<FunctionCallContent>());
+        AssertAnthropicToolInputError(error, 1, "call1", "lookup", "{}", partialJson);
+
+        ChatResponse response = updates.ToChatResponseWithRawRepresentation();
+        Assert.AreEqual("Checking the weather. ", response.Text);
+        Assert.AreEqual(ChatFinishReason.Length, response.FinishReason);
+        Assert.AreEqual(terminal.ResponseId, response.ResponseId);
+        Assert.AreEqual(terminal.ModelId, response.ModelId);
+        Assert.AreEqual(terminal.CreatedAt, response.CreatedAt);
+        Assert.AreEqual(usage.InputTokenCount, response.Usage!.InputTokenCount);
+        Assert.AreEqual(usage.OutputTokenCount, response.Usage.OutputTokenCount);
+        Assert.AreEqual(usage.TotalTokenCount, response.Usage.TotalTokenCount);
+        ChatMessage assistant = response.Messages.Single();
+        Assert.AreEqual(ChatRole.Assistant, assistant.Role);
+        Assert.AreSame(error, assistant.Contents.OfType<ErrorContent>().Single());
+        Assert.IsEmpty(assistant.Contents.OfType<FunctionCallContent>());
+    }
+
+    [TestMethod]
+    [DataRow("{", "")]
+    [DataRow("{\"location\":\"", "Pa")]
+    [DataRow("{\"value\":", "truX}")]
+    [DataRow("{}", " trailing")]
+    [DataRow(" \t", "\r\n")]
+    [DataRow("[1,", "{\"value\":true}]")]
+    [DataRow("\"val", "ue\"")]
+    [DataRow("1", ".25")]
+    [DataRow("tr", "ue")]
+    [DataRow("fal", "se")]
+    [DataRow("nu", "ll")]
+    public async Task StreamingAnthropic_UnusableToolInputIsDiagnosticAndPreservesExactFragments(string first, string second)
+    {
+        const string startInput = """{"placeholder":"must not execute"}""";
+        string sse = AnthropicToolStream(startInput, "max_tokens", first, second);
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(EventStream(sse)));
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+        StreamingFunctionCallAccumulator functions = new();
+
+        List<ChatResponseUpdate> updates = await CollectUpdatesAsync(client, functions);
+
+        ChatResponseUpdate terminal = updates.Single();
+        Assert.AreEqual(ChatFinishReason.Length, terminal.FinishReason);
+        ErrorContent error = terminal.Contents.OfType<ErrorContent>().Single();
+        AssertAnthropicToolInputError(error, 0, "call1", "lookup", startInput, first + second);
+        Assert.IsEmpty(terminal.Contents.OfType<FunctionCallContent>());
+        Assert.IsEmpty(functions.Calls);
+        ChatResponse response = updates.ToChatResponseWithRawRepresentation();
+        Assert.AreEqual(ChatFinishReason.Length, response.FinishReason);
+        Assert.AreEqual("msg1", response.ResponseId);
+        Assert.AreEqual("test-model", response.ModelId);
+        Assert.AreEqual(12L, response.Usage!.TotalTokenCount);
+        Assert.AreSame(error, response.Messages.Single().Contents.OfType<ErrorContent>().Single());
+        Assert.IsEmpty(response.Messages.SelectMany(message => message.Contents).OfType<FunctionCallContent>());
+    }
+
+    [TestMethod]
+    [DataRow("tool_use")]
+    [DataRow("max_tokens")]
+    public async Task StreamingAnthropic_CompleteToolInputNormalizesArgumentsRegardlessOfStopReason(string stopReason)
+    {
+        const string first = """{"query":"weather","pastDays":7,"fraction":1.25,"enabled":true,"disabled":false,"empty":null,"options":{"region":"US","days":[""";
+        const string second = """1,2]},"items":["a",{"value":false},null]}""";
+        string sse = AnthropicToolStream("""{"placeholder":"replace me"}""", stopReason, first, second);
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(EventStream(sse)));
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+        StreamingFunctionCallAccumulator functions = new();
+
+        List<ChatResponseUpdate> updates = await CollectUpdatesAsync(client, functions);
+        ChatResponse response = updates.ToChatResponseWithRawRepresentation();
+
+        Assert.AreEqual(stopReason == "max_tokens" ? ChatFinishReason.Length : ChatFinishReason.ToolCalls, response.FinishReason);
+        AssertCollectedCallsMatch(functions, response);
+        ChatMessage assistant = response.Messages.Single();
+        Assert.IsEmpty(assistant.Contents.OfType<ErrorContent>());
+        FunctionCallContent call = assistant.Contents.OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("call1", call.CallId);
+        Assert.AreEqual("lookup", call.Name);
+        Assert.IsNotNull(call.Arguments);
+        Assert.HasCount(8, call.Arguments);
+        Assert.AreEqual("weather", call.Arguments["query"]);
+        Assert.AreEqual(7d, call.Arguments["pastDays"]);
+        Assert.AreEqual(1.25d, call.Arguments["fraction"]);
+        Assert.AreEqual(true, call.Arguments["enabled"]);
+        Assert.AreEqual(false, call.Arguments["disabled"]);
+        Assert.IsNull(call.Arguments["empty"]);
+        JsonElement options = (JsonElement)call.Arguments["options"]!;
+        Assert.AreEqual("US", options.GetProperty("region").GetString());
+        Assert.AreEqual(2, options.GetProperty("days")[1].GetInt32());
+        JsonElement items = (JsonElement)call.Arguments["items"]!;
+        Assert.AreEqual("a", items[0].GetString());
+        Assert.IsFalse(items[1].GetProperty("value").GetBoolean());
+        Assert.AreEqual(JsonValueKind.Null, items[2].ValueKind);
+    }
+
+    [TestMethod]
+    [DataRow("{}", null, null, "{}")]
+    [DataRow("{}", "", "", "{}")]
+    [DataRow("{\"query\":\"start\",\"count\":2,\"options\":{\"enabled\":true}}", null, null,
+        "{\"query\":\"start\",\"count\":2,\"options\":{\"enabled\":true}}")]
+    [DataRow("{\"query\":\"start\",\"count\":2,\"options\":{\"enabled\":true}}", "", "",
+        "{\"query\":\"start\",\"count\":2,\"options\":{\"enabled\":true}}")]
+    [DataRow("{\"placeholder\":true}", "{", "}", "{}")]
+    [DataRow("{\"placeholder\":true}", "{\"query\":", "\"delta\"}", "{\"query\":\"delta\"}")]
+    public async Task StreamingAnthropic_EmptyFragmentsPreserveStartInputAndUsableFragmentsReplaceIt(
+        string startInput, string? first, string? second, string expectedInput)
+    {
+        string sse = AnthropicToolStream(startInput, "tool_use", first is null ? [] : [first, second!]);
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(EventStream(sse)));
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+        StreamingFunctionCallAccumulator functions = new();
+
+        List<ChatResponseUpdate> updates = await CollectUpdatesAsync(client, functions);
+        ChatResponse response = updates.ToChatResponseWithRawRepresentation();
+
+        Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
+        AssertCollectedCallsMatch(functions, response);
+        ChatMessage assistant = response.Messages.Single();
+        Assert.IsEmpty(assistant.Contents.OfType<ErrorContent>());
+        FunctionCallContent call = assistant.Contents.OfType<FunctionCallContent>().Single();
+        Assert.IsNotNull(call.Arguments);
+        Assert.IsTrue(JsonElement.DeepEquals(JsonElement.Parse(expectedInput), JsonSerializer.SerializeToElement(call.Arguments)));
+        if (expectedInput == "{}") Assert.IsEmpty(call.Arguments);
+        if (call.Arguments.TryGetValue("count", out object? count)) Assert.AreEqual(2d, count);
+        if (call.Arguments.TryGetValue("options", out object? options)) Assert.IsInstanceOfType<JsonElement>(options);
+    }
+
+    [TestMethod]
+    public async Task StreamingAnthropic_MixedToolBlocksCompleteIndependentlyInCompletionOrder()
+    {
+        string sse = Sse(
+            AnthropicMessageStart,
+            AnthropicToolStart(0, "call0", "first", "{}"),
+            AnthropicInputDelta(0, """{"value":"""),
+            AnthropicToolStart(1, "call1", "truncated", """{"placeholder":true}"""),
+            AnthropicInputDelta(1, """{"cut":"""),
+            AnthropicToolStart(2, "call2", "second", "{}"),
+            AnthropicInputDelta(2, """{"value":2}"""),
+            AnthropicToolStart(3, "call3", "array", "{}"),
+            AnthropicInputDelta(3, "["),
+            AnthropicInputDelta(0, "0}"),
+            AnthropicInputDelta(3, "3]"),
+            AnthropicBlockStop(2),
+            AnthropicBlockStop(1),
+            AnthropicBlockStop(0),
+            AnthropicBlockStop(3),
+            AnthropicMessageDelta("max_tokens"),
+            AnthropicMessageStop);
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(EventStream(sse)));
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+        StreamingFunctionCallAccumulator functions = new();
+
+        List<ChatResponseUpdate> updates = await CollectUpdatesAsync(client, functions);
+
+        ChatResponseUpdate terminal = updates.Single();
+        AIContent[] tools = terminal.Contents.Where(content => content is not UsageContent).ToArray();
+        Assert.HasCount(4, tools);
+        FunctionCallContent second = (FunctionCallContent)tools[0];
+        ErrorContent truncated = (ErrorContent)tools[1];
+        FunctionCallContent first = (FunctionCallContent)tools[2];
+        ErrorContent array = (ErrorContent)tools[3];
+        Assert.AreEqual("call2", second.CallId);
+        Assert.AreEqual("second", second.Name);
+        Assert.AreEqual(2d, second.Arguments!["value"]);
+        Assert.AreEqual("call0", first.CallId);
+        Assert.AreEqual("first", first.Name);
+        Assert.AreEqual(0d, first.Arguments!["value"]);
+        AssertAnthropicToolInputError(truncated, 1, "call1", "truncated", """{"placeholder":true}""", """{"cut":""");
+        AssertAnthropicToolInputError(array, 3, "call3", "array", "{}", "[3]");
+        CollectionAssert.AreEqual(new[] { second, first }, functions.Calls.ToArray());
+        ChatResponse response = updates.ToChatResponseWithRawRepresentation();
+        CollectionAssert.AreEqual(tools, response.Messages.Single().Contents.ToArray());
+        AssertCollectedCallsMatch(functions, response);
+        Assert.AreEqual(ChatFinishReason.Length, response.FinishReason);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task StreamingAnthropic_ToolInputErrorsSurviveHistoryAndSerializationWithoutReplayingTools(bool replayDeserialized)
+    {
+        const string originalBlock = """
+            {"type":"tool_use","id":"call1","name":"lookup","input":{"placeholder":true},
+             "caller":{"type":"direct"},"toolset_name":"weather","provider_extra":{"value":7}}
+            """;
+        const string partialJson = """{"location":"Pa""";
+        string start = $$$"""{"type":"content_block_start","index":1,"content_block":{{{originalBlock}}}}""";
+        string sse = Sse(
+            AnthropicMessageStart,
+            """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Checking the weather."}}""",
+            AnthropicBlockStop(0), start, AnthropicInputDelta(1, partialJson), AnthropicBlockStop(1),
+            AnthropicMessageDelta("max_tokens"), AnthropicMessageStop);
+        int requests = 0;
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
+            ? EventStream(sse)
+            : ScriptedHttpHandler.JsonResponse(AnthropicResponseEnvelope("""[{"type":"text","text":"Please try again."}]"""))));
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+        Conversation conversation = new(client);
+        List<ChatResponseUpdate> updates = [];
+
+        await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(new(ChatRole.User, "question")))
+            updates.Add(update);
+
+        ChatResponse response = updates.ToChatResponseWithRawRepresentation();
+        ChatMessage assistant = conversation.Messages[1];
+        Assert.HasCount(2, conversation.Messages);
+        Assert.AreEqual("Checking the weather.", assistant.Text);
+        Assert.IsEmpty(assistant.Contents.OfType<FunctionCallContent>());
+        ErrorContent error = assistant.Contents.OfType<ErrorContent>().Single();
+        Assert.AreSame(error, response.Messages.Single().Contents.OfType<ErrorContent>().Single());
+        AssertAnthropicToolInputError(error, 1, "call1", "lookup", """{"placeholder":true}""", partialJson);
+        JsonElement snapshot = (JsonElement)error.AdditionalProperties!["anthropic.tool_use_start"]!;
+        Assert.IsTrue(JsonElement.DeepEquals(JsonElement.Parse(originalBlock), snapshot));
+
+        ChatResponse restored = JsonSerializer.Deserialize<ChatResponse>(JsonSerializer.Serialize(response))!;
+        ChatMessage restoredAssistant = restored.Messages.Single();
+        Assert.AreEqual(assistant.Text, restoredAssistant.Text);
+        Assert.IsEmpty(restoredAssistant.Contents.OfType<FunctionCallContent>());
+        ErrorContent restoredError = restoredAssistant.Contents.OfType<ErrorContent>().Single();
+        Assert.AreEqual(error.ErrorCode, restoredError.ErrorCode);
+        Assert.AreEqual(error.Message, restoredError.Message);
+        Assert.IsTrue(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(error.AdditionalProperties),
+            JsonSerializer.SerializeToElement(restoredError.AdditionalProperties)));
+        Assert.AreEqual(ChatFinishReason.Length, restored.FinishReason);
+        StreamingFunctionCallAccumulator restoredFunctions = new();
+        restoredFunctions.Add(new(ChatRole.Assistant, restoredAssistant.Contents));
+        Assert.IsEmpty(restoredFunctions.Calls);
+
+        ChatResponse final = await client.GetResponseAsync([
+            conversation.Messages[0], replayDeserialized ? restoredAssistant : assistant,
+            new(ChatRole.User, "continue")]);
+
+        Assert.AreEqual("Please try again.", final.Text);
+        Assert.HasCount(2, handler.Requests);
+        using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
+        JsonElement[] messages = request.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+        JsonElement replayedAssistant = messages.Single(message => message.GetProperty("role").GetString() == "assistant");
+        JsonElement[] replayedContent = replayedAssistant.GetProperty("content").EnumerateArray().ToArray();
+        Assert.HasCount(1, replayedContent);
+        Assert.AreEqual("text", replayedContent[0].GetProperty("type").GetString());
+        Assert.AreEqual("Checking the weather.", replayedContent[0].GetProperty("text").GetString());
+        Assert.IsFalse(messages.SelectMany(message => message.GetProperty("content").EnumerateArray())
+            .Any(block => block.GetProperty("type").GetString() == "tool_use"));
+        Assert.IsInstanceOfType<ToolUseBlock>(error.RawRepresentation);
+    }
+
+    [TestMethod]
+    public async Task StreamingAnthropic_SseErrorAfterUnusableToolInputStillPropagates()
+    {
+        const string providerError = """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}""";
+        string sse = Sse(
+            AnthropicMessageStart,
+            """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Checking."}}""",
+            AnthropicBlockStop(0), AnthropicToolStart(1, "call1", "lookup", "{}"),
+            AnthropicInputDelta(1, "{"), AnthropicBlockStop(1), providerError);
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(EventStream(sse)));
+        using HttpClient http = new(handler);
+        using AnthropicMessagesChatClient client = AnthropicChatClient(http);
+        List<ChatResponseUpdate> updates = [];
+        StreamingFunctionCallAccumulator functions = new();
+
+        global::Anthropic.Exceptions.AnthropicSseException failure =
+            await Assert.ThrowsExactlyAsync<global::Anthropic.Exceptions.AnthropicSseException>(async () =>
+            {
+                await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")]))
+                {
+                    updates.Add(update);
+                    functions.Add(update);
+                }
+            });
+
+        StringAssert.Contains(failure.Message, "Overloaded");
+        Assert.HasCount(2, updates);
+        Assert.AreEqual("Checking.", string.Concat(updates.Select(update => update.Text)));
+        Assert.IsTrue(updates.All(update => update.FinishReason is null));
+        Assert.IsEmpty(functions.Calls);
+    }
+
+    private const string AnthropicMessageStart = """
+        {"type":"message_start","message":{"id":"msg1","type":"message","role":"assistant","model":"test-model","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":0}}}
+        """;
+    private const string AnthropicMessageStop = """{"type":"message_stop"}""";
+
+    private static string AnthropicMessageDelta(string stopReason) => $$$"""
+        {"type":"message_delta","delta":{"stop_reason":{{{JsonSerializer.Serialize(stopReason)}}},"stop_sequence":null},"usage":{"input_tokens":10,"output_tokens":2}}
+        """;
+
+    private static string AnthropicToolStart(long index, string id, string name, string input) => $$$"""
+        {"type":"content_block_start","index":{{{index}}},"content_block":{"type":"tool_use","id":{{{JsonSerializer.Serialize(id)}}},"name":{{{JsonSerializer.Serialize(name)}}},"input":{{{input}}}}}
+        """;
+
+    private static string AnthropicInputDelta(long index, string fragment) => $$$"""
+        {"type":"content_block_delta","index":{{{index}}},"delta":{"type":"input_json_delta","partial_json":{{{JsonSerializer.Serialize(fragment)}}}}}
+        """;
+
+    private static string AnthropicBlockStop(long index) => $$"""{"type":"content_block_stop","index":{{index}}}""";
+
+    private static string AnthropicToolStream(string startInput, string stopReason, params string[] fragments)
+    {
+        List<string> events = [AnthropicMessageStart, AnthropicToolStart(0, "call1", "lookup", startInput)];
+        events.AddRange(fragments.Select(fragment => AnthropicInputDelta(0, fragment)));
+        events.AddRange([AnthropicBlockStop(0), AnthropicMessageDelta(stopReason), AnthropicMessageStop]);
+        return Sse(events.ToArray());
+    }
+
+    private static void AssertAnthropicToolInputError(
+        ErrorContent error, long index, string id, string name, string startInput, string partialJson)
+    {
+        Assert.AreEqual("anthropic_tool_input_unusable", error.ErrorCode);
+        Assert.AreEqual("Tool input did not form a complete JSON object.", error.Message);
+        Assert.IsInstanceOfType<ToolUseBlock>(error.RawRepresentation);
+        ToolUseBlock raw = (ToolUseBlock)error.RawRepresentation!;
+        Assert.AreEqual(id, raw.ID);
+        Assert.AreEqual(name, raw.Name);
+        Assert.IsNotNull(error.AdditionalProperties);
+        Assert.AreEqual(id, error.AdditionalProperties["anthropic.tool_use_id"]);
+        Assert.AreEqual(name, error.AdditionalProperties["anthropic.tool_name"]);
+        Assert.AreEqual(index, error.AdditionalProperties["anthropic.content_block_index"]);
+        Assert.AreEqual(partialJson, error.AdditionalProperties["anthropic.partial_json"]);
+        JsonElement snapshot = (JsonElement)error.AdditionalProperties["anthropic.tool_use_start"]!;
+        Assert.IsTrue(JsonElement.DeepEquals(JsonElement.Parse(startInput), snapshot.GetProperty("input")));
+        Assert.IsTrue(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(raw), snapshot));
+    }
 
     [TestMethod]
     [DataRow(false)]
@@ -354,7 +847,7 @@ public sealed class ChatClientResponseMappingTests
             : await client.GetResponseAsync([new(ChatRole.User, "Look up the weather.")]);
 
         FunctionCallContent call = response.Messages.Single().Contents.OfType<FunctionCallContent>().Single();
-        Assert.AreEqual(string.Empty, call.CallId);
+        Assert.IsFalse(string.IsNullOrEmpty(call.CallId));
         Assert.AreEqual("lookup", call.Name);
         Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
         if (args == "{}")
@@ -365,6 +858,27 @@ public sealed class ChatClientResponseMappingTests
         else
         {
             Assert.IsNull(call.Arguments);
+        }
+    }
+
+    private static AnthropicMessagesChatClient AnthropicChatClient(HttpClient http)
+        => new(new global::Anthropic.AnthropicClient { ApiKey = "test-key", HttpClient = http, MaxRetries = 0 },
+            ModelRegistry.Anthropic.ClaudeHaiku55);
+
+    private static string AnthropicResponseEnvelope(string content, string stopReason = "end_turn") => $$$"""
+        {"id":"msg1","type":"message","role":"assistant","model":"test-model","content":{{{content}}},
+         "stop_reason":"{{{stopReason}}}","stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":2}}
+        """;
+
+    private static void AssertAnthropicRawBlocks(ChatMessage message, string content)
+    {
+        using JsonDocument original = JsonDocument.Parse(content);
+        Assert.HasCount(original.RootElement.GetArrayLength(), message.Contents);
+        for (int i = 0; i < message.Contents.Count; i++)
+        {
+            Assert.IsInstanceOfType<ContentBlockParam>(message.Contents[i].RawRepresentation);
+            ContentBlockParam raw = (ContentBlockParam)message.Contents[i].RawRepresentation!;
+            Assert.IsTrue(JsonElement.DeepEquals(original.RootElement[i], raw.Json), $"Raw block {i} must be preserved.");
         }
     }
 

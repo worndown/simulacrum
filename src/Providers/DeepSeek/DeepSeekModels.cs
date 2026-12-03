@@ -3,7 +3,9 @@ using System.Text.Json.Serialization;
 
 namespace Simulacrum.AI.Providers;
 
-/// <summary>The model list returned by DeepSeek.</summary>
+/// <summary>
+/// The model list returned by DeepSeek.
+/// </summary>
 internal sealed class DeepSeekModelsResponse
 {
     [JsonPropertyName("object")]
@@ -13,7 +15,9 @@ internal sealed class DeepSeekModelsResponse
     public DeepSeekModel[]? Data { get; init; }
 }
 
-/// <summary>DeepSeek model metadata before conversion to IModelInfo.</summary>
+/// <summary>
+/// DeepSeek model metadata before conversion to IModelInfo.
+/// </summary>
 internal sealed class DeepSeekModel
 {
     [JsonPropertyName("id")]

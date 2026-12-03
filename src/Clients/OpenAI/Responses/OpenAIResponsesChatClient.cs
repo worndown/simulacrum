@@ -5,7 +5,6 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using OpenAI.Responses;
 using Simulacrum.AI.Services;
-using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Clients.OpenAI.Responses
 {
@@ -14,6 +13,55 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
     /// </summary>
     /// <remarks>
     /// Accepts an explicit base URI for any host that supports this protocol.
+    /// Provider failure responses and streaming failure events throw <see cref="SimulacrumChatException"/>.
+    /// Supplied provider strings are preserved unchanged in <see cref="Exception.Data"/> under
+    /// <c>openai.responses.error_code</c> and <c>openai.responses.error_message</c>; missing values are omitted.
+    /// Streaming updates yielded before a failure remain available to callers. Normal stream exhaustion without
+    /// a non-null completed or incomplete terminal response throws <see cref="SimulacrumChatException"/>.
+    /// Cancellation takes precedence over premature EOF. Early disposal releases resources without an EOF failure.
+    /// Completed function calls remain executable even in incomplete responses. Calls with incomplete or
+    /// in-progress status, and statusless calls outside completed responses, become non-executable
+    /// <see cref="ErrorContent"/> with code <c>openai_responses_function_call_incomplete</c> and message
+    /// <c>Function call did not complete.</c>. Their native items and exact unparsed arguments are retained,
+    /// together with primitive item ID, call ID, name, arguments and wire status under
+    /// <c>openai.responses.item_id</c>, <c>openai.responses.call_id</c>, <c>openai.responses.function_name</c>,
+    /// <c>openai.responses.function_arguments</c> and <c>openai.responses.function_call_status</c>.
+    /// Missing IDs and statuses are omitted. These diagnostics remain in history but are skipped on replay.
+    /// Incomplete responses caused by content filtering finish with <see cref="ChatFinishReason.ContentFilter"/>.
+    /// Token exhaustion and missing or unrecognized incomplete reasons finish with <see cref="ChatFinishReason.Length"/>.
+    /// These reasons take precedence over completed calls. Other or absent response statuses finish with
+    /// <see cref="ChatFinishReason.ToolCalls"/> when executable calls are present, otherwise <see cref="ChatFinishReason.Stop"/>.
+    /// Incomplete reasons use case-insensitive SDK equality; retained metadata is not trimmed or normalized.
+    /// Response-scoped additional properties retain native details under <c>openai.responses.incomplete_details</c>
+    /// and the exact supplied reason under <c>openai.responses.incomplete_reason</c>; unavailable values are omitted.
+    /// Hosted searches with Failed status return <see cref="ErrorContent"/> with code
+    /// <c>openai_responses_hosted_search_failed</c> and message <c>Hosted web search call failed.</c> or
+    /// <c>Hosted file search call failed.</c>. Other unfinished or absent statuses use code
+    /// <c>openai_responses_hosted_search_incomplete</c> and messages ending in <c>did not complete.</c>.
+    /// Completed searches produce no content. Diagnostics preserve native items by reference, search type under
+    /// <c>openai.responses.hosted_search_type</c>, available item ID under <c>openai.responses.item_id</c>, and
+    /// canonical SDK wire status under <c>openai.responses.hosted_search_status</c>; absent IDs and statuses are omitted.
+    /// Search diagnostics accompany usable content without throwing or causing retries, remain in history,
+    /// and are skipped on replay. The enclosing response continues to determine failure and finish reasons.
+    /// Streaming defers function-call and hosted-search conversion until a completed or incomplete terminal response and merges
+    /// buffered items with authoritative terminal output by output index. No calls are flushed on premature EOF,
+    /// failure before finalization, cancellation or early disposal. Terminal metadata survives response aggregation.
+    /// Searches finalize once per output index, including successful searches and redundant terminal copies.
+    /// Search progress and completion notifications do not publish content. Enumeration continues after terminal
+    /// responses so later provider failures still propagate; already yielded outcomes remain available.
+    /// Completed output-text parts and their annotations retain native SDK objects for replay. URL citations
+    /// expose unchanged text spans; file citations expose filenames as titles and retain indices and subtypes
+    /// under <c>openai.responses.annotation_index</c> and <c>openai.responses.citation_type</c>.
+    /// Streaming text deltas and completion carriers have integer <c>openai.responses.output_index</c> and
+    /// <c>openai.responses.content_index</c> properties. Each output-text part completes once from
+    /// <c>response.output_item.done</c>, retaining its exact text under <c>openai.responses.completed_text</c>.
+    /// A carrier displays no text if deltas already supplied it; otherwise it displays the completed text once.
+    /// Ordinary SDK aggregation supports display. Exact part association and replay require
+    /// <see cref="StreamingResponseExtensions.ToChatResponseWithRawRepresentation"/> or an in-memory Conversation.
+    /// Native replay is authoritative; generic citations with insufficient metadata are omitted.
+    /// Absent usage yields null response usage and no streaming UsageContent. Missing usage-detail objects
+    /// yield null cached-input or reasoning counts; available counters and reported zeros are preserved.
+    /// Terminal updates still carry finish reasons, response identity, incomplete metadata and finalized calls.
     /// </remarks>
     public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
     {
@@ -61,6 +109,7 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         /// <param name="options">The chat options with which to configure the request.</param>
         /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
         /// <returns>The response messages generated by the client.</returns>
+        /// <exception cref="SimulacrumChatException">The provider returns a failed response or an error envelope.</exception>
         public async Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
@@ -68,9 +117,10 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         {
             this.ValidateOptions(options);
 
-            ChatFinishReason? finishReason = null;
+            bool hasFunctionCalls = false;
             CreateResponseOptions responseOptions = OpenAIResponsesConverter.ToResponseCreationOptions(messages, options, this.ModelInfo);
             ClientResult<ResponseResult> response = await this.client.CreateResponseAsync(responseOptions, cancellationToken).ConfigureAwait(false);
+            this.ThrowIfFailed(response.Value);
 
             ChatMessage returnMessage = new ChatMessage(ChatRole.Assistant, new List<AIContent>())
             {
@@ -97,29 +147,22 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 }
                 else if (item is FunctionCallResponseItem functionCallItem)
                 {
-                    FunctionCallContent toolCallContent = new FunctionCallContent(
-                        functionCallItem.CallId,
-                        functionCallItem.FunctionName,
-                        JsonUtil.ExtractArguments(functionCallItem.FunctionArguments.ToString()))
-                    {
-                        RawRepresentation = functionCallItem
-                    };
-
-                    returnMessage.Contents.Add(toolCallContent);
-                    finishReason = ChatFinishReason.ToolCalls;
+                    AIContent content = OpenAIResponsesConverter.ToAIContent(functionCallItem, response.Value.Status);
+                    returnMessage.Contents.Add(content);
+                    hasFunctionCalls |= content is FunctionCallContent;
                 }
                 else if (item is WebSearchCallResponseItem webSearchCallItem)
                 {
-                    if (webSearchCallItem.Status != WebSearchCallStatus.Completed)
+                    if (OpenAIResponsesConverter.ToAIContent(webSearchCallItem) is { } diagnostic)
                     {
-                        throw new SimulacrumChatException(this.ModelInfo, $"Hosted web search call failed with status: {webSearchCallItem.Status}.", null, this.HostingProvider);
+                        returnMessage.Contents.Add(diagnostic);
                     }
                 }
                 else if (item is FileSearchCallResponseItem fileSearchCallItem)
                 {
-                    if (fileSearchCallItem.Status != FileSearchCallStatus.Completed)
+                    if (OpenAIResponsesConverter.ToAIContent(fileSearchCallItem) is { } diagnostic)
                     {
-                        throw new SimulacrumChatException(this.ModelInfo, $"Hosted file search call failed with status: {fileSearchCallItem.Status}", null, this.HostingProvider);
+                        returnMessage.Contents.Add(diagnostic);
                     }
                 }
                 else if (item.Kind == "openrouter:web_search")
@@ -138,7 +181,8 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 ModelId = response.Value.Model,
                 ResponseId = response.Value.Id,
                 Usage = OpenAIResponsesConverter.ToUsageDetails(response.Value.Usage),
-                FinishReason = finishReason ?? OpenAIResponsesConverter.ToChatFinishReason(response.Value.Status)
+                FinishReason = OpenAIResponsesConverter.ToChatFinishReason(response.Value, hasFunctionCalls),
+                AdditionalProperties = OpenAIResponsesConverter.ToAdditionalProperties(response.Value)
             };
         }
 
@@ -147,6 +191,17 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
         /// <param name="options">The chat options with which to configure the request.</param>
         /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
         /// <returns>The response messages generated by the client.</returns>
+        /// <exception cref="SimulacrumChatException">
+        /// The provider reports a failure event or a failed terminal response envelope, including after an ordinary completion event.
+        /// Normal stream exhaustion occurs before a non-null response.completed or response.incomplete envelope is finalized.
+        /// Updates already yielded remain available; premature EOF publishes no buffered function calls, hosted-search diagnostics,
+        /// usage or synthetic finish reason. Conversation rollback prevents partial output from entering successful history.
+        /// </exception>
+        /// <exception cref="OperationCanceledException">Cancellation is requested, including as premature EOF is reported.</exception>
+        /// <remarks>
+        /// Early disposal releases streaming resources without checking for premature EOF. Enumeration continues after terminal
+        /// responses so later provider, parsing and transport failures propagate while previously yielded updates remain available.
+        /// </remarks>
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
@@ -159,12 +214,27 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             DateTimeOffset? createdAt = null;
             string? modelId = null;
             string? responseId = null;
-            List<AIContent> functionCalls = new List<AIContent>();
+            bool hasTerminalResponse = false;
+            SortedDictionary<int, ResponseItem> bufferedItems = new();
+            HashSet<int> finalizedSearches = [];
+            HashSet<(int OutputIndex, int ContentIndex)> textPartsWithDeltas = [];
+            HashSet<(int OutputIndex, int ContentIndex)> completedTextParts = [];
+            HashSet<(int OutputIndex, int ContentIndex)> completedRefusalParts = [];
 
             AsyncStreamingResult<StreamingResponseUpdate> responseUpdates = await this.client.CreateResponseStreamingAsync(responseOptions, cancellationToken);
 
             await foreach (StreamingResponseUpdate update in responseUpdates)
             {
+                if (update is StreamingResponseFailedUpdate failedUpdate)
+                {
+                    throw this.CreateFailure(failedUpdate.Response?.Error);
+                }
+
+                if (update is StreamingResponseErrorUpdate errorUpdate)
+                {
+                    throw this.CreateFailure(errorUpdate.Code, errorUpdate.Message);
+                }
+
                 if (update is StreamingResponseCreatedUpdate responseCreatedUpdate)
                 {
                     // This is very first update. Capture model and message ids
@@ -204,9 +274,15 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
 
                 if (update is StreamingResponseOutputTextDeltaUpdate textUpdate)
                 {
-                    if (!string.IsNullOrEmpty(textUpdate.Delta))
+                    var key = (textUpdate.OutputIndex, textUpdate.ContentIndex);
+                    if (!string.IsNullOrEmpty(textUpdate.Delta) && !completedTextParts.Contains(key))
                     {
-                        yield return new ChatResponseUpdate(ChatRole.Assistant, textUpdate.Delta)
+                        textPartsWithDeltas.Add(key);
+                        yield return new ChatResponseUpdate(ChatRole.Assistant,
+                            [new TextContent(textUpdate.Delta)
+                            {
+                                AdditionalProperties = TextPartProperties(key.OutputIndex, key.ContentIndex)
+                            }])
                         {
                             CreatedAt = createdAt,
                             ModelId = modelId,
@@ -221,19 +297,30 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                 {
                     if (outputItemDoneUpdate.Item is MessageResponseItem messageItem)
                     {
-                        // Text has already arrived as deltas. Publish the completed
-                        // annotations separately so aggregation preserves citations.
-                        List<AIContent> annotatedContents = [];
-                        foreach (TextContent text in OpenAIResponsesConverter.ToAIContent(messageItem).OfType<TextContent>())
+                        // Item completion is authoritative for text, annotations and refusal placement.
+                        List<AIContent> completedContents = [];
+                        List<AIContent> converted = OpenAIResponsesConverter.ToAIContent(messageItem);
+                        for (int contentIndex = 0; contentIndex < converted.Count; contentIndex++)
                         {
-                            if (text.Annotations is not { Count: > 0 }) continue;
-                            text.Text = string.Empty;
-                            annotatedContents.Add(text);
+                            AIContent content = converted[contentIndex];
+                            var key = (OutputIndex: outputItemDoneUpdate.OutputIndex, ContentIndex: contentIndex);
+                            if (content is ErrorContent && completedRefusalParts.Add(key))
+                            {
+                                completedContents.Add(content);
+                            }
+                            else if (content is TextContent text && messageItem.Content[contentIndex].Kind == ResponseContentPartKind.OutputText &&
+                                completedTextParts.Add(key))
+                            {
+                                text.AdditionalProperties = TextPartProperties(key.OutputIndex, key.ContentIndex);
+                                text.AdditionalProperties["openai.responses.completed_text"] = text.Text;
+                                if (textPartsWithDeltas.Contains(key)) text.Text = string.Empty;
+                                completedContents.Add(text);
+                            }
                         }
 
-                        if (annotatedContents.Count > 0)
+                        if (completedContents.Count > 0)
                         {
-                            yield return new ChatResponseUpdate(ChatRole.Assistant, annotatedContents)
+                            yield return new ChatResponseUpdate(ChatRole.Assistant, completedContents)
                             {
                                 CreatedAt = createdAt,
                                 ModelId = modelId,
@@ -258,78 +345,46 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
                         };
                     }
 
-                    if (outputItemDoneUpdate.Item is FunctionCallResponseItem functionCall)
+                    if (outputItemDoneUpdate.Item is FunctionCallResponseItem)
                     {
-                        FunctionCallContent toolCallContent = new FunctionCallContent(
-                            functionCall.CallId,
-                            functionCall.FunctionName,
-                            JsonUtil.ExtractArguments(functionCall.FunctionArguments.ToString()))
-                        {
-                            RawRepresentation = functionCall
-                        };
-
-                        functionCalls.Add(toolCallContent);
+                        bufferedItems[outputItemDoneUpdate.OutputIndex] = outputItemDoneUpdate.Item;
                     }
-
-
-                    if (outputItemDoneUpdate.Item is WebSearchCallResponseItem)
+                    else if (outputItemDoneUpdate.Item is WebSearchCallResponseItem or FileSearchCallResponseItem &&
+                        !finalizedSearches.Contains(outputItemDoneUpdate.OutputIndex))
                     {
-                        // Contains list of queries that were used during the search
+                        bufferedItems[outputItemDoneUpdate.OutputIndex] = outputItemDoneUpdate.Item;
                     }
 
                     continue;
                 }
 
-                if (update is StreamingResponseIncompleteUpdate incompleteUpdate)
+                ResponseResult? terminalResponse = update switch
                 {
-                    List<AIContent> contents =
-                    [
-                        new UsageContent
-                        {
-                            Details = OpenAIResponsesConverter.ToUsageDetails(incompleteUpdate.Response.Usage)
-                        }
-                    ];
-
-                    yield return new ChatResponseUpdate
-                    {
-                        Role = ChatRole.Assistant,
-                        FinishReason = OpenAIResponsesConverter.ToChatFinishReason(incompleteUpdate.Response.Status),
-                        Contents = contents,
-                        CreatedAt = createdAt,
-                        ModelId = modelId,
-                        ResponseId = responseId
-                    };
-                }
-
-                if (update is StreamingResponseCompletedUpdate responseCompletedUpdate)
+                    StreamingResponseIncompleteUpdate incompleteUpdate => incompleteUpdate.Response,
+                    StreamingResponseCompletedUpdate completedUpdate => completedUpdate.Response,
+                    _ => null
+                };
+                if (terminalResponse is not null)
                 {
-                    ChatFinishReason? finishReason = null;
-                    List<AIContent> contents = new List<AIContent>();
-
-                    if (functionCalls.Count > 0)
-                    {
-                        contents.AddRange(functionCalls);
-                        finishReason = ChatFinishReason.ToolCalls;
-                    }
-
-                    contents.Add(
-                        new UsageContent
-                        {
-                            Details = OpenAIResponsesConverter.ToUsageDetails(responseCompletedUpdate.Response.Usage)
-                        });
-
-                    yield return new ChatResponseUpdate
-                    {
-                        Role = ChatRole.Assistant,
-                        FinishReason = finishReason ?? OpenAIResponsesConverter.ToChatFinishReason(responseCompletedUpdate.Response.Status),
-                        Contents = contents,
-                        CreatedAt = createdAt,
-                        ModelId = modelId,
-                        ResponseId = responseId
-                    };
+                    ChatResponseUpdate terminalUpdate = this.CreateTerminalUpdate(terminalResponse, bufferedItems, finalizedSearches, createdAt, modelId, responseId);
+                    hasTerminalResponse = true;
+                    yield return terminalUpdate;
                 }
             }
+
+            if (!hasTerminalResponse)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new SimulacrumChatException(this.ModelInfo,
+                    "OpenAI Responses stream ended before receiving response.completed or response.incomplete.", null, this.HostingProvider);
+            }
         }
+
+        private static AdditionalPropertiesDictionary TextPartProperties(int outputIndex, int contentIndex) => new()
+        {
+            ["openai.responses.output_index"] = outputIndex,
+            ["openai.responses.content_index"] = contentIndex
+        };
 
         /// <summary>Asks the chat client for an object of the specified type.</summary>
         /// <param name="serviceType">The type of object being requested.</param>
@@ -369,6 +424,100 @@ namespace Simulacrum.AI.Clients.OpenAI.Responses
             }
 
             return null;
+        }
+
+        private ChatResponseUpdate CreateTerminalUpdate(ResponseResult response,
+            SortedDictionary<int, ResponseItem> bufferedItems, HashSet<int> finalizedSearches,
+            DateTimeOffset? createdAt, string? modelId, string? responseId)
+        {
+            this.ThrowIfFailed(response);
+
+            for (int index = 0; index < response.OutputItems.Count; index++)
+            {
+                // Terminal output is authoritative even when it replaces a buffered item with another kind.
+                if (response.OutputItems[index] is FunctionCallResponseItem or WebSearchCallResponseItem or FileSearchCallResponseItem)
+                {
+                    bufferedItems[index] = response.OutputItems[index];
+                }
+                else bufferedItems.Remove(index);
+            }
+
+            List<AIContent> contents = [];
+            bool hasFunctionCalls = false;
+            foreach (var (index, item) in bufferedItems)
+            {
+                if (item is FunctionCallResponseItem call)
+                {
+                    AIContent content = OpenAIResponsesConverter.ToAIContent(call, response.Status);
+                    contents.Add(content);
+                    hasFunctionCalls |= content is FunctionCallContent;
+                }
+                else if (finalizedSearches.Add(index))
+                {
+                    // Successful searches are finalized too, suppressing earlier or redundant unfinished copies.
+                    ErrorContent? diagnostic = item switch
+                    {
+                        WebSearchCallResponseItem web => OpenAIResponsesConverter.ToAIContent(web),
+                        FileSearchCallResponseItem file => OpenAIResponsesConverter.ToAIContent(file),
+                        _ => null
+                    };
+                    if (diagnostic is not null) contents.Add(diagnostic);
+                }
+            }
+            bufferedItems.Clear();
+
+            if (OpenAIResponsesConverter.ToUsageDetails(response.Usage) is { } usage)
+            {
+                contents.Add(new UsageContent { Details = usage });
+            }
+            return new ChatResponseUpdate
+            {
+                Role = ChatRole.Assistant,
+                FinishReason = OpenAIResponsesConverter.ToChatFinishReason(response, hasFunctionCalls),
+                Contents = contents,
+                AdditionalProperties = OpenAIResponsesConverter.ToAdditionalProperties(response),
+                CreatedAt = createdAt,
+                ModelId = modelId,
+                ResponseId = responseId
+            };
+        }
+
+        private void ThrowIfFailed(ResponseResult response)
+        {
+            if (response.Status == ResponseStatus.Failed || response.Error is not null)
+            {
+                throw this.CreateFailure(response.Error);
+            }
+        }
+
+        private SimulacrumChatException CreateFailure(ResponseError? error)
+            => this.CreateFailure(error?.Code.ToString(), error?.Message);
+
+        private SimulacrumChatException CreateFailure(string? code, string? message)
+        {
+            string description = "OpenAI Responses provider reported a failure.";
+            if (!string.IsNullOrWhiteSpace(code))
+            {
+                description += $" Code: {code}.";
+            }
+
+            if (!string.IsNullOrWhiteSpace(message))
+            {
+                description += $" Message: {message}";
+            }
+
+            SimulacrumChatException failure = new(this.ModelInfo, description, null, this.HostingProvider);
+            if (code is not null)
+            {
+                failure.Data["openai.responses.error_code"] = code;
+            }
+
+            if (message is not null)
+            {
+                failure.Data["openai.responses.error_message"] = message;
+            }
+
+            return failure;
         }
 
         /// <summary>

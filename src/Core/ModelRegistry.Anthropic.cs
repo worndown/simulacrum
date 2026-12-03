@@ -52,13 +52,23 @@ namespace Simulacrum.AI
                 Modalities.Text,
                 reasoning: ReasoningCapabilities.MandatoryMax);
 
+            public static readonly IModelInfo ClaudeFable52 = new ModelInfo(
+                ModelPublishers.Anthropic,
+                "claude-fable-5-2", "Claude Fable 5.2",
+                128000, 1000000,
+                Features.Functions,
+                Modalities.Text | Modalities.Pdf | Modalities.Image,
+                Modalities.Text,
+                reasoning: ReasoningCapabilities.MandatoryMax);
+
             public static IReadOnlyList<IModelInfo> AllModels =>
             [
                 ClaudeHaiku55,
                 ClaudeSonnet55,
                 ClaudeOpus55,
                 ClaudeFable51,
-                ClaudeMythos51
+                ClaudeMythos51,
+                ClaudeFable52
             ];
         }
     }

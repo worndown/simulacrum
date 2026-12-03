@@ -1,6 +1,9 @@
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Anthropic;
+using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 
@@ -10,6 +13,18 @@ internal static class AnthropicTestSupport
 {
     internal const string Endpoint = "https://anthropic.invalid/";
 
+    internal const string CanonicalUsage = """
+        {"input_tokens":25,"cache_creation_input_tokens":7,"cache_read_input_tokens":3,"output_tokens":99,
+         "cache_creation":{"ephemeral_5m_input_tokens":5,"ephemeral_1h_input_tokens":2},
+         "output_tokens_details":{"thinking_tokens":11}}
+        """;
+
+    internal const string CanonicalStartUsage = """
+        {"input_tokens":25,"cache_creation_input_tokens":7,"cache_read_input_tokens":3,"output_tokens":11,
+         "cache_creation":{"ephemeral_5m_input_tokens":5,"ephemeral_1h_input_tokens":2},
+         "output_tokens_details":{"thinking_tokens":11}}
+        """;
+
     internal static AnthropicClient Client(ScriptedHttpHandler handler, string endpoint = Endpoint) => new()
     {
         ApiKey = "test-key",
@@ -17,6 +32,37 @@ internal static class AnthropicTestSupport
         HttpClient = new HttpClient(handler),
         MaxRetries = 0
     };
+
+    internal static AnthropicMessagesChatClient ChatClient(ScriptedHttpHandler handler)
+        => new(Client(handler), ModelRegistry.Anthropic.ClaudeHaiku55);
+
+    internal static string MessageResponse(string usage) => $$"""
+        {"id":"msg1","type":"message","role":"assistant","model":"test-model",
+         "content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{{usage}}}
+        """;
+
+    internal static string MessageStream(string startUsage, params string[] deltaUsages)
+    {
+        List<string> events =
+        [
+            $$$"""{"type":"message_start","message":{"id":"msg1","type":"message","role":"assistant","model":"test-model","content":[],"stop_reason":null,"stop_sequence":null,"usage":{{{startUsage}}}}}""",
+            """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}""",
+            """{"type":"content_block_stop","index":0}"""
+        ];
+        events.AddRange(deltaUsages.Select(usage => $$"""
+            {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{{usage}}}
+            """));
+        events.Add("""{"type":"message_stop"}""");
+        return string.Concat(events.Select(json =>
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            return $"event: {document.RootElement.GetProperty("type").GetString()}\ndata: {JsonSerializer.Serialize(document.RootElement)}\n\n";
+        }));
+    }
+
+    internal static HttpResponseMessage SseResponse(string sse)
+        => new(HttpStatusCode.OK) { Content = new StringContent(sse, Encoding.UTF8, "text/event-stream") };
 
     internal static JsonObject Support(bool supported) => new() { ["supported"] = supported };
 

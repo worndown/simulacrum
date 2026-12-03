@@ -9,6 +9,12 @@ namespace Simulacrum.AI.Clients.Google.Interactions
     /// </summary>
     internal static class GoogleInteractionsConverter
     {
+        internal const string FunctionCallIdProperty = "google.function_call_id";
+        internal const string ExecutableCodeProperty = "google.executable_code";
+        internal const string CodeExecutionResultProperty = "google.code_execution_result";
+
+        private sealed record FunctionCallBinding(string Name, string? ProviderId);
+
         /// <summary>A thought signature that can be used to skip thought validation when sending foreign function calls.</summary>
         /// <remarks>
         /// See https://ai.google.dev/gemini-api/docs/thought-signatures#faqs.
@@ -20,23 +26,21 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         /// Converts a Google <see cref="FinishReason"/> to a <see cref="ChatFinishReason"/>.
         /// </summary>
         /// <param name="finishReason">The Google finish reason, or null.</param>
-        /// <returns>The equivalent <see cref="ChatFinishReason"/>, or null.</returns>
+        /// <returns>The equivalent <see cref="ChatFinishReason"/>, preserving unknown outcomes verbatim,
+        /// or null when the SDK value is missing or blank.</returns>
         public static ChatFinishReason? ConvertFinishReason(FinishReason? finishReason)
         {
-            return finishReason switch
+            string? value = finishReason?.Value;
+            if (string.IsNullOrWhiteSpace(value)) return null;
+
+            return value switch
             {
-                null => null,
-
-                var fr when fr == FinishReason.MaxTokens =>
-                    ChatFinishReason.Length,
-
-                var fr when fr == FinishReason.MalformedFunctionCall || fr == FinishReason.UnexpectedToolCall =>
-                    ChatFinishReason.ToolCalls,
-
-                var fr when fr == FinishReason.FinishReasonUnspecified || fr == FinishReason.Stop =>
-                    ChatFinishReason.Stop,
-
-                _ => ChatFinishReason.ContentFilter,
+                "STOP" or "FINISH_REASON_UNSPECIFIED" => ChatFinishReason.Stop,
+                "MAX_TOKENS" => ChatFinishReason.Length,
+                "SAFETY" or "RECITATION" or "LANGUAGE" or "BLOCKLIST" or "PROHIBITED_CONTENT" or
+                "SPII" or "IMAGE_SAFETY" or "IMAGE_PROHIBITED_CONTENT" or "IMAGE_RECITATION" or
+                "ESCALATION" or "MODEL_ARMOR" => ChatFinishReason.ContentFilter,
+                _ => new ChatFinishReason(value),
             };
         }
 
@@ -51,18 +55,13 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             {
                 InputTokenCount = usageMetadata.PromptTokenCount,
                 CachedInputTokenCount = usageMetadata.CachedContentTokenCount,
-                OutputTokenCount = usageMetadata.CandidatesTokenCount,
+                // Normalized output includes known candidate and thought tokens; a missing component contributes zero.
+                OutputTokenCount = usageMetadata.CandidatesTokenCount is not null || usageMetadata.ThoughtsTokenCount is not null
+                    ? (long)(usageMetadata.CandidatesTokenCount ?? 0) + (long)(usageMetadata.ThoughtsTokenCount ?? 0)
+                    : usageMetadata.PromptTokenCount is not null ? 0 : null,
                 ReasoningTokenCount = usageMetadata.ThoughtsTokenCount,
                 TotalTokenCount = usageMetadata.TotalTokenCount,
             };
-
-            // In a rare situations when thinking exceeded the max output tokens before a single candidate token was generated,
-            // We might end up with null CandidatesTokenCount, which is somewhat inconsistent given other counts are set.
-            // Detecting and setting output token count explicitly to 0 in this case.
-            if (details.InputTokenCount is not null && details.OutputTokenCount is null)
-            {
-                details.OutputTokenCount = 0;
-            }
 
             AddIfPresent(nameof(usageMetadata.ToolUsePromptTokenCount), usageMetadata.ToolUsePromptTokenCount);
             return details;
@@ -214,7 +213,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
             }
 
             // Transfer messages to request, handling system messages specially
-            Dictionary<string, string>? callIdToFunctionNames = null;
+            Dictionary<string, FunctionCallBinding> outstandingCalls = new(StringComparer.Ordinal);
             foreach (ChatMessage message in messages)
             {
                 if (message.Role == ChatRole.System)
@@ -230,9 +229,9 @@ namespace Simulacrum.AI.Clients.Google.Interactions
 
                 Content content = new() { Role = message.Role == ChatRole.Assistant ? "model" : "user" };
                 content.Parts ??= new();
-                AddPartsForAIContents(ref callIdToFunctionNames, message.Contents, content.Parts);
+                AddPartsForAIContents(outstandingCalls, message.Contents, content.Parts);
 
-                contents.Add(content);
+                if (content.Parts.Count > 0) contents.Add(content);
             }
 
             // Make sure the request contains at least one content part (the request would always fail if empty).
@@ -304,14 +303,18 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         /// <summary>
         /// Converts a list of <see cref="AIContent"/> items into Google GenAI <see cref="Part"/> objects.
         /// </summary>
-        /// <param name="callIdToFunctionNames">A dictionary mapping function call IDs to function names, created on demand.</param>
+        /// <param name="outstandingCalls">Outstanding calls keyed by their internal correlation IDs.</param>
         /// <param name="contents">The AI content items to convert.</param>
         /// <param name="parts">The target list to add converted parts to.</param>
-        private static void AddPartsForAIContents(ref Dictionary<string, string>? callIdToFunctionNames, IList<AIContent> contents, List<Part> parts)
+        private static void AddPartsForAIContents(Dictionary<string, FunctionCallBinding> outstandingCalls, IList<AIContent> contents, List<Part> parts)
         {
             for (int i = 0; i < contents.Count; i++)
             {
                 var content = contents[i];
+                if (content is WebSearchToolCallContent or WebSearchToolResultContent ||
+                    content is TextContent { Text.Length: 0 } &&
+                    content.AdditionalProperties?.ContainsKey(GoogleAttributionAccumulator.AttributionOnlyProperty) == true)
+                    continue;
                 byte[]? thoughtSignature = null;
 
                 if (content is not TextReasoningContent { ProtectedData: not null } &&
@@ -328,8 +331,10 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 // even if the AIContent includes a Part as its RawRepresentation.
                 if (content is FunctionCallContent fcc)
                 {
-                    (callIdToFunctionNames ??= new())[fcc.CallId] = fcc.Name;
-                    callIdToFunctionNames[""] = fcc.Name; // track last function name in case calls don't have IDs
+                    if (!outstandingCalls.TryAdd(fcc.CallId, new(fcc.Name, GetProviderFunctionCallId(fcc))))
+                    {
+                        throw new ArgumentException($"Duplicate outstanding Google function-call ID '{fcc.CallId}'.", "messages");
+                    }
                 }
 
                 Part? part = null;
@@ -337,6 +342,14 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 {
                     case AIContent aic when aic is not FunctionResultContent && aic.RawRepresentation is Part rawPart:
                         part = rawPart;
+                        break;
+
+                    case CodeInterpreterToolCallContent call when call.AdditionalProperties?.ContainsKey(ExecutableCodeProperty) == true:
+                        part = new() { ExecutableCode = ReadCodeExecutionPayload<ExecutableCode>(call, ExecutableCodeProperty, call.CallId) };
+                        break;
+
+                    case CodeInterpreterToolResultContent result when result.AdditionalProperties?.ContainsKey(CodeExecutionResultProperty) == true:
+                        part = new() { CodeExecutionResult = ReadCodeExecutionPayload<CodeExecutionResult>(result, CodeExecutionResultProperty, result.CallId) };
                         break;
 
                     case TextContent textContent:
@@ -380,7 +393,7 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         {
                             FunctionCall = new()
                             {
-                                Id = functionCallContent.CallId,
+                                Id = outstandingCalls[functionCallContent.CallId].ProviderId,
                                 Name = functionCallContent.Name,
                                 Args = functionCallContent.Arguments is null ? null : functionCallContent.Arguments as Dictionary<string, object> ?? new(functionCallContent.Arguments!),
                             },
@@ -389,16 +402,16 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         break;
 
                     case FunctionResultContent functionResultContent:
+                        if (!outstandingCalls.Remove(functionResultContent.CallId, out FunctionCallBinding? binding))
+                        {
+                            throw new ArgumentException($"No outstanding Google function call matches result ID '{functionResultContent.CallId}'.", "messages");
+                        }
+
                         FunctionResponse funcResponse = new()
                         {
-                            Id = functionResultContent.CallId,
+                            Id = binding.ProviderId,
+                            Name = binding.Name,
                         };
-
-                        if (callIdToFunctionNames?.TryGetValue(functionResultContent.CallId, out string? functionName) is true ||
-                            callIdToFunctionNames?.TryGetValue("", out functionName) is true)
-                        {
-                            funcResponse.Name = functionName;
-                        }
 
                         string responseKey = functionResultContent.Exception is null ? "result" : "error";
                         try
@@ -511,6 +524,66 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                     parts.Add(part);
                 }
             }
+        }
+
+        private static T ReadCodeExecutionPayload<T>(AIContent content, string key, string callId) where T : class
+        {
+            object? value = content.AdditionalProperties![key];
+            try
+            {
+                // Native payloads retain their references. Restored payloads must be objects with
+                // nullable string fields; do not let deserialization silently discard malformed data.
+                if (value is T native)
+                {
+                    if (native is ExecutableCode { Code: null }) throw new JsonException("Executable code is required.");
+                    return native;
+                }
+                if (value is ExecutableCode or CodeExecutionResult) throw new JsonException("Unexpected SDK payload type.");
+
+                JsonElement payload = value is JsonElement element ? element : JsonSerializer.SerializeToElement(value);
+                if (payload.ValueKind != JsonValueKind.Object) throw new JsonException("Expected an object.");
+                HashSet<string> fields = new(StringComparer.Ordinal);
+                foreach (JsonProperty property in payload.EnumerateObject())
+                {
+                    bool known = typeof(T) == typeof(ExecutableCode)
+                        ? property.Name is "id" or "language" or "code"
+                        : property.Name is "id" or "outcome" or "output";
+                    if (!known || !fields.Add(property.Name) || property.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                        throw new JsonException($"Invalid payload field '{property.Name}'.");
+                }
+
+                T result = payload.Deserialize<T>() ?? throw new JsonException("Missing payload.");
+                if (result is ExecutableCode { Code: null }) throw new JsonException("Executable code is required.");
+                return result;
+            }
+            catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                throw new ArgumentException($"Invalid Google hosted code metadata '{key}' for CallId '{callId}'.", "messages", exception);
+            }
+        }
+
+        private static string? GetProviderFunctionCallId(FunctionCallContent call)
+        {
+            // Native data takes precedence, including a null ID. Persisted metadata supplies the
+            // same distinction once runtime SDK objects have been discarded by serialization.
+            if (call.RawRepresentation is Part { FunctionCall: { } nativeCall })
+            {
+                return nativeCall.Id;
+            }
+
+            if (call.AdditionalProperties?.TryGetValue(FunctionCallIdProperty, out object? providerId) is true)
+            {
+                return providerId switch
+                {
+                    null => null,
+                    string id => id,
+                    JsonElement { ValueKind: JsonValueKind.Null } => null,
+                    JsonElement { ValueKind: JsonValueKind.String } element => element.GetString(),
+                    _ => throw new ArgumentException($"Invalid Google provider ID metadata for function-call ID '{call.CallId}'.", "messages")
+                };
+            }
+
+            return string.IsNullOrEmpty(call.CallId) ? null : call.CallId;
         }
     }
 }

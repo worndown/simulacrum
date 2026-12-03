@@ -113,6 +113,8 @@ public sealed class CloudToolResultTests
         await SendAsync(client, streaming, messages);
         AssertOutput(provider, handler.Requests[^1], CallId, "null", json: true);
         messages[^1].Contents[0] = new FunctionResultContent("new_call", "new result") { RawRepresentation = raw };
+        if (provider == "Google")
+            messages[0].Contents[0] = new FunctionCallContent("new_call", "location", new Dictionary<string, object?>());
         await SendAsync(client, streaming, messages);
         AssertOutput(provider, handler.Requests[^1], "new_call", "new result");
 
@@ -261,7 +263,7 @@ public sealed class CloudToolResultTests
     {
         "Anthropic" => new AnthropicMessagesChatClient(new global::Anthropic.AnthropicClient { ApiKey = "test-key", HttpClient = http, MaxRetries = 0 }, ModelRegistry.Anthropic.ClaudeHaiku55),
         "Google" => new GoogleInteractionsChatClient(new global::Google.GenAI.Client(vertexAI: false, apiKey: "test-key",
-            httpOptions: new() { RetryOptions = new() { Attempts = 1 } }, clientOptions: new() { HttpClientFactory = () => http }), ModelRegistry.Google.Gemini4Argon),
+            httpOptions: new() { RetryOptions = new() { Attempts = 1 } }, clientOptions: new() { HttpClientFactory = () => http }), ModelRegistry.Google.Gemini4Hydrogen),
         "Completions" => new OpenAICompletionsChatClient(new OpenAIClient(new ApiKeyCredential("test-key"),
             new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(http) }).GetChatClient("test-model"), ModelRegistry.OpenAI.Gpt61Sol),
         _ => throw new ArgumentOutOfRangeException(nameof(provider))
@@ -300,7 +302,7 @@ public sealed class CloudToolResultTests
                 event: message_stop
                 data: {"type":"message_stop"}
 
-                """,
+                """ + "\n\n",
             "Google" => $"data: {json}\n\n",
             "Completions" => "data: {\"id\":\"chat1\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chat1\",\"object\":\"chat.completion.chunk\",\"created\":1700000000,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
             _ => throw new ArgumentOutOfRangeException(nameof(provider))

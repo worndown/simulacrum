@@ -5,6 +5,7 @@ using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Services;
 using Simulacrum.AI.Utilities;
+using GoogleFinishReason = Google.GenAI.Types.FinishReason;
 using Type = System.Type;
 
 namespace Simulacrum.AI.Clients.Google.Interactions
@@ -12,6 +13,35 @@ namespace Simulacrum.AI.Clients.Google.Interactions
     /// <summary>
     /// Chat client for Gemini's generateContent API, implemented using the Google GenAI SDK.
     /// </summary>
+    /// <remarks>
+    /// Completion metadata and usage are retained even when no content is supplied. Prompt feedback
+    /// with no candidates signals a blocked request and produces <see cref="ChatFinishReason.ContentFilter"/>.
+    /// Response-level additional properties expose supplied diagnostics: <c>google.finish_reason</c>
+    /// is the exact SDK wire string, <c>google.finish_message</c> is the original candidate message,
+    /// <c>google.safety_ratings</c> is the native candidate safety-rating list, and
+    /// <c>google.prompt_feedback</c> is the native prompt-feedback object, including its reason,
+    /// message, and ratings. Missing diagnostics are omitted.
+    /// Function calls without a nonempty provider ID receive an opaque internal correlation ID.
+    /// Content-level <c>google.function_call_id</c> retains the original nullable provider ID for replay
+    /// after serialization; callers use the internal <see cref="FunctionCallContent.CallId"/> for results.
+    /// Nonempty ordinary and reasoning text parts are preserved exactly, including whitespace-only
+    /// parts and whitespace at stream boundaries. Grounding and citation snapshots, including supplied
+    /// empty objects, are retained in ordered <c>google.grounding_metadata</c> and
+    /// <c>google.citation_metadata</c> response properties. Google Search queries and web sources use
+    /// informational search content; the latest non-null entry point is retained verbatim under
+    /// <c>google.search_entry_point</c> on the search result. Grounding byte offsets become UTF-16
+    /// spans on the referenced ordinary text; legacy answer indices are rebased per affected part.
+    /// Invalid or ambiguous associations retain spanless citations and original serializable metadata.
+    /// Hosted code calls and results preserve nonempty provider IDs; ID-less results match pending
+    /// ID-less calls in invocation order, including SDK continuation and recovery. Content-level
+    /// <c>google.executable_code</c> and <c>google.code_execution_result</c> retain the original SDK
+    /// payloads for replay after serialization. Every supplied execution result is retained, including
+    /// results without output; supplied non-success outcomes become <see cref="ErrorContent"/>.
+    /// Genuine filtering outcomes map to <see cref="ChatFinishReason.ContentFilter"/>; other provider
+    /// errors and unknown nonblank outcomes retain their exact native string as a custom finish reason.
+    /// Returned function calls promote only missing, STOP, or FINISH_REASON_UNSPECIFIED status to
+    /// <see cref="ChatFinishReason.ToolCalls"/>. Provider errors, filtering, and token limits take precedence.
+    /// </remarks>
     public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     {
         private readonly Client client;
@@ -68,7 +98,10 @@ namespace Simulacrum.AI.Clients.Google.Interactions
 
             // Convert response
             List<AIContent> aiContents = [];
-            ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents);
+            GoogleAttributionAccumulator attribution = new(streaming: false);
+            ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents, attribution, new Queue<string>());
+            AdditionalPropertiesDictionary? properties = responseDetails.AdditionalProperties;
+            attribution.Complete(aiContents, ref properties);
 
             // Return response
             return new ChatResponse(new ChatMessage(ChatRole.Assistant, aiContents))
@@ -76,8 +109,9 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 ModelId = this.ModelInfo.Id,
                 CreatedAt = generatedResponse.CreateTime ?? DateTimeOffset.UtcNow,
                 ResponseId = generatedResponse.ResponseId,
-                FinishReason = responseDetails.FinishReason,
-                Usage = responseDetails.UsageDetails
+                FinishReason = ResolveFinishReason(responseDetails, responseDetails.HasFunctionCalls),
+                Usage = responseDetails.UsageDetails,
+                AdditionalProperties = properties
             };
         }
 
@@ -86,6 +120,23 @@ namespace Simulacrum.AI.Clients.Google.Interactions
         /// <param name="options">The chat options with which to configure the request.</param>
         /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
         /// <returns>The response messages generated by the client.</returns>
+        /// <remarks>
+        /// Supplied diagnostics accumulate across events; absent values do not erase earlier values.
+        /// The latest supplied usage contains the SDK's cumulative totals, including continuation requests,
+        /// and is emitted once with the diagnostics on the terminal update after SDK enumeration completes.
+        /// Events without usage leave retained counts unchanged. If usage is never supplied, the terminal
+        /// update retains the existing empty <see cref="UsageDetails"/> behavior.
+        /// Normal SDK exhaustion requires a native terminal finish reason or prompt feedback without
+        /// candidates; otherwise the stream throws <see cref="SimulacrumChatException"/> after any delivered content.
+        /// The latest completion-bearing first-candidate outcome determines the terminal reason. Later
+        /// missing, unspecified, or continuation status cannot erase it. Function-call presence accumulates
+        /// independently, and blank native values retain diagnostics without a normalized finish reason.
+        /// Text is delivered immediately. After successful SDK exhaustion and disposal, attribution is
+        /// published in empty completion carriers followed by one informational search pair and the
+        /// terminal usage update. Use <see cref="StreamingResponseExtensions.ToChatResponseWithRawRepresentation"/>
+        /// (also used by Conversation) for exact fragment association and replay. Standard SDK aggregation
+        /// preserves display text and attribution content. Previously delivered updates are never mutated.
+        /// </remarks>
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
@@ -102,11 +153,16 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 contents,
                 config).WithCancellation(cancellationToken).ConfigureAwait(false);
 
-            ChatFinishReason? finishReason = null;
+            ResponseDetails? completionDetails = null;
+            bool hasProviderCompletion = false;
+            bool hasFunctionCalls = false;
             string? modelId = null;
             string? responseId = null;
             DateTimeOffset? createdAt = null;
             UsageDetails? usageDetails = null;
+            AdditionalPropertiesDictionary? additionalProperties = null;
+            GoogleAttributionAccumulator attribution = new(streaming: true);
+            Queue<string> pendingCodeCalls = new();
 
             // Process streaming updates
             await foreach (GenerateContentResponse generatedResponse in contentStream)
@@ -119,9 +175,25 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 }
 
                 List<AIContent> aiContents = new List<AIContent>();
-                ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents);
-                usageDetails = responseDetails.UsageDetails;
-                finishReason ??= responseDetails.FinishReason;
+                ResponseDetails responseDetails = this.PopulateResponseContents(generatedResponse, aiContents, attribution, pendingCodeCalls);
+                if (responseDetails.UsageDetails is { } suppliedUsage)
+                {
+                    usageDetails = suppliedUsage;
+                }
+                if (responseDetails.AdditionalProperties is { } suppliedProperties)
+                {
+                    additionalProperties ??= new();
+                    foreach ((string key, object? value) in suppliedProperties)
+                    {
+                        additionalProperties[key] = value;
+                    }
+                }
+                hasProviderCompletion |= responseDetails.HasProviderCompletion;
+                hasFunctionCalls |= responseDetails.HasFunctionCalls;
+                if (responseDetails.HasProviderCompletion)
+                {
+                    completionDetails = responseDetails;
+                }
 
                 if (aiContents.Count > 0)
                 {
@@ -134,13 +206,35 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                 }
             }
 
-            // When we have a tool call(s) Gemini would return tool use finish reason, but the last update still has stop reason.
+            // Validate only after normal SDK enumeration and disposal, leaving recovery and early disposal intact.
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!hasProviderCompletion)
+            {
+                throw new SimulacrumChatException(this.ModelInfo,
+                    "Google generateContent stream ended before receiving a terminal finish reason or blocked-prompt completion.",
+                    null, this.HostingProvider);
+            }
+
+            List<AIContent> completedAttribution = [];
+            attribution.Complete(completedAttribution, ref additionalProperties);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (completedAttribution.Count > 0)
+                yield return new ChatResponseUpdate(ChatRole.Assistant, completedAttribution)
+                {
+                    ResponseId = responseId,
+                    ModelId = modelId,
+                    CreatedAt = createdAt
+                };
+
+            cancellationToken.ThrowIfCancellationRequested();
+            // Resolve only after normal SDK completion; provisional calls cannot mask a provider outcome.
             yield return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(usageDetails ?? new UsageDetails())])
             {
                 ResponseId = responseId,
                 ModelId = modelId,
                 CreatedAt = createdAt,
-                FinishReason = finishReason ?? ChatFinishReason.Stop
+                FinishReason = ResolveFinishReason(completionDetails!, hasFunctionCalls),
+                AdditionalProperties = additionalProperties
             };
         }
 
@@ -188,29 +282,43 @@ namespace Simulacrum.AI.Clients.Google.Interactions
 
         private ResponseDetails PopulateResponseContents(
             GenerateContentResponse googleResponse,
-            IList<AIContent> responseContents)
+            IList<AIContent> responseContents,
+            GoogleAttributionAccumulator attribution,
+            Queue<string> pendingCodeCalls)
         {
             ResponseDetails responseDetails = new ResponseDetails();
+            attribution.Observe(googleResponse);
+
+            AddDiagnosticIfPresent("google.prompt_feedback", googleResponse.PromptFeedback);
+            if (googleResponse.UsageMetadata is { } usageMetadata)
+            {
+                responseDetails.UsageDetails = GoogleInteractionsConverter.ConvertUsageDetails(usageMetadata);
+            }
 
             // Populate the response messages. There should only be at most one candidate, but if there are more, ignore all but the first.
             if (googleResponse.Candidates is { Count: > 0 } &&
-                googleResponse.Candidates[0] is { Content: { } candidateContent } candidate)
+                googleResponse.Candidates[0] is { } candidate)
             {
-                // Grab the finish reason if present
+                // Completion metadata is independent of whether the candidate contains any content.
+                responseDetails.NativeFinishReason = candidate.FinishReason;
                 responseDetails.FinishReason = GoogleInteractionsConverter.ConvertFinishReason(candidate.FinishReason);
+                AddDiagnosticIfPresent("google.finish_reason", candidate.FinishReason?.ToString());
+                AddDiagnosticIfPresent("google.finish_message", candidate.FinishMessage);
+                AddDiagnosticIfPresent("google.safety_ratings", candidate.SafetyRatings);
 
                 // Convert all the response content parts to AIContent
-                if (candidateContent.Parts is { } parts)
+                if (candidate.Content?.Parts is { } parts)
                 {
-                    foreach (Part part in parts)
+                    for (int partIndex = 0; partIndex < parts.Count; partIndex++)
                     {
+                        Part part = parts[partIndex];
                         AIContent? content = null;
 
                         if (!string.IsNullOrEmpty(part.Text))
                         {
                             content = part.Thought is true ?
-                              new TextReasoningContent(part.Text.Trim()) :
-                              new TextContent(part.Text.Trim());
+                              new TextReasoningContent(part.Text) :
+                              new TextContent(part.Text);
                         }
                         else if (part.InlineData is { } inlineData)
                         {
@@ -226,10 +334,16 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         else if (part.FunctionCall is { Name: not null } functionCall)
                         {
                             content = new FunctionCallContent(
-                                functionCall.Id ?? string.Empty,
+                                string.IsNullOrEmpty(functionCall.Id) ? Guid.NewGuid().ToString("N") : functionCall.Id,
                                 functionCall.Name,
-                                JsonUtil.NormalizeArguments(functionCall.Args!));
-                            responseDetails.FinishReason = ChatFinishReason.ToolCalls;
+                                JsonUtil.NormalizeArguments(functionCall.Args!))
+                            {
+                                AdditionalProperties = new()
+                                {
+                                    [GoogleInteractionsConverter.FunctionCallIdProperty] = functionCall.Id
+                                }
+                            };
+                            responseDetails.HasFunctionCalls = true;
                         }
                         else if (part.FunctionResponse is { } functionResponse)
                         {
@@ -243,30 +357,53 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         }
                         else if (part.ExecutableCode is { Code: not null } executableCode)
                         {
-                            content = new CodeInterpreterToolCallContent("wants_call_id_here") // TODO: review the call id requirement
+                            string? callId = executableCode.Id;
+                            if (string.IsNullOrEmpty(callId))
                             {
-                                Inputs = new List<AIContent>
-                                    {
-                                        new DataContent(Encoding.UTF8.GetBytes(executableCode.Code), executableCode.Language switch
-                                        {
-                                          var lang when lang == Language.Python => "text/x-python", _ => "text/x-source-code",
-                                        })
-                                    }
+                                callId = Guid.NewGuid().ToString("N");
+                                pendingCodeCalls.Enqueue(callId);
+                            }
+                            content = new CodeInterpreterToolCallContent(callId)
+                            {
+                                Inputs = [new DataContent(Encoding.UTF8.GetBytes(executableCode.Code),
+                                    executableCode.Language == Language.Python ? "text/x-python" : "text/x-source-code")],
+                                AdditionalProperties = new()
+                                {
+                                    [GoogleInteractionsConverter.ExecutableCodeProperty] = executableCode
+                                }
                             };
                         }
-                        else if (part.CodeExecutionResult is { Output: { } codeOutput } codeExecutionResult)
+                        else if (part.CodeExecutionResult is { } codeExecutionResult)
                         {
-                            content = new CodeInterpreterToolResultContent("wants_call_id_here") // TODO: review the call id requirement
+                            string? resultId = codeExecutionResult.Id;
+                            if (string.IsNullOrEmpty(resultId))
                             {
-                                Outputs = new List<AIContent>
-                                    {
-                                        codeExecutionResult.Outcome == Outcome.OutcomeOk
-                                            ? new TextContent(codeOutput)
-                                            : new ErrorContent(codeOutput) { ErrorCode = codeExecutionResult.Outcome.ToString() }
-                                    }
+                                resultId = pendingCodeCalls.TryDequeue(out string? pendingId)
+                                    ? pendingId : Guid.NewGuid().ToString("N");
+                            }
+                            List<AIContent> outputs = [];
+                            if (codeExecutionResult.Outcome == Outcome.OutcomeOk)
+                            {
+                                if (codeExecutionResult.Output is { } output) outputs.Add(new TextContent(output));
+                            }
+                            else if (codeExecutionResult.Outcome is not null || codeExecutionResult.Output is not null)
+                            {
+                                outputs.Add(new ErrorContent(codeExecutionResult.Output ?? "")
+                                {
+                                    ErrorCode = codeExecutionResult.Outcome?.ToString() ?? ""
+                                });
+                            }
+                            content = new CodeInterpreterToolResultContent(resultId)
+                            {
+                                Outputs = outputs,
+                                AdditionalProperties = new()
+                                {
+                                    [GoogleInteractionsConverter.CodeExecutionResultProperty] = codeExecutionResult
+                                }
                             };
                         }
 
+                        attribution.AddPart(part, partIndex, content);
                         if (content is not null)
                         {
                             content.RawRepresentation = part;
@@ -282,48 +419,45 @@ namespace Simulacrum.AI.Clients.Google.Interactions
                         }
                     }
                 }
-
-                // Add any citation metadata
-                if (candidate.CitationMetadata is { Citations: { Count: > 0 } citations } &&
-                    responseContents.OfType<TextContent>().FirstOrDefault() is { } textContent)
-                {
-                    foreach (Citation citation in citations)
-                    {
-                        textContent.Annotations ??= new List<AIAnnotation>();
-
-                        var annotation = new CitationAnnotation
-                        {
-                            Title = citation.Title,
-                            Url = Uri.TryCreate(citation.Uri, UriKind.Absolute, out Uri? uri) ? uri : null,
-                            AnnotatedRegions = new List<AnnotatedRegion>
-                                {
-                                    new TextSpanAnnotatedRegion
-                                    {
-                                        StartIndex = citation.StartIndex,
-                                        EndIndex = citation.EndIndex,
-                                    }
-                                },
-                        };
-
-                        textContent.Annotations.Add(annotation);
-                    }
-                }
-
-                // Unlike ChatGPT, Gemini includes usage detail in each streaming update.
-                // We will only include the final usage update (update containing finish reason).
-                if (responseDetails.FinishReason is not null && googleResponse.UsageMetadata is not null)
-                {
-                    responseDetails.UsageDetails = GoogleInteractionsConverter.ConvertUsageDetails(googleResponse.UsageMetadata);
-                }
+            }
+            else if (googleResponse.Candidates is null or { Count: 0 } && googleResponse.PromptFeedback is not null)
+            {
+                // The SDK documents prompt feedback with no candidates as the blocked-request signal,
+                // even when the feedback does not include a specific block reason.
+                responseDetails.IsBlockedPromptCompletion = true;
+                responseDetails.FinishReason = ChatFinishReason.ContentFilter;
             }
 
             return responseDetails;
+
+            void AddDiagnosticIfPresent(string key, object? value)
+            {
+                if (value is not null)
+                {
+                    (responseDetails.AdditionalProperties ??= new())[key] = value;
+                }
+            }
+        }
+
+        private static ChatFinishReason? ResolveFinishReason(ResponseDetails details, bool hasFunctionCalls)
+        {
+            return hasFunctionCalls && !details.IsBlockedPromptCompletion &&
+                (details.NativeFinishReason is null || details.NativeFinishReason == GoogleFinishReason.Stop ||
+                    details.NativeFinishReason == GoogleFinishReason.FinishReasonUnspecified)
+                ? ChatFinishReason.ToolCalls : details.FinishReason;
         }
 
         private record ResponseDetails
         {
+            public GoogleFinishReason? NativeFinishReason { get; set; }
+            public bool IsBlockedPromptCompletion { get; set; }
+            public bool HasFunctionCalls { get; set; }
+            public bool HasProviderCompletion => this.IsBlockedPromptCompletion ||
+                this.NativeFinishReason is { } reason &&
+                reason != GoogleFinishReason.FinishReasonUnspecified && reason != GoogleFinishReason.Continuation;
             public ChatFinishReason? FinishReason { get; set; }
             public UsageDetails? UsageDetails { get; set; }
+            public AdditionalPropertiesDictionary? AdditionalProperties { get; set; }
         }
     }
 }

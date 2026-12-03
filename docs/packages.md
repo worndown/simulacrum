@@ -111,6 +111,22 @@ Despite its name, `GoogleInteractionsChatClient` currently calls Gemini `generat
 
 New hosts that support an existing protocol can reuse its client immediately. Adding provider support separately supplies model discovery, metadata conversion, and the convenience of provider-configured client creation. Direct construction does not discover models; supply an `IModelInfo` whose ID, capabilities, and limits describe the target host's model.
 
+#### Anthropic streaming content
+
+`AnthropicMessagesChatClient` emits nonempty text and thinking from block-start
+events immediately, including whitespace-only content, and then emits subsequent
+deltas. Thinking display updates have no protected data or native representation.
+At block completion, signed thinking emits a separate reasoning update with empty
+display text and the complete original thinking and signature retained for replay.
+
+Collect updates and use `updates.ToChatResponseWithRawRepresentation()` when
+retaining streamed responses for follow-up requests. This preserves each
+completed signed thinking block once in its original order; `Conversation`
+already uses this helper. Both the helper and standard SDK aggregation preserve
+visible reasoning. Client-tool input supplied at block start is retained when
+fragments are absent or empty, replaced by usable JSON-object fragments, and
+reported as a diagnostic error when fragments cannot form a complete JSON object.
+
 #### OpenAI Responses tool results
 
 Both request methods rebuild each `FunctionResultContent` as exactly one

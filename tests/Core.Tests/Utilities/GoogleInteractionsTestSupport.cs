@@ -145,7 +145,7 @@ internal static class GoogleInteractionsTestSupport
             credential: GoogleCredential.FromAccessToken("test-token"),
             httpOptions: new() { BaseUrl = "https://us-central1-aiplatform.googleapis.com", RetryOptions = new() { Attempts = 1 } },
             clientOptions: new() { HttpClientFactory = () => new GoogleTestSupport.TrackingHttpClient(handler) }),
-            ModelRegistry.Google.Gemini4Argon) : GoogleTestSupport.ChatClient(handler);
+            ModelRegistry.Google.Gemini4Hydrogen) : GoogleTestSupport.ChatClient(handler);
 
     internal static async Task<CapturedResponses> Capture(IChatClient client, bool streaming)
     {

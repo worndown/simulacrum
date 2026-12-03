@@ -263,7 +263,7 @@ public sealed class CloudToolResultTests
     {
         "Anthropic" => new AnthropicMessagesChatClient(new global::Anthropic.AnthropicClient { ApiKey = "test-key", HttpClient = http, MaxRetries = 0 }, ModelRegistry.Anthropic.ClaudeHaiku55),
         "Google" => new GoogleInteractionsChatClient(new global::Google.GenAI.Client(vertexAI: false, apiKey: "test-key",
-            httpOptions: new() { RetryOptions = new() { Attempts = 1 } }, clientOptions: new() { HttpClientFactory = () => http }), ModelRegistry.Google.Gemini4Argon),
+            httpOptions: new() { RetryOptions = new() { Attempts = 1 } }, clientOptions: new() { HttpClientFactory = () => http }), ModelRegistry.Google.Gemini4Hydrogen),
         "Completions" => new OpenAICompletionsChatClient(new OpenAIClient(new ApiKeyCredential("test-key"),
             new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(http) }).GetChatClient("test-model"), ModelRegistry.OpenAI.Gpt61Sol),
         _ => throw new ArgumentOutOfRangeException(nameof(provider))

@@ -15,7 +15,7 @@ internal static class GoogleTestSupport
     internal static Client OfflineFactory() => throw new AssertFailedException("A usable cache must not create an SDK client.");
 
     internal static GoogleInteractionsChatClient ChatClient(ScriptedHttpHandler handler)
-        => new(Factory(handler)(), ModelRegistry.Google.Gemini4Argon);
+        => new(Factory(handler)(), ModelRegistry.Google.Gemini4Hydrogen);
 
     internal static string Response(string parts) => $$$"""
         {"responseId":"resp1","modelVersion":"gemini-test",

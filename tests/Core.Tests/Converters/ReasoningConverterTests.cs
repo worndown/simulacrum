@@ -138,7 +138,7 @@ public sealed class ReasoningConverterTests
     {
         foreach (ReasoningOutput output in Enum.GetValues<ReasoningOutput>())
         {
-            ThinkingConfig config = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Argon, [],
+            ThinkingConfig config = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen, [],
                 new() { Reasoning = new() { Output = output } }).Config.ThinkingConfig!;
             Assert.AreEqual(output != ReasoningOutput.None, config.IncludeThoughts);
             Assert.IsNull(config.ThinkingLevel);
@@ -174,7 +174,7 @@ public sealed class ReasoningConverterTests
         using IChatClient responses = new OpenAIResponsesChatClient("test-key", ModelRegistry.OpenAI.Gpt54Mini);
         using IChatClient completions = new OpenAICompletionsChatClient("test-key", ModelRegistry.DeepSeek.DeepSeek4Flash);
         using IChatClient anthropic = new AnthropicMessagesChatClient("test-key", ModelRegistry.Anthropic.ClaudeSonnet55);
-        using IChatClient google = new GoogleInteractionsChatClient("test-key", ModelRegistry.Google.Gemini4Argon);
+        using IChatClient google = new GoogleInteractionsChatClient("test-key", ModelRegistry.Google.Gemini4Hydrogen);
         foreach (IChatClient client in new[] { responses, completions, anthropic, google })
         {
             ChatOptions options = new() { ReasoningEffortOverride = "invalid" };

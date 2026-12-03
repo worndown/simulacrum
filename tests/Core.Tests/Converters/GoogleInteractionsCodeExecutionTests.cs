@@ -262,21 +262,21 @@ public sealed class GoogleInteractionsCodeExecutionTests
         Part nativeResult = new() { CodeExecutionResult = new() { Outcome = Outcome.OutcomeOk } };
         CodeInterpreterToolCallContent call = new("internal-call") { RawRepresentation = nativeCall, AdditionalProperties = new() { [CallKey] = false } };
         CodeInterpreterToolResultContent result = new("internal-result") { RawRepresentation = nativeResult, AdditionalProperties = new() { [ResultKey] = false } };
-        var (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Argon, [new(ChatRole.Assistant, [call, result])], null);
+        var (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen, [new(ChatRole.Assistant, [call, result])], null);
         Assert.AreSame(nativeCall, contents.Single().Parts![0]);
         Assert.AreSame(nativeResult, contents.Single().Parts![1]);
         call.RawRepresentation = null;
         result.RawRepresentation = null;
         call.AdditionalProperties[CallKey] = nativeCall.ExecutableCode;
         result.AdditionalProperties[ResultKey] = nativeResult.CodeExecutionResult;
-        (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Argon, [new(ChatRole.Assistant, [call, result])], null);
+        (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen, [new(ChatRole.Assistant, [call, result])], null);
         Assert.AreSame(nativeCall.ExecutableCode, contents.Single().Parts![0].ExecutableCode);
         Assert.AreSame(nativeResult.CodeExecutionResult, contents.Single().Parts![1].CodeExecutionResult);
         Assert.IsFalse(JsonSerializer.Serialize(contents).Contains("internal-", StringComparison.Ordinal));
 
         call.AdditionalProperties[CallKey] = new Dictionary<string, object?> { ["code"] = Code, ["language"] = "FUTURE_LANGUAGE", ["id"] = "" };
         result.AdditionalProperties[ResultKey] = new Dictionary<string, object?>();
-        (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Argon, [new(ChatRole.Assistant, [call, result])], null);
+        (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen, [new(ChatRole.Assistant, [call, result])], null);
         Assert.AreEqual("", contents.Single().Parts![0].ExecutableCode!.Id);
         Assert.AreEqual(Code, contents.Single().Parts![0].ExecutableCode!.Code);
         Assert.AreEqual("FUTURE_LANGUAGE", contents.Single().Parts![0].ExecutableCode!.Language!.ToString());
@@ -293,7 +293,7 @@ public sealed class GoogleInteractionsCodeExecutionTests
         AIContent content = call ? new CodeInterpreterToolCallContent("internal-id") : new CodeInterpreterToolResultContent("internal-id");
         content.AdditionalProperties = new() { [key] = new ExecutableCode() };
         ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(() => GoogleInteractionsConverter.CreateRequest(
-            ModelRegistry.Google.Gemini4Argon, [new(ChatRole.Assistant, [content])], null));
+            ModelRegistry.Google.Gemini4Hydrogen, [new(ChatRole.Assistant, [content])], null));
         Assert.AreEqual("messages", exception.ParamName);
         StringAssert.Contains(exception.Message, key);
         StringAssert.Contains(exception.Message, "internal-id");
@@ -302,7 +302,7 @@ public sealed class GoogleInteractionsCodeExecutionTests
     [TestMethod]
     public void UnmarkedHostedContent_RetainsExistingConversionBehavior()
     {
-        var (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Argon,
+        var (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen,
             [new(ChatRole.Assistant, [new CodeInterpreterToolCallContent("foreign"), new CodeInterpreterToolResultContent("foreign")]), new(ChatRole.User, "question")], null);
         Assert.HasCount(1, contents);
         Assert.AreEqual("question", contents.Single().Parts!.Single().Text);

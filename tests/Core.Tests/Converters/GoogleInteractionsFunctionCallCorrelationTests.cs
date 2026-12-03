@@ -247,7 +247,7 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
 
     private static void AssertBinding(FunctionCallContent call, string? expectedId, Part? native = null)
     {
-        (List<Content> contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Argon,
+        (List<Content> contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen,
             [new(ChatRole.Assistant, [call]), new(ChatRole.Tool, [new FunctionResultContent(call.CallId, "result")])], null);
         Part replayed = contents[0].Parts!.Single();
         Assert.AreEqual(expectedId, replayed.FunctionCall!.Id);

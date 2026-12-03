@@ -15,6 +15,25 @@ public sealed class OpenAICompletionsToolCallTests
 {
     private static readonly ChatMessage[] Messages = [new(ChatRole.User, "look it up")];
 
+    public static IEnumerable<object?[]> UnusableCalls()
+    {
+        foreach (string reason in new[] { "stop", "tool_calls" })
+        {
+            foreach (string? arguments in new string?[] { "", null, " \t\r\n ", "{bad}", "{\"city\":\"東京", "[]", "[{}]", "42", "true", "\"scalar\"" })
+            {
+                yield return [reason, "call1", "lookup", arguments];
+            }
+
+            foreach (string? missing in new string?[] { null, "", " \t" })
+            {
+                yield return [reason, missing, "lookup", "{}"];
+                yield return [reason, "call1", missing, "{}"];
+            }
+
+            yield return [reason, null, null, null];
+        }
+    }
+
     [TestMethod]
     [DataRow("stop")]
     [DataRow("tool_calls")]
@@ -25,7 +44,7 @@ public sealed class OpenAICompletionsToolCallTests
         body.Complete();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         ChatOptions options = new()
         {
             Tools = [AIFunctionFactory.Create(() => "found", "lookup")],
@@ -77,12 +96,14 @@ public sealed class OpenAICompletionsToolCallTests
             Chunk(finishReason: reason), UsageChunk()) + Done;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
-        ChatOptions? options = mode == "default" ? null : new()
-        {
-            Tools = [AIFunctionFactory.Create(() => "found", "lookup"), AIFunctionFactory.Create(() => "echo", "echo")],
-            ToolMode = mode == "none" ? ChatToolMode.None : ChatToolMode.Auto
-        };
+        using OpenAICompletionsChatClient client = Client(http);
+        ChatOptions? options = mode == "default"
+            ? null
+            : new ChatOptions
+            {
+                Tools = [AIFunctionFactory.Create(() => "found", "lookup"), AIFunctionFactory.Create(() => "echo", "echo")],
+                ToolMode = mode == "none" ? ChatToolMode.None : ChatToolMode.Auto
+            };
         List<ChatResponseUpdate> updates = [];
 
         await Collect(client.GetStreamingResponseAsync(Messages, options), updates);
@@ -111,6 +132,7 @@ public sealed class OpenAICompletionsToolCallTests
     {
         StreamingToolCallsBuilder builder = new();
         byte[] bytes = Encoding.UTF8.GetBytes(" {\"city\":\"東京 🧪\"} ");
+
         // Split inside a multibyte UTF-8 character; the builder must join bytes before decoding.
         int split = Array.IndexOf(bytes, (byte)0xe6) + 1;
         builder.Append(OpenAIChatModelFactory.StreamingChatToolCallUpdate(index: 8, functionArgumentsUpdate: BinaryData.FromBytes(bytes.AsMemory(0, split))));
@@ -144,7 +166,7 @@ public sealed class OpenAICompletionsToolCallTests
     {
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(ToolStream(reason, " \tnull\r\n"))));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
         FunctionCallContent call = updates.Last().Contents.OfType<FunctionCallContent>().Single();
@@ -164,7 +186,7 @@ public sealed class OpenAICompletionsToolCallTests
             Chunk(finishReason: reason), Chunk(finishReason: reason)) + Done;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
         Assert.HasCount(2, updates);
@@ -175,21 +197,6 @@ public sealed class OpenAICompletionsToolCallTests
         AssertAggregates(updates, reason, calls, false);
     }
 
-    public static IEnumerable<object?[]> UnusableCalls()
-    {
-        foreach (string reason in new[] { "stop", "tool_calls" })
-        {
-            foreach (string? arguments in new string?[] { "", null, " \t\r\n ", "{bad}", "{\"city\":\"東京", "[]", "[{}]", "42", "true", "\"scalar\"" })
-                yield return [reason, "call1", "lookup", arguments];
-            foreach (string? missing in new string?[] { null, "", " \t" })
-            {
-                yield return [reason, missing, "lookup", "{}"];
-                yield return [reason, "call1", missing, "{}"];
-            }
-            yield return [reason, null, null, null];
-        }
-    }
-
     [TestMethod]
     [DynamicData(nameof(UnusableCalls))]
     public async Task UnusableCall_RetainsExactDiagnosticWithoutBecomingExecutable(string reason, string? id, string? name, string? arguments)
@@ -198,7 +205,7 @@ public sealed class OpenAICompletionsToolCallTests
             Chunk(finishReason: reason), UsageChunk()) + Done;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
@@ -224,7 +231,7 @@ public sealed class OpenAICompletionsToolCallTests
             Chunk(refusal: "Cannot assist.", text: "marker", finishReason: reason), UsageChunk()) + Done;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
         IList<AIContent> contents = updates.Last().Contents;
@@ -248,7 +255,7 @@ public sealed class OpenAICompletionsToolCallTests
             Chunk(finishReason: reason, toolCalls: ToolFragment(arguments: "}"))));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync(Messages).GetAsyncEnumerator();
         Task<bool>? pending = null;
         List<ChatResponseUpdate> updates = [];
@@ -277,7 +284,10 @@ public sealed class OpenAICompletionsToolCallTests
         finally
         {
             body.Complete();
-            if (pending is not null && !pending.IsCompleted) await pending.WaitAsync(WaitTimeout);
+            if (pending is not null && !pending.IsCompleted)
+            {
+                await pending.WaitAsync(WaitTimeout);
+            }
         }
     }
 
@@ -297,35 +307,57 @@ public sealed class OpenAICompletionsToolCallTests
             Chunk(finishReason: reason)));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         using CancellationTokenSource cancellation = new();
         List<ChatResponseUpdate> updates = [];
         await using (IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync(Messages,
-            cancellationToken: cancellation.Token).GetAsyncEnumerator())
+                         cancellationToken: cancellation.Token).GetAsyncEnumerator())
         {
             for (int i = 0; i < 2; i++)
             {
                 Assert.IsTrue(await stream.MoveNextAsync().AsTask().WaitAsync(WaitTimeout));
                 updates.Add(stream.Current);
             }
+
             if (interruption != "disposal")
             {
                 Task<bool> pending = stream.MoveNextAsync().AsTask();
-                try { await body.ReadPending.Task.WaitAsync(WaitTimeout); }
+                try
+                {
+                    await body.ReadPending.Task.WaitAsync(WaitTimeout);
+                }
                 finally
                 {
-                    if (interruption == "cancellation") cancellation.Cancel();
-                    else if (interruption == "transport") body.Fail(new IOException("transport interrupted"));
-                    else { body.Append("data: {broken JSON}\n\n"); body.Complete(); }
+                    if (interruption == "cancellation")
+                    {
+                        cancellation.Cancel();
+                    }
+                    else if (interruption == "transport")
+                    {
+                        body.Fail(new IOException("transport interrupted"));
+                    }
+                    else
+                    {
+                        body.Append("data: {broken JSON}\n\n");
+                        body.Complete();
+                    }
                 }
+
                 if (interruption == "cancellation")
+                {
                     await Assert.ThrowsAsync<OperationCanceledException>(() => pending.WaitAsync(WaitTimeout));
+                }
                 else if (interruption == "transport")
+                {
                     await Assert.ThrowsExactlyAsync<IOException>(() => pending.WaitAsync(WaitTimeout));
+                }
                 else
+                {
                     await Assert.ThrowsAsync<JsonException>(() => pending.WaitAsync(WaitTimeout));
+                }
             }
         }
+
         Assert.HasCount(2, updates);
         Assert.AreEqual("marker", string.Concat(updates.Select(update => update.Text)));
         Assert.AreEqual("thinking", updates.SelectMany(update => update.Contents).OfType<TextReasoningContent>().Single().Text);
@@ -347,7 +379,7 @@ public sealed class OpenAICompletionsToolCallTests
     {
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(ToolStream(reason))));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
         ChatResponse response = updates.ToChatResponseWithRawRepresentation();
@@ -360,7 +392,9 @@ public sealed class OpenAICompletionsToolCallTests
     private static void AssertRetainedDiagnostics(List<ChatResponseUpdate> updates, ErrorContent[] expected)
     {
         foreach (ChatResponse response in new[] { updates.ToChatResponse(), updates.ToChatResponseWithRawRepresentation() })
+        {
             CollectionAssert.AreEqual(expected, response.Messages.SelectMany(message => message.Contents).OfType<ErrorContent>().ToArray());
+        }
     }
 
     private static void AssertMetadata(ChatResponseUpdate update, string reason)
@@ -388,7 +422,11 @@ public sealed class OpenAICompletionsToolCallTests
     private static void AssertAggregates(List<ChatResponseUpdate> updates, string reason, FunctionCallContent[] expected, bool withUsage = true)
     {
         StreamingFunctionCallAccumulator accumulator = new();
-        foreach (ChatResponseUpdate update in updates) accumulator.Add(update);
+        foreach (ChatResponseUpdate update in updates)
+        {
+            accumulator.Add(update);
+        }
+
         CollectionAssert.AreEqual(expected, accumulator.Calls.ToArray());
         foreach (ChatResponse response in new[] { updates.ToChatResponse(), updates.ToChatResponseWithRawRepresentation() })
         {

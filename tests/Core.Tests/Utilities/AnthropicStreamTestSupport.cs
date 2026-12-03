@@ -13,15 +13,18 @@ internal static class AnthropicStreamTestSupport
     internal const string PrematureEofMessage = "Anthropic message stream ended before receiving message_stop.";
     internal const string MessageStop = """{"type":"message_stop"}""";
     internal const string BlockStop = """{"type":"content_block_stop","index":0}""";
+
     internal const string MessageDelta = """
-        {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":99}}
-        """;
+                                         {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":99}}
+                                         """;
+
     internal const string SseError = """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}""";
-    internal static readonly string MessageStart = $$$"""
-        {"type":"message_start","message":{"id":"msg1","type":"message","role":"assistant","model":"test-model",
-         "content":[],"stop_reason":null,"stop_sequence":null,"usage":{{{CanonicalStartUsage}}}}}
-        """;
     private const string BlockStart = """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""";
+
+    internal static readonly string MessageStart = $$$"""
+                                                      {"type":"message_start","message":{"id":"msg1","type":"message","role":"assistant","model":"test-model",
+                                                       "content":[],"stop_reason":null,"stop_sequence":null,"usage":{{{CanonicalStartUsage}}}}}
+                                                      """;
 
     // Each stage ends at a different boundary without message_stop.
     internal static string IncompleteStream(int stage, string text = "partial") => stage switch
@@ -52,7 +55,10 @@ internal static class AnthropicStreamTestSupport
 
     internal static async Task Collect(IAsyncEnumerable<ChatResponseUpdate> stream, List<ChatResponseUpdate> updates)
     {
-        await foreach (ChatResponseUpdate update in stream) updates.Add(update);
+        await foreach (ChatResponseUpdate update in stream)
+        {
+            updates.Add(update);
+        }
     }
 
     internal static void AssertPartialUpdates(List<ChatResponseUpdate> updates, string text)
@@ -63,6 +69,7 @@ internal static class AnthropicStreamTestSupport
             Assert.IsNull(update.FinishReason);
             Assert.AreNotEqual(true, update.AdditionalProperties?.ContainsKey("anthropic.stop_reason"));
         }
+
         Assert.IsEmpty(updates.SelectMany(update => update.Contents).OfType<UsageContent>());
         Assert.IsEmpty(updates.SelectMany(update => update.Contents).OfType<FunctionCallContent>());
         Assert.IsEmpty(updates.SelectMany(update => update.Contents).OfType<ErrorContent>());
@@ -81,10 +88,16 @@ internal sealed class TrackingSseContent : StreamContent
 {
     internal TrackingSseContent(Stream body) : base(body)
         => this.Headers.ContentType = new MediaTypeHeaderValue("text/event-stream");
+
     internal bool Disposed { get; private set; }
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing) this.Disposed = true;
+        if (disposing)
+        {
+            this.Disposed = true;
+        }
+
         base.Dispose(disposing);
     }
 }
@@ -92,23 +105,22 @@ internal sealed class TrackingSseContent : StreamContent
 internal sealed class ControlledAnthropicSseStream : Stream
 {
     private readonly Channel<byte[]> chunks = Channel.CreateUnbounded<byte[]>();
-    private ReadOnlyMemory<byte> remaining;
     private Exception? failure;
+    private ReadOnlyMemory<byte> remaining;
     internal TaskCompletionSource ReadPending { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal OperationCanceledException? CancellationFailure { get; private set; }
     internal bool Disposed { get; private set; }
-    internal void Append(string sse) => this.chunks.Writer.TryWrite(Encoding.UTF8.GetBytes(sse));
-    internal void Complete() => this.chunks.Writer.TryComplete();
-    internal void Fail(Exception error)
-    {
-        this.failure = error;
-        this.Complete();
-    }
     public override bool CanRead => true;
     public override bool CanSeek => false;
     public override bool CanWrite => false;
     public override long Length => throw new NotSupportedException();
-    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+    public override long Position
+    {
+        get => throw new NotSupportedException();
+        set => throw new NotSupportedException();
+    }
+
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         if (this.remaining.IsEmpty)
@@ -127,26 +139,36 @@ internal sealed class ControlledAnthropicSseStream : Stream
                     this.CancellationFailure = error;
                     throw;
                 }
+
                 if (!readable)
                 {
-                    if (this.failure is not null) throw this.failure;
+                    if (this.failure is not null)
+                    {
+                        throw this.failure;
+                    }
+
                     return 0;
                 }
             }
+
             this.remaining = chunk;
         }
+
         int count = Math.Min(buffer.Length, this.remaining.Length);
         this.remaining[..count].CopyTo(buffer);
         this.remaining = this.remaining[count..];
         return count;
     }
+
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
         => this.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
     public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     public override void Flush() => throw new NotSupportedException();
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
     public override void SetLength(long value) => throw new NotSupportedException();
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -154,6 +176,16 @@ internal sealed class ControlledAnthropicSseStream : Stream
             this.Disposed = true;
             this.Complete();
         }
+
         base.Dispose(disposing);
+    }
+
+    internal void Append(string sse) => this.chunks.Writer.TryWrite(Encoding.UTF8.GetBytes(sse));
+    internal void Complete() => this.chunks.Writer.TryComplete();
+
+    internal void Fail(Exception error)
+    {
+        this.failure = error;
+        this.Complete();
     }
 }

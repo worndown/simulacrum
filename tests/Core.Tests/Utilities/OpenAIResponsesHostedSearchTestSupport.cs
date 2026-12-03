@@ -16,7 +16,8 @@ internal static class OpenAIResponsesHostedSearchTestSupport
     internal static string[] SearchTypes => ["web_search", "file_search"];
 
     internal static IEnumerable<string?> Statuses(string type)
-        => type == "web_search" ? ["completed", "failed", "in_progress", "searching", null, "omitted"]
+        => type == "web_search"
+            ? ["completed", "failed", "in_progress", "searching", null, "omitted"]
             : ["completed", "failed", "incomplete", "in_progress", "searching", null, "omitted"];
 
     internal static string StatusItem(string type, string? status, string? id = "search1")
@@ -24,7 +25,11 @@ internal static class OpenAIResponsesHostedSearchTestSupport
 
     internal static void AssertSearch(ErrorContent error, string type, string? status, string? id = "search1")
     {
-        if (status == "omitted") status = null;
+        if (status == "omitted")
+        {
+            status = null;
+        }
+
         Assert.AreEqual(status == "failed" ? FailedCode : IncompleteCode, error.ErrorCode);
         Assert.AreEqual($"Hosted {(type == "web_search" ? "web" : "file")} search call {(status == "failed" ? "failed." : "did not complete.")}", error.Message);
         Assert.IsNull(error.Details);
@@ -44,11 +49,22 @@ internal static class OpenAIResponsesHostedSearchTestSupport
             _ => throw new AssertFailedException("Expected an unfinished search status.")
         }, nativeStatus);
         Dictionary<string, object?> expected = new() { [SearchTypeKey] = type };
-        if (id is not null) expected[ItemIdKey] = id;
-        if (status is not null) expected[SearchStatusKey] = status;
+        if (id is not null)
+        {
+            expected[ItemIdKey] = id;
+        }
+
+        if (status is not null)
+        {
+            expected[SearchStatusKey] = status;
+        }
+
         Assert.IsNotNull(error.AdditionalProperties);
         CollectionAssert.AreEquivalent(expected.Keys.ToArray(), error.AdditionalProperties.Keys.ToArray());
-        foreach (var pair in expected) Assert.AreEqual(pair.Value, error.AdditionalProperties[pair.Key]);
+        foreach (KeyValuePair<string, object?> pair in expected)
+        {
+            Assert.AreEqual(pair.Value, error.AdditionalProperties[pair.Key]);
+        }
     }
 
     internal static HttpResponseMessage SearchReply(bool streaming, string envelope, params string[] items)
@@ -62,12 +78,19 @@ internal static class OpenAIResponsesHostedSearchTestSupport
         Assert.IsFalse(body.Contains("openai_responses_hosted_search", StringComparison.Ordinal));
         Assert.IsFalse(body.Contains("search1", StringComparison.Ordinal));
         string[] assistantText = input.Where(item => item.GetProperty("type").GetString() == "message" &&
-                item.GetProperty("role").GetString() == "assistant")
+                                                     item.GetProperty("role").GetString() == "assistant")
             .SelectMany(item => item.GetProperty("content").EnumerateArray())
             .Where(part => part.GetProperty("type").GetString() == "output_text")
             .Select(part => part.GetProperty("text").GetString()!).ToArray();
-        if (text is null) Assert.IsEmpty(assistantText);
-        else CollectionAssert.AreEqual(new[] { text }, assistantText);
+        if (text is null)
+        {
+            Assert.IsEmpty(assistantText);
+        }
+        else
+        {
+            CollectionAssert.AreEqual(new[] { text }, assistantText);
+        }
+
         JsonElement[] calls = input.Where(item => item.GetProperty("type").GetString() == "function_call").ToArray();
         JsonElement[] results = input.Where(item => item.GetProperty("type").GetString() == "function_call_output").ToArray();
         Assert.HasCount(hasCall ? 1 : 0, calls);

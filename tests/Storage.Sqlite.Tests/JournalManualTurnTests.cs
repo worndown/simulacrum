@@ -1,9 +1,10 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Context;
+using Simulacrum.AI.Chat.Querying;
+using Simulacrum.AI.Core.Execution;
 using Simulacrum.AI.Execution;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
@@ -11,34 +12,6 @@ namespace Simulacrum.AI.Storage.Sqlite.Tests;
 [TestClass]
 public sealed class JournalManualTurnTests : SqliteStoreTestBase
 {
-    private ServiceProvider Provider(IConversationStore store, IChatContextBuilder? builder = null,
-        ToolExecutionJournal? journal = null, ToolExecutionJournalOptions? options = null)
-    {
-        ServiceCollection services = new();
-        services.AddLogging();
-        services.AddSingleton<TimeProvider>(this.Time);
-        services.AddSingleton(store);
-        // Explicit manual turns work even when automatic journaling is disabled.
-        services.AddSingleton(options ?? new ToolExecutionJournalOptions { OwnerId = "manual-owner" });
-        if (builder is not null) services.AddSingleton(builder);
-        if (journal is not null) services.AddSingleton(journal);
-        services.AddConversations();
-        return services.BuildServiceProvider();
-    }
-
-    private static ChatResponse Calls(int count = 1) => new(new ChatMessage(ChatRole.Assistant,
-        Enumerable.Range(0, count).Select(n => (AIContent)new FunctionCallContent("reused", "echo",
-            new Dictionary<string, object?> { ["n"] = n, ["structured"] = new { value = "original" } })
-            { AdditionalProperties = new() { ["source"] = "provider" } }).ToList()));
-
-    private static ChatOptions Options(Func<CancellationToken, ValueTask<object?>> invoke)
-        => new() { Tools = [new JournalConversationFunction(invoke)] };
-
-    private static async Task Consume(IAsyncEnumerable<ChatResponseUpdate> stream)
-    {
-        await foreach (ChatResponseUpdate _ in stream) { }
-    }
-
     [TestMethod]
     [DataRow(false, false, false)]
     [DataRow(false, true, false)]
@@ -53,7 +26,11 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         string path = this.NewDbPath();
         using SqliteConversationStore store = await this.CreateStoreAsync(path);
         Conversation baseline = this.NewConversation(messages: [Build.User("baseline")]);
-        if (!create) await store.CreateAsync(baseline);
+        if (!create)
+        {
+            await store.CreateAsync(baseline);
+        }
+
         ShapeProbe shape = new();
         await using ServiceProvider provider = this.Provider(store, shape);
         IConversationService service = provider.GetRequiredService<IConversationService>();
@@ -68,20 +45,27 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         {
             invoked++;
             using SqliteConversationStore reader = await this.CreateStoreAsync(path);
-            ExecutionReviewRecord active = (await reader.Journal.QueryReviewsAsync(new(Status: ExecutionTurnStatus.Active))).Records.Single();
+            ExecutionReviewRecord active = (await reader.Journal.QueryReviewsAsync(new ExecutionReviewQuery(Status: ExecutionTurnStatus.Active))).Records.Single();
             Assert.AreEqual(ToolObservation.OutcomeUnknown, active.Attempts[^1].Observation);
             Assert.AreEqual(create ? 0 : 1, (await reader.GetConversationAsync(active.ConversationId!.Value))?.Messages.Count ?? 0);
             return $"result-{invoked}";
         });
-        await using IConversationTurn turn = await service.BeginTurnAsync(new(create ? null : baseline.Id,
+        await using IConversationTurn turn = await service.BeginTurnAsync(new ConversationTurnRequest(create ? null : baseline.Id,
             Build.User("question"), defaults, create ? "/manual/nested" : "/"), client);
         Assert.AreEqual("manual-owner", turn.OwnerId);
         Assert.AreEqual(ExecutionTurnStatus.Active, turn.Status);
         Assert.HasCount(1, turn.Transcript);
         Assert.AreEqual(1, shape.Calls);
         await Assert.ThrowsAsync<JournaledTurnIncompleteException>(() => turn.CommitAsync());
-        if (streamCalls) await Consume(turn.GenerateStreamingResponseAsync());
-        else await turn.GenerateResponseAsync();
+        if (streamCalls)
+        {
+            await Consume(turn.GenerateStreamingResponseAsync());
+        }
+        else
+        {
+            await turn.GenerateResponseAsync();
+        }
+
         Assert.AreEqual(0, invoked, "Manual generation never invokes offered tools.");
         Assert.HasCount(2, turn.PendingToolCalls);
         ToolCallReference first = turn.PendingToolCalls[0];
@@ -98,14 +82,23 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         await Assert.ThrowsAsync<JournaledTurnIncompleteException>(() => turn.CommitAsync());
         if (streamFinal)
         {
-            if (!streamCalls) client.Streams.Dequeue();
+            if (!streamCalls)
+            {
+                client.Streams.Dequeue();
+            }
+
             await Consume(turn.GenerateStreamingResponseAsync());
         }
         else
         {
-            if (streamCalls) client.Responses.Dequeue();
+            if (streamCalls)
+            {
+                client.Responses.Dequeue();
+            }
+
             await turn.GenerateResponseAsync();
         }
+
         Assert.AreEqual(1, shape.Calls);
         Assert.AreEqual("shaped", client.Requests[0][0].Text);
         Assert.AreEqual("question", client.Requests[0][1].Text);
@@ -132,7 +125,7 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         Assert.AreEqual("original", ((JsonElement)review.Attempts[0].Arguments!["structured"]!).GetProperty("value").GetString());
         CollectionAssert.AreEqual(history.Messages.Skip(create ? 0 : 1).Select(m => m.MessageId).ToArray(),
             review.Snapshots[^1].Messages.Select(m => m.MessageId).ToArray());
-        IReadOnlyList<UsageRecord> usage = await reopened.GetUsageAsync(new() { ConversationId = turn.ConversationId });
+        IReadOnlyList<UsageRecord> usage = await reopened.GetUsageAsync(new UsageQuery { ConversationId = turn.ConversationId });
         Assert.HasCount(2, usage);
         Assert.IsTrue(usage.All(u => u.TurnId == turn.TurnId && history.Messages.Any(m => m.MessageId == u.MessageId!.Value.ToString())));
         Assert.AreEqual(3, invoked);
@@ -149,12 +142,20 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         client.Responses.Enqueue(Build.AssistantResponse("finished"));
         client.Streams.Enqueue(() => Updates(new ChatResponseUpdate(ChatRole.Assistant, Calls().Messages[0].Contents)));
         List<string> invoked = [];
-        ChatOptions defaults = Options(_ => { invoked.Add("default"); return ValueTask.FromResult<object?>("default"); });
-        ChatOptions alternate = Options(_ => { invoked.Add("alternate"); return ValueTask.FromResult<object?>("alternate"); });
-        defaults.AdditionalProperties = new() { ["setting"] = "original" };
+        ChatOptions defaults = Options(_ =>
+        {
+            invoked.Add("default");
+            return ValueTask.FromResult<object?>("default");
+        });
+        ChatOptions alternate = Options(_ =>
+        {
+            invoked.Add("alternate");
+            return ValueTask.FromResult<object?>("alternate");
+        });
+        defaults.AdditionalProperties = new AdditionalPropertiesDictionary { ["setting"] = "original" };
         defaults.StopSequences = ["stop"];
         await using IConversationTurn turn = await provider.GetRequiredService<IConversationService>()
-            .BeginTurnAsync(new(null, Build.User("question"), defaults), client);
+            .BeginTurnAsync(new ConversationTurnRequest(null, Build.User("question"), defaults), client);
         defaults.Tools!.Clear();
         defaults.StopSequences.Clear();
         defaults.AdditionalProperties["setting"] = "changed";
@@ -167,7 +168,11 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         ToolCallReference second = turn.PendingToolCalls.Single();
         Assert.AreEqual(1, second.ModelRequestIndex);
         await turn.InvokeToolAsync(second);
-        await turn.InvokeToolAsync(second, Options(_ => { invoked.Add("override"); return ValueTask.FromResult<object?>("override"); }));
+        await turn.InvokeToolAsync(second, Options(_ =>
+        {
+            invoked.Add("override");
+            return ValueTask.FromResult<object?>("override");
+        }));
         await turn.GenerateResponseAsync();
         await turn.CommitAsync();
         CollectionAssert.AreEqual(new[] { "default", "alternate", "override" }, invoked);
@@ -176,7 +181,7 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         CollectionAssert.AreEqual(new[] { 1, 3, 6 }, client.Requests.Select(r => r.Count).ToArray());
         ExecutionReviewRecord review = (await store.Journal.GetReviewAsync(turn.TurnId))!;
         CollectionAssert.AreEqual(new[] { 0, 1, 1 }, review.Attempts.Select(a => a.ModelRequestIndex).ToArray());
-        Assert.HasCount(3, await store.GetUsageAsync(new()));
+        Assert.HasCount(3, await store.GetUsageAsync(new UsageQuery()));
     }
 
     [TestMethod]
@@ -207,26 +212,52 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         using CancellationTokenSource cancellation = new();
         int invoked = 0;
         await using IConversationTurn turn = await provider.GetRequiredService<IConversationService>().BeginTurnAsync(
-            new(baseline.Id, Build.User("uncommittedneedle"), Options(_ => { invoked++; return ValueTask.FromResult<object?>("observed"); })), client);
+            new ConversationTurnRequest(baseline.Id, Build.User("uncommittedneedle"), Options(_ =>
+            {
+                invoked++;
+                return ValueTask.FromResult<object?>("observed");
+            })), client);
         if (earlierTool)
         {
             await turn.GenerateResponseAsync();
             await turn.InvokeToolAsync(turn.PendingToolCalls.Single());
         }
+
         async IAsyncEnumerable<ChatResponseUpdate> FailingStream()
         {
             try
             {
-                yield return new(ChatRole.Assistant, [new TextContent("partial"), new TextReasoningContent("thinking"),
-                    Calls().Messages[0].Contents[0]]) { MessageId = "partial" };
+                yield return new ChatResponseUpdate(ChatRole.Assistant, [
+                    new TextContent("partial"), new TextReasoningContent("thinking"),
+                    Calls().Messages[0].Contents[0]
+                ]) { MessageId = "partial" };
                 await Task.Yield();
-                if (failure == "throw") throw new IOException("provider failed");
-                if (failure == "cancel") cancellation.Cancel();
-                if (failure == "aggregation") yield return new(ChatRole.Assistant, [null!]);
+                if (failure == "throw")
+                {
+                    throw new IOException("provider failed");
+                }
+
+                if (failure == "cancel")
+                {
+                    cancellation.Cancel();
+                }
+
+                if (failure == "aggregation")
+                {
+                    yield return new ChatResponseUpdate(ChatRole.Assistant, [null!]);
+                }
             }
-            finally { if (failure == "dispose_failure") throw new IOException("dispose failed"); }
+            finally
+            {
+                if (failure == "dispose_failure")
+                {
+                    throw new IOException("dispose failed");
+                }
+            }
         }
+
         client.Streams.Enqueue(failure == "setup" ? () => throw new IOException("setup failed") : FailingStream);
+
         async Task Run()
         {
             if (failure == "explicit_dispose")
@@ -239,11 +270,24 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
             else
             {
                 await foreach (ChatResponseUpdate _ in turn.GenerateStreamingResponseAsync(cancellationToken: cancellation.Token))
-                    if (failure == "early") break;
+                {
+                    if (failure == "early")
+                    {
+                        break;
+                    }
+                }
             }
         }
-        if (failure is "early" or "explicit_dispose") await Run();
-        else await Assert.ThrowsAsync<Exception>(Run);
+
+        if (failure is "early" or "explicit_dispose")
+        {
+            await Run();
+        }
+        else
+        {
+            await Assert.ThrowsAsync<Exception>(Run);
+        }
+
         Assert.AreEqual(earlierTool ? 1 : 0, invoked);
         Assert.HasCount(0, turn.PendingToolCalls);
         Assert.AreEqual(ExecutionTurnStatus.Interrupted, turn.Status);
@@ -257,13 +301,17 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
             : failure is "early" or "explicit_dispose" ? TurnInterruptionReason.StreamDisposed : TurnInterruptionReason.StreamFailure, review.InterruptionReason);
         Assert.IsFalse(review.Snapshots[^1].StreamCompleted);
         Assert.AreEqual(earlierTool ? 1 : 0, review.Snapshots[^1].ActiveModelRequestIndex);
-        if (failure == "aggregation") Assert.HasCount(1, review.Snapshots[^1].CaptureErrors);
+        if (failure == "aggregation")
+        {
+            Assert.HasCount(1, review.Snapshots[^1].CaptureErrors);
+        }
         else if (failure != "setup")
         {
             Assert.AreEqual("partial", review.Snapshots[^1].PartialUpdates[0].Text);
             Assert.AreEqual("thinking", review.Snapshots[^1].PartialUpdates[0].Contents.OfType<TextReasoningContent>().Single().Text);
             Assert.AreEqual("reused", review.Snapshots[^1].PartialUpdates[0].Contents.OfType<FunctionCallContent>().Single().CallId);
         }
+
         Assert.HasCount(earlierTool ? 1 : 0, review.Attempts);
         if (earlierTool)
         {
@@ -271,9 +319,10 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
             Assert.AreEqual("observed", ((JsonElement)review.Attempts.Single().Result!).GetString());
             Assert.HasCount(3, review.Snapshots.Last(s => s.Messages.Count > 0).Messages);
         }
+
         Assert.HasCount(1, (await reopened.GetConversationAsync(baseline.Id))!.Messages);
-        Assert.HasCount(0, await reopened.SearchAsync("uncommittedneedle", new()));
-        Assert.HasCount(0, await reopened.GetUsageAsync(new()));
+        Assert.HasCount(0, await reopened.SearchAsync("uncommittedneedle", new ConversationQuery()));
+        Assert.HasCount(0, await reopened.GetUsageAsync(new UsageQuery()));
     }
 
     [TestMethod]
@@ -286,7 +335,11 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         client.Streams.Enqueue(() => Updates(new ChatResponseUpdate(ChatRole.Assistant, "final")));
         int invoked = 0;
         await using IConversationTurn turn = await provider.GetRequiredService<IConversationService>().BeginTurnAsync(
-            new(null, Build.User("question"), Options(_ => { invoked++; return ValueTask.FromResult<object?>("value"); })), client);
+            new ConversationTurnRequest(null, Build.User("question"), Options(_ =>
+            {
+                invoked++;
+                return ValueTask.FromResult<object?>("value");
+            })), client);
         await turn.GenerateResponseAsync();
         ToolCallReference call = turn.PendingToolCalls.Single();
         await turn.InvokeToolAsync(call);
@@ -313,7 +366,7 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         await using ServiceProvider provider = this.Provider(store);
         ManualClient client = new();
         client.Responses.Enqueue(Calls());
-        IConversationTurn turn = await provider.GetRequiredService<IConversationService>().BeginTurnAsync(new(null, Build.User("question")), client);
+        IConversationTurn turn = await provider.GetRequiredService<IConversationService>().BeginTurnAsync(new ConversationTurnRequest(null, Build.User("question")), client);
         await turn.GenerateResponseAsync();
         if (abort)
         {
@@ -321,22 +374,17 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
             cancellation.Cancel();
             await turn.AbortAsync(cancellationToken: cancellation.Token);
         }
+
         await turn.DisposeAsync();
         await turn.DisposeAsync();
         using SqliteConversationStore reopened = await this.CreateStoreAsync(path);
         Assert.IsNull(await reopened.GetConversationAsync(turn.ConversationId));
-        ExecutionReviewRecord review = (await reopened.Journal.QueryReviewsAsync(new(ConversationId: turn.ConversationId))).Records.Single();
+        ExecutionReviewRecord review = (await reopened.Journal.QueryReviewsAsync(new ExecutionReviewQuery(ConversationId: turn.ConversationId))).Records.Single();
         Assert.AreEqual(turn.TurnId, review.TurnId);
         Assert.AreEqual(abort ? TurnInterruptionReason.ExplicitAbort : TurnInterruptionReason.Abandoned, review.InterruptionReason);
         Assert.HasCount(2, review.Snapshots);
         Assert.HasCount(2, review.Snapshots[^1].Messages);
         Assert.HasCount(0, review.Attempts);
-    }
-
-    private static async IAsyncEnumerable<ChatResponseUpdate> Updates(params ChatResponseUpdate[] updates)
-    {
-        foreach (ChatResponseUpdate update in updates) yield return update;
-        await Task.CompletedTask;
     }
 
     [TestMethod]
@@ -350,24 +398,44 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         string path = this.NewDbPath();
         using SqliteConversationStore store = await this.CreateStoreAsync(path);
         JournalConversationFaultStore faults = new(store);
-        if (failure == "checkpoint") faults.Ledger.CheckpointError = new IOException("checkpoint failed");
-        if (failure == "outcome") faults.Ledger.OutcomeError = new IOException("outcome failed");
+        if (failure == "checkpoint")
+        {
+            faults.Ledger.CheckpointError = new IOException("checkpoint failed");
+        }
+
+        if (failure == "outcome")
+        {
+            faults.Ledger.OutcomeError = new IOException("outcome failed");
+        }
+
         await using ServiceProvider provider = this.Provider(faults);
         ManualClient client = new();
         client.Responses.Enqueue(Calls(2));
         using CancellationTokenSource cancellation = new();
         int invoked = 0;
         await using IConversationTurn turn = await provider.GetRequiredService<IConversationService>().BeginTurnAsync(
-            new(null, Build.User("question"), Options(_ =>
+            new ConversationTurnRequest(null, Build.User("question"), Options(_ =>
             {
                 invoked++;
-                if (failure == "tool_cancel") throw new OperationCanceledException("tool cancelled");
-                if (failure == "late_return") cancellation.Cancel();
+                if (failure == "tool_cancel")
+                {
+                    throw new OperationCanceledException("tool cancelled");
+                }
+
+                if (failure == "late_return")
+                {
+                    cancellation.Cancel();
+                }
+
                 return ValueTask.FromResult<object?>("observed");
             })), client);
         await turn.GenerateResponseAsync();
         ToolCallReference call = turn.PendingToolCalls[0];
-        if (failure == "before_dispatch") cancellation.Cancel();
+        if (failure == "before_dispatch")
+        {
+            cancellation.Cancel();
+        }
+
         Exception error = await Assert.ThrowsAsync<Exception>(() => turn.InvokeToolAsync(call, cancellationToken: cancellation.Token));
         Assert.IsInstanceOfType(error, failure is "checkpoint" or "outcome" ? typeof(ToolExecutionJournalException) : typeof(OperationCanceledException));
         Assert.AreEqual(failure is "checkpoint" or "before_dispatch" ? 0 : 1, invoked);
@@ -379,8 +447,11 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         ExecutionReviewRecord review = (await reopened.Journal.GetReviewAsync(turn.TurnId))!;
         Assert.AreEqual(ExecutionTurnStatus.Interrupted, review.Status);
         Assert.IsNull(await reopened.GetConversationAsync(turn.ConversationId));
-        Assert.HasCount(0, await reopened.GetUsageAsync(new()));
-        if (failure == "checkpoint") Assert.HasCount(0, review.Attempts);
+        Assert.HasCount(0, await reopened.GetUsageAsync(new UsageQuery()));
+        if (failure == "checkpoint")
+        {
+            Assert.HasCount(0, review.Attempts);
+        }
         else
         {
             Assert.AreEqual(failure switch
@@ -388,9 +459,12 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
                 "outcome" => ToolObservation.OutcomeUnknown,
                 "tool_cancel" => ToolObservation.Cancelled,
                 "before_dispatch" => ToolObservation.NotInvoked,
-                _ => ToolObservation.Returned,
+                _ => ToolObservation.Returned
             }, review.Attempts.Single().Observation);
-            if (failure == "late_return") Assert.AreEqual("observed", ((JsonElement)review.Attempts.Single().Result!).GetString());
+            if (failure == "late_return")
+            {
+                Assert.AreEqual("observed", ((JsonElement)review.Attempts.Single().Result!).GetString());
+            }
         }
     }
 
@@ -406,7 +480,7 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int invoked = 0;
         await using IConversationTurn turn = await provider.GetRequiredService<IConversationService>().BeginTurnAsync(
-            new(null, Build.User("question"), Options(async _ =>
+            new ConversationTurnRequest(null, Build.User("question"), Options(async _ =>
             {
                 if (++invoked == 1)
                 {
@@ -415,10 +489,11 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
                 }
                 else
                 {
-                    ExecutionReviewRecord active = (await store.Journal.QueryReviewsAsync(new(Status: ExecutionTurnStatus.Active))).Records.Single();
+                    ExecutionReviewRecord active = (await store.Journal.QueryReviewsAsync(new ExecutionReviewQuery(Status: ExecutionTurnStatus.Active))).Records.Single();
                     Assert.AreEqual(ToolObservation.Returned, active.Attempts[0].Observation);
                     Assert.AreEqual(ToolObservation.OutcomeUnknown, active.Attempts[1].Observation);
                 }
+
                 return "value";
             })), client);
         await turn.GenerateResponseAsync();
@@ -432,7 +507,11 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
             await Assert.ThrowsAsync<InvalidOperationException>(() => turn.DisposeAsync().AsTask());
             Assert.AreEqual(1, invoked);
         }
-        finally { release.SetResult(); }
+        finally
+        {
+            release.SetResult();
+        }
+
         await invocation;
         await turn.InvokeToolAsync(second);
         await turn.GenerateResponseAsync();
@@ -449,17 +528,37 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
     {
         using SqliteConversationStore store = await this.CreateStoreAsync();
         JournalConversationFaultStore faults = new(store);
-        if (failure is "acknowledgement" or "ambiguous") faults.AfterCommit = new IOException("acknowledgement lost");
-        if (failure == "usage") faults.UsageError = new IOException("usage failed");
-        if (failure == "commit") faults.BeforeCommit = new IOException("commit failed");
-        if (failure == "ambiguous") faults.Ledger.ReadError = new IOException("review failed");
+        if (failure is "acknowledgement" or "ambiguous")
+        {
+            faults.AfterCommit = new IOException("acknowledgement lost");
+        }
+
+        if (failure == "usage")
+        {
+            faults.UsageError = new IOException("usage failed");
+        }
+
+        if (failure == "commit")
+        {
+            faults.BeforeCommit = new IOException("commit failed");
+        }
+
+        if (failure == "ambiguous")
+        {
+            faults.Ledger.ReadError = new IOException("review failed");
+        }
+
         await using ServiceProvider provider = this.Provider(faults);
         ManualClient client = new();
         client.Responses.Enqueue(Calls());
         client.Responses.Enqueue(Build.AssistantResponse("finished"));
         int invoked = 0;
         await using IConversationTurn turn = await provider.GetRequiredService<IConversationService>().BeginTurnAsync(
-            new(null, Build.User("question"), Options(_ => { invoked++; return ValueTask.FromResult<object?>("value"); })), client);
+            new ConversationTurnRequest(null, Build.User("question"), Options(_ =>
+            {
+                invoked++;
+                return ValueTask.FromResult<object?>("value");
+            })), client);
         await turn.GenerateResponseAsync();
         await turn.InvokeToolAsync(turn.PendingToolCalls.Single());
         await turn.GenerateResponseAsync();
@@ -476,6 +575,7 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
             Assert.AreSame(result, await turn.CommitAsync());
             Assert.AreEqual(ExecutionTurnStatus.Completed, turn.Status);
         }
+
         await turn.DisposeAsync();
         Assert.AreEqual(1, invoked);
         Assert.AreEqual(1, faults.CommitCalls);
@@ -483,7 +583,7 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         ExecutionReviewRecord review = (await store.Journal.GetReviewAsync(turn.TurnId))!;
         Assert.AreEqual(failure == "commit" ? ExecutionTurnStatus.Interrupted : ExecutionTurnStatus.Completed, review.Status);
         Assert.AreEqual(failure == "commit" ? 0 : 4, (await store.GetConversationAsync(turn.ConversationId))?.Messages.Count ?? 0);
-        Assert.AreEqual(failure is "commit" or "ambiguous" ? 0 : failure == "usage" ? 1 : 2, (await store.GetUsageAsync(new())).Count);
+        Assert.AreEqual(failure is "commit" or "ambiguous" ? 0 : failure == "usage" ? 1 : 2, (await store.GetUsageAsync(new UsageQuery())).Count);
     }
 
     [TestMethod]
@@ -498,14 +598,14 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         using SqliteConversationStore store = await this.CreateStoreAsync();
         using SqliteConversationStore other = await this.CreateStoreAsync();
         await using ServiceProvider provider = this.Provider(store, journal: invalid == "backend" ? other.Journal : null,
-            options: invalid == "options" ? new() { CleanupTimeout = TimeSpan.Zero } : null);
+            options: invalid == "options" ? new ToolExecutionJournalOptions { CleanupTimeout = TimeSpan.Zero } : null);
         ManualClient client = new();
         ConversationTurnRequest request = new(invalid is "path" or "missing" ? Guid.NewGuid() : null,
             invalid == "message" ? null! : Build.User("question"), Path: invalid == "path" ? "/move" : "/");
         await Assert.ThrowsAsync<Exception>(() => provider.GetRequiredService<IConversationService>()
             .BeginTurnAsync(request, invalid == "client" ? null! : client));
         Assert.HasCount(0, client.Requests);
-        Assert.HasCount(0, (await store.Journal.QueryReviewsAsync(new())).Records);
+        Assert.HasCount(0, (await store.Journal.QueryReviewsAsync(new ExecutionReviewQuery())).Records);
     }
 
     [TestMethod]
@@ -516,24 +616,82 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         using SqliteConversationStore store = await this.CreateStoreAsync();
         Conversation baseline = this.NewConversation();
         await store.CreateAsync(baseline);
-        await using ServiceProvider provider = this.Provider(store, options: new() { Enabled = enabled });
+        await using ServiceProvider provider = this.Provider(store, options: new ToolExecutionJournalOptions { Enabled = enabled });
         ManualClient client = new();
         client.Streams.Enqueue(() => Updates(new ChatResponseUpdate(ChatRole.Assistant, Calls().Messages[0].Contents)));
         client.Streams.Enqueue(() => Updates(new ChatResponseUpdate(ChatRole.Assistant, "abandoned")));
         int invoked = 0;
         IConversationService service = provider.GetRequiredService<IConversationService>();
         await Consume(service.CompleteStreamingAsync(baseline.Id, client, Build.User("question"),
-            Options(_ => { invoked++; return ValueTask.FromResult<object?>("value"); })));
-        await foreach (ChatResponseUpdate _ in service.CompleteStreamingAsync(baseline.Id, client, Build.User("discarded"))) break;
+            Options(_ =>
+            {
+                invoked++;
+                return ValueTask.FromResult<object?>("value");
+            })));
+        await foreach (ChatResponseUpdate _ in service.CompleteStreamingAsync(baseline.Id, client, Build.User("discarded")))
+        {
+            break;
+        }
+
         Assert.AreEqual(0, invoked);
         Assert.HasCount(2, (await store.GetConversationAsync(baseline.Id))!.Messages);
-        Assert.HasCount(1, await store.GetUsageAsync(new()));
-        Assert.HasCount(0, (await store.Journal.QueryReviewsAsync(new())).Records);
+        Assert.HasCount(1, await store.GetUsageAsync(new UsageQuery()));
+        Assert.HasCount(0, (await store.Journal.QueryReviewsAsync(new ExecutionReviewQuery())).Records);
+    }
+
+    private static ChatResponse Calls(int count = 1) => new(new ChatMessage(ChatRole.Assistant,
+        Enumerable.Range(0, count).Select(n => (AIContent)new FunctionCallContent("reused", "echo",
+                new Dictionary<string, object?> { ["n"] = n, ["structured"] = new { value = "original" } })
+            { AdditionalProperties = new AdditionalPropertiesDictionary { ["source"] = "provider" } }).ToList()));
+
+    private static ChatOptions Options(Func<CancellationToken, ValueTask<object?>> invoke)
+        => new() { Tools = [new JournalConversationFunction(invoke)] };
+
+    private static async Task Consume(IAsyncEnumerable<ChatResponseUpdate> stream)
+    {
+        await foreach (ChatResponseUpdate _ in stream)
+        {
+        }
+    }
+
+    private static async IAsyncEnumerable<ChatResponseUpdate> Updates(params ChatResponseUpdate[] updates)
+    {
+        foreach (ChatResponseUpdate update in updates)
+        {
+            yield return update;
+        }
+
+        await Task.CompletedTask;
+    }
+
+    private ServiceProvider Provider(IConversationStore store, IChatContextBuilder? builder = null,
+        ToolExecutionJournal? journal = null, ToolExecutionJournalOptions? options = null)
+    {
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(this.Time);
+        services.AddSingleton(store);
+
+        // Explicit manual turns work even when automatic journaling is disabled.
+        services.AddSingleton(options ?? new ToolExecutionJournalOptions { OwnerId = "manual-owner" });
+        if (builder is not null)
+        {
+            services.AddSingleton(builder);
+        }
+
+        if (journal is not null)
+        {
+            services.AddSingleton(journal);
+        }
+
+        services.AddConversations();
+        return services.BuildServiceProvider();
     }
 
     private sealed class ShapeProbe : IChatContextBuilder
     {
         public int Calls { get; private set; }
+
         public ValueTask<IReadOnlyList<ChatMessage>> BuildAsync(IReadOnlyList<ChatMessage> messages,
             ContextProcessingContext context, CancellationToken cancellationToken = default)
         {
@@ -565,15 +723,18 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
             return this.Streams.Dequeue()();
         }
 
+        public object? GetService(Type serviceType, object? serviceKey = null)
+            => serviceType == typeof(ChatClientMetadata) ? new ChatClientMetadata("manual", defaultModelId: "model") : null;
+
+        public void Dispose()
+        {
+        }
+
         private void Record(IEnumerable<ChatMessage> messages, ChatOptions? options)
         {
             this.Requests.Add(messages.ToArray());
             this.Options.Add(ToolRequestOptions.Snapshot(options));
             this.MutateOptions?.Invoke(options);
         }
-
-        public object? GetService(Type serviceType, object? serviceKey = null)
-            => serviceType == typeof(ChatClientMetadata) ? new ChatClientMetadata("manual", defaultModelId: "model") : null;
-        public void Dispose() { }
     }
 }

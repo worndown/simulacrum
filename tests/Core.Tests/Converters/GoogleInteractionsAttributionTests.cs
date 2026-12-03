@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Core.Tests.Utilities;
 using static Simulacrum.AI.Core.Tests.Utilities.GoogleAttributionTestSupport;
 using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
@@ -14,6 +15,15 @@ namespace Simulacrum.AI.Core.Tests.Converters;
 [TestCategory("Unit")]
 public sealed class GoogleInteractionsAttributionTests
 {
+    public static IEnumerable<object[]> UnicodeCases()
+    {
+        foreach (bool streaming in new[] { false, true })
+        foreach (string prefix in new[] { " \t", "é", "東京", "🙂", "e\u0301", "\r\n\u3000" })
+        {
+            yield return [streaming, prefix];
+        }
+    }
+
     [TestMethod]
     [DataRow(false, false)]
     [DataRow(false, true)]
@@ -28,7 +38,7 @@ public sealed class GoogleInteractionsAttributionTests
         string expected = string.Concat(bodies.SelectMany(b => b!["candidates"]!.AsArray())
             .SelectMany(c => c!["content"]?["parts"]?.AsArray() ?? []).Select(p => p!["text"]?.GetValue<string>()));
         using ScriptedHttpHandler handler = Handler(streaming, events);
-        using var client = ChatClient(handler, vertex);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertex);
         CapturedResponses captured = await Capture(client, streaming);
         JsonNode metadata = bodies.Last(b => b!["candidates"]![0]!["groundingMetadata"]?["webSearchQueries"] is not null)!["candidates"]![0]!["groundingMetadata"]!;
         foreach (ChatResponse response in captured.Responses)
@@ -44,21 +54,30 @@ public sealed class GoogleInteractionsAttributionTests
             Assert.IsTrue(JsonElement.DeepEquals(AsJson(metadata["searchEntryPoint"]), AsJson(result.AdditionalProperties![EntryKey])));
             Assert.HasCount(metadata["groundingChunks"]!.AsArray().Count, result.Outputs!);
         }
+
         ChatResponse exact = captured.Responses[^1];
-        var grouped = Spans(exact).GroupBy(s => AsJson(s.Citation.AdditionalProperties!["google.grounding_support"]).ToString()
-            + AsJson(s.Citation.AdditionalProperties!["google.grounding_chunk"]).ToString()).ToArray();
+        IGrouping<string, (TextContent Text, CitationAnnotation Citation, TextSpanAnnotatedRegion Span)>[] grouped = Spans(exact).GroupBy(s => AsJson(s.Citation.AdditionalProperties!["google.grounding_support"]).ToString()
+                                                                                                                                               + AsJson(s.Citation.AdditionalProperties!["google.grounding_chunk"]).ToString()).ToArray();
         Assert.HasCount(metadata["groundingSupports"]!.AsArray().Sum(s => s!["groundingChunkIndices"]!.AsArray().Count), grouped);
-        foreach (var group in grouped)
+        foreach (IGrouping<string, (TextContent Text, CitationAnnotation Citation, TextSpanAnnotatedRegion Span)> group in grouped)
+        {
             Assert.AreEqual(group.First().Citation.Snippet,
                 string.Concat(group.Select(s => s.Text.Text[s.Span.StartIndex!.Value..s.Span.EndIndex!.Value])));
-        foreach (var (text, citation, span) in Spans(exact))
+        }
+
+        foreach ((TextContent text, CitationAnnotation citation, TextSpanAnnotatedRegion span) in Spans(exact))
         {
             Assert.IsNotNull(citation.RawRepresentation);
             Assert.IsNotNull(citation.AdditionalProperties!["google.grounding_support"]);
             Assert.IsTrue(span.EndIndex > span.StartIndex);
             Assert.IsTrue(text.Text.Length >= span.EndIndex);
         }
-        if (streaming) AssertTerminal(captured, ChatFinishReason.Stop);
+
+        if (streaming)
+        {
+            AssertTerminal(captured, ChatFinishReason.Stop);
+        }
+
         Assert.HasCount(1, handler.Requests);
     }
 
@@ -69,7 +88,7 @@ public sealed class GoogleInteractionsAttributionTests
     {
         const string legacy = """{"citations":[{"startIndex":2,"endIndex":8,"uri":"bad url","title":"Legacy","license":"CC-BY","publicationDate":{"year":2020,"month":2,"day":3}}]}""";
         using ScriptedHttpHandler handler = Handler(streaming, Event(Grounding, legacy, parts: [TextPart("  answer  ")]));
-        using var client = ChatClient(handler, vertexAI: true);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertexAI: true);
         CapturedResponses captured = await Capture(client, streaming);
         foreach (ChatResponse response in captured.Responses)
         {
@@ -78,11 +97,15 @@ public sealed class GoogleInteractionsAttributionTests
             Assert.HasCount(1, AsJson(response.AdditionalProperties![GroundingKey]).EnumerateArray().ToArray());
             Assert.HasCount(1, AsJson(response.AdditionalProperties![CitationKey]).EnumerateArray().ToArray());
         }
+
         Assert.HasCount(3, Spans(captured.Responses[^1]));
         ChatResponse exact = captured.Responses[^1];
         GroundingMetadata nativeGrounding = ((List<GroundingMetadata>)exact.AdditionalProperties![GroundingKey]!)[0];
-        foreach (var support in Spans(exact).Where(s => s.Citation.Title != "Legacy"))
+        foreach ((TextContent Text, CitationAnnotation Citation, TextSpanAnnotatedRegion Span) support in Spans(exact).Where(s => s.Citation.Title != "Legacy"))
+        {
             Assert.AreSame(nativeGrounding.GroundingSupports![0], support.Citation.RawRepresentation);
+        }
+
         WebSearchToolResultContent search = exact.Messages.Single().Contents.OfType<WebSearchToolResultContent>().Single();
         Assert.AreSame(nativeGrounding.GroundingChunks![0], search.Annotations![0].RawRepresentation);
         CitationAnnotation citation = Spans(captured.Responses[^1]).Single(s => s.Citation.Title == "Legacy").Citation;
@@ -103,7 +126,7 @@ public sealed class GoogleInteractionsAttributionTests
             Event(Grounding, "{}", reason: null), Event("{}", "null", reason: null),
             Event(reason: null, parts: [TextPart("  ans")]), Event(reason: null, parts: [TextPart("wer  ")]),
             Event(later.ToJsonString()), Event("null"), Envelope(usage: Usage()));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         foreach (ChatResponse response in captured.Responses)
         {
@@ -114,16 +137,10 @@ public sealed class GoogleInteractionsAttributionTests
             Assert.HasCount(2, search.Outputs!);
             Assert.AreEqual("latest", AsJson(search.AdditionalProperties![EntryKey]).GetProperty("renderedContent").GetString());
         }
+
         Assert.HasCount(4, Spans(captured.Responses[^1])); // Two sources, split across two fragments; repeated support suppressed.
         AssertTerminal(captured, ChatFinishReason.Stop);
         Assert.IsTrue(captured.Updates.Take(2).SelectMany(u => u.Contents).OfType<TextContent>().All(t => t.Annotations is null));
-    }
-
-    public static IEnumerable<object[]> UnicodeCases()
-    {
-        foreach (bool streaming in new[] { false, true })
-        foreach (string prefix in new[] { " \t", "é", "東京", "🙂", "e\u0301", "\r\n\u3000" })
-            yield return [streaming, prefix];
     }
 
     [TestMethod]
@@ -135,9 +152,9 @@ public sealed class GoogleInteractionsAttributionTests
         string grounding = Support($$"""{"partIndex":2,"startIndex":{{start}},"endIndex":{{start + 6}},"text":"answer"}""");
         using ScriptedHttpHandler handler = Handler(streaming, Event(grounding, parts:
             [TextPart("thinking", true), """{"inlineData":{"data":"eA==","mimeType":"image/png"}}""", TextPart(text)]));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
-        var span = Spans(captured.Responses[^1]).Single();
+        (TextContent Text, CitationAnnotation Citation, TextSpanAnnotatedRegion Span) span = Spans(captured.Responses[^1]).Single();
         Assert.AreEqual(prefix.Length, span.Span.StartIndex);
         Assert.AreEqual(prefix.Length + 6, span.Span.EndIndex);
         Assert.AreEqual("answer", span.Text.Text[span.Span.StartIndex!.Value..span.Span.EndIndex!.Value]);
@@ -152,9 +169,9 @@ public sealed class GoogleInteractionsAttributionTests
         const string citations = """{"citationSources":[{"startIndex":2,"endIndex":8,"title":"Legacy","uri":"https://example.com"}]}""";
         using ScriptedHttpHandler handler = Handler(streaming, Event(citations: citations, parts:
             [TextPart("  ans"), TextPart("hidden", true), """{"inlineData":{"data":"eA==","mimeType":"image/png"}}""", TextPart("wer  ")]));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
-        var spans = Spans(captured.Responses[^1]);
+        (TextContent Text, CitationAnnotation Citation, TextSpanAnnotatedRegion Span)[] spans = Spans(captured.Responses[^1]);
         Assert.HasCount(2, spans);
         CollectionAssert.AreEqual(new[] { "ans", "wer" }, spans.Select(s => s.Text.Text[s.Span.StartIndex!.Value..s.Span.EndIndex!.Value]).ToArray());
         Assert.AreEqual("  answer  ", captured.Responses[^1].Text);
@@ -171,7 +188,7 @@ public sealed class GoogleInteractionsAttributionTests
     public async Task InvalidSegments_PreserveUsableTextAndSpanlessNativeAttribution(string segment)
     {
         using ScriptedHttpHandler handler = Handler(true, Event(Support(segment), parts: [TextPart("éanswer")]));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         Assert.AreEqual("éanswer", captured.Responses[^1].Text);
         Assert.IsEmpty(Spans(captured.Responses[^1]));
@@ -189,7 +206,7 @@ public sealed class GoogleInteractionsAttributionTests
     {
         const string chunks = """[{"retrievedContext":{"uri":"https://example.com/retrieval","title":"Retrieved","text":"raw"}},{"maps":{"uri":"https://example.com/maps","title":"Maps"}},{"web":{"uri":"bad url","title":"Bad"}}]""";
         using ScriptedHttpHandler handler = Handler(streaming, Event(Support("{\"endIndex\":3}", chunks, "[0,1,2,99]")));
-        using var client = ChatClient(handler, vertexAI: true);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertexAI: true);
         CapturedResponses captured = await Capture(client, streaming);
         ChatResponse response = captured.Responses[^1];
         Assert.AreEqual("", response.Text);
@@ -207,33 +224,44 @@ public sealed class GoogleInteractionsAttributionTests
         using ScriptedHttpHandler handler = Handler(true,
             Event(reason: null, parts: [TextPart("  ans", signature: "c2ln"), TextPart("hidden", true)]),
             Event(reason: null, parts: [TextPart("wer  ")]), Event(Grounding));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
         List<string> delivered = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")]))
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]))
         {
             updates.Add(update);
             delivered.Add(JsonSerializer.Serialize(update));
         }
+
         AIContent[][] original = updates.Select(u => u.Contents.ToArray()).ToArray();
         Assert.AreEqual("  answer  ", updates.ToChatResponse().Text);
         int enumerations = 0;
+
         IEnumerable<ChatResponseUpdate> Once()
         {
             Assert.AreEqual(1, ++enumerations);
-            foreach (ChatResponseUpdate update in updates) yield return update;
+            foreach (ChatResponseUpdate update in updates)
+            {
+                yield return update;
+            }
         }
+
         ChatResponse response = Once().ToChatResponseWithRawRepresentation();
         Assert.AreEqual("  answer  ", response.Text);
         CollectionAssert.AreEqual(new[] { "  ans", "", "hidden", "wer  " },
             response.Messages.Single().Contents.Take(4).Select(Text).ToArray());
         Assert.HasCount(4, Spans(response));
-        foreach (var span in Spans(response)) Assert.IsInstanceOfType<Part>(span.Text.RawRepresentation);
+        foreach ((TextContent Text, CitationAnnotation Citation, TextSpanAnnotatedRegion Span) span in Spans(response))
+        {
+            Assert.IsInstanceOfType<Part>(span.Text.RawRepresentation);
+        }
+
         for (int i = 0; i < original.Length; i++)
         {
             CollectionAssert.AreEqual(original[i], updates[i].Contents.ToArray());
             Assert.AreEqual(delivered[i], JsonSerializer.Serialize(updates[i]));
         }
+
         Assert.IsTrue(original.Take(2).SelectMany(c => c).OfType<TextContent>().All(c => c.Annotations is null));
     }
 
@@ -252,20 +280,33 @@ public sealed class GoogleInteractionsAttributionTests
         string followUp = Event(parts: [TextPart("ok")]);
         Queue<HttpResponseMessage> replies = new([
             streaming ? EventStream(first) : ScriptedHttpHandler.JsonResponse(first),
-            followUpStreaming ? EventStream(followUp) : ScriptedHttpHandler.JsonResponse(followUp)]);
+            followUpStreaming ? EventStream(followUp) : ScriptedHttpHandler.JsonResponse(followUp)
+        ]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(replies.Dequeue()));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatResponse response = (await Capture(client, streaming)).Responses[^1];
         ChatResponse restored = serialized ? JsonSerializer.Deserialize<ChatResponse>(JsonSerializer.Serialize(response))! : response;
         Assert.AreEqual("  answer  ", restored.Text);
         AssertSearch(restored);
         Assert.HasCount(3, Spans(restored));
-        if (serialized) Assert.IsNull(Spans(restored)[0].Citation.RawRepresentation);
+        if (serialized)
+        {
+            Assert.IsNull(Spans(restored)[0].Citation.RawRepresentation);
+        }
+
         Assert.IsNotNull(Spans(restored)[0].Citation.AdditionalProperties!["google.grounding_support"]);
         ChatMessage[] history = [new(ChatRole.User, "question"), .. restored.Messages, new(ChatRole.User, "follow up")];
         if (followUpStreaming)
-            await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(history)) { }
-        else await client.GetResponseAsync(history);
+        {
+            await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(history))
+            {
+            }
+        }
+        else
+        {
+            await client.GetResponseAsync(history);
+        }
+
         JsonElement contents = AsJson(handler.Requests[1].Body is { } body ? JsonNode.Parse(body) : null).GetProperty("contents");
         JsonElement[] parts = contents.EnumerateArray().Single(c => c.GetProperty("role").GetString() == "model").GetProperty("parts").EnumerateArray().ToArray();
         Assert.HasCount(1, parts);
@@ -282,17 +323,33 @@ public sealed class GoogleInteractionsAttributionTests
     {
         using ControlledAnthropicSseStream stream = new();
         stream.Append(Sse(Event(Grounding, reason: termination == "eof" ? null : "STOP", parts: [TextPart("  answer  ")])));
-        if (termination == "eof") stream.Complete();
-        if (termination == "read") stream.Fail(new IOException("failed read"));
+        if (termination == "eof")
+        {
+            stream.Complete();
+        }
+
+        if (termination == "read")
+        {
+            stream.Fail(new IOException("failed read"));
+        }
+
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) }));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         using CancellationTokenSource cancellation = new();
-        await using var iterator = client.GetStreamingResponseAsync([new(ChatRole.User, "question")], cancellationToken: cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ChatResponseUpdate> iterator = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")], cancellationToken: cancellation.Token).GetAsyncEnumerator();
         Assert.IsTrue(await iterator.MoveNextAsync());
         Assert.AreEqual("  answer  ", iterator.Current.Text);
         Assert.IsNull(iterator.Current.Contents.Single().Annotations);
-        if (termination == "dispose") return;
-        if (termination == "cancel") cancellation.Cancel();
+        if (termination == "dispose")
+        {
+            return;
+        }
+
+        if (termination == "cancel")
+        {
+            cancellation.Cancel();
+        }
+
         await Assert.ThrowsAsync<Exception>(async () => await iterator.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
@@ -306,7 +363,7 @@ public sealed class GoogleInteractionsAttributionTests
             ? [Event(reason: null, parts: [TextPart("é")]), Event(reason: null, parts: [TextPart("🙂 tail")]), Event(grounding)]
             : [Event(grounding, parts: [TextPart("é🙂 tail")])];
         using ScriptedHttpHandler handler = Handler(streaming, events);
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatResponse response = (await Capture(client, streaming)).Responses[^1];
         Assert.AreEqual("é🙂 tail", response.Text);
         Assert.AreEqual("é🙂", string.Concat(Spans(response).Select(s => s.Text.Text[s.Span.StartIndex!.Value..s.Span.EndIndex!.Value])));
@@ -319,13 +376,17 @@ public sealed class GoogleInteractionsAttributionTests
     {
         const string legacy = """{"citationSources":[{"startIndex":2,"endIndex":8,"title":"Legacy","uri":"https://example.com"}]}""";
         List<string> events = [];
-        if (before) events.Add(Event(citations: legacy, reason: null));
+        if (before)
+        {
+            events.Add(Event(citations: legacy, reason: null));
+        }
+
         events.Add(Event(reason: null, parts: [TextPart("  ans"), TextPart("hidden", true)]));
         events.Add(Event(reason: null, parts: [TextPart("wer  ")]));
         events.Add(Event(citations: before ? null : legacy));
         events.Add(Event(citations: "null"));
         using ScriptedHttpHandler handler = Handler(true, events.ToArray());
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatResponse response = (await Capture(client, true)).Responses[^1];
         Assert.HasCount(2, Spans(response));
         Assert.AreEqual("answer", string.Concat(Spans(response).Select(s => s.Text.Text[s.Span.StartIndex!.Value..s.Span.EndIndex!.Value])));
@@ -345,7 +406,7 @@ public sealed class GoogleInteractionsAttributionTests
         citation["title"] = "Legacy";
         using ScriptedHttpHandler handler = Handler(false, Event(citations:
             new JsonObject { ["citationSources"] = new JsonArray(citation) }.ToJsonString(), parts: [TextPart("answer")]));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatResponse response = (await Capture(client, false)).Responses.Single();
         Assert.AreEqual("answer", response.Text);
         Assert.IsEmpty(Spans(response));
@@ -362,17 +423,27 @@ public sealed class GoogleInteractionsAttributionTests
     public async Task AmbiguousEventAndAccumulatedPartSpans_RequireSuppliedTextToDisambiguate(string? snippet, int expectedSpans)
     {
         JsonObject segment = new() { ["endIndex"] = 5 };
-        if (snippet is not null) segment["text"] = snippet;
+        if (snippet is not null)
+        {
+            segment["text"] = snippet;
+        }
+
         using ScriptedHttpHandler handler = Handler(true,
             Event(reason: null, parts: [TextPart("first")]),
             Event(Support(segment.ToJsonString()), parts: [TextPart("later")]));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatResponse response = (await Capture(client, true)).Responses[^1];
         Assert.AreEqual("firstlater", response.Text);
         Assert.HasCount(expectedSpans, Spans(response));
-        if (snippet is not null) Assert.AreEqual(snippet, Spans(response).Single().Text.Text);
-        else Assert.IsTrue(response.Messages.Single().Contents.OfType<TextContent>()
-            .Any(t => t.Text == "" && t.Annotations is { Count: > 0 } && t.AdditionalProperties!.ContainsKey(AttributionOnly)));
+        if (snippet is not null)
+        {
+            Assert.AreEqual(snippet, Spans(response).Single().Text.Text);
+        }
+        else
+        {
+            Assert.IsTrue(response.Messages.Single().Contents.OfType<TextContent>()
+                .Any(t => t.Text == "" && t.Annotations is { Count: > 0 } && t.AdditionalProperties!.ContainsKey(AttributionOnly)));
+        }
     }
 
     [TestMethod]
@@ -382,7 +453,7 @@ public sealed class GoogleInteractionsAttributionTests
         using ScriptedHttpHandler handler = Handler(true,
             Event(Support("{\"endIndex\":6,\"text\":\"answer\"}", chunks, "[0,1]"), reason: null, parts: [TextPart("answer")]),
             Event(Support("{\"endIndex\":6,\"text\":\"answer\"}", chunks, "[0,1]")));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatResponse response = (await Capture(client, true)).Responses[^1];
         WebSearchToolResultContent result = response.Messages.Single().Contents.OfType<WebSearchToolResultContent>().Single();
         CollectionAssert.AreEqual(new[] { "Alpha", "Other" }, result.Outputs!.Select(o => o.AdditionalProperties!["title"]).ToArray());
@@ -398,7 +469,7 @@ public sealed class GoogleInteractionsAttributionTests
         JsonObject first = JsonNode.Parse(Event("{}", "{}", parts: [TextPart("answer")]))!.AsObject();
         first["candidates"]!.AsArray().Add(JsonNode.Parse(Event(Grounding, parts: [TextPart("ignored")]))!["candidates"]![0]!.DeepClone());
         using ScriptedHttpHandler handler = Handler(streaming, first.ToJsonString());
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatResponse response = (await Capture(client, streaming)).Responses[^1];
         Assert.AreEqual("answer", response.Text);
         Assert.IsFalse(response.Messages.Single().Contents.Any(c => c is WebSearchToolCallContent or WebSearchToolResultContent));
@@ -413,7 +484,7 @@ public sealed class GoogleInteractionsAttributionTests
     {
         using ScriptedHttpHandler handler = Handler(streaming, Event(citations:
             """{"citationSources":[{"startIndex":0,"endIndex":6,"title":"Legacy"}]}"""));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatResponse response = (await Capture(client, streaming)).Responses[^1];
         Assert.AreEqual("", response.Text);
         Assert.IsEmpty(Spans(response));
@@ -433,12 +504,20 @@ public sealed class GoogleInteractionsAttributionTests
         string second = Event(Grounding, parts: [TextPart("wer  ")], responseId: "second-response");
         using ControlledAnthropicSseStream body = new();
         body.Append(Sse(first.ToJsonString()));
-        if (recovery == "read") body.Fail(new IOException("recoverable read"));
-        else body.Complete();
+        if (recovery == "read")
+        {
+            body.Fail(new IOException("recoverable read"));
+        }
+        else
+        {
+            body.Complete();
+        }
+
         Queue<HttpResponseMessage> replies = new([
-            new(HttpStatusCode.OK) { Content = new StreamContent(body) }, EventStream(second)]);
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }, EventStream(second)
+        ]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(replies.Dequeue()));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         ChatResponse response = captured.Responses[^1];
         Assert.AreEqual("  answer  ", response.Text);
@@ -455,7 +534,7 @@ public sealed class GoogleInteractionsAttributionTests
         using ScriptedHttpHandler handler = Handler(true,
             Event(reason: null, parts: [TextPart("  ans", signature: "c2ln"), TextPart("hidden", true, "dGhvdWdodA==")]),
             Event(reason: null, parts: [TextPart("wer  ")]), Event(Grounding));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         List<ChatResponseUpdate> restored = JsonSerializer.Deserialize<List<ChatResponseUpdate>>(JsonSerializer.Serialize(captured.Updates))!;
         ChatResponse response = restored.ToChatResponseWithRawRepresentation();
@@ -477,9 +556,9 @@ public sealed class GoogleInteractionsAttributionTests
         JsonObject web = new() { ["uri"] = uri, ["title"] = "Source" };
         string chunks = new JsonArray(new JsonObject { ["web"] = web }).ToJsonString();
         using ScriptedHttpHandler handler = Handler(true, Event(Support("{\"endIndex\":6,\"text\":\"answer\"}", chunks), parts: [TextPart("answer")]));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatResponse response = (await Capture(client, true)).Responses[^1];
-        var span = Spans(response).Single();
+        (TextContent Text, CitationAnnotation Citation, TextSpanAnnotatedRegion Span) span = Spans(response).Single();
         Assert.AreEqual("answer", span.Text.Text);
         Assert.IsNull(span.Citation.Url);
         Assert.IsNotNull(span.Citation.AdditionalProperties!["google.grounding_chunk"]);
@@ -492,7 +571,7 @@ public sealed class GoogleInteractionsAttributionTests
     public async Task InvalidChunkReferences_RetainSpanlessSupportAlongsideValidSources()
     {
         using ScriptedHttpHandler handler = Handler(true, Event(Support("{\"endIndex\":6,\"text\":\"answer\"}", indices: "[-1,0,99]"), parts: [TextPart("answer")]));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatResponse response = (await Capture(client, true)).Responses[^1];
         Assert.HasCount(1, Spans(response));
         Assert.IsTrue(response.Messages.Single().Contents.OfType<TextContent>().Any(t => t.Text == "" && t.Annotations is { Count: > 0 }));
@@ -503,18 +582,18 @@ public sealed class GoogleInteractionsAttributionTests
     public async Task RetrievalMapsAndImageGrounding_StayNativeWithoutSearchNormalization()
     {
         const string grounding = """
-            {"groundingChunks":[{"retrievedContext":{"uri":"https://example.com/r","text":"retrieved"}},
-             {"maps":{"uri":"https://example.com/m","title":"Place"}},{"image":{"imageUri":"https://example.com/i"}}],
-             "retrievalMetadata":{"googleSearchDynamicRetrievalScore":0.25},"retrievalQueries":["retrieval query"],
-             "googleMapsWidgetContextToken":"widget","groundingSupports":[{"segment":{"endIndex":6,"text":"answer"},"groundingChunkIndices":[0,1,2]}]}
-            """;
+                                 {"groundingChunks":[{"retrievedContext":{"uri":"https://example.com/r","text":"retrieved"}},
+                                  {"maps":{"uri":"https://example.com/m","title":"Place"}},{"image":{"imageUri":"https://example.com/i"}}],
+                                  "retrievalMetadata":{"googleSearchDynamicRetrievalScore":0.25},"retrievalQueries":["retrieval query"],
+                                  "googleMapsWidgetContextToken":"widget","groundingSupports":[{"segment":{"endIndex":6,"text":"answer"},"groundingChunkIndices":[0,1,2]}]}
+                                 """;
         using ScriptedHttpHandler handler = Handler(true, Event(grounding, parts: [TextPart("answer")]));
-        using var client = ChatClient(handler, vertexAI: true);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertexAI: true);
         ChatResponse response = (await Capture(client, true)).Responses[^1];
         Assert.AreEqual("answer", response.Text);
         Assert.IsFalse(response.Messages.Single().Contents.Any(c => c is WebSearchToolCallContent or WebSearchToolResultContent));
         Assert.IsEmpty(Citations(response));
-        var native = AsJson(response.AdditionalProperties![GroundingKey])[0];
+        JsonElement native = AsJson(response.AdditionalProperties![GroundingKey])[0];
         Assert.HasCount(3, native.GetProperty("groundingChunks").EnumerateArray().ToArray());
         Assert.AreEqual("retrieval query", native.GetProperty("retrievalQueries")[0].GetString());
         Assert.AreEqual(0.25, native.GetProperty("retrievalMetadata").GetProperty("googleSearchDynamicRetrievalScore").GetDouble());
@@ -527,11 +606,11 @@ public sealed class GoogleInteractionsAttributionTests
         using ScriptedHttpHandler handler = Handler(true,
             Event(Grounding, reason: null, parts: [TextPart("  answer  ")]),
             Event("{\"searchEntryPoint\":{}}", reason: null), Event("{\"searchEntryPoint\":null}"));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         foreach (ChatResponse response in captured.Responses)
         {
-            var native = (List<GroundingMetadata>)response.AdditionalProperties![GroundingKey]!;
+            List<GroundingMetadata> native = (List<GroundingMetadata>)response.AdditionalProperties![GroundingKey]!;
             WebSearchToolResultContent result = response.Messages.Single().Contents.OfType<WebSearchToolResultContent>().Single();
             Assert.AreSame(native[1].SearchEntryPoint, result.AdditionalProperties![EntryKey]);
             Assert.IsNotNull(native[0].SearchEntryPoint!.SdkBlob);
@@ -545,7 +624,7 @@ public sealed class GoogleInteractionsAttributionTests
         using ScriptedHttpHandler handler = Handler(true,
             Event(reason: null, parts: [TextPart("hidden", true), """{"inlineData":{"data":"eA==","mimeType":"image/png"}}"""]),
             Event(reason: null, parts: [TextPart("answer")]), Event(Support("{\"partIndex\":2,\"endIndex\":6,\"text\":\"answer\"}")));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatResponse response = (await Capture(client, true)).Responses[^1];
         Assert.AreEqual("answer", Spans(response).Single().Text.Text);
         Assert.IsInstanceOfType<TextReasoningContent>(response.Messages.Single().Contents[0]);
@@ -560,10 +639,10 @@ public sealed class GoogleInteractionsAttributionTests
             parts: [TextPart("second")], responseId: "second-response");
         Queue<HttpResponseMessage> replies = new([EventStream(first), EventStream(second)]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(replies.Dequeue()));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatResponse response = (await Capture(client, true)).Responses[^1];
         Assert.AreEqual("firstsecond", response.Text);
-        var span = Spans(response).Single();
+        (TextContent Text, CitationAnnotation Citation, TextSpanAnnotatedRegion Span) span = Spans(response).Single();
         Assert.AreEqual("second", span.Text.Text[span.Span.StartIndex!.Value..span.Span.EndIndex!.Value]);
     }
 }

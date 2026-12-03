@@ -47,18 +47,22 @@ public enum ToolObservation
     /// The tool was not entered.
     /// </summary>
     NotInvoked = 0,
+
     /// <summary>
     /// The tool returned a result.
     /// </summary>
     Returned = 1,
+
     /// <summary>
     /// The tool threw an exception after entry.
     /// </summary>
     Threw = 2,
+
     /// <summary>
     /// Cancellation was observed after tool entry.
     /// </summary>
     Cancelled = 3,
+
     /// <summary>
     /// No terminal outcome was recorded for a checkpointed attempt.
     /// </summary>
@@ -74,10 +78,12 @@ public enum NotInvokedReason
     /// No matching tool was available.
     /// </summary>
     MissingTool = 0,
+
     /// <summary>
     /// Cancellation was confirmed before tool entry.
     /// </summary>
     CancelledBeforeDispatch = 1,
+
     /// <summary>
     /// Local validation or preparation failed before tool entry.
     /// </summary>
@@ -223,7 +229,9 @@ internal sealed record JournaledTurnIdentity
     /// </summary>
     public string OwnerId { get; }
 
-    /// <summary>Allocates a new exchange; a null owner uses one ID for this process instance.</summary>
+    /// <summary>
+    /// Allocates a new exchange; a null owner uses one ID for this process instance.
+    /// </summary>
     public static JournaledTurnIdentity Create(Guid? conversationId = null, string? ownerId = null)
         => new(Guid.NewGuid(), conversationId, ownerId ?? ToolExecutionJournalOptions.ProcessOwnerId);
 }

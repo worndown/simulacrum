@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
-using Simulacrum.AI.Execution;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
 
@@ -52,17 +51,25 @@ public sealed class JournalCrashTests : SqliteStoreTestBase
             {
                 Assert.AreEqual(returned ? "Returned" : "OutcomeUnknown", second.Observations.Single());
                 Assert.AreEqual(returned ? "durable-result" : null, second.Results.Single());
-                if (!returned) StringAssert.Contains(second.Advisories.Single()!, "may");
+                if (!returned)
+                {
+                    StringAssert.Contains(second.Advisories.Single()!, "may");
+                }
             }
+
             if (boundary == CrashBoundary.DuringStream)
             {
                 Assert.IsFalse(second.SnapshotText.Any(t => t.Contains("lostafterboundaryneedle", StringComparison.Ordinal)));
                 Assert.IsTrue(second.PartialUpdateCounts.All(c => c == 0), "Only the previous durable boundary is guaranteed after a kill.");
                 Assert.IsTrue(second.StreamCompleted.All(c => !c));
             }
+
             await AssertForeignKeysAsync(path);
         }
-        finally { File.Delete(path + ".effects"); }
+        finally
+        {
+            File.Delete(path + ".effects");
+        }
     }
 
     [TestMethod]
@@ -89,7 +96,10 @@ public sealed class JournalCrashTests : SqliteStoreTestBase
             Assert.AreEqual(4, completed.MessageCount);
             CollectionAssert.AreEqual(first.Effects, completed.Effects, "The original invocation finishes exactly once after release.");
         }
-        finally { File.Delete(path + ".effects"); }
+        finally
+        {
+            File.Delete(path + ".effects");
+        }
     }
 
     private static Process Start(params string[] arguments)
@@ -97,7 +107,11 @@ public sealed class JournalCrashTests : SqliteStoreTestBase
         string harness = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "JournalCrashHarness.path")).Trim();
         ProcessStartInfo start = new("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
         start.ArgumentList.Add(harness);
-        foreach (string argument in arguments) start.ArgumentList.Add(argument);
+        foreach (string argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
         return Process.Start(start) ?? throw new InvalidOperationException("Could not start the journal crash harness.");
     }
 
@@ -114,29 +128,47 @@ public sealed class JournalCrashTests : SqliteStoreTestBase
         }
         finally
         {
-            if (!process.HasExited) process.Kill(entireProcessTree: true);
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
         }
     }
 
     private sealed class RunningScenario : IAsyncDisposable
     {
-        private readonly Process process;
-        private readonly NamedPipeServerStream pipe;
-        private readonly StreamReader reader;
-        private StreamWriter? writer;
         private readonly Task<string> errors;
         private readonly Task<string> output;
+        private readonly NamedPipeServerStream pipe;
+        private readonly Process process;
+        private readonly StreamReader reader;
+        private StreamWriter? writer;
+
         private RunningScenario(Process process, NamedPipeServerStream pipe)
         {
             this.process = process;
             this.pipe = pipe;
-            this.reader = new(pipe, Encoding.UTF8, leaveOpen: true);
+            this.reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
             this.errors = process.StandardError.ReadToEndAsync();
             this.output = process.StandardOutput.ReadToEndAsync();
         }
+
         public int ExitCode => this.process.ExitCode;
         public bool HasExited => this.process.HasExited;
+
+        public async ValueTask DisposeAsync()
+        {
+            await this.KillAsync();
+            await this.errors;
+            await this.output;
+            this.writer?.Dispose();
+            this.reader.Dispose();
+            await this.pipe.DisposeAsync();
+            this.process.Dispose();
+        }
+
         public static async Task<RunningScenario> StartAsync(string path, CrashBoundary boundary, bool append, CancellationToken cancellationToken)
         {
             string name = $"sim-journal-{Guid.NewGuid():N}";
@@ -147,36 +179,39 @@ public sealed class JournalCrashTests : SqliteStoreTestBase
                 Task connected = pipe.WaitForConnectionAsync(cancellationToken);
                 Task exited = scenario.process.WaitForExitAsync(cancellationToken);
                 if (await Task.WhenAny(connected, exited) == exited)
+                {
                     Assert.Fail($"Child exited before connecting: {await scenario.errors}");
+                }
+
                 await connected;
-                scenario.writer = new(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
+                scenario.writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
                 string? signal = await scenario.reader.ReadLineAsync(cancellationToken);
                 Assert.AreEqual(boundary.ToString(), signal, $"Unexpected child signal. {(scenario.HasExited ? await scenario.errors : "")}");
                 return scenario;
             }
-            catch { await scenario.DisposeAsync(); throw; }
+            catch
+            {
+                await scenario.DisposeAsync();
+                throw;
+            }
         }
+
         public async Task KillAsync()
         {
-            if (!this.process.HasExited) this.process.Kill(entireProcessTree: true);
+            if (!this.process.HasExited)
+            {
+                this.process.Kill(entireProcessTree: true);
+            }
+
             await this.process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
         }
+
         public async Task ReleaseAsync(CancellationToken cancellationToken)
         {
             await this.writer!.WriteLineAsync("release");
             Assert.AreEqual("completed", await this.reader.ReadLineAsync(cancellationToken));
             await this.process.WaitForExitAsync(cancellationToken);
             Assert.AreEqual(0, this.ExitCode, await this.errors);
-        }
-        public async ValueTask DisposeAsync()
-        {
-            await this.KillAsync();
-            await this.errors;
-            await this.output;
-            this.writer?.Dispose();
-            this.reader.Dispose();
-            await this.pipe.DisposeAsync();
-            this.process.Dispose();
         }
     }
 }

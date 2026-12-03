@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI;
+namespace Simulacrum.AI.Core;
 
 /// <summary>
 /// Provides streaming response aggregation that preserves completed model data.

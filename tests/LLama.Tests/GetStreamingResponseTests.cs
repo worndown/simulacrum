@@ -1,6 +1,7 @@
 ﻿using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
-using Simulacrum.AI.Extensions;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Extensions;
 
 namespace Simulacrum.AI.LLama.Tests;
 
@@ -48,6 +49,7 @@ public abstract class GetStreamingResponseTests
             Assert.AreEqual(expected.Usage!.InputTokenCount, actual.Usage!.InputTokenCount);
             Assert.AreEqual(expected.Usage.OutputTokenCount, actual.Usage.OutputTokenCount);
         }
+
         Assert.AreNotEqual(first.ResponseId, second.ResponseId);
         Assert.AreNotEqual(first.Messages[0].MessageId, second.Messages[0].MessageId);
     }
@@ -58,7 +60,7 @@ public abstract class GetStreamingResponseTests
     public async Task OutputLimit_CountsEverySample(int maximum)
     {
         ChatResponse response = this.AssertResponse(await CollectAsync(this.Client,
-            [new(ChatRole.User, "Write the numbers 1 through 100, one per line.")],
+            [new ChatMessage(ChatRole.User, "Write the numbers 1 through 100, one per line.")],
             new ChatOptions { MaxOutputTokens = maximum, Temperature = 0, Seed = 42 }));
         Assert.AreEqual(ChatFinishReason.Length, response.FinishReason);
         Assert.AreEqual((long)maximum, response.Usage!.OutputTokenCount);
@@ -68,7 +70,7 @@ public abstract class GetStreamingResponseTests
     public async Task ZeroOutputBudget_ProducesEmptyResponse()
     {
         ChatResponse response = this.AssertResponse(await CollectAsync(this.Client,
-            [new(ChatRole.System, "Answer briefly."), new(ChatRole.User, "Hello")],
+            [new ChatMessage(ChatRole.System, "Answer briefly."), new ChatMessage(ChatRole.User, "Hello")],
             new ChatOptions { Instructions = "You are helpful.", MaxOutputTokens = 0 }));
         Assert.AreEqual(string.Empty, response.Text);
         Assert.AreEqual(string.Empty, response.Messages[0].ReasoningText);
@@ -84,7 +86,7 @@ public abstract class GetStreamingResponseTests
         ChatMessage question = new(ChatRole.User, "What is two plus two?");
         ChatResponse first = this.AssertResponse(await CollectAsync(this.Client, [question], options));
         ChatResponse second = this.AssertResponse(await CollectAsync(this.Client,
-            [question, first.Messages[0], new(ChatRole.User, "Add one to that result. Answer briefly.")], options));
+            [question, first.Messages[0], new ChatMessage(ChatRole.User, "Add one to that result. Answer briefly.")], options));
         Assert.IsNotEmpty((string)second.Messages[0].AdditionalProperties![LlamaConverter.RawResponseProperty]!);
         Assert.IsGreaterThan(first.Usage!.InputTokenCount ?? 0, second.Usage!.InputTokenCount ?? 0);
     }
@@ -118,8 +120,8 @@ public abstract class GetStreamingResponseTests
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => CollectAsync(this.Client,
-            [new(ChatRole.User, "Hello")], cancellationToken: cancellation.Token));
-        this.AssertResponse(await CollectAsync(this.Client, [new(ChatRole.User, "Hello")], new() { MaxOutputTokens = 0 }));
+            [new ChatMessage(ChatRole.User, "Hello")], cancellationToken: cancellation.Token));
+        this.AssertResponse(await CollectAsync(this.Client, [new ChatMessage(ChatRole.User, "Hello")], new ChatOptions { MaxOutputTokens = 0 }));
     }
 
     [TestMethod]
@@ -130,8 +132,8 @@ public abstract class GetStreamingResponseTests
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
         {
             await foreach (ChatResponseUpdate update in this.Client.GetStreamingResponseAsync(
-                [new(ChatRole.User, "Write the numbers 1 through 100, one per line.")],
-                new ChatOptions { MaxOutputTokens = 256 }, cancellation.Token))
+                               [new ChatMessage(ChatRole.User, "Write the numbers 1 through 100, one per line.")],
+                               new ChatOptions { MaxOutputTokens = 256 }, cancellation.Token))
             {
                 Assert.IsNull(update.FinishReason);
                 if (update.Contents.Any(c => c is TextContent or TextReasoningContent))
@@ -142,20 +144,21 @@ public abstract class GetStreamingResponseTests
             }
         });
         Assert.IsTrue(sawContent);
-        this.AssertResponse(await CollectAsync(this.Client, [new(ChatRole.User, "Hello")], new() { MaxOutputTokens = 0 }));
+        this.AssertResponse(await CollectAsync(this.Client, [new ChatMessage(ChatRole.User, "Hello")], new ChatOptions { MaxOutputTokens = 0 }));
     }
 
     [TestMethod]
     public async Task EarlyStreamDisposal_ReleasesRequest()
     {
         await using (IAsyncEnumerator<ChatResponseUpdate> stream = this.Client.GetStreamingResponseAsync(
-            [new(ChatRole.User, "Write the numbers 1 through 100, one per line.")],
-            new ChatOptions { MaxOutputTokens = 256 }).GetAsyncEnumerator())
+                         [new ChatMessage(ChatRole.User, "Write the numbers 1 through 100, one per line.")],
+                         new ChatOptions { MaxOutputTokens = 256 }).GetAsyncEnumerator())
         {
             Assert.IsTrue(await stream.MoveNextAsync());
             Assert.IsNull(stream.Current.FinishReason);
         }
-        this.AssertResponse(await CollectAsync(this.Client, [new(ChatRole.User, "Hello")], new() { MaxOutputTokens = 0 }));
+
+        this.AssertResponse(await CollectAsync(this.Client, [new ChatMessage(ChatRole.User, "Hello")], new ChatOptions { MaxOutputTokens = 0 }));
     }
 
     [TestMethod]
@@ -163,19 +166,38 @@ public abstract class GetStreamingResponseTests
     {
         await Assert.ThrowsExactlyAsync<ArgumentNullException>(() => CollectAsync(this.Client, null!));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => CollectAsync(this.Client, []));
-        await Assert.ThrowsExactlyAsync<ArgumentException>(() => CollectAsync(this.Client, [new(ChatRole.Assistant, "answer")]));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => CollectAsync(this.Client, [new ChatMessage(ChatRole.Assistant, "answer")]));
         await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() => CollectAsync(this.Client,
-            [new(ChatRole.User, "Hello")], new() { MaxOutputTokens = -1 }));
+            [new ChatMessage(ChatRole.User, "Hello")], new ChatOptions { MaxOutputTokens = -1 }));
         foreach (ChatOptions options in new ChatOptions[]
+                 {
+                     new() { ResponseFormat = ChatResponseFormat.Json }, new() { Reasoning = new ReasoningOptions() },
+                     new() { ModelId = "other-model" }
+                 })
         {
-            new() { ResponseFormat = ChatResponseFormat.Json }, new() { Reasoning = new() },
-            new() { ModelId = "other-model" }
-        })
-            await Assert.ThrowsExactlyAsync<NotSupportedException>(() => CollectAsync(this.Client, [new(ChatRole.User, "Hello")], options));
+            await Assert.ThrowsExactlyAsync<NotSupportedException>(() => CollectAsync(this.Client, [new ChatMessage(ChatRole.User, "Hello")], options));
+        }
+
         if (this.Client.ModelInfo!.Features.HasFlag(Features.Functions))
-            await Assert.ThrowsExactlyAsync<ArgumentException>(() => CollectAsync(this.Client, [new(ChatRole.User, "Hello")], new() { ToolMode = ChatToolMode.RequireAny }));
+        {
+            await Assert.ThrowsExactlyAsync<ArgumentException>(() => CollectAsync(this.Client, [new ChatMessage(ChatRole.User, "Hello")], new ChatOptions { ToolMode = ChatToolMode.RequireAny }));
+        }
         else
-            await Assert.ThrowsExactlyAsync<NotSupportedException>(() => CollectAsync(this.Client, [new(ChatRole.User, "Hello")], new() { ToolMode = ChatToolMode.RequireAny }));
+        {
+            await Assert.ThrowsExactlyAsync<NotSupportedException>(() => CollectAsync(this.Client, [new ChatMessage(ChatRole.User, "Hello")], new ChatOptions { ToolMode = ChatToolMode.RequireAny }));
+        }
+    }
+
+    private static async Task<List<ChatResponseUpdate>> CollectAsync(IChatClient client,
+        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        List<ChatResponseUpdate> updates = [];
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, options, cancellationToken))
+        {
+            updates.Add(update);
+        }
+
+        return updates;
     }
 
     private ChatResponse AssertResponse(List<ChatResponseUpdate> updates)
@@ -204,6 +226,7 @@ public abstract class GetStreamingResponseTests
                 Assert.IsNull(update.RawRepresentation);
             }
         }
+
         ChatResponse response = updates.ToChatResponseWithRawRepresentation();
         Assert.HasCount(1, response.Messages);
         Assert.AreEqual(ChatRole.Assistant, response.Messages[0].Role);
@@ -229,15 +252,7 @@ public abstract class GetStreamingResponseTests
             Assert.IsGreaterThanOrEqualTo(TimeSpan.Zero, (TimeSpan)response.AdditionalProperties[key]!);
             Assert.IsFalse(response.Messages[0].AdditionalProperties!.ContainsKey(key));
         }
-        return response;
-    }
 
-    private static async Task<List<ChatResponseUpdate>> CollectAsync(IChatClient client,
-        IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
-    {
-        List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, options, cancellationToken))
-            updates.Add(update);
-        return updates;
+        return response;
     }
 }

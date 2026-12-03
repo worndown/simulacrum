@@ -18,12 +18,14 @@ public sealed class OpenAIResponsesToolResultTests
 {
     private const string Location = """{"city":"Seattle","region":"Washington","country":"US"}""";
     private const string CallId = "call_location";
+
     private const string Reasoning = """
-        {"type":"reasoning","id":"rs1","summary":[{"type":"summary_text","text":"Look up the location."}],"encrypted_content":"signed-reasoning"}
-        """;
+                                     {"type":"reasoning","id":"rs1","summary":[{"type":"summary_text","text":"Look up the location."}],"encrypted_content":"signed-reasoning"}
+                                     """;
+
     private const string FunctionCall = """
-        {"type":"function_call","id":"fc1","call_id":"call_location","name":"location","arguments":"{\"query\":\"Seattle\"}"}
-        """;
+                                        {"type":"function_call","id":"fc1","call_id":"call_location","name":"location","arguments":"{\"query\":\"Seattle\"}"}
+                                        """;
 
     [TestMethod]
     [DataRow(false, "string")]
@@ -111,11 +113,14 @@ public sealed class OpenAIResponsesToolResultTests
         using HttpClient http = new(handler);
         using OpenAIResponsesChatClient client = Client(http);
         FunctionResultContent result = new(CallId, value);
-        if (testCase is "null-error" or "error-diagnostic") result.Exception = new InvalidOperationException("Location service unavailable.");
+        if (testCase is "null-error" or "error-diagnostic")
+        {
+            result.Exception = new InvalidOperationException("Location service unavailable.");
+        }
 
         try
         {
-            await SendAsync(client, streaming, [new(ChatRole.Tool, [result])]);
+            await SendAsync(client, streaming, [new ChatMessage(ChatRole.Tool, [result])]);
             AssertOutput(handler.Requests.Single(), CallId, expected, streaming,
                 jsonValue: testCase is "object" or "dictionary" or "collection");
             Assert.AreSame(value, result.Result);
@@ -140,7 +145,7 @@ public sealed class OpenAIResponsesToolResultTests
         TextContent text = new("before")
         {
             Annotations = [new CitationAnnotation { Url = new Uri("https://example.com/source"), Title = "Source" }],
-            AdditionalProperties = new() { ["chatterbox.structuredResult"] = true }
+            AdditionalProperties = new AdditionalPropertiesDictionary { ["chatterbox.structuredResult"] = true }
         };
         DataContent image = new(new byte[] { 1, 2, 3 }, "image/png") { Name = "map.png" };
         UriContent uri = new(new Uri("https://example.com/map.png"), "image/png");
@@ -152,13 +157,13 @@ public sealed class OpenAIResponsesToolResultTests
             RawRepresentation = raw,
             Exception = exception,
             Annotations = [new CitationAnnotation { Title = "Result source" }],
-            AdditionalProperties = new() { ["source"] = "tool" }
+            AdditionalProperties = new AdditionalPropertiesDictionary { ["source"] = "tool" }
         };
         using ScriptedHttpHandler handler = Handler(streaming);
         using HttpClient http = new(handler);
         using OpenAIResponsesChatClient client = Client(http);
 
-        await SendAsync(client, streaming, [new(ChatRole.Tool, [result])]);
+        await SendAsync(client, streaming, [new ChatMessage(ChatRole.Tool, [result])]);
 
         string output = Output(handler.Requests.Single());
         AssertOutput(handler.Requests.Single(), CallId, output, streaming);
@@ -200,7 +205,7 @@ public sealed class OpenAIResponsesToolResultTests
         using HttpClient http = new(handler);
         using OpenAIResponsesChatClient client = Client(http);
 
-        await SendAsync(client, streaming, [new(ChatRole.Tool, [new FunctionResultContent(CallId, value)])]);
+        await SendAsync(client, streaming, [new ChatMessage(ChatRole.Tool, [new FunctionResultContent(CallId, value)])]);
 
         string output = Output(handler.Requests.Single());
         AssertOutput(handler.Requests.Single(), CallId, output, streaming);
@@ -217,8 +222,10 @@ public sealed class OpenAIResponsesToolResultTests
         using ScriptedHttpHandler handler = Handler(streaming);
         using HttpClient http = new(handler);
         using OpenAIResponsesChatClient client = Client(http);
-        await SendAsync(client, streaming, [new(ChatRole.Tool,
-            [new FunctionResultContent("call_first", null), new FunctionResultContent("call_second", new List<AIContent>())])]);
+        await SendAsync(client, streaming, [
+            new ChatMessage(ChatRole.Tool,
+                [new FunctionResultContent("call_first", null), new FunctionResultContent("call_second", new List<AIContent>())])
+        ]);
 
         using JsonDocument request = JsonDocument.Parse(handler.Requests.Single().Body!);
         JsonElement[] input = request.RootElement.GetProperty("input").EnumerateArray().ToArray();
@@ -247,7 +254,7 @@ public sealed class OpenAIResponsesToolResultTests
         using OpenAIResponsesChatClient client = Client(http);
         for (int i = 1; i <= 2; i++)
         {
-            await SendAsync(client, streaming, [new(ChatRole.Tool, [result])]);
+            await SendAsync(client, streaming, [new ChatMessage(ChatRole.Tool, [result])]);
             Assert.AreEqual(i, values.EnumerationCount);
             if (mixed)
             {
@@ -256,7 +263,10 @@ public sealed class OpenAIResponsesToolResultTests
                 Assert.AreEqual("before", ((TextContent)restored[0]).Text);
                 Assert.IsInstanceOfType<UriContent>(restored[1]);
             }
-            else AssertOutput(handler.Requests[i - 1], CallId, Location, streaming);
+            else
+            {
+                AssertOutput(handler.Requests[i - 1], CallId, Location, streaming);
+            }
         }
     }
 
@@ -297,15 +307,17 @@ public sealed class OpenAIResponsesToolResultTests
             RawRepresentation = ResponseItem.CreateFunctionCallOutputItem(CallId, "cached")
         };
 
-        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-            () => SendAsync(client, streaming, [new(ChatRole.Tool, [new FunctionResultContent("call_valid", "valid"), result])]));
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => SendAsync(client, streaming, [new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call_valid", "valid"), result])]));
 
         StringAssert.Contains(error.Message, CallId);
         StringAssert.Contains(error.Message, "prepare");
         Assert.IsNotNull(error.InnerException);
         Assert.HasCount(0, handler.Requests);
         Assert.AreSame(value, result.Result);
-        if (value is CountingContentEnumerable enumerable) Assert.AreEqual(1, enumerable.EnumerationCount);
+        if (value is CountingContentEnumerable enumerable)
+        {
+            Assert.AreEqual(1, enumerable.EnumerationCount);
+        }
     }
 
     [TestMethod]
@@ -320,27 +332,27 @@ public sealed class OpenAIResponsesToolResultTests
         using ScriptedHttpHandler handler = Handler(streaming);
         using HttpClient http = new(handler);
         using OpenAIResponsesChatClient client = Client(http);
-        await SendAsync(client, streaming, [new(ChatRole.Tool, [result])]);
+        await SendAsync(client, streaming, [new ChatMessage(ChatRole.Tool, [result])]);
         AssertOutput(handler.Requests[0], CallId, "first", streaming);
 
         TextContent text = new(Location);
         List<AIContent> values = [text];
         result.Result = values;
-        await SendAsync(client, streaming, [new(ChatRole.Tool, [result])]);
+        await SendAsync(client, streaming, [new ChatMessage(ChatRole.Tool, [result])]);
         AssertOutput(handler.Requests[1], CallId, Location, streaming);
 
         text.Text = "changed";
-        await SendAsync(client, streaming, [new(ChatRole.Tool, [result])]);
+        await SendAsync(client, streaming, [new ChatMessage(ChatRole.Tool, [result])]);
         AssertOutput(handler.Requests[2], CallId, "changed", streaming);
 
         // The abstractions expose a read-only CallId; replacing the canonical result
         // must still ignore an SDK output cached for the previous correlation.
         result = new FunctionResultContent("new_call", values) { RawRepresentation = raw };
-        await SendAsync(client, streaming, [new(ChatRole.Tool, [result])]);
+        await SendAsync(client, streaming, [new ChatMessage(ChatRole.Tool, [result])]);
         AssertOutput(handler.Requests[3], "new_call", "changed", streaming);
 
         result.Result = null;
-        await SendAsync(client, streaming, [new(ChatRole.Tool, [result])]);
+        await SendAsync(client, streaming, [new ChatMessage(ChatRole.Tool, [result])]);
         AssertOutput(handler.Requests[4], "new_call", "null", streaming);
         Assert.AreSame(raw, result.RawRepresentation);
         Assert.IsNull(text.RawRepresentation);
@@ -358,7 +370,7 @@ public sealed class OpenAIResponsesToolResultTests
             ++requests == 1 ? $"[{Reasoning},{FunctionCall}]" : "[]")));
         using HttpClient http = new(handler);
         using OpenAIResponsesChatClient client = Client(http);
-        ChatMessage assistant = (await SendAsync(client, streaming, [new(ChatRole.User, "Find Seattle.")])).Messages.Single();
+        ChatMessage assistant = (await SendAsync(client, streaming, [new ChatMessage(ChatRole.User, "Find Seattle.")])).Messages.Single();
         TextReasoningContent reasoning = assistant.Contents.OfType<TextReasoningContent>().Single();
         FunctionCallContent call = assistant.Contents.OfType<FunctionCallContent>().Single();
         object reasoningRaw = reasoning.RawRepresentation!;
@@ -368,7 +380,7 @@ public sealed class OpenAIResponsesToolResultTests
             RawRepresentation = ResponseItem.CreateFunctionCallOutputItem("stale_call", "stale")
         };
 
-        await SendAsync(client, streaming, [assistant, new(ChatRole.Tool, [result])]);
+        await SendAsync(client, streaming, [assistant, new ChatMessage(ChatRole.Tool, [result])]);
 
         AssertOutput(handler.Requests[1], CallId, Location + "\n" + Location, streaming);
         using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
@@ -401,14 +413,18 @@ public sealed class OpenAIResponsesToolResultTests
 #endif
 
     private static string Envelope(string output) => """
-        {"id":"resp1","object":"response","created_at":1700000000,"status":"completed","model":"test-model","output":OUTPUT,
-         "usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":1}}}
-        """.Replace("OUTPUT", output, StringComparison.Ordinal);
+                                                     {"id":"resp1","object":"response","created_at":1700000000,"status":"completed","model":"test-model","output":OUTPUT,
+                                                      "usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":1}}}
+                                                     """.Replace("OUTPUT", output, StringComparison.Ordinal);
 
     private static HttpResponseMessage Reply(bool streaming, string output = "[]")
     {
         string envelope = Envelope(output);
-        if (!streaming) return ScriptedHttpHandler.JsonResponse(envelope);
+        if (!streaming)
+        {
+            return ScriptedHttpHandler.JsonResponse(envelope);
+        }
+
         List<string> events = [$$"""{"type":"response.created","sequence_number":0,"response":{{Envelope("[]")}}}"""];
         int sequence = 1;
         foreach (JsonElement item in JsonElement.Parse(output).EnumerateArray())
@@ -416,9 +432,10 @@ public sealed class OpenAIResponsesToolResultTests
             events.Add($$"""{"type":"response.output_item.done","sequence_number":{{sequence}},"output_index":{{sequence - 1}},"item":{{item.GetRawText()}}}""");
             sequence++;
         }
+
         events.Add($$"""{"type":"response.completed","sequence_number":{{sequence}},"response":{{envelope}}}""");
         string sse = string.Concat(events.Select(json => $"event: {JsonElement.Parse(json).GetProperty("type").GetString()}\ndata: {JsonSerializer.Serialize(JsonElement.Parse(json))}\n\n"));
-        return new(HttpStatusCode.OK) { Content = new StringContent(sse, Encoding.UTF8, "text/event-stream") };
+        return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(sse, Encoding.UTF8, "text/event-stream") };
     }
 
     private static ScriptedHttpHandler Handler(bool streaming) => new((_, _) => Task.FromResult(Reply(streaming)));
@@ -429,9 +446,17 @@ public sealed class OpenAIResponsesToolResultTests
 
     private static async Task<ChatResponse> SendAsync(IChatClient client, bool streaming, ChatMessage[] messages)
     {
-        if (!streaming) return await client.GetResponseAsync(messages);
+        if (!streaming)
+        {
+            return await client.GetResponseAsync(messages);
+        }
+
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages)) updates.Add(update);
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages))
+        {
+            updates.Add(update);
+        }
+
         return updates.ToChatResponseWithRawRepresentation();
     }
 
@@ -447,16 +472,29 @@ public sealed class OpenAIResponsesToolResultTests
 
     private static void AssertOutput(RecordedRequest request, string callId, string expected, bool streaming, bool jsonValue = false)
     {
-        if (jsonValue) Assert.IsTrue(JsonElement.DeepEquals(JsonElement.Parse(expected), JsonElement.Parse(Output(request))));
-        else Assert.AreEqual(expected, Output(request));
+        if (jsonValue)
+        {
+            Assert.IsTrue(JsonElement.DeepEquals(JsonElement.Parse(expected), JsonElement.Parse(Output(request))));
+        }
+        else
+        {
+            Assert.AreEqual(expected, Output(request));
+        }
+
         using JsonDocument document = JsonDocument.Parse(request.Body!);
         JsonElement output = document.RootElement.GetProperty("input").EnumerateArray()
             .Single(item => item.GetProperty("type").GetString() == "function_call_output");
         Assert.AreEqual(callId, output.GetProperty("call_id").GetString());
         Assert.AreEqual(HttpMethod.Post, request.Method);
         Assert.IsTrue(request.Uri!.AbsolutePath.EndsWith("/responses", StringComparison.Ordinal));
-        if (streaming) Assert.IsTrue(document.RootElement.GetProperty("stream").GetBoolean());
-        else if (document.RootElement.TryGetProperty("stream", out JsonElement stream)) Assert.IsFalse(stream.GetBoolean());
+        if (streaming)
+        {
+            Assert.IsTrue(document.RootElement.GetProperty("stream").GetBoolean());
+        }
+        else if (document.RootElement.TryGetProperty("stream", out JsonElement stream))
+        {
+            Assert.IsFalse(stream.GetBoolean());
+        }
     }
 
     private sealed class LocationResult
@@ -474,11 +512,19 @@ public sealed class OpenAIResponsesToolResultTests
     private sealed class CountingContentEnumerable(AIContent[] values, bool fail = false) : IEnumerable<AIContent>
     {
         public int EnumerationCount { get; private set; }
+
         public IEnumerator<AIContent> GetEnumerator()
         {
             this.EnumerationCount++;
-            foreach (AIContent value in values) yield return value;
-            if (fail) throw new InvalidOperationException("Cannot enumerate tool content.");
+            foreach (AIContent value in values)
+            {
+                yield return value;
+            }
+
+            if (fail)
+            {
+                throw new InvalidOperationException("Cannot enumerate tool content.");
+            }
         }
 
         IEnumerator IEnumerable.GetEnumerator() => this.GetEnumerator();

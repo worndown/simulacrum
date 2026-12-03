@@ -16,6 +16,30 @@ public sealed class GoogleInteractionsFinishReasonTests
 {
     public static IEnumerable<object[]> MappingCases() => RepresentableReasons.Select(pair => new object[] { pair.Native, pair.Expected.Value });
 
+    public static IEnumerable<object[]> ResponseCases()
+    {
+        foreach (bool streaming in new[] { false, true })
+        foreach (bool vertex in new[] { false, true })
+        foreach (string content in new[] { "empty", "text", "call" })
+        foreach ((string Native, ChatFinishReason Expected) pair in RepresentableReasons)
+        {
+            if (!streaming || pair.Native is not ("FINISH_REASON_UNSPECIFIED" or "CONTINUATION"))
+            {
+                yield return [streaming, vertex, content, pair.Native, pair.Expected.Value];
+            }
+        }
+    }
+
+    public static IEnumerable<object?[]> SeparateEventCases()
+    {
+        foreach (bool vertex in new[] { false, true })
+        foreach (string? provisional in new string?[] { null, "STOP", "FINISH_REASON_UNSPECIFIED", "CONTINUATION" })
+        foreach ((string Native, ChatFinishReason Expected) pair in RepresentableReasons.Where(pair => pair.Native is not ("FINISH_REASON_UNSPECIFIED" or "CONTINUATION")))
+        {
+            yield return [vertex, provisional, pair.Native, pair.Expected.Value];
+        }
+    }
+
     [TestMethod]
     public void DefinedMapping_CoversEveryInstalledSdkValueExactlyOnce()
     {
@@ -28,7 +52,7 @@ public sealed class GoogleInteractionsFinishReasonTests
     [TestMethod]
     [DynamicData(nameof(MappingCases))]
     public void Converter_MapsExplicitContractAndExactCustomValues(string native, string expected)
-        => AssertReason(GoogleInteractionsConverter.ConvertFinishReason(FinishReason.FromString(native)), new(expected));
+        => AssertReason(GoogleInteractionsConverter.ConvertFinishReason(FinishReason.FromString(native)), new ChatFinishReason(expected));
 
     [TestMethod]
     public void Converter_MissingDefaultAndBlankValuesAreSafe()
@@ -36,18 +60,11 @@ public sealed class GoogleInteractionsFinishReasonTests
         AssertReason(GoogleInteractionsConverter.ConvertFinishReason(null), null);
         AssertReason(GoogleInteractionsConverter.ConvertFinishReason(default(FinishReason)), null);
         foreach (string blank in new[] { " ", "\t\r\n", "\u2003" })
+        {
             AssertReason(GoogleInteractionsConverter.ConvertFinishReason(FinishReason.FromString(blank)), null);
-        AssertReason(GoogleInteractionsConverter.ConvertFinishReason(FinishReason.FromString("")), ChatFinishReason.Stop);
-    }
+        }
 
-    public static IEnumerable<object[]> ResponseCases()
-    {
-        foreach (bool streaming in new[] { false, true })
-        foreach (bool vertex in new[] { false, true })
-        foreach (string content in new[] { "empty", "text", "call" })
-        foreach (var pair in RepresentableReasons)
-            if (!streaming || pair.Native is not ("FINISH_REASON_UNSPECIFIED" or "CONTINUATION"))
-                yield return [streaming, vertex, content, pair.Native, pair.Expected.Value];
+        AssertReason(GoogleInteractionsConverter.ConvertFinishReason(FinishReason.FromString("")), ChatFinishReason.Stop);
     }
 
     [TestMethod]
@@ -57,16 +74,24 @@ public sealed class GoogleInteractionsFinishReasonTests
     {
         using ScriptedHttpHandler handler = Handler(streaming,
             Envelope(WithContent(native, content), Feedback("SAFETY"), Usage()));
-        using var client = ChatClient(handler, vertex);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertex);
         CapturedResponses captured = await Capture(client, streaming);
         ChatFinishReason resolved = content == "call" && native is "STOP" or "FINISH_REASON_UNSPECIFIED"
-            ? ChatFinishReason.ToolCalls : new(expected);
+            ? ChatFinishReason.ToolCalls
+            : new ChatFinishReason(expected);
         foreach (ChatResponse response in captured.Responses)
         {
             AssertReason(response.FinishReason, resolved);
             Assert.AreEqual(native, response.AdditionalProperties![FinishReasonKey]);
-            if (vertex) Assert.AreEqual(FinishMessage, response.AdditionalProperties[FinishMessageKey]);
-            else Assert.IsFalse(response.AdditionalProperties.ContainsKey(FinishMessageKey));
+            if (vertex)
+            {
+                Assert.AreEqual(FinishMessage, response.AdditionalProperties[FinishMessageKey]);
+            }
+            else
+            {
+                Assert.IsFalse(response.AdditionalProperties.ContainsKey(FinishMessageKey));
+            }
+
             AssertRatings(response.AdditionalProperties[SafetyRatingsKey]);
             AssertFeedback(response, "SAFETY");
             AssertUsage(response.Usage);
@@ -81,7 +106,12 @@ public sealed class GoogleInteractionsFinishReasonTests
                 Assert.IsInstanceOfType<Part>(calls[0].RawRepresentation);
             }
         }
-        if (streaming) AssertTerminal(captured, resolved);
+
+        if (streaming)
+        {
+            AssertTerminal(captured, resolved);
+        }
+
         Assert.HasCount(1, handler.Requests);
     }
 
@@ -95,13 +125,23 @@ public sealed class GoogleInteractionsFinishReasonTests
         foreach (string status in new[] { "omitted", "null", "FINISH_REASON_UNSPECIFIED", "" })
         {
             JsonArray candidate = JsonNode.Parse(WithContent(null, call ? "call" : "empty"))!.AsArray();
-            if (status != "omitted") candidate[0]!["finishReason"] = status == "null" ? null : JsonValue.Create(status);
+            if (status != "omitted")
+            {
+                candidate[0]!["finishReason"] = status == "null" ? null : JsonValue.Create(status);
+            }
+
             using ScriptedHttpHandler handler = Handler(false, Envelope(candidate.ToJsonString(), usage: Usage()));
-            using var client = ChatClient(handler, vertex);
+            using GoogleInteractionsChatClient client = ChatClient(handler, vertex);
             ChatResponse response = (await Capture(client, false)).Responses.Single();
             AssertReason(response.FinishReason, call ? ChatFinishReason.ToolCalls : status is "omitted" or "null" ? null : ChatFinishReason.Stop);
-            if (status is "omitted" or "null") Assert.IsFalse(response.AdditionalProperties!.ContainsKey(FinishReasonKey));
-            else Assert.AreEqual("FINISH_REASON_UNSPECIFIED", response.AdditionalProperties![FinishReasonKey]);
+            if (status is "omitted" or "null")
+            {
+                Assert.IsFalse(response.AdditionalProperties!.ContainsKey(FinishReasonKey));
+            }
+            else
+            {
+                Assert.AreEqual("FINISH_REASON_UNSPECIFIED", response.AdditionalProperties![FinishReasonKey]);
+            }
         }
     }
 
@@ -119,7 +159,7 @@ public sealed class GoogleInteractionsFinishReasonTests
         foreach (string native in new[] { " ", "\t\r\n", "\u2003" })
         {
             using ScriptedHttpHandler handler = Handler(streaming, Envelope(WithContent(native, call ? "call" : "empty"), usage: Usage()));
-            using var client = ChatClient(handler, vertex);
+            using GoogleInteractionsChatClient client = ChatClient(handler, vertex);
             CapturedResponses captured = await Capture(client, streaming);
             foreach (ChatResponse response in captured.Responses)
             {
@@ -127,6 +167,7 @@ public sealed class GoogleInteractionsFinishReasonTests
                 Assert.AreEqual(native, response.AdditionalProperties![FinishReasonKey]);
                 AssertUsage(response.Usage);
             }
+
             if (streaming)
             {
                 Assert.IsNull(captured.Updates[^1].FinishReason);
@@ -136,14 +177,6 @@ public sealed class GoogleInteractionsFinishReasonTests
         }
     }
 
-    public static IEnumerable<object?[]> SeparateEventCases()
-    {
-        foreach (bool vertex in new[] { false, true })
-        foreach (string? provisional in new string?[] { null, "STOP", "FINISH_REASON_UNSPECIFIED", "CONTINUATION" })
-        foreach (var pair in RepresentableReasons.Where(pair => pair.Native is not ("FINISH_REASON_UNSPECIFIED" or "CONTINUATION")))
-            yield return [vertex, provisional, pair.Native, pair.Expected.Value];
-    }
-
     [TestMethod]
     [DynamicData(nameof(SeparateEventCases))]
     public async Task Streaming_ProvisionalCallsCannotMaskLaterCompletion(bool vertex, string? provisional, string native, string expected)
@@ -151,9 +184,9 @@ public sealed class GoogleInteractionsFinishReasonTests
         using ScriptedHttpHandler handler = Handler(true,
             Envelope(WithContent(provisional, "call"), usage: Usage(3, 1, 4)),
             Envelope(Candidate(reason: native, message: FinishMessage, ratings: Ratings), usage: Usage()), Envelope());
-        using var client = ChatClient(handler, vertex);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertex);
         CapturedResponses captured = await Capture(client, true);
-        ChatFinishReason resolved = native == "STOP" ? ChatFinishReason.ToolCalls : new(expected);
+        ChatFinishReason resolved = native == "STOP" ? ChatFinishReason.ToolCalls : new ChatFinishReason(expected);
         AssertTerminal(captured, resolved);
         foreach (ChatResponse response in captured.Responses)
         {
@@ -175,7 +208,7 @@ public sealed class GoogleInteractionsFinishReasonTests
     {
         using ScriptedHttpHandler handler = Handler(true, Envelope(Candidate(reason: first)),
             Envelope(Candidate(reason: last), usage: Usage()), Envelope());
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         ChatFinishReason? expected = last switch
         {
@@ -183,9 +216,13 @@ public sealed class GoogleInteractionsFinishReasonTests
             "MAX_TOKENS" => ChatFinishReason.Length,
             "SAFETY" => ChatFinishReason.ContentFilter,
             " " => null,
-            _ => new(last)
+            _ => new ChatFinishReason(last)
         };
-        foreach (ChatResponse response in captured.Responses) AssertReason(response.FinishReason, expected);
+        foreach (ChatResponse response in captured.Responses)
+        {
+            AssertReason(response.FinishReason, expected);
+        }
+
         AssertReason(captured.Updates[^1].FinishReason, expected);
         Assert.HasCount(1, captured.Updates);
         Assert.AreEqual(last, captured.Updates[^1].AdditionalProperties![FinishReasonKey]);
@@ -197,10 +234,14 @@ public sealed class GoogleInteractionsFinishReasonTests
     public async Task Streaming_LatestBlockedCompletionOverridesCallsAndCanBeReplaced(bool laterSuccess)
     {
         List<string> events = [Envelope(WithContent("STOP", "call")), Envelope(feedback: Feedback("SAFETY"))];
-        if (laterSuccess) events.Add(Envelope(Candidate(reason: "STOP")));
+        if (laterSuccess)
+        {
+            events.Add(Envelope(Candidate(reason: "STOP")));
+        }
+
         events.Add(Envelope(usage: Usage()));
         using ScriptedHttpHandler handler = Handler(true, events.ToArray());
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         AssertTerminal(captured, laterSuccess ? ChatFinishReason.ToolCalls : ChatFinishReason.ContentFilter);
         AssertFeedback(captured.Responses[^1], "SAFETY");
@@ -211,15 +252,16 @@ public sealed class GoogleInteractionsFinishReasonTests
     [DataRow(true)]
     public async Task Streaming_TrailingNonterminalStatusDoesNotEraseOutcomeOrDiagnostics(bool blocked)
     {
-        string first = blocked ? Envelope(feedback: Feedback("SAFETY"))
+        string first = blocked
+            ? Envelope(feedback: Feedback("SAFETY"))
             : Envelope(Candidate(reason: "MALFORMED_RESPONSE", message: FinishMessage, ratings: Ratings));
         using ScriptedHttpHandler handler = Handler(true, first,
             Envelope("""[{"finishReason":null,"finishMessage":null,"safetyRatings":null}]"""),
             Envelope(Candidate(reason: "FINISH_REASON_UNSPECIFIED", message: "", ratings: "[]")),
             Envelope(WithContent("CONTINUATION", "call")), Envelope(usage: Usage()), Envelope());
-        using var client = ChatClient(handler, vertexAI: true);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertexAI: true);
         CapturedResponses captured = await Capture(client, true);
-        AssertTerminal(captured, blocked ? ChatFinishReason.ContentFilter : new("MALFORMED_RESPONSE"));
+        AssertTerminal(captured, blocked ? ChatFinishReason.ContentFilter : new ChatFinishReason("MALFORMED_RESPONSE"));
         foreach (ChatResponse response in captured.Responses)
         {
             // Diagnostics merge independently: the latest supplied native string remains exact.
@@ -238,11 +280,11 @@ public sealed class GoogleInteractionsFinishReasonTests
         JsonArray candidates = JsonNode.Parse(WithContent("OTHER", "text"))!.AsArray();
         candidates.Add(JsonNode.Parse(WithContent("STOP", "call"))![0]!.DeepClone());
         using ScriptedHttpHandler handler = Handler(streaming, Envelope(candidates.ToJsonString(), Feedback("SAFETY"), Usage()));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
         foreach (ChatResponse response in captured.Responses)
         {
-            AssertReason(response.FinishReason, new("OTHER"));
+            AssertReason(response.FinishReason, new ChatFinishReason("OTHER"));
             Assert.AreEqual("  answer\n", response.Text);
             Assert.IsEmpty(response.Messages.SelectMany(message => message.Contents).OfType<FunctionCallContent>().ToArray());
         }
@@ -262,13 +304,20 @@ public sealed class GoogleInteractionsFinishReasonTests
         string last = Envelope(TextCandidate("done", "STOP"), usage: Usage(5, 3, 8));
         using ControlledAnthropicSseStream body = new();
         body.Append(Sse(first));
-        if (recovery == "read") body.Fail(new IOException("recoverable read"));
-        else body.Complete();
+        if (recovery == "read")
+        {
+            body.Fail(new IOException("recoverable read"));
+        }
+        else
+        {
+            body.Complete();
+        }
+
         Queue<HttpResponseMessage> replies = recovery == "response"
-            ? new([ScriptedHttpHandler.JsonResponse(first), ScriptedHttpHandler.JsonResponse(last)])
-            : new([new(HttpStatusCode.OK) { Content = new StreamContent(body) }, EventStream(last)]);
+            ? new Queue<HttpResponseMessage>([ScriptedHttpHandler.JsonResponse(first), ScriptedHttpHandler.JsonResponse(last)])
+            : new Queue<HttpResponseMessage>([new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }, EventStream(last)]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(replies.Dequeue()));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, recovery != "response");
         foreach (ChatResponse response in captured.Responses)
         {
@@ -278,7 +327,12 @@ public sealed class GoogleInteractionsFinishReasonTests
             AssertUsage(response.Usage, 15, 13, 20);
             Assert.AreEqual("STOP", response.AdditionalProperties![FinishReasonKey]);
         }
-        if (recovery != "response") AssertTerminal(captured, ChatFinishReason.ToolCalls);
+
+        if (recovery != "response")
+        {
+            AssertTerminal(captured, ChatFinishReason.ToolCalls);
+        }
+
         Assert.HasCount(2, handler.Requests);
         using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
         Assert.AreEqual(token, request.RootElement.GetProperty("continuationToken").GetString());

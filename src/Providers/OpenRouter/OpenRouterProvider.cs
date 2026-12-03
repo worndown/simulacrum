@@ -1,9 +1,10 @@
 ﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.OpenRouter;
 
 /// <summary>
 /// OpenRouter provider with cloud model discovery and persistent model metadata caching.
@@ -29,7 +30,7 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
     /// Initializes an OpenRouter provider with the specified API key.
     /// </summary>
     /// <param name="apiKey">OpenRouter API key.</param>
-    public OpenRouterProvider(string apiKey) 
+    public OpenRouterProvider(string apiKey)
         : this(apiKey, null)
     {
     }
@@ -52,7 +53,8 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
         }
         catch
         {
-            this.client.Dispose(); throw;
+            this.client.Dispose();
+            throw;
         }
     }
 
@@ -104,7 +106,7 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
             payload =>
             {
                 string[] responses = payload.GetProperty("responses").Deserialize<string[]>(ModelCatalogCache.JsonOptions)
-                                        ?? throw new JsonException("Missing cached OpenRouter responses.");
+                                     ?? throw new JsonException("Missing cached OpenRouter responses.");
                 if (responses.Length == 0)
                 {
                     throw new JsonException("Missing OpenRouter model pages.");
@@ -160,20 +162,6 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
         }
 
         return models;
-    }
-
-    /// <summary>
-    /// Retrieves model metadata and builds the supported catalog and its raw response cache payload.
-    /// </summary>
-    /// <param name="cancellationToken">The token to monitor for cancellation.</param>
-    /// <returns>A task whose result contains converted models and their raw JSON response pages.</returns>
-    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
-    {
-        List<string> responses = [];
-        List<OpenRouterModel> models = await this.GetModelList(cancellationToken, responses).ConfigureAwait(false);
-        return new ModelCatalog(
-            ConvertModels(models, cancellationToken),
-            JsonSerializer.SerializeToElement(new { responses }, ModelCatalogCache.JsonOptions));
     }
 
     /// <summary>
@@ -299,5 +287,19 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
             "xhigh" or "max" => ReasoningEffort.ExtraHigh,
             _ => null
         };
+    }
+
+    /// <summary>
+    /// Retrieves model metadata and builds the supported catalog and its raw response cache payload.
+    /// </summary>
+    /// <param name="cancellationToken">The token to monitor for cancellation.</param>
+    /// <returns>A task whose result contains converted models and their raw JSON response pages.</returns>
+    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
+    {
+        List<string> responses = [];
+        List<OpenRouterModel> models = await this.GetModelList(cancellationToken, responses).ConfigureAwait(false);
+        return new ModelCatalog(
+            ConvertModels(models, cancellationToken),
+            JsonSerializer.SerializeToElement(new { responses }, ModelCatalogCache.JsonOptions));
     }
 }

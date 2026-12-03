@@ -2,7 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 
-namespace Simulacrum.AI.Utilities;
+namespace Simulacrum.AI.Core.Utilities;
 
 /// <summary>
 /// Sends authenticated REST requests and deserializes JSON responses.
@@ -10,9 +10,9 @@ namespace Simulacrum.AI.Utilities;
 internal sealed class RestClient : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly string apiKey;
 
     private readonly Uri baseUri;
-    private readonly string apiKey;
     private readonly HttpClient httpClient;
     private readonly bool ownsHttpClient;
     private bool disposed;
@@ -98,7 +98,7 @@ internal sealed class RestClient : IDisposable
         response.EnsureSuccessStatusCode();
 
         await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using MemoryStream buffer = new MemoryStream();
+        using MemoryStream buffer = new();
         await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
         buffer.Position = 0;
         TResponse? result = await JsonSerializer.DeserializeAsync<TResponse>(buffer, JsonOptions, cancellationToken).ConfigureAwait(false);

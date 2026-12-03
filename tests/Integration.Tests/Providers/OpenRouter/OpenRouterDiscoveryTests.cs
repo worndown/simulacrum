@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Simulacrum.AI.Core.Tests.Utilities;
-using Simulacrum.AI.Providers;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core.Utilities;
+using Simulacrum.AI.Providers.OpenRouter;
 using static Simulacrum.AI.Integration.Tests.Providers.DiscoveryTestSupport;
 
 namespace Simulacrum.AI.Integration.Tests.Providers.OpenRouter;
@@ -26,7 +26,7 @@ public sealed class OpenRouterDiscoveryTests
                 response.GetString()!, ModelCatalogCache.JsonOptions)!.Data!).ToArray();
         string[] expectedIds = sources.Select(model => model.Id)
             .Where(id => !id.EndsWith(":batch", StringComparison.Ordinal) &&
-                !id.EndsWith(":free", StringComparison.Ordinal) && !id.StartsWith("~", StringComparison.Ordinal)).ToArray();
+                         !id.EndsWith(":free", StringComparison.Ordinal) && !id.StartsWith("~", StringComparison.Ordinal)).ToArray();
         CollectionAssert.AreEqual(expectedIds, provider.SupportedModels.Select(model => model.Id).ToArray());
         foreach (IModelInfo model in provider.SupportedModels)
         {

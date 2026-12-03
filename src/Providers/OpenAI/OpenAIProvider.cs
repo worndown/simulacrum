@@ -1,9 +1,10 @@
 ﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.OpenAI.Responses;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.OpenAI;
 
 /// <summary>
 /// OpenAI/Azure OpenAI provider.
@@ -11,7 +12,7 @@ namespace Simulacrum.AI.Providers;
 internal class OpenAIProvider : AIProvider, IAIProvider
 {
     private const string KeyEnvVar = "OPENAI_API_KEY";
-    private static readonly Uri BaseUri = new Uri("https://api.openai.com/v1/");
+    private static readonly Uri BaseUri = new("https://api.openai.com/v1/");
     private readonly string apiKey;
     private readonly RestClient restClient;
 
@@ -56,26 +57,6 @@ internal class OpenAIProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Creates a model catalog cache backed by the OpenAI provider.
-    /// </summary>
-    internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
-        => ModelCatalogCache.Cloud(Provider.OpenAI, BaseUri, apiKey, payload =>
-        {
-            string[] responses = payload.GetProperty("responses").Deserialize<string[]>(ModelCatalogCache.JsonOptions)
-                ?? throw new JsonException("Missing cached OpenAI response.");
-
-            if (responses.Length != 1)
-            {
-                throw new JsonException("Expected one OpenAI model response.");
-            }
-
-            OpenAIModelsResponse response = JsonSerializer.Deserialize<OpenAIModelsResponse>(responses[0], ModelCatalogCache.JsonOptions)
-                ?? throw new JsonException("Missing OpenAI model response.");
-                
-            return ConvertModels(response, CancellationToken.None);
-        }, cacheDirectory);
-
-    /// <summary>
     /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
     /// </summary>
     public void Dispose()
@@ -92,15 +73,49 @@ internal class OpenAIProvider : AIProvider, IAIProvider
         => this.RefreshModelCatalogAsync(this.EnumerateModelsAsync, cancellationToken);
 
     /// <summary>
-    /// Retrieves model metadata and builds the supported catalog and its raw response cache payload.
+    /// Gets chat client for the specified model.
     /// </summary>
-    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
+    /// <param name="modelInfo">Model information.</param>
+    /// <returns>Chat client instance.</returns>
+    public IChatClient GetChatClient(IModelInfo modelInfo)
     {
-        JsonResponse<OpenAIModelsResponse> response = await this.restClient.SendWithJsonAsync<OpenAIModelsResponse>(
-            HttpMethod.Get, "models", cancellationToken: cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<IModelInfo> models = ConvertModels(response.Value, cancellationToken);
-        return new(models, JsonSerializer.SerializeToElement(new { responses = new[] { response.Json } }, ModelCatalogCache.JsonOptions));
+        EnsureModelPublisher(modelInfo, ModelPublishers.OpenAI);
+        return new OpenAIResponsesChatClient(this.apiKey, modelInfo);
     }
+
+    /// <summary>
+    /// Creates a chat client for the specified model with the specified context size, and GPU offload layer count.
+    /// </summary>
+    /// <param name="modelInfo">Model information used to configure the chat client.</param>
+    /// <param name="contextSize">Maximum number of tokens for the chat context.</param>
+    /// <returns>Ready to use instance of IChatClient.</returns>
+    /// <remarks>
+    /// This method is intended for local LLaMA models only, and will throw an exception if used with other providers.
+    /// </remarks>
+    public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize)
+    {
+        throw new NotSupportedException("This method is intended for local LLaMA models only.");
+    }
+
+    /// <summary>
+    /// Creates a model catalog cache backed by the OpenAI provider.
+    /// </summary>
+    internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
+        => ModelCatalogCache.Cloud(Provider.OpenAI, BaseUri, apiKey, payload =>
+        {
+            string[] responses = payload.GetProperty("responses").Deserialize<string[]>(ModelCatalogCache.JsonOptions)
+                                 ?? throw new JsonException("Missing cached OpenAI response.");
+
+            if (responses.Length != 1)
+            {
+                throw new JsonException("Expected one OpenAI model response.");
+            }
+
+            OpenAIModelsResponse response = JsonSerializer.Deserialize<OpenAIModelsResponse>(responses[0], ModelCatalogCache.JsonOptions)
+                                            ?? throw new JsonException("Missing OpenAI model response.");
+
+            return ConvertModels(response, CancellationToken.None);
+        }, cacheDirectory);
 
     /// <summary>
     /// Converts OpenAI models response into the registered model information supported by the provider.
@@ -135,27 +150,13 @@ internal class OpenAIProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Gets chat client for the specified model.
+    /// Retrieves model metadata and builds the supported catalog and its raw response cache payload.
     /// </summary>
-    /// <param name="modelInfo">Model information.</param>
-    /// <returns>Chat client instance.</returns>
-    public IChatClient GetChatClient(IModelInfo modelInfo)
+    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
-        EnsureModelPublisher(modelInfo, ModelPublishers.OpenAI);
-        return new OpenAIResponsesChatClient(this.apiKey, modelInfo);
-    }
-
-    /// <summary>
-    /// Creates a chat client for the specified model with the specified context size, and GPU offload layer count.
-    /// </summary>
-    /// <param name="modelInfo">Model information used to configure the chat client.</param>
-    /// <param name="contextSize">Maximum number of tokens for the chat context.</param>
-    /// <returns>Ready to use instance of IChatClient.</returns>
-    /// <remarks>
-    /// This method is intended for local LLaMA models only, and will throw an exception if used with other providers.
-    /// </remarks>
-    public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize)
-    {
-        throw new NotSupportedException("This method is intended for local LLaMA models only.");
+        JsonResponse<OpenAIModelsResponse> response = await this.restClient.SendWithJsonAsync<OpenAIModelsResponse>(
+            HttpMethod.Get, "models", cancellationToken: cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<IModelInfo> models = ConvertModels(response.Value, cancellationToken);
+        return new ModelCatalog(models, JsonSerializer.SerializeToElement(new { responses = new[] { response.Json } }, ModelCatalogCache.JsonOptions));
     }
 }

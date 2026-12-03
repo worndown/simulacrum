@@ -4,7 +4,7 @@ using Google.GenAI;
 using Google.GenAI.Types;
 using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Core.Tests.Utilities;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Core.Tests.Providers.Google;
 
@@ -18,16 +18,16 @@ internal static class GoogleTestSupport
         => new(Factory(handler)(), ModelRegistry.Google.Gemini4Hydrogen);
 
     internal static string Response(string parts) => $$$"""
-        {"responseId":"resp1","modelVersion":"gemini-test",
-         "candidates":[{"content":{"role":"model","parts":{{{parts}}}},"finishReason":"STOP"}],
-         "usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2,"totalTokenCount":12}}
-        """;
+                                                        {"responseId":"resp1","modelVersion":"gemini-test",
+                                                         "candidates":[{"content":{"role":"model","parts":{{{parts}}}},"finishReason":"STOP"}],
+                                                         "usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2,"totalTokenCount":12}}
+                                                        """;
 
     internal static Func<Client> Factory(ScriptedHttpHandler handler, List<TrackingHttpClient>? clients = null, string apiKey = "test-key") => () => new Client(
         vertexAI: false,
         apiKey: apiKey,
-        httpOptions: new() { BaseUrl = "https://generativelanguage.googleapis.com", RetryOptions = new() { Attempts = 1 } },
-        clientOptions: new()
+        httpOptions: new HttpOptions { BaseUrl = "https://generativelanguage.googleapis.com", RetryOptions = new HttpRetryOptions { Attempts = 1 } },
+        clientOptions: new ClientOptions
         {
             HttpClientFactory = () =>
             {
@@ -55,11 +55,13 @@ internal static class GoogleTestSupport
         foreach (Model model in models)
         {
             JsonObject entry = (JsonObject)JsonSerializer.SerializeToNode(model, ModelCatalogCache.JsonOptions)!;
+
             // The SDK maps the API's supportedGenerationMethods to Model.SupportedActions.
             entry["supportedGenerationMethods"] = entry["supportedActions"]?.DeepClone();
             entry.Remove("supportedActions");
             entries.Add(entry);
         }
+
         return new JsonObject { ["models"] = entries, ["nextPageToken"] = nextPageToken }.ToJsonString();
     }
 
@@ -72,7 +74,11 @@ internal static class GoogleTestSupport
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) this.Disposed = true;
+            if (disposing)
+            {
+                this.Disposed = true;
+            }
+
             base.Dispose(disposing);
         }
     }

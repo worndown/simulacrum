@@ -15,6 +15,20 @@ internal static class GoogleCodeExecutionTestSupport
     internal const string Output = "  東京 🙂\n\t";
     internal const string Signature = "c2ln";
 
+    internal static string[] Transcript =>
+    [
+        TextPart(" before "),
+        CodePart("\"native-a\"", signature: Signature),
+        CodePart("\"native-b\"", language: "\"FUTURE_LANGUAGE\""),
+        ResultPart("\"native-b\"", "\"OUTCOME_DEADLINE_EXCEEDED\"", signature: Signature),
+        ResultPart("\"native-a\"", output: "\"\""),
+        CodePart(), CodePart("\"\"", code: "\"\"", language: "null"),
+        ResultPart("null", output: JsonSerializer.Serialize(Output)),
+        ResultPart("\"\"", "\"FUTURE_OUTCOME\""),
+        ResultPart(outcome: "omitted"),
+        TextPart(" after ")
+    ];
+
     internal static string CodePart(string id = "omitted", string? code = null,
         string language = "\"PYTHON\"", string? signature = null)
     {
@@ -42,23 +56,11 @@ internal static class GoogleCodeExecutionTestSupport
             ["parts"] = new JsonArray(parts.Select(p => JsonNode.Parse(p)).ToArray())
         }.ToJsonString(), reason, continuationToken: token), usage: Usage());
 
-    internal static string[] Transcript =>
-    [
-        TextPart(" before "),
-        CodePart("\"native-a\"", signature: Signature),
-        CodePart("\"native-b\"", language: "\"FUTURE_LANGUAGE\""),
-        ResultPart("\"native-b\"", "\"OUTCOME_DEADLINE_EXCEEDED\"", signature: Signature),
-        ResultPart("\"native-a\"", output: "\"\""),
-        CodePart(), CodePart("\"\"", code: "\"\"", language: "null"),
-        ResultPart("null", output: JsonSerializer.Serialize(Output)),
-        ResultPart("\"\"", "\"FUTURE_OUTCOME\""),
-        ResultPart(outcome: "omitted"),
-        TextPart(" after ")
-    ];
-
     internal static AIContent[] Hosted(ChatResponse response) => Hosted(response.Messages.Single());
+
     internal static AIContent[] Hosted(ChatMessage message) => message.Contents
         .Where(c => c is CodeInterpreterToolCallContent or CodeInterpreterToolResultContent).ToArray();
+
     internal static string Id(AIContent content) => content switch
     {
         CodeInterpreterToolCallContent call => call.CallId,
@@ -75,7 +77,10 @@ internal static class GoogleCodeExecutionTestSupport
         Assert.IsNotNull(content.AdditionalProperties);
         Assert.IsTrue(content.AdditionalProperties.ContainsKey(key));
         JsonElement payload = PayloadJson(content.AdditionalProperties[key]);
-        if (restored) Assert.IsNull(content.RawRepresentation);
+        if (restored)
+        {
+            Assert.IsNull(content.RawRepresentation);
+        }
         else
         {
             Part part = (Part)content.RawRepresentation!;
@@ -95,8 +100,8 @@ internal static class GoogleCodeExecutionTestSupport
             CodeExecutionResult native = payload.Deserialize<CodeExecutionResult>()!;
             CodeInterpreterToolResultContent result = (CodeInterpreterToolResultContent)content;
             Assert.IsNotNull(result.Outputs);
-            bool error = native.Outcome is not null && native.Outcome != Outcome.OutcomeOk ||
-                native.Outcome is null && native.Output is not null;
+            bool error = (native.Outcome is not null && native.Outcome != Outcome.OutcomeOk) ||
+                         (native.Outcome is null && native.Output is not null);
             if (error)
             {
                 ErrorContent output = (ErrorContent)result.Outputs.Single();
@@ -104,8 +109,13 @@ internal static class GoogleCodeExecutionTestSupport
                 Assert.AreEqual(native.Output ?? "", output.Message);
             }
             else if (native.Output is { } text)
+            {
                 Assert.AreEqual(text, ((TextContent)result.Outputs.Single()).Text);
-            else Assert.IsEmpty(result.Outputs);
+            }
+            else
+            {
+                Assert.IsEmpty(result.Outputs);
+            }
         }
     }
 
@@ -121,6 +131,7 @@ internal static class GoogleCodeExecutionTestSupport
             Assert.IsTrue(JsonElement.DeepEquals(PayloadJson(original[i].AdditionalProperties), PayloadJson(copy[i].AdditionalProperties)));
             AssertPayload(copy[i], restored);
         }
+
         CollectionAssert.AreEqual(expected.Contents.OfType<TextReasoningContent>().Select(c => c.ProtectedData).ToArray(),
             actual.Contents.OfType<TextReasoningContent>().Select(c => c.ProtectedData).ToArray());
     }
@@ -135,12 +146,19 @@ internal static class GoogleCodeExecutionTestSupport
     private static string Part(string key, JsonObject payload, string? signature)
     {
         JsonObject part = new() { [key] = payload };
-        if (signature is not null) part["thoughtSignature"] = signature;
+        if (signature is not null)
+        {
+            part["thoughtSignature"] = signature;
+        }
+
         return part.ToJsonString();
     }
 
     private static void Set(JsonObject target, string key, string json)
     {
-        if (json != "omitted") target[key] = JsonNode.Parse(json);
+        if (json != "omitted")
+        {
+            target[key] = JsonNode.Parse(json);
+        }
     }
 }

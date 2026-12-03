@@ -3,6 +3,7 @@ using LLama.Common;
 using LLama.Sampling;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Core;
 
 namespace Simulacrum.AI.LLama.Tests;
 
@@ -14,7 +15,7 @@ public sealed class ConverterTests
     public void Instructions_CombineLeadingSystemMessagesWithoutMutation()
     {
         ChatMessage[] messages = [new(ChatRole.System, "system one"), new(ChatRole.System, "system two"), new(ChatRole.User, "question")];
-        ChatHistory history = LlamaConverter.ToChatHistory(LlamaTestSupport.Model(), messages, new() { Instructions = "instructions" });
+        ChatHistory history = LlamaConverter.ToChatHistory(LlamaTestSupport.Model(), messages, new ChatOptions { Instructions = "instructions" });
         Assert.HasCount(2, history.Messages);
         Assert.AreEqual(AuthorRole.System, history.Messages[0].AuthorRole);
         Assert.AreEqual("instructions\n\nsystem one\n\nsystem two", history.Messages[0].Content);
@@ -26,12 +27,18 @@ public sealed class ConverterTests
     public void History_IsEnumeratedOnceAndPreservesRawAssistantContent()
     {
         int enumerations = 0;
+
         IEnumerable<ChatMessage> Messages()
         {
-            if (++enumerations > 1) throw new InvalidOperationException("Enumerated twice.");
-            yield return new(ChatRole.Assistant, "presented") { RawRepresentation = "<think>reason</think>answer" };
-            yield return new(ChatRole.User, "question");
+            if (++enumerations > 1)
+            {
+                throw new InvalidOperationException("Enumerated twice.");
+            }
+
+            yield return new ChatMessage(ChatRole.Assistant, "presented") { RawRepresentation = "<think>reason</think>answer" };
+            yield return new ChatMessage(ChatRole.User, "question");
         }
+
         ChatHistory history = LlamaConverter.ToChatHistory(LlamaTestSupport.Model(), Messages());
         Assert.AreEqual(1, enumerations);
         Assert.AreEqual("<think>reason</think>answer", history.Messages[0].Content);
@@ -43,10 +50,10 @@ public sealed class ConverterTests
         IModelInfo model = LlamaTestSupport.Model();
         Assert.ThrowsExactly<ArgumentNullException>(() => LlamaConverter.ToChatHistory(model, null!));
         Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ToChatHistory(model, []));
-        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ToChatHistory(model, [new(ChatRole.Assistant, "answer")]));
-        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ToChatHistory(model, [new(ChatRole.User, "question"), new(ChatRole.System, "late"), new(ChatRole.User, "again")]));
-        Assert.ThrowsExactly<NotSupportedException>(() => LlamaConverter.ToChatHistory(model, [new(ChatRole.Tool, "result"), new(ChatRole.User, "question")]));
-        Assert.ThrowsExactly<NotSupportedException>(() => LlamaConverter.ToChatHistory(model, [new(ChatRole.User, [new DataContent(new byte[] { 1 }, "image/png")]) ]));
+        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ToChatHistory(model, [new ChatMessage(ChatRole.Assistant, "answer")]));
+        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ToChatHistory(model, [new ChatMessage(ChatRole.User, "question"), new ChatMessage(ChatRole.System, "late"), new ChatMessage(ChatRole.User, "again")]));
+        Assert.ThrowsExactly<NotSupportedException>(() => LlamaConverter.ToChatHistory(model, [new ChatMessage(ChatRole.Tool, "result"), new ChatMessage(ChatRole.User, "question")]));
+        Assert.ThrowsExactly<NotSupportedException>(() => LlamaConverter.ToChatHistory(model, [new ChatMessage(ChatRole.User, [new DataContent(new byte[] { 1 }, "image/png")])]));
     }
 
     [TestMethod]
@@ -61,7 +68,7 @@ public sealed class ConverterTests
                 ["general.sampling.temp"] = "0.65",
                 ["general.sampling.top_p"] = "0.95",
                 ["general.sampling.penalty_repeat"] = "1.1"
-            }, new() { PresencePenalty = 0.4f, FrequencyPenalty = -0.2f, Seed = 1234 });
+            }, new ChatOptions { PresencePenalty = 0.4f, FrequencyPenalty = -0.2f, Seed = 1234 });
             Assert.AreEqual(0.65f, pipeline.Temperature);
             Assert.AreEqual(0.95f, pipeline.TopP);
             Assert.AreEqual(1.1f, pipeline.RepeatPenalty);
@@ -92,7 +99,7 @@ public sealed class ConverterTests
         Assert.AreEqual(40, fallback.TopK);
         Assert.AreEqual(0.1f, fallback.MinP);
         Assert.AreEqual(1f, fallback.RepeatPenalty);
-        using DefaultSamplingPipeline overridden = LlamaConverter.CreateSamplingPipeline(metadata, new() { Temperature = 0, TopP = 1, TopK = 0 });
+        using DefaultSamplingPipeline overridden = LlamaConverter.CreateSamplingPipeline(metadata, new ChatOptions { Temperature = 0, TopP = 1, TopK = 0 });
         Assert.AreEqual(0f, overridden.Temperature);
         Assert.AreEqual(1f, overridden.TopP);
         Assert.AreEqual(0, overridden.TopK);
@@ -112,8 +119,9 @@ public sealed class ConverterTests
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), options));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => LlamaConverter.CreateSamplingPipeline(new Dictionary<string, string>(), options));
         }
-        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), new() { StopSequences = [""] }));
-        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), new() { StopSequences = [null!] }));
+
+        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), new ChatOptions { StopSequences = [""] }));
+        Assert.ThrowsExactly<ArgumentException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), new ChatOptions { StopSequences = [null!] }));
     }
 
     [TestMethod]
@@ -121,7 +129,7 @@ public sealed class ConverterTests
     [DataRow(4294967297L, 1u)]
     public void SamplingSeed_PreservesUncheckedConversion(long seed, uint expected)
     {
-        using DefaultSamplingPipeline pipeline = LlamaConverter.CreateSamplingPipeline(new Dictionary<string, string>(), new() { Seed = seed });
+        using DefaultSamplingPipeline pipeline = LlamaConverter.CreateSamplingPipeline(new Dictionary<string, string>(), new ChatOptions { Seed = seed });
         Assert.AreEqual(expected, pipeline.Seed);
     }
 
@@ -130,15 +138,18 @@ public sealed class ConverterTests
     {
         ChatOptions[] unsupported =
         [
-            new() { ResponseFormat = ChatResponseFormat.Json }, new() { Reasoning = new() },
+            new() { ResponseFormat = ChatResponseFormat.Json }, new() { Reasoning = new ReasoningOptions() },
             new() { ConversationId = "conversation" }, new() { ContinuationToken = ResponseContinuationToken.FromBytes(new byte[] { 1 }) },
             new() { AllowBackgroundResponses = true }, new() { ModelId = "other-model" },
             new() { ToolMode = ChatToolMode.RequireAny }, new() { AllowMultipleToolCalls = false },
-            new() { AdditionalProperties = new() { ["unknown"] = 1 } }
+            new() { AdditionalProperties = new AdditionalPropertiesDictionary { ["unknown"] = 1 } }
         ];
         foreach (ChatOptions options in unsupported)
+        {
             Assert.ThrowsExactly<NotSupportedException>(() => LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), options));
-        LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), new() { ResponseFormat = ChatResponseFormat.Text, ModelId = "test-model", MaxOutputTokens = 0 });
+        }
+
+        LlamaConverter.ValidateOptions(LlamaTestSupport.Model(), new ChatOptions { ResponseFormat = ChatResponseFormat.Text, ModelId = "test-model", MaxOutputTokens = 0 });
     }
 
     [TestMethod]

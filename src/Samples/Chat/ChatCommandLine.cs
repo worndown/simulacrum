@@ -72,18 +72,18 @@ internal static class ChatCommandLineParser
     public static string GetUsage()
     {
         return """
-            Usage:
-              Chat config [--provider <openai|azure|anthropic|google|deepseek|llama>] [--model <model-id-or-GGUF-path>] [--api-key <key>] [--endpoint <url>]
-              Local options: --models-path <directory> --context-size <tokens> --gpu-layers <-1|0|positive>
-              Chat run [--stream] [--verbose]
+               Usage:
+                 Chat config [--provider <openai|azure|anthropic|google|deepseek|llama>] [--model <model-id-or-GGUF-path>] [--api-key <key>] [--endpoint <url>]
+                 Local options: --models-path <directory> --context-size <tokens> --gpu-layers <-1|0|positive>
+                 Chat run [--stream] [--verbose]
 
-            Chat commands during `run`:
-              /help      Show available commands
-              /new       Start a fresh in-memory conversation
-              /history   Print the current conversation transcript
-              /config    Show the active saved configuration
-              /exit      Exit the application
-            """;
+               Chat commands during `run`:
+                 /help      Show available commands
+                 /new       Start a fresh in-memory conversation
+                 /history   Print the current conversation transcript
+                 /config    Show the active saved configuration
+                 /exit      Exit the application
+               """;
     }
 
     private static CommandLineParseResult ParseConfig(string[] args)
@@ -119,11 +119,19 @@ internal static class ChatCommandLineParser
 
         if (!TryGetInteger(options, ContextSizeOption, out OptionValue<int> context, out string? error) ||
             !TryGetInteger(options, GpuLayersOption, out OptionValue<int> layers, out error))
+        {
             return new CommandLineParseResult(null, error);
+        }
+
         if (context.IsSpecified && context.Value <= 0)
+        {
             return new CommandLineParseResult(null, "Context size must be positive.");
+        }
+
         if (layers.IsSpecified && layers.Value < -1)
+        {
             return new CommandLineParseResult(null, "GPU layers must be -1, 0, or a positive integer.");
+        }
 
         ConfigCommandArguments config = new(
             GetOption(options, ProviderOption),
@@ -182,12 +190,17 @@ internal static class ChatCommandLineParser
     {
         value = default;
         error = null;
-        if (!options.TryGetValue(name, out string? text)) return true;
+        if (!options.TryGetValue(name, out string? text))
+        {
+            return true;
+        }
+
         if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number))
         {
             error = $"Option '{name}' must be a 32-bit integer.";
             return false;
         }
+
         value = OptionValue<int>.From(number);
         return true;
     }

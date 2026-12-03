@@ -1,18 +1,17 @@
-namespace Simulacrum.AI.Chat.Querying
+namespace Simulacrum.AI.Chat.Querying;
+
+/// <summary>
+/// Sort direction for a conversation listing.
+/// </summary>
+public enum SortDirection
 {
     /// <summary>
-    /// Sort direction for a conversation listing.
+    /// Ascending order (smallest/oldest first).
     /// </summary>
-    public enum SortDirection
-    {
-        /// <summary>
-        /// Ascending order (smallest/oldest first).
-        /// </summary>
-        Ascending,
+    Ascending,
 
-        /// <summary>
-        /// Descending order (largest/newest first).
-        /// </summary>
-        Descending,
-    }
+    /// <summary>
+    /// Descending order (largest/newest first).
+    /// </summary>
+    Descending
 }

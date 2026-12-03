@@ -24,27 +24,13 @@ internal sealed class JournalConversationFaultStore(SqliteConversationStore inne
     public int UsageCalls { get; private set; }
     public Func<Task>? AfterAtomicCommit { get; set; }
     public JournalConversationFaultLedger Ledger { get; } = new(inner);
-    public IToolExecutionJournalStore JournalStore => this.Ledger;
-    private async Task<JournaledConversationCommitResult> Commit(Guid turnId, Func<Task<JournaledConversationCommitResult>> action)
-    {
-        this.CommitCalls++;
-        if (this.BeforeCommit is not null) throw this.BeforeCommit;
-        ExecutionReviewRecord? stale = this.StaleFirstCommitRead ? await ((IToolExecutionJournalStore)inner).GetReviewAsync(turnId) : null;
-        JournaledConversationCommitResult result = await action();
-        if (this.AfterAtomicCommit is not null) await this.AfterAtomicCommit();
-        this.Ledger.ReadOverrideOnce = stale;
-        if (this.AfterCommit is not null) throw this.AfterCommit;
-        return result;
-    }
-    public Task<JournaledConversationCommitResult> CommitCreateAsync(JournaledConversationCreate request, CancellationToken cancellationToken = default)
-        => this.Commit(request.Identity.TurnId, () => ((IJournaledConversationCommitStore)inner).CommitCreateAsync(request, cancellationToken));
-    public Task<JournaledConversationCommitResult> CommitAppendAsync(JournaledConversationAppend request, CancellationToken cancellationToken = default)
-        => this.Commit(request.Identity.TurnId, () => ((IJournaledConversationCommitStore)inner).CommitAppendAsync(request, cancellationToken));
+
     public Task RecordUsageAsync(UsageRecord usage, CancellationToken cancellationToken = default)
     {
         this.UsageCalls++;
         return this.UsageError is not null && this.UsageCalls == 2 ? Task.FromException(this.UsageError) : inner.RecordUsageAsync(usage, cancellationToken);
     }
+
     public Task<ConversationData?> GetConversationAsync(Guid id, CancellationToken cancellationToken = default) => inner.GetConversationAsync(id, cancellationToken);
     public Task<ConversationMetadata?> GetConversationMetadataAsync(Guid id, CancellationToken cancellationToken = default) => inner.GetConversationMetadataAsync(id, cancellationToken);
     public Task<IReadOnlyList<ConversationMetadata>> GetConversationsAsync(ConversationQuery query, CancellationToken cancellationToken = default) => inner.GetConversationsAsync(query, cancellationToken);
@@ -62,6 +48,37 @@ internal sealed class JournalConversationFaultStore(SqliteConversationStore inne
     public Task DeleteAsync(Guid id, DateTimeOffset expected, CancellationToken cancellationToken = default) => inner.DeleteAsync(id, expected, cancellationToken);
     public Task DeleteMultipleAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken = default) => inner.DeleteMultipleAsync(ids, cancellationToken);
     public Task<IReadOnlyList<UsageRecord>> GetUsageAsync(UsageQuery query, CancellationToken cancellationToken = default) => inner.GetUsageAsync(query, cancellationToken);
+    public IToolExecutionJournalStore JournalStore => this.Ledger;
+
+    public Task<JournaledConversationCommitResult> CommitCreateAsync(JournaledConversationCreate request, CancellationToken cancellationToken = default)
+        => this.Commit(request.Identity.TurnId, () => ((IJournaledConversationCommitStore)inner).CommitCreateAsync(request, cancellationToken));
+
+    public Task<JournaledConversationCommitResult> CommitAppendAsync(JournaledConversationAppend request, CancellationToken cancellationToken = default)
+        => this.Commit(request.Identity.TurnId, () => ((IJournaledConversationCommitStore)inner).CommitAppendAsync(request, cancellationToken));
+
+    private async Task<JournaledConversationCommitResult> Commit(Guid turnId, Func<Task<JournaledConversationCommitResult>> action)
+    {
+        this.CommitCalls++;
+        if (this.BeforeCommit is not null)
+        {
+            throw this.BeforeCommit;
+        }
+
+        ExecutionReviewRecord? stale = this.StaleFirstCommitRead ? await ((IToolExecutionJournalStore)inner).GetReviewAsync(turnId) : null;
+        JournaledConversationCommitResult result = await action();
+        if (this.AfterAtomicCommit is not null)
+        {
+            await this.AfterAtomicCommit();
+        }
+
+        this.Ledger.ReadOverrideOnce = stale;
+        if (this.AfterCommit is not null)
+        {
+            throw this.AfterCommit;
+        }
+
+        return result;
+    }
 }
 
 internal sealed class JournalConversationFaultLedger(IToolExecutionJournalStore inner) : IToolExecutionJournalStore
@@ -76,29 +93,55 @@ internal sealed class JournalConversationFaultLedger(IToolExecutionJournalStore 
     public Func<Task>? AfterOutcome { get; set; }
     public Task<ExecutionTurnRecord> BeginTurnAsync(BeginExecutionTurn request, CancellationToken cancellationToken = default) => inner.BeginTurnAsync(request, cancellationToken);
     public Task<ExecutionTurnRecord> SaveSnapshotAsync(ExecutionWrite write, CancellationToken cancellationToken = default) => inner.SaveSnapshotAsync(write, cancellationToken);
+
     public async Task<ExecutionTurnRecord> CheckpointInvocationAsync(ExecutionWrite write, ToolInvocationCheckpoint checkpoint, CancellationToken cancellationToken = default)
     {
-        if (this.CheckpointError is not null) throw this.CheckpointError;
+        if (this.CheckpointError is not null)
+        {
+            throw this.CheckpointError;
+        }
+
         ExecutionTurnRecord result = await inner.CheckpointInvocationAsync(write, checkpoint, cancellationToken);
-        if (this.AfterCheckpoint is not null) await this.AfterCheckpoint();
+        if (this.AfterCheckpoint is not null)
+        {
+            await this.AfterCheckpoint();
+        }
+
         return result;
     }
+
     public Task<ExecutionTurnRecord> RecordNotInvokedAsync(ExecutionWrite write, FunctionCallContent call, ToolCallPosition position, ToolInvocationOutcome outcome, CancellationToken cancellationToken = default)
         => inner.RecordNotInvokedAsync(write, call, position, outcome, cancellationToken);
+
     public async Task<ExecutionTurnRecord> RecordOutcomeAsync(ExecutionWrite write, ToolInvocationOutcome outcome, CancellationToken cancellationToken = default)
     {
-        if (this.OutcomeError is not null) throw this.OutcomeError;
-        if (this.BeforeOutcome is not null) await this.BeforeOutcome();
+        if (this.OutcomeError is not null)
+        {
+            throw this.OutcomeError;
+        }
+
+        if (this.BeforeOutcome is not null)
+        {
+            await this.BeforeOutcome();
+        }
+
         ExecutionTurnRecord result = await inner.RecordOutcomeAsync(write, outcome, cancellationToken);
-        if (this.AfterOutcome is not null) await this.AfterOutcome();
+        if (this.AfterOutcome is not null)
+        {
+            await this.AfterOutcome();
+        }
+
         return result;
     }
+
     public Task<ExecutionTurnRecord> InterruptTurnAsync(ExecutionWrite write, TurnInterruption interruption, IReadOnlyList<ToolErrorDiagnostic>? cleanupErrors = null, CancellationToken cancellationToken = default)
     {
         this.InterruptCalls++;
         return inner.InterruptTurnAsync(write, interruption, cleanupErrors, cancellationToken);
     }
+
     public Task<ExecutionTurnRecord> CompleteTurnAsync(ExecutionWrite write, bool exchangeComplete, CancellationToken cancellationToken = default) => inner.CompleteTurnAsync(write, exchangeComplete, cancellationToken);
+
     public Task<ExecutionReviewRecord?> GetReviewAsync(Guid turnId, CancellationToken cancellationToken = default)
     {
         if (this.ReadOverrideOnce is { } review)
@@ -106,11 +149,15 @@ internal sealed class JournalConversationFaultLedger(IToolExecutionJournalStore 
             this.ReadOverrideOnce = null;
             return Task.FromResult<ExecutionReviewRecord?>(review);
         }
+
         return this.ReadError is null ? inner.GetReviewAsync(turnId, cancellationToken) : Task.FromException<ExecutionReviewRecord?>(this.ReadError);
     }
+
     public Task<ExecutionReviewPage> QueryReviewsAsync(ExecutionReviewQuery query, CancellationToken cancellationToken = default) => inner.QueryReviewsAsync(query, cancellationToken);
+
     public Task AcknowledgeReviewAsync(Guid turnId, long expectedExecutionVersion, long expectedReviewVersion, string reviewerId, string? note = null, CancellationToken cancellationToken = default)
         => inner.AcknowledgeReviewAsync(turnId, expectedExecutionVersion, expectedReviewVersion, reviewerId, note, cancellationToken);
+
     public Task PurgeAsync(Guid turnId, long expectedExecutionVersion, long expectedReviewVersion, bool allowActiveTurn = false, CancellationToken cancellationToken = default)
         => inner.PurgeAsync(turnId, expectedExecutionVersion, expectedReviewVersion, allowActiveTurn, cancellationToken);
 }

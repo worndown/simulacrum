@@ -1,5 +1,5 @@
-using PDFtoImage;
 using System.Diagnostics.CodeAnalysis;
+using PDFtoImage;
 using SkiaSharp;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
@@ -23,7 +23,11 @@ internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
         {
             document = PdfDocument.Open(data, new ParsingOptions { UseLenientParsing = false });
             cancellationToken.ThrowIfCancellationRequested();
-            if (document.IsEncrypted) throw new NotSupportedException("Encrypted PDFs are unsupported; supply a decrypted PDF.");
+            if (document.IsEncrypted)
+            {
+                throw new NotSupportedException("Encrypted PDFs are unsupported; supply a decrypted PDF.");
+            }
+
             return new Document(document, data, maxImagePixels);
         }
         catch (PdfDocumentEncryptedException exception)
@@ -31,7 +35,11 @@ internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
             document?.Dispose();
             throw new NotSupportedException("Encrypted PDFs are unsupported; supply a decrypted PDF.", exception);
         }
-        catch { document?.Dispose(); throw; }
+        catch
+        {
+            document?.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -44,7 +52,14 @@ internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
         /// <summary>
         /// Gets the page count, throwing if the document has been disposed.
         /// </summary>
-        public int PageCount { get { ObjectDisposedException.ThrowIf(this.disposed, this); return document.NumberOfPages; } }
+        public int PageCount
+        {
+            get
+            {
+                ObjectDisposedException.ThrowIf(this.disposed, this);
+                return document.NumberOfPages;
+            }
+        }
 
         /// <summary>
         /// Extracts a valid one-based page's text in content order, checking cancellation before and after extraction.
@@ -67,17 +82,26 @@ internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(dpi);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumEdge);
             if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            {
                 throw new PlatformNotSupportedException("PDF page rendering is unsupported on this platform.");
+            }
+
             // Conversion owns and releases its PDFium document; the stream and bitmap remain scoped here.
             using MemoryStream stream = new(data.ToArray(), writable: false);
             System.Drawing.SizeF size = Conversion.GetPageSize(stream, pageNumber - 1, leaveOpen: true);
             if (!float.IsFinite(size.Width) || !float.IsFinite(size.Height) || size.Width <= 0 || size.Height <= 0)
+            {
                 throw new InvalidDataException("The PDF page has invalid dimensions.");
+            }
+
             double scale = Math.Min(dpi / 72d, maximumEdge / (double)Math.Max(size.Width, size.Height));
             int width = (int)Math.Clamp(Math.Ceiling(size.Width * scale), 1d, maximumEdge);
             int height = (int)Math.Clamp(Math.Ceiling(size.Height * scale), 1d, maximumEdge);
             if ((long)width * height > maxPixels)
+            {
                 throw new InvalidDataException($"Rendered PDF dimensions {width} x {height} exceed MaxImagePixels ({maxPixels}).");
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
             stream.Position = 0;
             using SKBitmap bitmap = Conversion.ToImage(stream, pageNumber - 1, leaveOpen: true,
@@ -87,18 +111,30 @@ internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
         }
 
         /// <summary>
+        /// Releases the parsed PDF document once.
+        /// </summary>
+        public void Dispose()
+        {
+            if (this.disposed)
+            {
+                return;
+            }
+
+            this.disposed = true;
+            document.Dispose();
+        }
+
+        /// <summary>
         /// Checks document lifetime, cancellation, and the one-based page number.
         /// </summary>
         private void ValidatePage(int pageNumber, CancellationToken cancellationToken)
         {
             ObjectDisposedException.ThrowIf(this.disposed, this);
             cancellationToken.ThrowIfCancellationRequested();
-            if (pageNumber <= 0 || pageNumber > document.NumberOfPages) throw new ArgumentOutOfRangeException(nameof(pageNumber));
+            if (pageNumber <= 0 || pageNumber > document.NumberOfPages)
+            {
+                throw new ArgumentOutOfRangeException(nameof(pageNumber));
+            }
         }
-
-        /// <summary>
-        /// Releases the parsed PDF document once.
-        /// </summary>
-        public void Dispose() { if (this.disposed) return; this.disposed = true; document.Dispose(); }
     }
 }

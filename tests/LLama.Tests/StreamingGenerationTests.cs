@@ -2,6 +2,7 @@ using LLama.Exceptions;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Core;
 
 namespace Simulacrum.AI.LLama.Tests;
 
@@ -15,9 +16,9 @@ public sealed class StreamingGenerationTests
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
         ScriptedBackend? backend = null;
-        backend = new()
+        backend = new ScriptedBackend
         {
-            Tokens = [new("first"), new("second"), new("", true)],
+            Tokens = [new ScriptedToken("first"), new ScriptedToken("second"), new ScriptedToken("", true)],
             OnDecode = () =>
             {
                 if (backend!.Samples == 1)
@@ -28,7 +29,7 @@ public sealed class StreamingGenerationTests
             }
         };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
-        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new(ChatRole.User, "question")]).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]).GetAsyncEnumerator();
         List<ChatResponseUpdate> updates = [];
         try
         {
@@ -39,8 +40,16 @@ public sealed class StreamingGenerationTests
             Assert.IsNull(stream.Current.FinishReason);
             Assert.IsFalse(backend.PerformanceRead);
         }
-        finally { release.Set(); }
-        while (await stream.MoveNextAsync()) updates.Add(stream.Current);
+        finally
+        {
+            release.Set();
+        }
+
+        while (await stream.MoveNextAsync())
+        {
+            updates.Add(stream.Current);
+        }
+
         Assert.AreEqual("firstsecond", updates.ToChatResponseWithRawRepresentation().Text);
         Assert.IsTrue(backend.Disposed && backend.PerformanceRead);
         Assert.AreEqual(ChatFinishReason.Stop, updates[^1].FinishReason);
@@ -50,8 +59,12 @@ public sealed class StreamingGenerationTests
     public async Task PreCancelledEnumeration_DoesNotCreateBackend()
     {
         int created = 0;
-        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => { created++; return new ScriptedBackend(); });
-        IAsyncEnumerable<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new(ChatRole.User, "question")]);
+        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ =>
+        {
+            created++;
+            return new ScriptedBackend();
+        });
+        IAsyncEnumerable<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]);
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => CollectAsync(stream, cancellation.Token));
@@ -77,12 +90,14 @@ public sealed class StreamingGenerationTests
         List<ChatResponseUpdate> updates = [];
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
         {
-            await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")], cancellationToken: cancellation.Token))
+            await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")], cancellationToken: cancellation.Token))
+            {
                 updates.Add(update);
+            }
         });
         Assert.IsFalse(updates.Any(u => u.FinishReason is not null || u.Contents.Any(c => c is UsageContent)));
         Assert.IsTrue(cancelled.Disposed);
-        await CollectAsync(client.GetStreamingResponseAsync([new(ChatRole.User, "question")]));
+        await CollectAsync(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]));
         Assert.IsTrue(success.Disposed);
     }
 
@@ -107,11 +122,14 @@ public sealed class StreamingGenerationTests
         List<ChatResponseUpdate> updates = [];
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(async () =>
         {
-            await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")])) updates.Add(update);
+            await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]))
+            {
+                updates.Add(update);
+            }
         });
         Assert.IsFalse(updates.Any(u => u.FinishReason is not null || u.Contents.Any(c => c is UsageContent)));
         Assert.IsTrue(failure.Disposed);
-        await CollectAsync(client.GetStreamingResponseAsync([new(ChatRole.User, "question")]));
+        await CollectAsync(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]));
         Assert.IsTrue(success.Disposed);
     }
 
@@ -129,8 +147,8 @@ public sealed class StreamingGenerationTests
             Tokens = Enumerable.Range(0, expectedOutput).Select(_ => new ScriptedToken("x")).ToArray()
         };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), requestedCapacity, _ => backend);
-        ChatResponse response = (await CollectAsync(client.GetStreamingResponseAsync([new(ChatRole.User, "question")],
-            new() { MaxOutputTokens = maximum < 0 ? null : maximum }))).ToChatResponseWithRawRepresentation();
+        ChatResponse response = (await CollectAsync(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")],
+            new ChatOptions { MaxOutputTokens = maximum < 0 ? null : maximum }))).ToChatResponseWithRawRepresentation();
         Assert.AreEqual(new string('x', expectedOutput), response.Text);
         Assert.AreEqual(ChatFinishReason.Length, response.FinishReason);
         Assert.AreEqual(100L, response.Usage!.InputTokenCount);
@@ -144,9 +162,9 @@ public sealed class StreamingGenerationTests
     [TestMethod]
     public async Task InvisibleAndTerminalTokens_CountTowardUsage()
     {
-        ScriptedBackend backend = new() { Tokens = [new(""), new("answer"), new("must not decode", true)] };
+        ScriptedBackend backend = new() { Tokens = [new ScriptedToken(""), new ScriptedToken("answer"), new ScriptedToken("must not decode", true)] };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
-        ChatResponse response = (await CollectAsync(client.GetStreamingResponseAsync([new(ChatRole.User, "question")], new() { MaxOutputTokens = 3 }))).ToChatResponseWithRawRepresentation();
+        ChatResponse response = (await CollectAsync(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")], new ChatOptions { MaxOutputTokens = 3 }))).ToChatResponseWithRawRepresentation();
         Assert.AreEqual("answer", response.Text);
         Assert.AreEqual(3L, response.Usage!.OutputTokenCount);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
@@ -158,11 +176,11 @@ public sealed class StreamingGenerationTests
     [DataRow("User: Alice; Assistant: Bob <EN", "", "<END>", "User: Alice; Assistant: Bob <EN", false)]
     public async Task Stops_DoNotLeakAndUnmatchedPrefixesAreFlushed(string first, string second, string stop, string expected, bool stopped)
     {
-        ScriptedToken[] tokens = string.IsNullOrEmpty(second) ? [new(first)] : [new(first), new(second)];
+        ScriptedToken[] tokens = string.IsNullOrEmpty(second) ? [new ScriptedToken(first)] : [new ScriptedToken(first), new ScriptedToken(second)];
         ScriptedBackend backend = new() { Tokens = tokens };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
-        List<ChatResponseUpdate> updates = await CollectAsync(client.GetStreamingResponseAsync([new(ChatRole.User, "question")],
-            new() { MaxOutputTokens = tokens.Length, StopSequences = ["END", stop] }));
+        List<ChatResponseUpdate> updates = await CollectAsync(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")],
+            new ChatOptions { MaxOutputTokens = tokens.Length, StopSequences = ["END", stop] }));
         ChatResponse response = updates.ToChatResponseWithRawRepresentation();
         Assert.AreEqual(expected, string.Concat(updates.Select(u => u.Text)));
         Assert.AreEqual(expected, response.Text);
@@ -175,7 +193,7 @@ public sealed class StreamingGenerationTests
     {
         ScriptedBackend backend = new() { PromptLength = 101, ContextSize = 100 };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 100, _ => backend);
-        await Assert.ThrowsExactlyAsync<ContextOverflowException>(() => CollectAsync(client.GetStreamingResponseAsync([new(ChatRole.User, "question")])));
+        await Assert.ThrowsExactlyAsync<ContextOverflowException>(() => CollectAsync(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")])));
         Assert.IsEmpty(backend.Evaluations);
         Assert.AreEqual(0, backend.Samples);
         Assert.IsTrue(backend.Disposed);
@@ -184,15 +202,18 @@ public sealed class StreamingGenerationTests
     [TestMethod]
     public async Task StopBuffering_PreservesUnicodeInEachUpdate()
     {
-        ScriptedBackend backend = new() { Tokens = [new("😊"), new("x"), new("", true)] };
+        ScriptedBackend backend = new() { Tokens = [new ScriptedToken("😊"), new ScriptedToken("x"), new ScriptedToken("", true)] };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
-        List<ChatResponseUpdate> updates = await CollectAsync(client.GetStreamingResponseAsync([new(ChatRole.User, "question")],
-            new() { StopSequences = ["ZZ"] }));
+        List<ChatResponseUpdate> updates = await CollectAsync(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")],
+            new ChatOptions { StopSequences = ["ZZ"] }));
         Assert.AreEqual("😊x", updates.ToChatResponseWithRawRepresentation().Text);
+
         // Strict UTF-8 encoding rejects either half of a split UTF-16 surrogate pair.
         System.Text.UTF8Encoding encoding = new(false, throwOnInvalidBytes: true);
         foreach (TextContent content in updates.SelectMany(u => u.Contents.OfType<TextContent>()))
+        {
             encoding.GetBytes(content.Text);
+        }
     }
 
     [TestMethod]
@@ -202,19 +223,27 @@ public sealed class StreamingGenerationTests
         using ManualResetEventSlim release = new();
         ScriptedBackend firstBackend = new()
         {
-            OnDecode = () => { entered.TrySetResult(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); }
+            OnDecode = () =>
+            {
+                entered.TrySetResult();
+                Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+            }
         };
-        ScriptedBackend secondBackend = new() { Tokens = [new("answer STOPdiscarded")] };
+        ScriptedBackend secondBackend = new() { Tokens = [new ScriptedToken("answer STOPdiscarded")] };
         int created = 0;
         ChatOptions? receivedOptions = null;
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, options =>
         {
-            if (Interlocked.Increment(ref created) == 1) return firstBackend;
+            if (Interlocked.Increment(ref created) == 1)
+            {
+                return firstBackend;
+            }
+
             Assert.IsTrue(firstBackend.Disposed);
             receivedOptions = options;
             return secondBackend;
         });
-        Task<ChatResponse> first = client.GetResponseAsync([new(ChatRole.User, "first")]);
+        Task<ChatResponse> first = client.GetResponseAsync([new ChatMessage(ChatRole.User, "first")]);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         ChatMessage message = new(ChatRole.User, "original");
         ChatOptions options = new() { Instructions = "original instructions", StopSequences = ["STOP"] };
@@ -222,7 +251,7 @@ public sealed class StreamingGenerationTests
         try
         {
             using CancellationTokenSource cancellation = new();
-            Task<List<ChatResponseUpdate>> queued = CollectAsync(client.GetStreamingResponseAsync([new(ChatRole.User, "cancelled")]), cancellation.Token);
+            Task<List<ChatResponseUpdate>> queued = CollectAsync(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "cancelled")]), cancellation.Token);
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => queued);
             Assert.AreEqual(1, created);
@@ -231,7 +260,11 @@ public sealed class StreamingGenerationTests
             options.Instructions = "modified";
             options.StopSequences![0] = "modified";
         }
-        finally { release.Set(); }
+        finally
+        {
+            release.Set();
+        }
+
         await first;
         Assert.AreEqual("answer ", (await second).ToChatResponseWithRawRepresentation().Text);
         Assert.AreEqual("original", secondBackend.FormattedHistory!.Messages[^1].Content);
@@ -247,11 +280,14 @@ public sealed class StreamingGenerationTests
         ScriptedBackend success = new();
         Queue<ScriptedBackend> backends = new([abandoned, success]);
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backends.Dequeue());
-        await using (IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new(ChatRole.User, "question")]).GetAsyncEnumerator())
+        await using (IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]).GetAsyncEnumerator())
+        {
             Assert.IsTrue(await stream.MoveNextAsync());
+        }
+
         Assert.IsTrue(abandoned.Disposed);
         Assert.IsLessThan(1000, abandoned.Samples);
-        await CollectAsync(client.GetStreamingResponseAsync([new(ChatRole.User, "question")]));
+        await CollectAsync(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]));
         Assert.IsTrue(success.Disposed);
     }
 
@@ -265,12 +301,12 @@ public sealed class StreamingGenerationTests
             Assert.IsTrue(backend.Disposed);
             disposedWeights++;
         }));
-        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new(ChatRole.User, "question")]).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]).GetAsyncEnumerator();
         Assert.IsTrue(await stream.MoveNextAsync());
         await Task.Run(client.Dispose).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.AreEqual(1, disposedWeights);
-        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => CollectAsync(client.GetStreamingResponseAsync([new(ChatRole.User, "question")])));
-        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => client.GetResponseAsync([new(ChatRole.User, "question")]));
+        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => CollectAsync(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")])));
+        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")]));
     }
 
     [TestMethod]
@@ -280,7 +316,7 @@ public sealed class StreamingGenerationTests
     [DataRow("gpt-oss", "<|start|>assistant<|channel|>analysis<|message|>", "reason<|end|><|start|>assistant<|channel|>final<|message|>answer", "<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>final<|message|>answer")]
     public async Task ReassembledReasoning_PreservesRawHistory(string architecture, string prefix, string generated, string expectedRaw)
     {
-        ScriptedBackend first = new() { AssistantPrefix = prefix, Tokens = [new(generated), new("", true)] };
+        ScriptedBackend first = new() { AssistantPrefix = prefix, Tokens = [new ScriptedToken(generated), new ScriptedToken("", true)] };
         ScriptedBackend second = new();
         Queue<ScriptedBackend> backends = new([first, second]);
         using LLamaChatClient client = new(LlamaTestSupport.Model(architecture), 4096, _ => backends.Dequeue());
@@ -297,14 +333,18 @@ public sealed class StreamingGenerationTests
         Assert.AreEqual(expectedRaw, response.Messages[0].RawRepresentation);
         Assert.AreEqual(expectedRaw, response.Messages[0].AdditionalProperties![LlamaConverter.RawResponseProperty]);
         Assert.AreEqual(expectedRaw, conversation.Messages[1].RawRepresentation);
-        await CollectAsync(conversation.CompleteStreamingAsync(new(ChatRole.User, "follow up")));
+        await CollectAsync(conversation.CompleteStreamingAsync(new ChatMessage(ChatRole.User, "follow up")));
         Assert.AreEqual(expectedRaw, second.FormattedHistory!.Messages[1].Content);
     }
 
     private static async Task<List<ChatResponseUpdate>> CollectAsync(IAsyncEnumerable<ChatResponseUpdate> stream, CancellationToken token = default)
     {
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in stream.WithCancellation(token)) updates.Add(update);
+        await foreach (ChatResponseUpdate update in stream.WithCancellation(token))
+        {
+            updates.Add(update);
+        }
+
         return updates;
     }
 }

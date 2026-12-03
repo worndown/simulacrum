@@ -1,7 +1,8 @@
 ﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.OpenAI.Completions;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Providers.DeepSeek;
 
@@ -11,11 +12,11 @@ namespace Simulacrum.AI.Providers.DeepSeek;
 internal class DeepSeekProvider : AIProvider, IAIProvider
 {
     private const string ModelsEndpoint = "models";
+
+    public const string ApiKeyEnvVar = "DEEPSEEK_API_KEY";
     private static readonly Uri BaseUri = new("https://api.deepseek.com/");
     private readonly string apiKey;
     private readonly RestClient client;
-
-    public const string ApiKeyEnvVar = "DEEPSEEK_API_KEY";
 
     /// <summary>
     /// Initializes a provider using the DeepSeek API key from the environment.
@@ -78,6 +79,19 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
+    /// Gets chat client for the specified model.
+    /// </summary>
+    /// <param name="modelInfo">Model information.</param>
+    /// <returns>Chat client instance.</returns>
+    public IChatClient GetChatClient(IModelInfo modelInfo)
+    {
+        EnsureModelPublisher(modelInfo, ModelPublishers.DeepSeek);
+
+        // TODO: DeepSeek supports responses API now, but there's some issues with thinking
+        return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo, Provider.DeepSeek);
+    }
+
+    /// <summary>
     /// Creates a credential-scoped cache of the original model response JSON.
     /// </summary>
     internal static ModelCatalogCache CreateModelCache(string? apiKey, string? cacheDirectory = null)
@@ -85,29 +99,17 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
         return ModelCatalogCache.Cloud(Provider.DeepSeek, BaseUri, apiKey, payload =>
         {
             string[] responses = payload.GetProperty("responses").Deserialize<string[]>(ModelCatalogCache.JsonOptions)
-                ?? throw new JsonException("Missing cached DeepSeek response.");
+                                 ?? throw new JsonException("Missing cached DeepSeek response.");
             if (responses.Length != 1 || string.IsNullOrWhiteSpace(responses[0]))
             {
                 throw new JsonException("The DeepSeek model cache must contain exactly one response.");
             }
 
             DeepSeekModelsResponse response = JsonSerializer.Deserialize<DeepSeekModelsResponse>(
-                responses[0], ModelCatalogCache.JsonOptions)
-                ?? throw new JsonException("Missing cached DeepSeek model list.");
+                                                  responses[0], ModelCatalogCache.JsonOptions)
+                                              ?? throw new JsonException("Missing cached DeepSeek model list.");
             return ConvertModels(response, CancellationToken.None);
         }, cacheDirectory);
-    }
-
-    /// <summary>
-    /// Retrieves model metadata and builds the catalog and its raw response cache payload.
-    /// </summary>
-    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
-    {
-        JsonResponse<DeepSeekModelsResponse> response = await this.client.SendWithJsonAsync<DeepSeekModelsResponse>(
-            HttpMethod.Get, ModelsEndpoint, cancellationToken: cancellationToken).ConfigureAwait(false);
-        return new ModelCatalog(
-            ConvertModels(response.Value, cancellationToken),
-            JsonSerializer.SerializeToElement(new { responses = new[] { response.Json } }, ModelCatalogCache.JsonOptions));
     }
 
     /// <summary>
@@ -152,7 +154,10 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     /// </summary>
     private static Modalities ConvertModalities(string[]? modalities)
     {
-        if (modalities is null) return Modalities.Text;
+        if (modalities is null)
+        {
+            return Modalities.Text;
+        }
 
         Modalities result = 0;
         foreach (string modality in modalities)
@@ -177,7 +182,10 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     /// </summary>
     private static ReasoningCapabilities ConvertReasoning(DeepSeekEffort? effort)
     {
-        if (effort is null) return ReasoningCapabilities.DeepSeek4;
+        if (effort is null)
+        {
+            return ReasoningCapabilities.DeepSeek4;
+        }
 
         List<ReasoningEffort> supported = [ReasoningEffort.None];
         bool minimal = false;
@@ -195,7 +203,10 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
                 _ => null
             };
 
-            if (standard is { } value && !supported.Contains(value)) supported.Add(value);
+            if (standard is { } value && !supported.Contains(value))
+            {
+                supported.Add(value);
+            }
         }
 
         return new ReasoningCapabilities
@@ -209,15 +220,14 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Gets chat client for the specified model.
+    /// Retrieves model metadata and builds the catalog and its raw response cache payload.
     /// </summary>
-    /// <param name="modelInfo">Model information.</param>
-    /// <returns>Chat client instance.</returns>
-    public IChatClient GetChatClient(IModelInfo modelInfo)
+    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
-        EnsureModelPublisher(modelInfo, ModelPublishers.DeepSeek);
-
-        // TODO: DeepSeek supports responses API now, but there's some issues with thinking
-        return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo, Provider.DeepSeek);
+        JsonResponse<DeepSeekModelsResponse> response = await this.client.SendWithJsonAsync<DeepSeekModelsResponse>(
+            HttpMethod.Get, ModelsEndpoint, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return new ModelCatalog(
+            ConvertModels(response.Value, cancellationToken),
+            JsonSerializer.SerializeToElement(new { responses = new[] { response.Json } }, ModelCatalogCache.JsonOptions));
     }
 }

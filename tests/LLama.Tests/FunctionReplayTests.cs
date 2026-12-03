@@ -9,10 +9,6 @@ namespace Simulacrum.AI.LLama.Tests;
 [TestCategory("Unit")]
 public sealed class FunctionReplayTests
 {
-    internal static ChatMessage Call(string id = "call-1", string name = "weather") => new(ChatRole.Assistant,
-        [new FunctionCallContent(id, name, new Dictionary<string, object?> { ["city"] = "Seattle" })]) { RawRepresentation = "stale framing" };
-    internal static ChatMessage Result(object? result, string id = "call-1") => new(ChatRole.Tool, [new FunctionResultContent(id, result)]);
-
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
@@ -21,7 +17,7 @@ public sealed class FunctionReplayTests
         ScriptedBackend backend = GenericFunctionTests.Backend("""{"kind":"answer","text":"done"}""");
         using LLamaChatClient client = new(GenericFunctionTests.Model(), 4096, _ => backend);
         ChatResponse response = await TextAttachmentTests.Respond(client, streaming,
-            [new(ChatRole.User, "question"), Call(), Result(JsonElement.Parse("""{"temperature":18,"units":"C"}"""))]);
+            [new ChatMessage(ChatRole.User, "question"), Call(), Result(JsonElement.Parse("""{"temperature":18,"units":"C"}"""))]);
         Assert.AreEqual("done", response.Text);
         Assert.IsFalse(backend.FormattedHistory!.Messages.Any(m => m.Content.Contains("stale framing")));
         JsonElement renderedCall = JsonElement.Parse(backend.FormattedHistory.Messages[2].Content);
@@ -37,7 +33,7 @@ public sealed class FunctionReplayTests
         ChatMessage assistant = new(ChatRole.Assistant,
             [new FunctionCallContent("a", "first", new Dictionary<string, object?>()), new FunctionCallContent("b", "second", new Dictionary<string, object?>())]);
         LlamaRequest request = LlamaRequest.Create(GenericFunctionTests.Model(),
-            [new(ChatRole.User, "question"), assistant, Result(2, "b"), Result(1, "a")]);
+            [new ChatMessage(ChatRole.User, "question"), assistant, Result(2, "b"), Result(1, "a")]);
         Assert.AreEqual("second", ((LlamaFunctionResultPart)request.Messages[2].Parts[0]).Name);
         Assert.AreEqual("first", ((LlamaFunctionResultPart)request.Messages[3].Parts[0]).Name);
         JsonElement rendered = JsonElement.Parse(LlamaConverter.ToChatHistory(request).Messages[2].Content);
@@ -63,17 +59,20 @@ public sealed class FunctionReplayTests
             "duplicate-result" => [Call(), Result(1), Result(2)],
             "duplicate-call" => [Call(), Result(1), Call(), Result(2)],
             "missing-result" => [Call()],
-            "interrupted" => [Call(), new(ChatRole.User, "next"), Result(1)],
-            "text-only-tool" => [new(ChatRole.Tool, "uncorrelated")],
-            "call-in-user" => [new(ChatRole.User, Call().Contents)],
-            _ => [new(ChatRole.Assistant, Result(1).Contents), new(ChatRole.User, "next")]
+            "interrupted" => [Call(), new ChatMessage(ChatRole.User, "next"), Result(1)],
+            "text-only-tool" => [new ChatMessage(ChatRole.Tool, "uncorrelated")],
+            "call-in-user" => [new ChatMessage(ChatRole.User, Call().Contents)],
+            _ => [new ChatMessage(ChatRole.Assistant, Result(1).Contents), new ChatMessage(ChatRole.User, "next")]
         };
         Action create = () => LlamaRequest.Create(GenericFunctionTests.Model(), messages);
         Exception error = scenario is "call-in-user" or "result-in-assistant"
             ? Assert.ThrowsExactly<NotSupportedException>(create)
             : Assert.ThrowsExactly<ArgumentException>(create);
         StringAssert.Contains(error.Message, diagnostic);
-        if (error is ArgumentException argument) Assert.AreEqual("messages", argument.ParamName);
+        if (error is ArgumentException argument)
+        {
+            Assert.AreEqual("messages", argument.ParamName);
+        }
     }
 
     [TestMethod]
@@ -102,7 +101,7 @@ public sealed class FunctionReplayTests
         FunctionCallContent call = new("call-1", "tool", args);
         List<AIContent> contents = [new TextContent("before"), data, new TextContent("after")];
         LlamaRequest request = LlamaRequest.Create(GenericFunctionTests.Model(),
-            [new(ChatRole.Assistant, [call]), Result(contents)]);
+            [new ChatMessage(ChatRole.Assistant, [call]), Result(contents)]);
         ((List<int>)args["values"]!).Clear();
         bytes.AsSpan().Fill(0);
         data.Name = "changed";
@@ -121,14 +120,33 @@ public sealed class FunctionReplayTests
     public async Task ImageAndPdfResults_SharePreparationAndOwnership(bool streaming)
     {
         List<ScriptedImage> images = [];
-        ScriptedPdfDocument document = new() { PageCount = 1, OnRender = (_, _) => { ScriptedImage image = new(); images.Add(image); return image; } };
+        ScriptedPdfDocument document = new()
+        {
+            PageCount = 1, OnRender = (_, _) =>
+            {
+                ScriptedImage image = new();
+                images.Add(image);
+                return image;
+            }
+        };
         ScriptedPdfProcessor pdf = new() { OnOpen = (_, _) => document };
-        ScriptedImageProcessor imageProcessor = new() { OnDecode = (_, _) => { ScriptedImage image = new(); images.Add(image); return image; } };
+        ScriptedImageProcessor imageProcessor = new()
+        {
+            OnDecode = (_, _) =>
+            {
+                ScriptedImage image = new();
+                images.Add(image);
+                return image;
+            }
+        };
         ScriptedMediaBackend media = new();
         ScriptedBackend? backend = null;
-        backend = new() { Tokens = [new("{\"kind\":\"answer\",\"text\":\"done\"}"), new("", true)], PromptFormatter = ImageTestSupport.Format,
+        backend = new ScriptedBackend
+        {
+            Tokens = [new ScriptedToken("{\"kind\":\"answer\",\"text\":\"done\"}"), new ScriptedToken("", true)], PromptFormatter = ImageTestSupport.Format,
             PromptFactory = (request, token) => LlamaPdfPreparedPrompt.Create(request, pdf,
-                (expanded, cancel) => LlamaImagePreparedPrompt.Create(backend!, media, imageProcessor, expanded, cancel), token) };
+                (expanded, cancel) => LlamaImagePreparedPrompt.Create(backend!, media, imageProcessor, expanded, cancel), token)
+        };
         using LLamaChatClient client = new(GenericFunctionTests.Model(PdfTestSupport.Model(vision: true)), 4096, _ => backend);
         ChatResponse response = await TextAttachmentTests.Respond(client, streaming,
             [Call(), Result(new AIContent[] { new TextContent("before"), ImageTestSupport.Image(), PdfTestSupport.Pdf(), new TextContent("after") })]);
@@ -149,9 +167,14 @@ public sealed class FunctionReplayTests
     [TestMethod]
     public void Results_ShareLimitsAndRejectUnsupportedNestedContent()
     {
-        IModelInfo model = GenericFunctionTests.Model(PdfTestSupport.Model(input: new() { MaxAttachmentBytes = 3 }));
+        IModelInfo model = GenericFunctionTests.Model(PdfTestSupport.Model(input: new LLamaInputOptions { MaxAttachmentBytes = 3 }));
         Assert.ThrowsExactly<SimulacrumChatException>(() => LlamaRequest.Create(model,
-            [new(ChatRole.User, [new DataContent(new byte[] { 1, 2 }, "text/plain")]), Call(), Result(new DataContent(new byte[] { 3, 4 }, "text/plain"))]));
+            [new ChatMessage(ChatRole.User, [new DataContent(new byte[] { 1, 2 }, "text/plain")]), Call(), Result(new DataContent(new byte[] { 3, 4 }, "text/plain"))]));
         Assert.ThrowsExactly<NotSupportedException>(() => LlamaRequest.Create(GenericFunctionTests.Model(), [Call(), Result(new TextReasoningContent("nested"))]));
     }
+
+    internal static ChatMessage Call(string id = "call-1", string name = "weather") => new(ChatRole.Assistant,
+        [new FunctionCallContent(id, name, new Dictionary<string, object?> { ["city"] = "Seattle" })]) { RawRepresentation = "stale framing" };
+
+    internal static ChatMessage Result(object? result, string id = "call-1") => new(ChatRole.Tool, [new FunctionResultContent(id, result)]);
 }

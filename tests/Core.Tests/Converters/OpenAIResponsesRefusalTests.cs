@@ -1,6 +1,7 @@
 using System.ClientModel;
 using Microsoft.Extensions.AI;
 using OpenAI.Responses;
+using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Core.Tests.Utilities;
 using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesTestSupport;
 
@@ -18,7 +19,7 @@ public sealed class OpenAIResponsesRefusalTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Envelope(output: $"[{RefusalItem(Refusal)}]"));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
 
         ChatResponse response = await client.GetResponseAsync(Messages);
 
@@ -40,7 +41,7 @@ public sealed class OpenAIResponsesRefusalTests
     {
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(RefusalStream(Refusal, includePrelude))));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
@@ -63,12 +64,12 @@ public sealed class OpenAIResponsesRefusalTests
     {
         // Marker deltas expose event ordering without transport timing assumptions.
         string sse = Sse(ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)))
-            + RefusalPrelude(Refusal)
-            + Sse(TextDelta("before item"), ItemDone(RefusalItem(Refusal)), TextDelta("after item"),
-                ResponseEvent("response.completed", Envelope(output: $"[{RefusalItem(Refusal)}]")));
+                     + RefusalPrelude(Refusal)
+                     + Sse(TextDelta("before item"), ItemDone(RefusalItem(Refusal)), TextDelta("after item"),
+                         ResponseEvent("response.completed", Envelope(output: $"[{RefusalItem(Refusal)}]")));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
@@ -86,8 +87,8 @@ public sealed class OpenAIResponsesRefusalTests
     public async Task MixedContent_PreservesEveryRefusalAndCitationWithoutRepeatingText(bool streaming)
     {
         const string citedText = """
-            {"type":"output_text","text":"Cited answer.","annotations":[{"type":"url_citation","url":"https://example.com/source","title":"Source","start_index":0,"end_index":13}]}
-            """;
+                                 {"type":"output_text","text":"Cited answer.","annotations":[{"type":"url_citation","url":"https://example.com/source","title":"Source","start_index":0,"end_index":13}]}
+                                 """;
         const string plainText = """{"type":"output_text","text":"Plain answer.","annotations":[]}""";
         string first = MessageItem($"{citedText},{RefusalPart(Refusal)},{plainText},{RefusalPart(Refusal)}");
         string second = MessageItem($"{RefusalPart(Refusal)},{RefusalPart("Another refusal.")}", "msg2");
@@ -96,9 +97,10 @@ public sealed class OpenAIResponsesRefusalTests
             TextDelta("Cited "), TextDelta("answer."), TextDelta("Plain answer.", contentIndex: 2),
             ItemDone(first), ItemDone(second, 1), ResponseEvent("response.completed", envelope));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(streaming
-            ? SseResponse(sse) : ScriptedHttpHandler.JsonResponse(envelope)));
+            ? SseResponse(sse)
+            : ScriptedHttpHandler.JsonResponse(envelope)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         ChatResponse response;
@@ -117,12 +119,19 @@ public sealed class OpenAIResponsesRefusalTests
             Assert.IsInstanceOfType<ErrorContent>(updates[3].Contents[3]);
             Assert.HasCount(2, updates[4].Contents);
         }
-        else response = await client.GetResponseAsync(Messages);
+        else
+        {
+            response = await client.GetResponseAsync(Messages);
+        }
 
         Assert.AreEqual("Cited answer.Plain answer.", response.Text);
         ErrorContent[] errors = response.Messages.SelectMany(message => message.Contents).OfType<ErrorContent>().ToArray();
         CollectionAssert.AreEqual(new[] { Refusal, Refusal, Refusal, "Another refusal." }, errors.Select(error => error.Message).ToArray());
-        foreach (ErrorContent error in errors) AssertRefusal(error, error.Message);
+        foreach (ErrorContent error in errors)
+        {
+            AssertRefusal(error, error.Message);
+        }
+
         Assert.AreEqual(errors.Length, errors.Select(error => error.RawRepresentation).Distinct(ReferenceEqualityComparer.Instance).Count());
         CitationAnnotation citation = response.Messages.SelectMany(message => message.Contents).OfType<TextContent>()
             .SelectMany(text => text.Annotations ?? []).OfType<CitationAnnotation>().Single();
@@ -146,14 +155,15 @@ public sealed class OpenAIResponsesRefusalTests
         string second = MessageItem(RefusalPart("Second refusal."), "msg2");
         string envelope = Envelope(output: $"[{first},{second}]");
         string sse = Sse(ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)))
-            + RefusalPrelude(refusal)
-            + Sse(ItemDone(first), ItemDone(second, 1), ResponseEvent("response.completed", envelope));
+                     + RefusalPrelude(refusal)
+                     + Sse(ItemDone(first), ItemDone(second, 1), ResponseEvent("response.completed", envelope));
         Queue<HttpResponseMessage> replies = new([
             streaming ? SseResponse(sse) : ScriptedHttpHandler.JsonResponse(envelope),
-            streaming ? SseResponse(CompleteStream()) : ScriptedHttpHandler.JsonResponse(Envelope(output: $"[{TextItem("ok")}]"))]);
+            streaming ? SseResponse(CompleteStream()) : ScriptedHttpHandler.JsonResponse(Envelope(output: $"[{TextItem("ok")}]"))
+        ]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(replies.Dequeue()));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         ChatResponse response;
         if (streaming)
@@ -161,11 +171,20 @@ public sealed class OpenAIResponsesRefusalTests
             await Collect(client.GetStreamingResponseAsync(Messages), updates);
             response = updates.ToChatResponseWithRawRepresentation();
         }
-        else response = await client.GetResponseAsync(Messages);
+        else
+        {
+            response = await client.GetResponseAsync(Messages);
+        }
 
         ChatMessage[] history = [.. Messages, .. response.Messages, new(ChatRole.User, "follow up")];
-        if (streaming) await Collect(client.GetStreamingResponseAsync(history), []);
-        else await client.GetResponseAsync(history);
+        if (streaming)
+        {
+            await Collect(client.GetStreamingResponseAsync(history), []);
+        }
+        else
+        {
+            await client.GetResponseAsync(history);
+        }
 
         Assert.HasCount(2, handler.Requests);
         AssertRefusalReplay(handler.Requests[1].Body!, "follow up", refusal, refusal, "Second refusal.");
@@ -184,7 +203,7 @@ public sealed class OpenAIResponsesRefusalTests
     {
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(RefusalStream(Refusal))));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
         ErrorContent original = updates.SelectMany(update => update.Contents).OfType<ErrorContent>().Single();
@@ -207,19 +226,22 @@ public sealed class OpenAIResponsesRefusalTests
     {
         string failureEvent = eventType == "error" ? ErrorEvent() : ResponseEvent(eventType, Envelope("failed", Error()));
         string sse = Sse(ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)))
-            + RefusalPrelude(Refusal) + (afterItem ? Sse(ItemDone(RefusalItem(Refusal))) : "")
-            + Sse(failureEvent, ItemDone(RefusalItem(Refusal)), ResponseEvent("response.completed", Envelope()));
+                     + RefusalPrelude(Refusal) + (afterItem ? Sse(ItemDone(RefusalItem(Refusal))) : "")
+                     + Sse(failureEvent, ItemDone(RefusalItem(Refusal)), ResponseEvent("response.completed", Envelope()));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
-        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(
-            () => Collect(client.GetStreamingResponseAsync(Messages), updates));
+        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
 
         AssertFailure(failure, client.ModelInfo);
         Assert.HasCount(afterItem ? 1 : 0, updates);
-        if (afterItem) AssertRefusal((ErrorContent)updates.Single().Contents.Single(), Refusal);
+        if (afterItem)
+        {
+            AssertRefusal((ErrorContent)updates.Single().Contents.Single(), Refusal);
+        }
+
         Assert.IsTrue(updates.All(update => update.FinishReason is null));
         Assert.IsEmpty(updates.SelectMany(update => update.Contents).OfType<UsageContent>());
         Assert.HasCount(1, handler.Requests);
@@ -231,11 +253,11 @@ public sealed class OpenAIResponsesRefusalTests
     public async Task TerminalOutputCopy_DoesNotEmitRefusalWithoutCompletedItem(string eventType, string status, string finishReason)
     {
         string sse = Sse(ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)))
-            + RefusalPrelude(Refusal)
-            + Sse(ResponseEvent(eventType, Envelope(status, output: $"[{RefusalItem(Refusal)}]")));
+                     + RefusalPrelude(Refusal)
+                     + Sse(ResponseEvent(eventType, Envelope(status, output: $"[{RefusalItem(Refusal)}]")));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         await Collect(client.GetStreamingResponseAsync(Messages), updates);

@@ -19,13 +19,62 @@ public sealed class ModelInfoTests
             new Dictionary<string, object> { { "version", "1.0" } }
         );
 
+    private sealed class TestModelInfo : IModelInfo
+    {
+        public TestModelInfo(
+            string publisher,
+            string id,
+            string name,
+            int maxTokens,
+            int contextLength,
+            Features features,
+            Modalities inputModality,
+            Modalities outputModality,
+            IReadOnlyDictionary<string, object>? properties = null,
+            ReasoningCapabilities? reasoning = null)
+        {
+            this.Publisher = publisher;
+            this.Id = id;
+            this.Name = name;
+            this.MaxTokens = maxTokens;
+            this.ContextLength = contextLength;
+            this.Features = features;
+            this.InputModality = inputModality;
+            this.OutputModality = outputModality;
+            this.Properties = properties;
+            this.Reasoning = reasoning ?? ReasoningCapabilities.None;
+        }
+
+        public string Publisher { get; }
+
+        public string Name { get; }
+
+        public string Id { get; }
+
+        public int MaxTokens { get; }
+
+        public int ContextLength { get; }
+
+        public Features Features { get; }
+
+        public Modalities InputModality { get; }
+
+        public Modalities OutputModality { get; }
+
+        public IReadOnlyDictionary<string, object>? Properties { get; }
+
+        public ReasoningCapabilities Reasoning { get; }
+
+        public bool Equals(IModelInfo? other) => ModelInfoEqualityComparer.Instance.Equals(this, other);
+    }
+
     #region Constructor Tests
 
     [TestMethod]
     public void Constructor_WithValidParameters_CreatesInstance()
     {
         // Arrange & Act
-        var modelInfo = this.CreateDefaultModelInfo();
+        ModelInfo modelInfo = this.CreateDefaultModelInfo();
 
         // Assert
         Assert.IsNotNull(modelInfo);
@@ -44,7 +93,7 @@ public sealed class ModelInfoTests
     public void Constructor_WithNullProperties_CreatesInstance()
     {
         // Arrange & Act
-        var modelInfo = new ModelInfo(
+        ModelInfo modelInfo = new(
             ModelPublishers.Anthropic,
             "claude-3",
             "Claude 3",
@@ -65,64 +114,60 @@ public sealed class ModelInfoTests
     public void Constructor_WithZeroMaxTokens_ThrowsException()
     {
         // Arrange & Act
-        _ = Assert.Throws<ArgumentOutOfRangeException>(
-            () => new ModelInfo(
-                ModelPublishers.OpenAI,
-                "gpt-5",
-                "GPT-5",
-                0,
-                8192,
-                Features.None,
-                Modalities.Text,
-                Modalities.Text));
+        _ = Assert.Throws<ArgumentOutOfRangeException>(() => new ModelInfo(
+            ModelPublishers.OpenAI,
+            "gpt-5",
+            "GPT-5",
+            0,
+            8192,
+            Features.None,
+            Modalities.Text,
+            Modalities.Text));
     }
 
     [TestMethod]
     public void Constructor_WithNegativeMaxTokens_ThrowsException()
     {
         // Arrange & Act
-        _ = Assert.Throws<ArgumentOutOfRangeException>(
-            () => new ModelInfo(
-                ModelPublishers.OpenAI,
-                "gpt-4",
-                "GPT-4",
-                -100,
-                8192,
-                Features.None,
-                Modalities.Text,
-                Modalities.Text));
+        _ = Assert.Throws<ArgumentOutOfRangeException>(() => new ModelInfo(
+            ModelPublishers.OpenAI,
+            "gpt-4",
+            "GPT-4",
+            -100,
+            8192,
+            Features.None,
+            Modalities.Text,
+            Modalities.Text));
     }
 
     [TestMethod]
     public void Constructor_WithZeroContextLength_ThrowsException()
     {
         // Arrange & Act
-        _ = Assert.Throws<ArgumentOutOfRangeException>(
-            () => new ModelInfo(
-                ModelPublishers.OpenAI,
-                "gpt-4",
-                "GPT-4",
-                4096,
-                0,
-                Features.None,
-                Modalities.Text,
-                Modalities.Text));
+        _ = Assert.Throws<ArgumentOutOfRangeException>(() => new ModelInfo(
+            ModelPublishers.OpenAI,
+            "gpt-4",
+            "GPT-4",
+            4096,
+            0,
+            Features.None,
+            Modalities.Text,
+            Modalities.Text));
     }
 
     [TestMethod]
     public void Constructor_WithNegativeContextLength_ThrowsException()
     {
         // Arrange & Act
-        _ = Assert.Throws<ArgumentOutOfRangeException>(
-            () => new ModelInfo(
-                ModelPublishers.OpenAI,
-                "gpt-4",
-                "GPT-4",
-                4096,
-                -100,
-                Features.None,
-                Modalities.Text,
-                Modalities.Text));
+        _ = Assert.Throws<ArgumentOutOfRangeException>(() => new ModelInfo(
+            ModelPublishers.OpenAI,
+            "gpt-4",
+            "GPT-4",
+            4096,
+            -100,
+            Features.None,
+            Modalities.Text,
+            Modalities.Text));
     }
 
     #endregion
@@ -133,9 +178,9 @@ public sealed class ModelInfoTests
     public void Equals_SamePublisherAndId_ReturnsTrue()
     {
         // Arrange
-        var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
-        var model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
+        ModelInfo model2 = new(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
             Modalities.Image);
 
         // Act & Assert
@@ -147,9 +192,9 @@ public sealed class ModelInfoTests
     public void Equals_DifferentPublisher_ReturnsFalse()
     {
         // Arrange
-        var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
-        var model2 = new ModelInfo(ModelPublishers.Anthropic, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model2 = new(ModelPublishers.Anthropic, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
 
         // Act & Assert
@@ -160,9 +205,9 @@ public sealed class ModelInfoTests
     public void Equals_DifferentId_ReturnsFalse()
     {
         // Arrange
-        var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
-        var model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-3.5", "GPT-3.5", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model2 = new(ModelPublishers.OpenAI, "gpt-3.5", "GPT-3.5", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
 
         // Act & Assert
@@ -173,7 +218,7 @@ public sealed class ModelInfoTests
     public void Equals_WithNull_ReturnsFalse()
     {
         // Arrange
-        var model = this.CreateDefaultModelInfo();
+        ModelInfo? model = this.CreateDefaultModelInfo();
 
         // Act & Assert
         Assert.IsFalse(model.Equals(null));
@@ -185,7 +230,7 @@ public sealed class ModelInfoTests
     public void Equals_SameReference_ReturnsTrue()
     {
         // Arrange
-        var model = this.CreateDefaultModelInfo();
+        ModelInfo model = this.CreateDefaultModelInfo();
 
         // Act & Assert
         Assert.IsTrue(model.Equals(model));
@@ -210,9 +255,9 @@ public sealed class ModelInfoTests
     public void EqualsOperator_SamePublisherAndId_ReturnsTrue()
     {
         // Arrange
-        var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
-        var model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions,
+        ModelInfo model2 = new(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions,
             Modalities.Image, Modalities.Image);
 
         // Act & Assert
@@ -224,9 +269,9 @@ public sealed class ModelInfoTests
     public void EqualsOperator_DifferentPublisherOrId_ReturnsFalse()
     {
         // Arrange
-        var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
-        var model2 = new ModelInfo(ModelPublishers.Anthropic, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model2 = new(ModelPublishers.Anthropic, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
 
         // Act & Assert
@@ -238,7 +283,7 @@ public sealed class ModelInfoTests
     public void EqualsOperator_WithNull_HandlesNullsCorrectly()
     {
         // Arrange
-        var model = this.CreateDefaultModelInfo();
+        ModelInfo model = this.CreateDefaultModelInfo();
         ModelInfo? nullModel = null;
 
         // Act & Assert
@@ -267,14 +312,14 @@ public sealed class ModelInfoTests
     public void GetHashCode_SamePublisherAndId_ReturnsSameHashCode()
     {
         // Arrange
-        var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
-        var model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
+        ModelInfo model2 = new(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
             Modalities.Image);
 
         // Act
-        var hash1 = model1.GetHashCode();
-        var hash2 = model2.GetHashCode();
+        int hash1 = model1.GetHashCode();
+        int hash2 = model2.GetHashCode();
 
         // Assert
         Assert.AreEqual(hash1, hash2);
@@ -284,12 +329,12 @@ public sealed class ModelInfoTests
     public void GetHashCode_ConsistentAcrossMultipleCalls()
     {
         // Arrange
-        var model = this.CreateDefaultModelInfo();
+        ModelInfo model = this.CreateDefaultModelInfo();
 
         // Act
-        var hash1 = model.GetHashCode();
-        var hash2 = model.GetHashCode();
-        var hash3 = model.GetHashCode();
+        int hash1 = model.GetHashCode();
+        int hash2 = model.GetHashCode();
+        int hash3 = model.GetHashCode();
 
         // Assert
         Assert.AreEqual(hash1, hash2);
@@ -304,13 +349,13 @@ public sealed class ModelInfoTests
     public void Dictionary_CanUseAsKey()
     {
         // Arrange
-        var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
-        var model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4 Different", 2048, 4096, Features.Functions, Modalities.Image,
+        ModelInfo model2 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4 Different", 2048, 4096, Features.Functions, Modalities.Image,
             Modalities.Image);
-        var model3 = new ModelInfo(ModelPublishers.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model3 = new(ModelPublishers.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
-        var dict = new Dictionary<ModelInfo, string>();
+        Dictionary<ModelInfo, string> dict = new();
 
         // Act
         dict[model1] = "First";
@@ -328,13 +373,13 @@ public sealed class ModelInfoTests
     public void HashSet_TreatsEqualModelsAsSame()
     {
         // Arrange
-        var model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
-        var model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
+        ModelInfo model2 = new(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
             Modalities.Image);
-        var model3 = new ModelInfo(ModelPublishers.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
+        ModelInfo model3 = new(ModelPublishers.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
-        var hashSet = new HashSet<ModelInfo>();
+        HashSet<ModelInfo> hashSet = new();
 
         // Act
         hashSet.Add(model1);
@@ -358,7 +403,7 @@ public sealed class ModelInfoTests
             Modalities.Image, Modalities.Image);
         IModelInfo model3 = new ModelInfo(ModelPublishers.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
             Modalities.Text);
-        var dict = new Dictionary<IModelInfo, string>(ModelInfoEqualityComparer.Instance);
+        Dictionary<IModelInfo, string> dict = new(ModelInfoEqualityComparer.Instance);
 
         // Act
         dict[model1] = "First";
@@ -392,7 +437,7 @@ public sealed class ModelInfoTests
     public void ModelInfoEqualityComparer_Equals_BothNull_ReturnsTrue()
     {
         // Act
-        var result = ModelInfoEqualityComparer.Instance.Equals(null, null);
+        bool result = ModelInfoEqualityComparer.Instance.Equals(null, null);
 
         // Assert
         Assert.IsTrue(result);
@@ -402,7 +447,7 @@ public sealed class ModelInfoTests
     public void ModelInfoEqualityComparer_Equals_OneNull_ReturnsFalse()
     {
         // Arrange
-        var model = this.CreateDefaultModelInfo();
+        ModelInfo? model = this.CreateDefaultModelInfo();
 
         // Act & Assert
         Assert.IsFalse(ModelInfoEqualityComparer.Instance.Equals(model, null));
@@ -426,7 +471,7 @@ public sealed class ModelInfoTests
             Modalities.Image);
 
         // Act
-        var result = ModelInfoEqualityComparer.Instance.Equals(model1, model2);
+        bool result = ModelInfoEqualityComparer.Instance.Equals(model1, model2);
 
         // Assert
         Assert.IsTrue(result);
@@ -486,8 +531,8 @@ public sealed class ModelInfoTests
             Modalities.Image);
 
         // Act
-        var hash1 = ModelInfoEqualityComparer.Instance.GetHashCode(model1);
-        var hash2 = ModelInfoEqualityComparer.Instance.GetHashCode(model2);
+        int hash1 = ModelInfoEqualityComparer.Instance.GetHashCode(model1);
+        int hash2 = ModelInfoEqualityComparer.Instance.GetHashCode(model2);
 
         // Assert
         Assert.AreEqual(hash1, hash2);
@@ -508,7 +553,7 @@ public sealed class ModelInfoTests
     public void Properties_WithComplexObjects_StoresCorrectly()
     {
         // Arrange
-        var properties = new Dictionary<string, object>
+        Dictionary<string, object> properties = new()
         {
             { "string", "value" },
             { "int", 42 },
@@ -518,7 +563,7 @@ public sealed class ModelInfoTests
         };
 
         // Act
-        var model = new ModelInfo(
+        ModelInfo model = new(
             ModelPublishers.OpenAI,
             "gpt-5",
             "GPT-5",
@@ -542,8 +587,8 @@ public sealed class ModelInfoTests
     public void Modalities_FlagsWork()
     {
         // Arrange
-        var multiModal = Modalities.Text | Modalities.Image | Modalities.Audio;
-        var model = new ModelInfo(
+        Modalities multiModal = Modalities.Text | Modalities.Image | Modalities.Audio;
+        ModelInfo model = new(
             ModelPublishers.OpenAI,
             "gpt-5-vision",
             "GPT-5 Vision",
@@ -563,53 +608,4 @@ public sealed class ModelInfoTests
     }
 
     #endregion
-
-    private sealed class TestModelInfo : IModelInfo
-    {
-        public TestModelInfo(
-            string publisher,
-            string id,
-            string name,
-            int maxTokens,
-            int contextLength,
-            Features features,
-            Modalities inputModality,
-            Modalities outputModality,
-            IReadOnlyDictionary<string, object>? properties = null,
-            ReasoningCapabilities? reasoning = null)
-        {
-            this.Publisher = publisher;
-            this.Id = id;
-            this.Name = name;
-            this.MaxTokens = maxTokens;
-            this.ContextLength = contextLength;
-            this.Features = features;
-            this.InputModality = inputModality;
-            this.OutputModality = outputModality;
-            this.Properties = properties;
-            this.Reasoning = reasoning ?? ReasoningCapabilities.None;
-        }
-
-        public string Publisher { get; }
-
-        public string Name { get; }
-
-        public string Id { get; }
-
-        public int MaxTokens { get; }
-
-        public int ContextLength { get; }
-
-        public Features Features { get; }
-
-        public Modalities InputModality { get; }
-
-        public Modalities OutputModality { get; }
-
-        public IReadOnlyDictionary<string, object>? Properties { get; }
-
-        public ReasoningCapabilities Reasoning { get; }
-
-        public bool Equals(IModelInfo? other) => ModelInfoEqualityComparer.Instance.Equals(this, other);
-    }
 }

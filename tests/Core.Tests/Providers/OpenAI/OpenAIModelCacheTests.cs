@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Simulacrum.AI.Core.Tests.Utilities;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Providers.OpenAI;
 
 namespace Simulacrum.AI.Core.Tests.Providers.OpenAI;
 
@@ -91,7 +91,11 @@ public sealed class OpenAIModelCacheTests
     [TestMethod]
     public async Task CacheWriteFailure_StillPublishesSuccessfulRefresh()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Inconclusive("This check requires Windows file-sharing semantics.");
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("This check requires Windows file-sharing semantics.");
+        }
+
         using ModelCacheTestDirectory cache = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Response, """{"data":[{"id":"gpt-5.5"}]}""");
         using HttpClient http = new(handler);
@@ -99,7 +103,10 @@ public sealed class OpenAIModelCacheTests
         string path = Directory.GetFiles(cache.Path).Single();
         string previous = File.ReadAllText(path);
         using (FileStream locked = new(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
             await provider.RefreshModelsAsync(CancellationToken.None);
+        }
+
         Assert.AreSame(ModelRegistry.OpenAI.Gpt55, provider.SupportedModels.Single());
         Assert.AreEqual(previous, File.ReadAllText(path));
     }
@@ -119,6 +126,7 @@ public sealed class OpenAIModelCacheTests
                 entered.TrySetResult();
                 await release.Task.WaitAsync(token);
             }
+
             return ScriptedHttpHandler.JsonResponse(number switch
             {
                 1 => Response,
@@ -141,6 +149,9 @@ public sealed class OpenAIModelCacheTests
             Assert.AreSame(ModelRegistry.OpenAI.Gpt61Sol, restored.SupportedModels.Single());
             Assert.HasCount(3, handler.Requests);
         }
-        finally { release.TrySetResult(); }
+        finally
+        {
+            release.TrySetResult();
+        }
     }
 }

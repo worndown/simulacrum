@@ -4,7 +4,12 @@ using System.Text;
 namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal sealed record RecordedRequest(
-    HttpMethod Method, Uri? Uri, string? Authorization, string? Accept, string? ContentType, string? Body);
+    HttpMethod Method,
+    Uri? Uri,
+    string? Authorization,
+    string? Accept,
+    string? ContentType,
+    string? Body);
 
 internal sealed class ScriptedHttpHandler(
     Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
@@ -15,7 +20,7 @@ internal sealed class ScriptedHttpHandler(
     public static ScriptedHttpHandler ForJson(params string[] pages)
     {
         Queue<string> remaining = new(pages);
-        return new((_, _) => Task.FromResult(JsonResponse(remaining.Dequeue())));
+        return new ScriptedHttpHandler((_, _) => Task.FromResult(JsonResponse(remaining.Dequeue())));
     }
 
     public static HttpResponseMessage JsonResponse(string json, HttpStatusCode status = HttpStatusCode.OK)
@@ -26,14 +31,18 @@ internal sealed class ScriptedHttpHandler(
         string? body = request.Content is null
             ? null
             : await request.Content.ReadAsStringAsync(cancellationToken);
-        this.Requests.Add(new(request.Method, request.RequestUri, request.Headers.Authorization?.ToString(),
+        this.Requests.Add(new RecordedRequest(request.Method, request.RequestUri, request.Headers.Authorization?.ToString(),
             request.Headers.Accept.ToString(), request.Content?.Headers.ContentType?.MediaType, body));
         return await responder(request, cancellationToken);
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) this.Disposed = true;
+        if (disposing)
+        {
+            this.Disposed = true;
+        }
+
         base.Dispose(disposing);
     }
 }
@@ -44,7 +53,11 @@ internal sealed class TrackingContent(string json) : StringContent(json, Encodin
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) this.Disposed = true;
+        if (disposing)
+        {
+            this.Disposed = true;
+        }
+
         base.Dispose(disposing);
     }
 }
@@ -57,7 +70,12 @@ internal sealed class BlockingReadStream : Stream
     public override bool CanSeek => false;
     public override bool CanWrite => false;
     public override long Length => throw new NotSupportedException();
-    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+    public override long Position
+    {
+        get => throw new NotSupportedException();
+        set => throw new NotSupportedException();
+    }
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
@@ -77,7 +95,11 @@ internal sealed class BlockingReadStream : Stream
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) this.Disposed = true;
+        if (disposing)
+        {
+            this.Disposed = true;
+        }
+
         base.Dispose(disposing);
     }
 }

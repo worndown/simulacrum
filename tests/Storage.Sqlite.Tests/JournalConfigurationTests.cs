@@ -2,6 +2,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Context;
+using Simulacrum.AI.Core.Execution;
 using Simulacrum.AI.Execution;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
@@ -9,14 +10,6 @@ namespace Simulacrum.AI.Storage.Sqlite.Tests;
 [TestClass]
 public sealed class JournalConfigurationTests : SqliteStoreTestBase
 {
-    private ServiceCollection Services()
-    {
-        ServiceCollection services = new();
-        services.AddLogging();
-        services.AddSingleton<TimeProvider>(this.Time);
-        return services;
-    }
-
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
@@ -24,8 +17,15 @@ public sealed class JournalConfigurationTests : SqliteStoreTestBase
     {
         string path = this.NewDbPath();
         ServiceCollection services = this.Services();
-        if (sqlite) services.AddSqliteConversations(path);
-        else services.AddConversations();
+        if (sqlite)
+        {
+            services.AddSqliteConversations(path);
+        }
+        else
+        {
+            services.AddConversations();
+        }
+
         await using ServiceProvider app = services.BuildServiceProvider();
         ToolExecutionJournalOptions options = app.GetRequiredService<ToolExecutionJournalOptions>();
         Assert.IsFalse(options.Enabled);
@@ -38,6 +38,7 @@ public sealed class JournalConfigurationTests : SqliteStoreTestBase
             Assert.IsFalse(File.Exists(path));
             return;
         }
+
         SqliteConversationStore store = app.GetRequiredService<SqliteConversationStore>();
         Assert.AreSame(store, app.GetRequiredService<IConversationStore>());
         Assert.AreSame(store, app.GetRequiredService<IToolExecutionJournalStore>());
@@ -48,8 +49,8 @@ public sealed class JournalConfigurationTests : SqliteStoreTestBase
         IConversationService service = lifetime.ServiceProvider.GetRequiredService<IConversationService>();
         Assert.IsFalse(File.Exists(path), "Registration and service construction must not initialize the database.");
         Guid legacy = await service.CreateConversationAsync(new FakeChatClient().RespondWith(Build.AssistantResponse("legacy")), Build.User("question"));
-        Assert.HasCount(0, (await store.Journal.QueryReviewsAsync(new(Status: ExecutionTurnStatus.Completed))).Records);
-        await using IConversationTurn turn = await service.BeginTurnAsync(new(legacy, Build.User("explicit")),
+        Assert.HasCount(0, (await store.Journal.QueryReviewsAsync(new ExecutionReviewQuery(Status: ExecutionTurnStatus.Completed))).Records);
+        await using IConversationTurn turn = await service.BeginTurnAsync(new ConversationTurnRequest(legacy, Build.User("explicit")),
             new FakeChatClient().RespondWith(Build.AssistantResponse("finished")));
         await turn.GenerateResponseAsync();
         await turn.CommitAsync();
@@ -66,15 +67,25 @@ public sealed class JournalConfigurationTests : SqliteStoreTestBase
         IChatContextBuilder builder = new ContextBuilder([]);
         services.AddSingleton(builder);
         ToolExecutionJournalOptions? configured = null;
+
         void Configure(ToolExecutionJournalOptions options)
         {
             configured = options;
             options.OwnerId = "application-instance";
             options.CleanupTimeout = TimeSpan.FromSeconds(2);
         }
-        if (journalFirst) services.AddToolExecutionJournaling(Configure);
+
+        if (journalFirst)
+        {
+            services.AddToolExecutionJournaling(Configure);
+        }
+
         services.AddSqliteConversations(path);
-        if (!journalFirst) services.AddToolExecutionJournaling(Configure);
+        if (!journalFirst)
+        {
+            services.AddToolExecutionJournaling(Configure);
+        }
+
         configured!.OwnerId = "changed-after-registration";
         configured.CleanupTimeout = TimeSpan.Zero;
         await using ServiceProvider app = services.BuildServiceProvider();
@@ -90,12 +101,15 @@ public sealed class JournalConfigurationTests : SqliteStoreTestBase
         Assert.IsFalse(File.Exists(path));
         Guid id = await service.CreateConversationAsync(new FakeChatClient().RespondWith(Build.AssistantResponse("finished")), Build.User("question"));
         ExecutionReviewRecord review = (await app.GetRequiredService<ToolExecutionJournal>()
-            .QueryReviewsAsync(new(ConversationId: id, Status: ExecutionTurnStatus.Completed))).Records.Single();
+            .QueryReviewsAsync(new ExecutionReviewQuery(ConversationId: id, Status: ExecutionTurnStatus.Completed))).Records.Single();
         Assert.AreEqual("application-instance", review.OwnerId);
         FakeChatClient streaming = new FakeChatClient().StreamWith(new ChatResponseUpdate(ChatRole.Assistant, "legacy stream"));
-        await foreach (ChatResponseUpdate _ in service.CompleteStreamingAsync(id, streaming, Build.User("stream"))) { }
+        await foreach (ChatResponseUpdate _ in service.CompleteStreamingAsync(id, streaming, Build.User("stream")))
+        {
+        }
+
         Assert.HasCount(1, (await app.GetRequiredService<ToolExecutionJournal>()
-            .QueryReviewsAsync(new(ConversationId: id, Status: ExecutionTurnStatus.Completed))).Records);
+            .QueryReviewsAsync(new ExecutionReviewQuery(ConversationId: id, Status: ExecutionTurnStatus.Completed))).Records);
         Assert.HasCount(1, streaming.Calls);
     }
 
@@ -107,6 +121,7 @@ public sealed class JournalConfigurationTests : SqliteStoreTestBase
         foreach (bool custom in new[] { false, true })
         {
             ServiceCollection services = this.Services();
+
             // This wrapper supplies the public history port, but exposes no atomic capability.
             services.AddSingleton<IConversationStore>(custom ? new PublicHistoryStore(first) : first);
             services.AddSingleton(second.Journal);
@@ -115,18 +130,36 @@ public sealed class JournalConfigurationTests : SqliteStoreTestBase
             await using ServiceProvider app = services.BuildServiceProvider();
             Assert.AreSame(second.Journal, app.GetRequiredService<ToolExecutionJournal>());
             Assert.AreEqual(custom, app.GetRequiredService<IConversationStore>() is PublicHistoryStore);
-            FakeChatClient client = new FakeChatClient().RespondWith(new(new ChatMessage(ChatRole.Assistant,
+            FakeChatClient client = new FakeChatClient().RespondWith(new ChatResponse(new ChatMessage(ChatRole.Assistant,
                 [new FunctionCallContent("call", "echo")])));
             int entries = 0;
-            ChatOptions options = new() { Tools = [new JournalConversationFunction(_ => { entries++; return ValueTask.FromResult<object?>("value"); })] };
+            ChatOptions options = new()
+            {
+                Tools =
+                [
+                    new JournalConversationFunction(_ =>
+                    {
+                        entries++;
+                        return ValueTask.FromResult<object?>("value");
+                    })
+                ]
+            };
             IConversationService service = app.GetRequiredService<IConversationService>();
-            if (custom) await Assert.ThrowsAsync<NotSupportedException>(() => service.CreateConversationAsync(client, Build.User("question"), options));
-            else await Assert.ThrowsAsync<ArgumentException>(() => service.CreateConversationAsync(client, Build.User("question"), options));
+            if (custom)
+            {
+                await Assert.ThrowsAsync<NotSupportedException>(() => service.CreateConversationAsync(client, Build.User("question"), options));
+            }
+            else
+            {
+                await Assert.ThrowsAsync<ArgumentException>(() => service.CreateConversationAsync(client, Build.User("question"), options));
+            }
+
             Assert.HasCount(0, client.Calls);
             Assert.AreEqual(0, entries);
-            Assert.HasCount(0, (await first.Journal.QueryReviewsAsync(new())).Records);
-            Assert.HasCount(0, (await second.Journal.QueryReviewsAsync(new())).Records);
+            Assert.HasCount(0, (await first.Journal.QueryReviewsAsync(new ExecutionReviewQuery())).Records);
+            Assert.HasCount(0, (await second.Journal.QueryReviewsAsync(new ExecutionReviewQuery())).Records);
         }
+
         ServiceCollection disabled = this.Services();
         disabled.AddSingleton<IConversationStore>(new PublicHistoryStore(first));
         disabled.AddConversations();
@@ -135,14 +168,17 @@ public sealed class JournalConfigurationTests : SqliteStoreTestBase
         Guid id = await legacy.GetRequiredService<IConversationService>().CreateConversationAsync(
             new FakeChatClient().RespondWith(Build.AssistantResponse("legacy")), Build.User("question"));
         Assert.IsNotNull(await first.GetConversationAsync(id));
-        Assert.HasCount(0, (await first.Journal.QueryReviewsAsync(new())).Records);
+        Assert.HasCount(0, (await first.Journal.QueryReviewsAsync(new ExecutionReviewQuery())).Records);
     }
 
     [TestMethod]
     public void Options_RejectInvalidCleanupAndOwnerWithoutRegisteringABackend()
     {
         foreach (TimeSpan timeout in new[] { TimeSpan.Zero, TimeSpan.FromSeconds(-1), Timeout.InfiniteTimeSpan, TimeSpan.MaxValue })
+        {
             Assert.Throws<ArgumentOutOfRangeException>(() => this.Services().AddToolExecutionJournaling(o => o.CleanupTimeout = timeout));
+        }
+
         Assert.Throws<ArgumentException>(() => this.Services().AddToolExecutionJournaling(o => o.OwnerId = " "));
         ServiceCollection services = this.Services();
         services.AddToolExecutionJournaling();
@@ -165,5 +201,13 @@ public sealed class JournalConfigurationTests : SqliteStoreTestBase
         await using JournaledTurnScope two = await JournaledTurnScope.BeginAsync(store.Journal, [Build.User("two")]);
         Assert.AreEqual(one.OwnerId, two.OwnerId);
         Assert.IsFalse(string.IsNullOrWhiteSpace(one.OwnerId));
+    }
+
+    private ServiceCollection Services()
+    {
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(this.Time);
+        return services;
     }
 }

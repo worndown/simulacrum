@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Core.Utilities;
 using Simulacrum.AI.Providers.DeepSeek;
-using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Core.Tests.Providers.DeepSeek;
 
@@ -125,6 +125,7 @@ public sealed class DeepSeekModelCacheTests
                 Assert.Fail("Unknown cache scenario.");
                 break;
         }
+
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(EmptyResponse);
         using HttpClient http = new(handler);
         using DeepSeekProvider provider = new("test-key", directory.Path, http);

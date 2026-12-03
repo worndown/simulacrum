@@ -1,9 +1,9 @@
 ﻿using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
-using Simulacrum.AI.Converters;
+using Simulacrum.AI.Core.Converters;
 using OxSheet = DocumentFormat.OpenXml.Spreadsheet.Sheet;
-using ConverterSheet = Simulacrum.AI.Converters.Sheet;
+using ConverterSheet = Simulacrum.AI.Core.Converters.Sheet;
 
 namespace Simulacrum.AI.Core.Tests.Converters;
 
@@ -394,7 +394,7 @@ public sealed class XlsxToCsvConverterTests
         WorksheetPart worksheetPart = workbookPart.AddNewPart<WorksheetPart>();
         worksheetPart.Worksheet = new Worksheet(new SheetData());
 
-        OxSheet sheet = new OxSheet()
+        OxSheet sheet = new()
         {
             Id = workbookPart.GetIdOfPart(worksheetPart),
             SheetId = 1,
@@ -407,13 +407,13 @@ public sealed class XlsxToCsvConverterTests
         uint rowIndex = 1;
         foreach (string[] rowData in data)
         {
-            Row row = new Row { RowIndex = rowIndex++ };
+            Row row = new() { RowIndex = rowIndex++ };
             int colIndex = 0;
 
             foreach (string cellValue in rowData)
             {
                 string cellReference = GetCellReference(colIndex, (int)row.RowIndex.Value - 1);
-                Cell cell = new Cell
+                Cell cell = new()
                 {
                     CellReference = cellReference,
                     DataType = CellValues.InlineString,
@@ -439,7 +439,7 @@ public sealed class XlsxToCsvConverterTests
         // Sheet 1
         WorksheetPart worksheetPart1 = workbookPart.AddNewPart<WorksheetPart>();
         worksheetPart1.Worksheet = new Worksheet(new SheetData());
-        OxSheet sheet1 = new OxSheet()
+        OxSheet sheet1 = new()
         {
             Id = workbookPart.GetIdOfPart(worksheetPart1),
             SheetId = 1,
@@ -448,7 +448,7 @@ public sealed class XlsxToCsvConverterTests
         sheets.Append(sheet1);
 
         SheetData sheetData1 = worksheetPart1.Worksheet.GetFirstChild<SheetData>()!;
-        Row row1 = new Row { RowIndex = 1 };
+        Row row1 = new() { RowIndex = 1 };
         row1.Append(new Cell
         {
             CellReference = "A1",
@@ -460,7 +460,7 @@ public sealed class XlsxToCsvConverterTests
         // Sheet 2
         WorksheetPart worksheetPart2 = workbookPart.AddNewPart<WorksheetPart>();
         worksheetPart2.Worksheet = new Worksheet(new SheetData());
-        OxSheet sheet2 = new OxSheet()
+        OxSheet sheet2 = new()
         {
             Id = workbookPart.GetIdOfPart(worksheetPart2),
             SheetId = 2,
@@ -469,7 +469,7 @@ public sealed class XlsxToCsvConverterTests
         sheets.Append(sheet2);
 
         SheetData sheetData2 = worksheetPart2.Worksheet.GetFirstChild<SheetData>()!;
-        Row row2 = new Row { RowIndex = 1 };
+        Row row2 = new() { RowIndex = 1 };
         row2.Append(new Cell
         {
             CellReference = "A1",
@@ -491,7 +491,7 @@ public sealed class XlsxToCsvConverterTests
         WorksheetPart worksheetPart = workbookPart.AddNewPart<WorksheetPart>();
         worksheetPart.Worksheet = new Worksheet(new SheetData());
 
-        OxSheet sheet = new OxSheet()
+        OxSheet sheet = new()
         {
             Id = workbookPart.GetIdOfPart(worksheetPart),
             SheetId = 1,
@@ -500,7 +500,7 @@ public sealed class XlsxToCsvConverterTests
         sheets.Append(sheet);
 
         SheetData sheetData = worksheetPart.Worksheet.GetFirstChild<SheetData>()!;
-        Row row = new Row { RowIndex = 1 };
+        Row row = new() { RowIndex = 1 };
 
         // A1, D1, G1 (sparse columns)
         row.Append(new Cell
@@ -536,7 +536,7 @@ public sealed class XlsxToCsvConverterTests
         WorksheetPart worksheetPart = workbookPart.AddNewPart<WorksheetPart>();
         worksheetPart.Worksheet = new Worksheet(new SheetData());
 
-        OxSheet sheet = new OxSheet()
+        OxSheet sheet = new()
         {
             Id = workbookPart.GetIdOfPart(worksheetPart),
             SheetId = 1,
@@ -545,7 +545,7 @@ public sealed class XlsxToCsvConverterTests
         sheets.Append(sheet);
 
         SheetData sheetData = worksheetPart.Worksheet.GetFirstChild<SheetData>()!;
-        Row row = new Row { RowIndex = 1 };
+        Row row = new() { RowIndex = 1 };
         row.Append(new Cell
         {
             CellReference = "A1",
@@ -567,7 +567,7 @@ public sealed class XlsxToCsvConverterTests
         WorksheetPart worksheetPart = workbookPart.AddNewPart<WorksheetPart>();
         worksheetPart.Worksheet = new Worksheet(new SheetData());
 
-        OxSheet sheet = new OxSheet()
+        OxSheet sheet = new()
         {
             Id = workbookPart.GetIdOfPart(worksheetPart),
             SheetId = 1,
@@ -576,7 +576,7 @@ public sealed class XlsxToCsvConverterTests
         sheets.Append(sheet);
 
         SheetData sheetData = worksheetPart.Worksheet.GetFirstChild<SheetData>()!;
-        Row row = new Row { RowIndex = 1 };
+        Row row = new() { RowIndex = 1 };
 
         row.Append(new Cell
         {
@@ -605,7 +605,7 @@ public sealed class XlsxToCsvConverterTests
         WorksheetPart worksheetPart = workbookPart.AddNewPart<WorksheetPart>();
         worksheetPart.Worksheet = new Worksheet(new SheetData());
 
-        OxSheet sheet = new OxSheet()
+        OxSheet sheet = new()
         {
             Id = workbookPart.GetIdOfPart(worksheetPart),
             SheetId = 1,
@@ -614,7 +614,7 @@ public sealed class XlsxToCsvConverterTests
         sheets.Append(sheet);
 
         SheetData sheetData = worksheetPart.Worksheet.GetFirstChild<SheetData>()!;
-        Row row = new Row { RowIndex = 1 };
+        Row row = new() { RowIndex = 1 };
 
         row.Append(new Cell
         {
@@ -650,8 +650,10 @@ public sealed class XlsxToCsvConverterTests
         stylesPart.Stylesheet.CellStyleFormats = new CellStyleFormats(new CellFormat());
 
         stylesPart.Stylesheet.CellFormats = new CellFormats();
+
         // Default format
         stylesPart.Stylesheet.CellFormats.AppendChild(new CellFormat());
+
         // Date format (format ID 14 is a built-in date format)
         stylesPart.Stylesheet.CellFormats.AppendChild(new CellFormat
             { NumberFormatId = 14, ApplyNumberFormat = true });
@@ -662,7 +664,7 @@ public sealed class XlsxToCsvConverterTests
         WorksheetPart worksheetPart = workbookPart.AddNewPart<WorksheetPart>();
         worksheetPart.Worksheet = new Worksheet(new SheetData());
 
-        OxSheet sheet = new OxSheet()
+        OxSheet sheet = new()
         {
             Id = workbookPart.GetIdOfPart(worksheetPart),
             SheetId = 1,
@@ -671,10 +673,10 @@ public sealed class XlsxToCsvConverterTests
         sheets.Append(sheet);
 
         SheetData sheetData = worksheetPart.Worksheet.GetFirstChild<SheetData>()!;
-        Row row = new Row { RowIndex = 1 };
+        Row row = new() { RowIndex = 1 };
 
         // Date value as OLE Automation date
-        DateTime testDate = new DateTime(2024, 1, 15, 10, 30, 0);
+        DateTime testDate = new(2024, 1, 15, 10, 30, 0);
         double oaDate = testDate.ToOADate();
 
         row.Append(new Cell
@@ -698,7 +700,7 @@ public sealed class XlsxToCsvConverterTests
         WorksheetPart worksheetPart = workbookPart.AddNewPart<WorksheetPart>();
         worksheetPart.Worksheet = new Worksheet(new SheetData());
 
-        OxSheet sheet = new OxSheet()
+        OxSheet sheet = new()
         {
             Id = workbookPart.GetIdOfPart(worksheetPart),
             SheetId = 1,
@@ -707,7 +709,7 @@ public sealed class XlsxToCsvConverterTests
         sheets.Append(sheet);
 
         SheetData sheetData = worksheetPart.Worksheet.GetFirstChild<SheetData>()!;
-        Row row = new Row { RowIndex = 1 };
+        Row row = new() { RowIndex = 1 };
 
         row.Append(new Cell
         {

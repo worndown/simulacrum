@@ -1,7 +1,7 @@
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Extensions;
+using Simulacrum.AI.Core.Extensions;
 
-namespace Simulacrum.AI;
+namespace Simulacrum.AI.Core;
 
 /// <summary>
 /// Validates model metadata and resolves per-request reasoning controls.

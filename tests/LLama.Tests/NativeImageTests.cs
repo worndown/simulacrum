@@ -6,8 +6,9 @@ using LLama.Common;
 using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Utilities;
 using Simulacrum.AI.Providers.LLama;
-using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.LLama.Tests;
 
@@ -15,24 +16,10 @@ namespace Simulacrum.AI.LLama.Tests;
 [TestCategory("NativeIntegration")]
 public sealed class NativeImageTests
 {
+    private const string FixtureModelId = "Qwen3.5-4B-Q4_K_M";
     private static IAIProvider provider = null!;
     private static IChatClient client = null!;
-    private const string FixtureModelId = "Qwen3.5-4B-Q4_K_M";
     private static string FixtureDirectory = null!;
-
-    private static string FindFixtureDirectory()
-    {
-        string? root = SystemUtil.GetEnvironmentVariableValue("LLAMA_VISION_FIXTURE_PATH")
-            ?? SystemUtil.GetEnvironmentVariableValue(LLamaProvider.ModelsPathEnvVar);
-        Assert.IsFalse(string.IsNullOrWhiteSpace(root), "Set LLAMA_MODELS_PATH to your models directory, or LLAMA_VISION_FIXTURE_PATH to the pinned vision fixture directory.");
-        Assert.IsTrue(Directory.Exists(root), $"Native fixture search directory does not exist: {root}");
-        string[] models = Directory.EnumerateFiles(root!, FixtureModelId + ".gguf", new EnumerationOptions
-        {
-            RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive
-        }).Take(2).ToArray();
-        Assert.HasCount(1, models, $"Expected one {FixtureModelId}.gguf under '{root}'. Set LLAMA_VISION_FIXTURE_PATH to the desired model/projector directory if the model is missing or duplicated.");
-        return Path.GetDirectoryName(Path.GetFullPath(models[0]))!;
-    }
 
     [ClassInitialize]
     public static void Initialize(TestContext _)
@@ -48,7 +35,8 @@ public sealed class NativeImageTests
             using FileStream stream = File.OpenRead(path);
             Assert.AreEqual(file.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)));
         }
-        provider = AIProviderFactory.Default.CreateLLamaProvider(new()
+
+        provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = FixtureDirectory,
             ModelOverrides = new Dictionary<string, LLamaModelOptions>
@@ -56,17 +44,28 @@ public sealed class NativeImageTests
                 [FixtureModelId + ".gguf"] = new() { ProjectorPath = "mmproj-F16.gguf" }
             }
         });
-        try { client = provider.GetChatClient(provider.SupportedModels.Single(model => model.Id == FixtureModelId), 8192, -1); }
-        catch { provider.Dispose(); throw; }
+        try
+        {
+            client = provider.GetChatClient(provider.SupportedModels.Single(model => model.Id == FixtureModelId), 8192, -1);
+        }
+        catch
+        {
+            provider.Dispose();
+            throw;
+        }
     }
 
     [ClassCleanup]
-    public static void Cleanup() { client?.Dispose(); provider?.Dispose(); }
+    public static void Cleanup()
+    {
+        client?.Dispose();
+        provider?.Dispose();
+    }
 
     [TestMethod]
     public async Task VisionClient_GeneratesTextWithFreshContext()
     {
-        ChatResponse response = await Respond([new(ChatRole.User, "Say hello. /no_think")], false);
+        ChatResponse response = await Respond([new ChatMessage(ChatRole.User, "Say hello. /no_think")], false);
         Console.WriteLine($"Text raw: {response.Messages[0].RawRepresentation}; usage: {response.Usage?.OutputTokenCount}");
         StringAssert.Contains(response.Text.ToLowerInvariant(), "hello");
     }
@@ -76,8 +75,10 @@ public sealed class NativeImageTests
     [DataRow(true)]
     public async Task KnownImage_IsDescribed(bool streaming)
     {
-        ChatResponse response = await Respond([new(ChatRole.User,
-            [new TextContent("Describe the shape and its color in this image. Answer briefly. /no_think"), Image("red-square.png")])], streaming);
+        ChatResponse response = await Respond([
+            new ChatMessage(ChatRole.User,
+                [new TextContent("Describe the shape and its color in this image. Answer briefly. /no_think"), Image("red-square.png")])
+        ], streaming);
         Console.WriteLine(response.Text);
         Console.WriteLine($"Raw: {response.Messages[0].RawRepresentation}; usage: {response.Usage?.InputTokenCount}/{response.Usage?.OutputTokenCount}; finish: {response.FinishReason}");
         StringAssert.Contains(response.Text.ToLowerInvariant(), "red");
@@ -103,9 +104,14 @@ public sealed class NativeImageTests
         ChatResponse initial = await Respond([first], streaming);
         Console.WriteLine(initial.Text);
         foreach (string expected in new[] { "red", "square", "blue", "circle" })
+        {
             StringAssert.Contains(initial.Text.ToLowerInvariant(), expected);
-        ChatResponse continuation = await Respond([first, initial.Messages[0],
-            new(ChatRole.User, "Which image contains the circle, the first or the second? State its color too. /no_think")], streaming);
+        }
+
+        ChatResponse continuation = await Respond([
+            first, initial.Messages[0],
+            new ChatMessage(ChatRole.User, "Which image contains the circle, the first or the second? State its color too. /no_think")
+        ], streaming);
         Console.WriteLine(continuation.Text);
         StringAssert.Contains(continuation.Text.ToLowerInvariant(), "second");
         StringAssert.Contains(continuation.Text.ToLowerInvariant(), "blue");
@@ -130,7 +136,7 @@ public sealed class NativeImageTests
     public void MtmdText_MatchesVocabularyWithoutImplicitBosEosOrNul()
     {
         using LLamaWeights vocabulary = LLamaWeights.LoadFromFile(new ModelParams(Path.Combine(FixtureDirectory, "Qwen3.5-4B-Q4_K_M.gguf"))
-        { VocabOnly = true, GpuLayerCount = 0, LoadMTP = false });
+            { VocabOnly = true, GpuLayerCount = 0, LoadMTP = false });
         MtmdContextParams parameters = MtmdContextParams.Default();
         parameters.UseGpu = false;
         parameters.Warmup = false;
@@ -146,21 +152,21 @@ public sealed class NativeImageTests
         }
     }
 
-    private static DataContent Image(string name) => new(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", name)), "image/png") { Name = name };
-
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task ScannedPdf_IsUnderstoodAndReplayedInHistory(bool streaming)
     {
-        ChatMessage first = new(ChatRole.User, [new TextContent("Transcribe all the text visible on the scanned PDF page, exactly as printed. /no_think"),
-            PdfTestSupport.Pdf(new[] { 2 }, PdfTestSupport.Fixture())]);
+        ChatMessage first = new(ChatRole.User, [
+            new TextContent("Transcribe all the text visible on the scanned PDF page, exactly as printed. /no_think"),
+            PdfTestSupport.Pdf(new[] { 2 }, PdfTestSupport.Fixture())
+        ]);
         ChatResponse response = await Respond([first], streaming);
         Console.WriteLine($"Scanned PDF: {response.Text}; usage: {response.Usage?.InputTokenCount}/{response.Usage?.OutputTokenCount}; finish: {response.FinishReason}");
         StringAssert.Contains(response.Text.ToUpperInvariant(), "ORCHID");
         StringAssert.Contains(response.Text, "742");
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
-        ChatResponse continuation = await Respond([first, response.Messages[0], new(ChatRole.User, "What is the numeric part of the access code? /no_think")], streaming);
+        ChatResponse continuation = await Respond([first, response.Messages[0], new ChatMessage(ChatRole.User, "What is the numeric part of the access code? /no_think")], streaming);
         StringAssert.Contains(continuation.Text, "742");
         Console.WriteLine($"PDF continuation: {continuation.Text}");
         LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;
@@ -173,21 +179,49 @@ public sealed class NativeImageTests
     [DataRow(true)]
     public async Task PdfChart_IsUnderstoodFromRenderedBarHeights(bool streaming)
     {
-        ChatResponse response = await Respond([new(ChatRole.User,
-            [new TextContent("Which fruit has the tallest bar in this chart? State the fruit and the color of its bar. /no_think"),
-                PdfTestSupport.Pdf(new[] { 3 }, PdfTestSupport.Fixture())])], streaming);
+        ChatResponse response = await Respond([
+            new ChatMessage(ChatRole.User,
+            [
+                new TextContent("Which fruit has the tallest bar in this chart? State the fruit and the color of its bar. /no_think"),
+                PdfTestSupport.Pdf(new[] { 3 }, PdfTestSupport.Fixture())
+            ])
+        ], streaming);
         Console.WriteLine($"PDF chart: {response.Text}; usage: {response.Usage?.InputTokenCount}/{response.Usage?.OutputTokenCount}; finish: {response.FinishReason}");
         StringAssert.Contains(response.Text.ToLowerInvariant(), "banana");
         StringAssert.Contains(response.Text.ToLowerInvariant(), "blue");
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
     }
 
+    private static string FindFixtureDirectory()
+    {
+        string? root = SystemUtil.GetEnvironmentVariableValue("LLAMA_VISION_FIXTURE_PATH")
+                       ?? SystemUtil.GetEnvironmentVariableValue(LLamaProvider.ModelsPathEnvVar);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(root), "Set LLAMA_MODELS_PATH to your models directory, or LLAMA_VISION_FIXTURE_PATH to the pinned vision fixture directory.");
+        Assert.IsTrue(Directory.Exists(root), $"Native fixture search directory does not exist: {root}");
+        string[] models = Directory.EnumerateFiles(root!, FixtureModelId + ".gguf", new EnumerationOptions
+        {
+            RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive
+        }).Take(2).ToArray();
+        Assert.HasCount(1, models, $"Expected one {FixtureModelId}.gguf under '{root}'. Set LLAMA_VISION_FIXTURE_PATH to the desired model/projector directory if the model is missing or duplicated.");
+        return Path.GetDirectoryName(Path.GetFullPath(models[0]))!;
+    }
+
+    private static DataContent Image(string name) => new(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", name)), "image/png") { Name = name };
+
     private static async Task<ChatResponse> Respond(ChatMessage[] messages, bool streaming)
     {
         ChatOptions options = new() { MaxOutputTokens = 2048, Temperature = 0.7f, TopP = 0.8f, TopK = 20, Seed = 42 };
-        if (!streaming) return await client.GetResponseAsync(messages, options);
+        if (!streaming)
+        {
+            return await client.GetResponseAsync(messages, options);
+        }
+
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, options)) updates.Add(update);
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, options))
+        {
+            updates.Add(update);
+        }
+
         return updates.ToChatResponseWithRawRepresentation();
     }
 }

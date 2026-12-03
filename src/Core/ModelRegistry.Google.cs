@@ -1,73 +1,72 @@
-namespace Simulacrum.AI
+namespace Simulacrum.AI.Core;
+
+/// <summary>
+/// Provides built-in model definitions grouped by publisher.
+/// </summary>
+public partial class ModelRegistry
 {
     /// <summary>
-    /// Provides built-in model definitions grouped by publisher.
+    /// Google model definitions.
     /// </summary>
-    public partial class ModelRegistry
+    public static class Google
     {
         /// <summary>
-        /// Google model definitions.
+        /// The built-in definition of Gemini 3.8 Flash.
         /// </summary>
-        public static class Google
-        {
-            /// <summary>
-            /// The built-in definition of Gemini 3.8 Flash.
-            /// </summary>
-            public static readonly IModelInfo Gemini38Flash = new ModelInfo(
-                ModelPublishers.Google,
-                "gemini-3.8-flash", "Gemini 3.8 Flash",
-                65536, 1048576,
-                Features.Functions,
-                Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
-                Modalities.Text,
-                reasoning: ReasoningCapabilities.Gemini4);
+        public static readonly IModelInfo Gemini38Flash = new ModelInfo(
+            ModelPublishers.Google,
+            "gemini-3.8-flash", "Gemini 3.8 Flash",
+            65536, 1048576,
+            Features.Functions,
+            Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
+            Modalities.Text,
+            reasoning: ReasoningCapabilities.Gemini4);
 
-            /// <summary>
-            /// The built-in definition of Gemini 4 Hydrogen.
-            /// </summary>
-            public static readonly IModelInfo Gemini4Hydrogen = new ModelInfo(
-                ModelPublishers.Google,
-                "gemini-4-hydrogen", "Gemini 4 Hydrogen",
-                65536, 1048576,
-                Features.Functions,
-                Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
-                Modalities.Text,
-                reasoning: ReasoningCapabilities.Gemini4);
+        /// <summary>
+        /// The built-in definition of Gemini 4 Hydrogen.
+        /// </summary>
+        public static readonly IModelInfo Gemini4Hydrogen = new ModelInfo(
+            ModelPublishers.Google,
+            "gemini-4-hydrogen", "Gemini 4 Hydrogen",
+            65536, 1048576,
+            Features.Functions,
+            Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
+            Modalities.Text,
+            reasoning: ReasoningCapabilities.Gemini4);
 
-            /// <summary>
-            /// The built-in definition of Gemini 4 Neon.
-            /// </summary>
-            public static readonly IModelInfo Gemini4Neon = new ModelInfo(
-                ModelPublishers.Google,
-                "gemini-4-neon", "Gemini 4 Neon",
-                65536, 1048576,
-                Features.Functions,
-                Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
-                Modalities.Text,
-                reasoning: ReasoningCapabilities.Gemini4);
+        /// <summary>
+        /// The built-in definition of Gemini 4 Neon.
+        /// </summary>
+        public static readonly IModelInfo Gemini4Neon = new ModelInfo(
+            ModelPublishers.Google,
+            "gemini-4-neon", "Gemini 4 Neon",
+            65536, 1048576,
+            Features.Functions,
+            Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
+            Modalities.Text,
+            reasoning: ReasoningCapabilities.Gemini4);
 
-            /// <summary>
-            /// The built-in definition of Gemini 4 Carbon.
-            /// </summary>
-            public static readonly IModelInfo Gemini4Carbon = new ModelInfo(
-                ModelPublishers.Google,
-                "gemini-4-carbon", "Gemini 4 Carbon",
-                65536, 1048576,
-                Features.Functions,
-                Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
-                Modalities.Text,
-                reasoning: ReasoningCapabilities.Gemini4);
+        /// <summary>
+        /// The built-in definition of Gemini 4 Carbon.
+        /// </summary>
+        public static readonly IModelInfo Gemini4Carbon = new ModelInfo(
+            ModelPublishers.Google,
+            "gemini-4-carbon", "Gemini 4 Carbon",
+            65536, 1048576,
+            Features.Functions,
+            Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
+            Modalities.Text,
+            reasoning: ReasoningCapabilities.Gemini4);
 
-            /// <summary>
-            /// Gets all built-in Google model definitions.
-            /// </summary>
-            public static IReadOnlyList<IModelInfo> AllModels =>
-            [
-                Gemini38Flash,
-                Gemini4Hydrogen,
-                Gemini4Neon,
-                Gemini4Carbon
-            ];
-        }
+        /// <summary>
+        /// Gets all built-in Google model definitions.
+        /// </summary>
+        public static IReadOnlyList<IModelInfo> AllModels =>
+        [
+            Gemini38Flash,
+            Gemini4Hydrogen,
+            Gemini4Neon,
+            Gemini4Carbon
+        ];
     }
 }

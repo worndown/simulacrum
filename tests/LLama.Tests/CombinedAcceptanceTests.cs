@@ -29,15 +29,20 @@ public sealed class CombinedAcceptanceTests
         List<ScriptedMediaBackend> media = [];
         List<ScriptedImage> images = [];
         List<ScriptedPdfDocument> documents = [];
-        Queue<string> outputs = new([ToolStreamingTests.Call(profile), ToolStreamingTests.Answer(profile, "receipt ACCEPTED915"),
-            ToolStreamingTests.Answer(profile, "red square; ORCHID742; ACCEPTED915")]);
+        Queue<string> outputs = new([
+            ToolStreamingTests.Call(profile), ToolStreamingTests.Answer(profile, "receipt ACCEPTED915"),
+            ToolStreamingTests.Answer(profile, "red square; ORCHID742; ACCEPTED915")
+        ]);
         ScriptedImageProcessor imageProcessor = new() { OnDecode = (_, _) => OwnImage(255) };
-        ScriptedPdfProcessor pdfProcessor = new() { OnOpen = (_, _) =>
+        ScriptedPdfProcessor pdfProcessor = new()
         {
-            ScriptedPdfDocument document = new() { OnExtract = (_, _) => "", OnRender = (_, _) => OwnImage(42) };
-            documents.Add(document);
-            return document;
-        } };
+            OnOpen = (_, _) =>
+            {
+                ScriptedPdfDocument document = new() { OnExtract = (_, _) => "", OnRender = (_, _) => OwnImage(42) };
+                documents.Add(document);
+                return document;
+            }
+        };
         IModelInfo basic = ToolStreamingTests.Model(profile);
         IModelInfo model = LlamaModelCapabilities.VerifyImages(basic, new ScriptedProjector());
         using LLamaChatClient client = new(model, 4096, _ =>
@@ -45,9 +50,9 @@ public sealed class CombinedAcceptanceTests
             ScriptedMediaBackend embeddings = new();
             media.Add(embeddings);
             ScriptedBackend? backend = null;
-            backend = new()
+            backend = new ScriptedBackend
             {
-                Tokens = [new(outputs.Dequeue()), new("", true)], PromptFormatter = ImageTestSupport.Format,
+                Tokens = [new ScriptedToken(outputs.Dequeue()), new ScriptedToken("", true)], PromptFormatter = ImageTestSupport.Format,
                 PromptFactory = (request, token) => LlamaPdfPreparedPrompt.Create(request, pdfProcessor,
                     (expanded, cancel) => LlamaImagePreparedPrompt.Create(backend!, embeddings, imageProcessor, expanded, cancel), token)
             };
@@ -76,16 +81,20 @@ public sealed class CombinedAcceptanceTests
         Assert.AreEqual(ChatFinishReason.ToolCalls, callResponse.FinishReason);
         FunctionCallContent call = conversation.Messages[^1].Contents.OfType<FunctionCallContent>().Single();
         object? result = await function.InvokeAsync(new AIFunctionArguments(call.Arguments));
-        conversation = new(conversation.Id, conversation.Name, conversation.Path, conversation.CreatedAt, conversation.UpdatedAt,
+        conversation = new Conversation(conversation.Id, conversation.Name, conversation.Path, conversation.CreatedAt, conversation.UpdatedAt,
             conversation.IsFavorite, conversation.IsArchived,
-            conversation.Messages.Append(new(ChatRole.Tool, [new FunctionResultContent(call.CallId, result)])), client);
+            conversation.Messages.Append(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, result)])), client);
+
         // Retain reasoning in storage, then strip it only from the outbound follow-up context.
         conversation.Messages[1].Contents.Insert(0, new TextReasoningContent("private scratchpad"));
         string dbPath = Path.Combine(Path.GetTempPath(), $"llama-combined-{Guid.NewGuid():N}.db");
         try
         {
             using (SqliteConversationStore store = await SqliteConversationStoreFactory.CreateAsync(dbPath))
+            {
                 await store.CreateAsync(conversation);
+            }
+
             using SqliteConversationStore reopened = await SqliteConversationStoreFactory.CreateAsync(dbPath);
             ConversationData data = (await reopened.GetConversationAsync(conversation.Id))!;
             Assert.IsNotNull(data);
@@ -99,7 +108,7 @@ public sealed class CombinedAcceptanceTests
             FunctionResultContent loadedResult = data.Messages[2].Contents.OfType<FunctionResultContent>().Single();
             Assert.AreEqual(call.CallId, loadedResult.CallId);
             Assert.AreEqual("ACCEPTED915", ((JsonElement)loadedResult.Result!).GetProperty("receipt").GetString());
-            ChatResponse final = await Respond(data.Messages, new() { Tools = [function], ToolMode = ChatToolMode.None });
+            ChatResponse final = await Respond(data.Messages, new ChatOptions { Tools = [function], ToolMode = ChatToolMode.None });
             StringAssert.Contains(final.Text, "ACCEPTED915");
             Conversation restored = new(data.Id, data.Name, data.Path, data.CreatedAt, data.UpdatedAt, data.IsFavorite, data.IsArchived,
                 data.Messages.Concat(final.Messages), client)
@@ -124,6 +133,7 @@ public sealed class CombinedAcceptanceTests
                 Assert.AreEqual(2, document.RenderedPages.Single().Page);
                 Assert.AreEqual(1, document.DisposeCalls);
             }
+
             Assert.IsTrue(images.All(image => image.DisposeCalls == 1));
             Assert.IsTrue(generations.All(backend => backend.Disposed));
             foreach (ScriptedMediaBackend embeddings in media)
@@ -137,6 +147,7 @@ public sealed class CombinedAcceptanceTests
                 StringAssert.Contains(embeddings.Prompt!, "PDF page 2");
                 Assert.IsLessThan(embeddings.Prompt!.IndexOf("PDF page 2", StringComparison.Ordinal), embeddings.Prompt.IndexOf("red-square.png", StringComparison.Ordinal));
             }
+
             StringAssert.Contains(media[1].Prompt!, "ACCEPTED915");
             StringAssert.Contains(media[2].Prompt!, "ACCEPTED915");
         }
@@ -144,7 +155,10 @@ public sealed class CombinedAcceptanceTests
         {
             using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = dbPath, ForeignKeys = true }.ToString());
             SqliteConnection.ClearPool(connection);
-            foreach (string suffix in new[] { "", "-wal", "-shm" }) File.Delete(dbPath + suffix);
+            foreach (string suffix in new[] { "", "-wal", "-shm" })
+            {
+                File.Delete(dbPath + suffix);
+            }
         }
 
         ScriptedImage OwnImage(byte pixel)
@@ -153,6 +167,7 @@ public sealed class CombinedAcceptanceTests
             images.Add(image);
             return image;
         }
+
         Task<ChatResponse> Respond(IEnumerable<ChatMessage> messages, ChatOptions responseOptions) => streaming
             ? client.GetStreamingResponseAsync(messages, responseOptions).ToChatResponseAsync()
             : client.GetResponseAsync(messages, responseOptions);

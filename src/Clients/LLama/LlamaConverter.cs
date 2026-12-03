@@ -1,5 +1,5 @@
-﻿using System.Text;
-using System.Globalization;
+﻿using System.Globalization;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using LLama.Common;
@@ -15,37 +15,11 @@ internal static class LlamaConverter
 {
     // ToChatResponse preserves message properties but does not copy update.RawRepresentation.
     internal const string RawResponseProperty = "llama.raw_response";
+
     private static readonly JsonSerializerOptions AttachmentNameOptions = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
-    /// <summary>
-    /// Quotes and escapes an attachment name for use in a prompt label.
-    /// </summary>
-    internal static string FormatAttachmentName(string name) => JsonSerializer.Serialize(name, AttachmentNameOptions);
-
-    /// <summary>
-    /// Renders a snapshotted request with the selected native tool protocol or the backend's chat template.
-    /// </summary>
-    internal static LlamaPrompt FormatPrompt(ILlamaGenerationBackend backend, LlamaRequest request, Func<LlamaImageRequestPart, string>? renderImage = null)
-        => request.Tools is { Profile.IsNative: true } ? LlamaNativeToolRenderer.Render(request, renderImage)
-            : backend.FormatPrompt(ToChatHistory(request, renderImage));
-
-    /// <summary>
-    /// Reads the model architecture from its properties.
-    /// </summary>
-    /// <param name="modelInfo">The model information to inspect.</param>
-    /// <returns>The string value of the arch property, or an empty string if it is absent or not a string.</returns>
-    internal static string GetArchitecture(IModelInfo modelInfo) =>
-        modelInfo.Properties is not null && modelInfo.Properties.TryGetValue("arch", out object? value) && value is string architecture
-            ? architecture : string.Empty;
-
-    /// <summary>
-    /// Identifies architectures whose responses frame reasoning with think tags.
-    /// </summary>
-    internal static bool UsesThinkTags(string architecture) =>
-        architecture.StartsWith("qwen", StringComparison.OrdinalIgnoreCase) ||
-        architecture.StartsWith("phi", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Snapshots and renders supported chat content into a LLamaSharp text history.
@@ -62,14 +36,135 @@ internal static class LlamaConverter
         => ToChatHistory(LlamaRequest.Create(modelInfo, messages, options));
 
     /// <summary>
+    /// Validates sampling values and rejects request features unsupported by the loaded text chat model.
+    /// </summary>
+    /// <param name="modelInfo">The loaded model whose identifier must match any requested model identifier.</param>
+    /// <param name="options">The request options to validate, or <see langword="null"/> to use defaults.</param>
+    public static void ValidateOptions(IModelInfo modelInfo, ChatOptions? options)
+    {
+        ValidateSamplingOptions(options);
+        if (options is null)
+        {
+            return;
+        }
+
+        if (options.ModelId is not null && !string.Equals(options.ModelId, modelInfo.Id, StringComparison.Ordinal))
+        {
+            throw new NotSupportedException("A loaded LLaMA chat client cannot switch models per request.");
+        }
+
+        if (!LlamaToolProtocol.IsEnabled(modelInfo) && (options.Tools is { Count: > 0 } || options.AllowMultipleToolCalls is not null ||
+                                                        (options.ToolMode is not null && options.ToolMode != ChatToolMode.Auto && options.ToolMode != ChatToolMode.None)))
+        {
+            throw new NotSupportedException("Tool calling requires an implemented profile. Opt in with LLamaModelOptions.ToolProfile = generic-json.");
+        }
+
+        if (options.ResponseFormat is not null && options.ResponseFormat is not ChatResponseFormatText)
+        {
+            throw new NotSupportedException("Structured output is not supported by LLaMA text chat.");
+        }
+
+        if (options.Reasoning is not null)
+        {
+            throw new NotSupportedException("Per-request reasoning controls are not supported by LLaMA text chat.");
+        }
+
+        if (options.ConversationId is not null || options.ContinuationToken is not null || options.AllowBackgroundResponses == true)
+        {
+            throw new NotSupportedException("LLaMA chat requires the complete history and does not support background responses.");
+        }
+
+        if (options.RawRepresentationFactory is not null || options.AdditionalProperties is { Count: > 0 })
+        {
+            throw new NotSupportedException("Raw or additional request options are not supported by LLaMA text chat.");
+        }
+    }
+
+    /// <summary>
+    /// Converts generated text into an assistant message, separating model-specific reasoning and answer content.
+    /// </summary>
+    /// <param name="response">The decoded generated text.</param>
+    /// <param name="modelInfo">The model information whose architecture selects the response parser.</param>
+    /// <param name="assistantPrefix">The template's assistant prefix used to restore omitted reasoning or Harmony framing.</param>
+    /// <returns>An assistant message containing parsed content and the restored raw text as its raw representation.</returns>
+    /// <remarks>
+    /// Qwen and Phi reasoning blocks and GPT-OSS analysis channels become reasoning content. Other architectures
+    /// and unrecognized GPT-OSS channels remain plain text. Empty responses produce empty text without prompt framing.
+    /// </remarks>
+    public static ChatMessage ResponseToChatMessage(string response, IModelInfo modelInfo, string assistantPrefix = "")
+    {
+        List<AIContent> contents = [];
+        StringBuilder section = new();
+        LlamaResponseParser parser = new(modelInfo, assistantPrefix,
+            content => section.Append(content is TextReasoningContent reasoning ? reasoning.Text : ((TextContent)content).Text),
+            isReasoning =>
+            {
+                string text = section.ToString();
+                if (!isReasoning || !string.IsNullOrWhiteSpace(text))
+                {
+                    contents.Add(isReasoning ? new TextReasoningContent(text) : new TextContent(text));
+                }
+
+                section.Clear();
+            });
+        parser.Append(response);
+        parser.Complete();
+        if (!contents.Any(content => content is TextContent))
+        {
+            contents.Add(new TextContent(string.Empty));
+        }
+
+        return new ChatMessage(ChatRole.Assistant, contents)
+        {
+            RawRepresentation = NormalizeRawResponse(response, modelInfo, assistantPrefix)
+        };
+    }
+
+    /// <summary>
+    /// Quotes and escapes an attachment name for use in a prompt label.
+    /// </summary>
+    internal static string FormatAttachmentName(string name) => JsonSerializer.Serialize(name, AttachmentNameOptions);
+
+    /// <summary>
+    /// Renders a snapshotted request with the selected native tool protocol or the backend's chat template.
+    /// </summary>
+    internal static LlamaPrompt FormatPrompt(ILlamaGenerationBackend backend, LlamaRequest request, Func<LlamaImageRequestPart, string>? renderImage = null)
+        => request.Tools is { Profile.IsNative: true }
+            ? LlamaNativeToolRenderer.Render(request, renderImage)
+            : backend.FormatPrompt(ToChatHistory(request, renderImage));
+
+    /// <summary>
+    /// Reads the model architecture from its properties.
+    /// </summary>
+    /// <param name="modelInfo">The model information to inspect.</param>
+    /// <returns>The string value of the arch property, or an empty string if it is absent or not a string.</returns>
+    internal static string GetArchitecture(IModelInfo modelInfo) =>
+        modelInfo.Properties is not null && modelInfo.Properties.TryGetValue("arch", out object? value) && value is string architecture
+            ? architecture
+            : string.Empty;
+
+    /// <summary>
+    /// Identifies architectures whose responses frame reasoning with think tags.
+    /// </summary>
+    internal static bool UsesThinkTags(string architecture) =>
+        architecture.StartsWith("qwen", StringComparison.OrdinalIgnoreCase) ||
+        architecture.StartsWith("phi", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Builds chat history from snapshotted parts, combining system instructions and preserving eligible raw framing.
     /// </summary>
     internal static ChatHistory ToChatHistory(LlamaRequest request, Func<LlamaImageRequestPart, string>? renderImage = null)
     {
         List<string> systemMessages = [];
         if (!string.IsNullOrEmpty(request.Instructions))
+        {
             systemMessages.Add(request.Instructions);
-        if (request.Tools is not null) systemMessages.Add(request.Tools.Instructions);
+        }
+
+        if (request.Tools is not null)
+        {
+            systemMessages.Add(request.Tools.Instructions);
+        }
 
         ChatHistory history = new();
         foreach (LlamaRequestMessage message in request.Messages)
@@ -78,17 +173,29 @@ internal static class LlamaConverter
             AuthorRole role = message.Role == ChatRole.Tool && request.Tools is not null ? AuthorRole.User : ToAuthorRole(message.Role);
             string text;
             if (message.RawResponse is { } raw && message.Parts.All(part => part is LlamaTextPart or LlamaReasoningPart))
+            {
                 text = raw;
-            else text = RenderParts(message.Parts, renderImage);
+            }
+            else
+            {
+                text = RenderParts(message.Parts, renderImage);
+            }
 
             if (role == AuthorRole.System)
+            {
                 systemMessages.Add(text);
+            }
             else
+            {
                 history.AddMessage(role, text);
+            }
         }
 
         if (systemMessages.Count > 0)
+        {
             history.Messages.Insert(0, new ChatHistory.Message(AuthorRole.System, string.Join("\n\n", systemMessages)));
+        }
+
         return history;
     }
 
@@ -117,14 +224,27 @@ internal static class LlamaConverter
                 case LlamaFunctionCallPart call:
                     List<LlamaFunctionCallPart> calls = [call];
                     while (partIndex + 1 < parts.Count && parts[partIndex + 1] is LlamaFunctionCallPart next)
-                    { calls.Add(next); partIndex++; }
-                    rendered.Append(JsonSerializer.Serialize(new { kind = "tool_calls", calls = calls.Select(c =>
-                        new { call_id = c.CallId, name = c.Name, arguments = c.Arguments }) }));
+                    {
+                        calls.Add(next);
+                        partIndex++;
+                    }
+
+                    rendered.Append(JsonSerializer.Serialize(new
+                    {
+                        kind = "tool_calls", calls = calls.Select(c =>
+                            new { call_id = c.CallId, name = c.Name, arguments = c.Arguments })
+                    }));
                     break;
                 case LlamaFunctionResultPart result:
-                    rendered.Append("\n[Function result: ").Append(JsonSerializer.Serialize(new {
-                        call_id = result.CallId, name = result.Name, is_error = result.IsError })).Append("]\n");
-                    if (result.Result is { } value) rendered.Append(value.GetRawText()).Append('\n');
+                    rendered.Append("\n[Function result: ").Append(JsonSerializer.Serialize(new
+                    {
+                        call_id = result.CallId, name = result.Name, is_error = result.IsError
+                    })).Append("]\n");
+                    if (result.Result is { } value)
+                    {
+                        rendered.Append(value.GetRawText()).Append('\n');
+                    }
+
                     break;
                 case LlamaImageRequestPart image when renderImage is not null:
                     string imageName = FormatAttachmentName(image.Name ?? "unnamed image");
@@ -135,69 +255,8 @@ internal static class LlamaConverter
                     throw new NotSupportedException($"Cannot render {part.GetType().Name} as a text prompt.");
             }
         }
+
         return rendered.ToString();
-    }
-
-    /// <summary>
-    /// Validates sampling values and rejects request features unsupported by the loaded text chat model.
-    /// </summary>
-    /// <param name="modelInfo">The loaded model whose identifier must match any requested model identifier.</param>
-    /// <param name="options">The request options to validate, or <see langword="null"/> to use defaults.</param>
-    public static void ValidateOptions(IModelInfo modelInfo, ChatOptions? options)
-    {
-        ValidateSamplingOptions(options);
-        if (options is null)
-            return;
-        if (options.ModelId is not null && !string.Equals(options.ModelId, modelInfo.Id, StringComparison.Ordinal))
-            throw new NotSupportedException("A loaded LLaMA chat client cannot switch models per request.");
-        if (!LlamaToolProtocol.IsEnabled(modelInfo) && (options.Tools is { Count: > 0 } || options.AllowMultipleToolCalls is not null ||
-            (options.ToolMode is not null && options.ToolMode != ChatToolMode.Auto && options.ToolMode != ChatToolMode.None)))
-            throw new NotSupportedException("Tool calling requires an implemented profile. Opt in with LLamaModelOptions.ToolProfile = generic-json.");
-        if (options.ResponseFormat is not null && options.ResponseFormat is not ChatResponseFormatText)
-            throw new NotSupportedException("Structured output is not supported by LLaMA text chat.");
-        if (options.Reasoning is not null)
-            throw new NotSupportedException("Per-request reasoning controls are not supported by LLaMA text chat.");
-        if (options.ConversationId is not null || options.ContinuationToken is not null || options.AllowBackgroundResponses == true)
-            throw new NotSupportedException("LLaMA chat requires the complete history and does not support background responses.");
-        if (options.RawRepresentationFactory is not null || options.AdditionalProperties is { Count: > 0 })
-            throw new NotSupportedException("Raw or additional request options are not supported by LLaMA text chat.");
-    }
-
-    /// <summary>
-    /// Validates output limits, sampling ranges, and stop sequences.
-    /// </summary>
-    /// <param name="options">The sampling options to validate, or <see langword="null"/> to skip validation.</param>
-    /// <remarks>
-    /// Output limits and top-k must be nonnegative. Temperature must be finite and nonnegative,
-    /// top-p must be between zero and one, and frequency and presence penalties must be between -2 and 2.
-    /// </remarks>
-    private static void ValidateSamplingOptions(ChatOptions? options)
-    {
-        if (options is null)
-            return;
-        if (options.MaxOutputTokens is { } maximum)
-            ArgumentOutOfRangeException.ThrowIfNegative(maximum, nameof(options.MaxOutputTokens));
-        if (options.TopK is { } topK)
-            ArgumentOutOfRangeException.ThrowIfNegative(topK, nameof(options.TopK));
-        ValidateFloat(options.Temperature, 0, float.MaxValue, nameof(options.Temperature));
-        ValidateFloat(options.TopP, 0, 1, nameof(options.TopP));
-        ValidateFloat(options.FrequencyPenalty, -2, 2, nameof(options.FrequencyPenalty));
-        ValidateFloat(options.PresencePenalty, -2, 2, nameof(options.PresencePenalty));
-        if (options.StopSequences is not null && options.StopSequences.Any(string.IsNullOrEmpty))
-            throw new ArgumentException("Stop sequences must not be null or empty.", nameof(options.StopSequences));
-    }
-
-    /// <summary>
-    /// Ensures an optional floating-point value is finite and within an inclusive range.
-    /// </summary>
-    /// <param name="value">The value to validate, or <see langword="null"/> to skip validation.</param>
-    /// <param name="minimum">The inclusive lower bound.</param>
-    /// <param name="maximum">The inclusive upper bound.</param>
-    /// <param name="name">The parameter name used when reporting an invalid value.</param>
-    private static void ValidateFloat(float? value, float minimum, float maximum, string name)
-    {
-        if (value is { } number && (!float.IsFinite(number) || number < minimum || number > maximum))
-            throw new ArgumentOutOfRangeException(name, value, $"Value must be finite and between {minimum} and {maximum}.");
     }
 
     /// <summary>
@@ -224,11 +283,105 @@ internal static class LlamaConverter
             PresencePenalty = options?.PresencePenalty ?? 0,
             RepeatPenalty = ReadFloat(metadata, "general.sampling.penalty_repeat", 1, float.Epsilon, float.MaxValue),
             Grammar = options?.AdditionalProperties?.GetValueOrDefault(LlamaToolProtocol.GrammarKey) is string grammar
-                ? new Grammar(grammar, "root") : null
+                ? new Grammar(grammar, "root")
+                : null
         };
         if (options?.Seed is { } seed)
+        {
             pipeline.Seed = unchecked((uint)seed); // Same conversion as LLamaSharp's chat adapter.
+        }
+
         return pipeline;
+    }
+
+    /// <summary>
+    /// Restores template-supplied assistant framing for storage and history replay without parsing content.
+    /// </summary>
+    /// <param name="response">The decoded generated text.</param>
+    /// <param name="modelInfo">The model information whose architecture selects the framing rules.</param>
+    /// <param name="assistantPrefix">The template's assistant prefix.</param>
+    /// <returns>The restored raw text, or an empty string for empty generation.</returns>
+    internal static string NormalizeRawResponse(string response, IModelInfo modelInfo, string assistantPrefix = "")
+    {
+        if (response.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        string architecture = GetArchitecture(modelInfo);
+        if (UsesThinkTags(architecture) &&
+            !response.TrimStart('\r', '\n').StartsWith("<think>", StringComparison.OrdinalIgnoreCase) &&
+            assistantPrefix.TrimEnd().EndsWith("<think>", StringComparison.OrdinalIgnoreCase))
+        {
+            return "<think>\n" + response;
+        }
+
+        if (architecture.Equals("gpt-oss", StringComparison.OrdinalIgnoreCase) &&
+            !response.StartsWith("<|start|>assistant", StringComparison.Ordinal))
+        {
+            int assistantStart = assistantPrefix.LastIndexOf("<|start|>assistant", StringComparison.Ordinal);
+            if (assistantStart >= 0)
+            {
+                return assistantPrefix[assistantStart..] + response;
+            }
+
+            if (response.StartsWith("<|channel|>", StringComparison.Ordinal) || response.StartsWith("<|message|>", StringComparison.Ordinal))
+            {
+                return "<|start|>assistant" + response;
+            }
+        }
+
+        return response;
+    }
+
+    /// <summary>
+    /// Validates output limits, sampling ranges, and stop sequences.
+    /// </summary>
+    /// <param name="options">The sampling options to validate, or <see langword="null"/> to skip validation.</param>
+    /// <remarks>
+    /// Output limits and top-k must be nonnegative. Temperature must be finite and nonnegative,
+    /// top-p must be between zero and one, and frequency and presence penalties must be between -2 and 2.
+    /// </remarks>
+    private static void ValidateSamplingOptions(ChatOptions? options)
+    {
+        if (options is null)
+        {
+            return;
+        }
+
+        if (options.MaxOutputTokens is { } maximum)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(maximum, nameof(options.MaxOutputTokens));
+        }
+
+        if (options.TopK is { } topK)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(topK, nameof(options.TopK));
+        }
+
+        ValidateFloat(options.Temperature, 0, float.MaxValue, nameof(options.Temperature));
+        ValidateFloat(options.TopP, 0, 1, nameof(options.TopP));
+        ValidateFloat(options.FrequencyPenalty, -2, 2, nameof(options.FrequencyPenalty));
+        ValidateFloat(options.PresencePenalty, -2, 2, nameof(options.PresencePenalty));
+        if (options.StopSequences is not null && options.StopSequences.Any(string.IsNullOrEmpty))
+        {
+            throw new ArgumentException("Stop sequences must not be null or empty.", nameof(options.StopSequences));
+        }
+    }
+
+    /// <summary>
+    /// Ensures an optional floating-point value is finite and within an inclusive range.
+    /// </summary>
+    /// <param name="value">The value to validate, or <see langword="null"/> to skip validation.</param>
+    /// <param name="minimum">The inclusive lower bound.</param>
+    /// <param name="maximum">The inclusive upper bound.</param>
+    /// <param name="name">The parameter name used when reporting an invalid value.</param>
+    private static void ValidateFloat(float? value, float minimum, float maximum, string name)
+    {
+        if (value is { } number && (!float.IsFinite(number) || number < minimum || number > maximum))
+        {
+            throw new ArgumentOutOfRangeException(name, value, $"Value must be finite and between {minimum} and {maximum}.");
+        }
     }
 
     /// <summary>
@@ -243,7 +396,9 @@ internal static class LlamaConverter
     private static float ReadFloat(IReadOnlyDictionary<string, string> metadata, string key, float fallback, float minimum, float maximum)
         => metadata.TryGetValue(key, out string? value) &&
            float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) &&
-           float.IsFinite(number) && number >= minimum && number <= maximum ? number : fallback;
+           float.IsFinite(number) && number >= minimum && number <= maximum
+            ? number
+            : fallback;
 
     /// <summary>
     /// Reads a nonnegative top-k sampling value from model metadata using invariant culture.
@@ -252,7 +407,9 @@ internal static class LlamaConverter
     /// <returns>The parsed top-k value, or 40 if the metadata is missing, invalid, or negative.</returns>
     private static int ReadTopK(IReadOnlyDictionary<string, string> metadata)
         => metadata.TryGetValue("general.sampling.top_k", out string? value) &&
-           int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number >= 0 ? number : 40;
+           int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number >= 0
+            ? number
+            : 40;
 
     /// <summary>
     /// Maps a supported chat role to its LLamaSharp equivalent.
@@ -262,71 +419,21 @@ internal static class LlamaConverter
     /// <exception cref="NotSupportedException">The role is not system, assistant, or user.</exception>
     private static AuthorRole ToAuthorRole(ChatRole role)
     {
-        if (role == ChatRole.System) return AuthorRole.System;
-        if (role == ChatRole.Assistant) return AuthorRole.Assistant;
-        if (role == ChatRole.User) return AuthorRole.User;
-        throw new NotSupportedException($"LLaMA text chat does not support the {role} role.");
-    }
-
-    /// <summary>
-    /// Converts generated text into an assistant message, separating model-specific reasoning and answer content.
-    /// </summary>
-    /// <param name="response">The decoded generated text.</param>
-    /// <param name="modelInfo">The model information whose architecture selects the response parser.</param>
-    /// <param name="assistantPrefix">The template's assistant prefix used to restore omitted reasoning or Harmony framing.</param>
-    /// <returns>An assistant message containing parsed content and the restored raw text as its raw representation.</returns>
-    /// <remarks>
-    /// Qwen and Phi reasoning blocks and GPT-OSS analysis channels become reasoning content. Other architectures
-    /// and unrecognized GPT-OSS channels remain plain text. Empty responses produce empty text without prompt framing.
-    /// </remarks>
-    public static ChatMessage ResponseToChatMessage(string response, IModelInfo modelInfo, string assistantPrefix = "")
-    {
-        List<AIContent> contents = [];
-        StringBuilder section = new();
-        LlamaResponseParser parser = new(modelInfo, assistantPrefix,
-            content => section.Append(content is TextReasoningContent reasoning ? reasoning.Text : ((TextContent)content).Text),
-            isReasoning =>
-            {
-                string text = section.ToString();
-                if (!isReasoning || !string.IsNullOrWhiteSpace(text))
-                    contents.Add(isReasoning ? new TextReasoningContent(text) : new TextContent(text));
-                section.Clear();
-            });
-        parser.Append(response);
-        parser.Complete();
-        if (!contents.Any(content => content is TextContent))
-            contents.Add(new TextContent(string.Empty));
-        return new ChatMessage(ChatRole.Assistant, contents)
+        if (role == ChatRole.System)
         {
-            RawRepresentation = NormalizeRawResponse(response, modelInfo, assistantPrefix)
-        };
-    }
-
-    /// <summary>
-    /// Restores template-supplied assistant framing for storage and history replay without parsing content.
-    /// </summary>
-    /// <param name="response">The decoded generated text.</param>
-    /// <param name="modelInfo">The model information whose architecture selects the framing rules.</param>
-    /// <param name="assistantPrefix">The template's assistant prefix.</param>
-    /// <returns>The restored raw text, or an empty string for empty generation.</returns>
-    internal static string NormalizeRawResponse(string response, IModelInfo modelInfo, string assistantPrefix = "")
-    {
-        if (response.Length == 0)
-            return string.Empty;
-        string architecture = GetArchitecture(modelInfo);
-        if (UsesThinkTags(architecture) &&
-            !response.TrimStart('\r', '\n').StartsWith("<think>", StringComparison.OrdinalIgnoreCase) &&
-            assistantPrefix.TrimEnd().EndsWith("<think>", StringComparison.OrdinalIgnoreCase))
-            return "<think>\n" + response;
-        if (architecture.Equals("gpt-oss", StringComparison.OrdinalIgnoreCase) &&
-            !response.StartsWith("<|start|>assistant", StringComparison.Ordinal))
-        {
-            int assistantStart = assistantPrefix.LastIndexOf("<|start|>assistant", StringComparison.Ordinal);
-            if (assistantStart >= 0)
-                return assistantPrefix[assistantStart..] + response;
-            if (response.StartsWith("<|channel|>", StringComparison.Ordinal) || response.StartsWith("<|message|>", StringComparison.Ordinal))
-                return "<|start|>assistant" + response;
+            return AuthorRole.System;
         }
-        return response;
+
+        if (role == ChatRole.Assistant)
+        {
+            return AuthorRole.Assistant;
+        }
+
+        if (role == ChatRole.User)
+        {
+            return AuthorRole.User;
+        }
+
+        throw new NotSupportedException($"LLaMA text chat does not support the {role} role.");
     }
 }

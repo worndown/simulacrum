@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Core;
 
 namespace Simulacrum.AI.LLama.Tests;
 
@@ -91,8 +92,8 @@ public sealed class LocalClientCapabilitiesTests
                 ? (await Collect(client.GetStreamingResponseAsync([attachment], options))).ToChatResponseWithRawRepresentation()
                 : await client.GetResponseAsync([attachment], options);
             ChatResponse text = streaming
-                ? (await Collect(client.GetStreamingResponseAsync([new(ChatRole.User, rendered)], options))).ToChatResponseWithRawRepresentation()
-                : await client.GetResponseAsync([new(ChatRole.User, rendered)], options);
+                ? (await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, rendered)], options))).ToChatResponseWithRawRepresentation()
+                : await client.GetResponseAsync([new ChatMessage(ChatRole.User, rendered)], options);
             StringAssert.Contains(attached.Text, "Seattle");
             Assert.AreEqual(text.Messages[0].RawRepresentation, attached.Messages[0].RawRepresentation);
             Assert.AreEqual(text.Usage!.InputTokenCount, attached.Usage!.InputTokenCount);
@@ -104,15 +105,9 @@ public sealed class LocalClientCapabilitiesTests
                 Assert.AreEqual(baseline.Usage!.InputTokenCount, attached.Usage.InputTokenCount);
                 Assert.AreEqual(baseline.Usage.OutputTokenCount, attached.Usage.OutputTokenCount);
             }
+
             baseline = attached;
         }
-    }
-
-    private static async Task<List<ChatResponseUpdate>> Collect(IAsyncEnumerable<ChatResponseUpdate> stream)
-    {
-        List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in stream) updates.Add(update);
-        return updates;
     }
 
     [TestMethod]
@@ -126,16 +121,21 @@ public sealed class LocalClientCapabilitiesTests
         ChatMessage attachment = new(ChatRole.User, [new TextContent(question), PdfTestSupport.Pdf(new[] { 1 }, PdfTestSupport.Fixture())]);
         IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
         ScriptedBackend prepared = PdfTestSupport.Backend(new LlamaPdfProcessor(16_000_000));
-        using (ILlamaPreparedPrompt prompt = prepared.PreparePrompt(LlamaRequest.Create(effective, [attachment]), default)) { }
+        using (ILlamaPreparedPrompt prompt = prepared.PreparePrompt(LlamaRequest.Create(effective, [attachment]), default))
+        {
+        }
+
         string rendered = prepared.FormattedHistory!.Messages[0].Content;
         ChatOptions options = new() { MaxOutputTokens = 32, Temperature = 0, Seed = 42 };
         ChatResponse? baseline = null;
         foreach (bool streaming in new[] { false, true })
         {
-            ChatResponse pdf = streaming ? (await Collect(client.GetStreamingResponseAsync([attachment], options))).ToChatResponseWithRawRepresentation()
+            ChatResponse pdf = streaming
+                ? (await Collect(client.GetStreamingResponseAsync([attachment], options))).ToChatResponseWithRawRepresentation()
                 : await client.GetResponseAsync([attachment], options);
-            ChatResponse text = streaming ? (await Collect(client.GetStreamingResponseAsync([new(ChatRole.User, rendered)], options))).ToChatResponseWithRawRepresentation()
-                : await client.GetResponseAsync([new(ChatRole.User, rendered)], options);
+            ChatResponse text = streaming
+                ? (await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, rendered)], options))).ToChatResponseWithRawRepresentation()
+                : await client.GetResponseAsync([new ChatMessage(ChatRole.User, rendered)], options);
             StringAssert.Contains(pdf.Text, "Seattle");
             Assert.AreEqual(text.Messages[0].RawRepresentation, pdf.Messages[0].RawRepresentation);
             Assert.AreEqual(text.Usage!.InputTokenCount, pdf.Usage!.InputTokenCount);
@@ -147,15 +147,33 @@ public sealed class LocalClientCapabilitiesTests
                 Assert.AreEqual(baseline.Usage!.InputTokenCount, pdf.Usage.InputTokenCount);
                 Assert.AreEqual(baseline.Usage.OutputTokenCount, pdf.Usage.OutputTokenCount);
             }
+
             baseline = pdf;
             SimulacrumChatException error = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(async () =>
             {
                 ChatMessage[] scanned = [new(ChatRole.User, [PdfTestSupport.Pdf(new[] { 2 }, PdfTestSupport.Fixture())])];
-                if (streaming) await Collect(client.GetStreamingResponseAsync(scanned, options));
-                else await client.GetResponseAsync(scanned, options);
+                if (streaming)
+                {
+                    await Collect(client.GetStreamingResponseAsync(scanned, options));
+                }
+                else
+                {
+                    await client.GetResponseAsync(scanned, options);
+                }
             });
             StringAssert.Contains(error.Message, "require vision");
             Console.WriteLine($"Text-only PDF: {pdf.Text}; usage: {pdf.Usage.InputTokenCount}/{pdf.Usage.OutputTokenCount}; finish: {pdf.FinishReason}; scanned rejection: {error.Message}");
         }
+    }
+
+    private static async Task<List<ChatResponseUpdate>> Collect(IAsyncEnumerable<ChatResponseUpdate> stream)
+    {
+        List<ChatResponseUpdate> updates = [];
+        await foreach (ChatResponseUpdate update in stream)
+        {
+            updates.Add(update);
+        }
+
+        return updates;
     }
 }

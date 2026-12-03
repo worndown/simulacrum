@@ -50,6 +50,8 @@ public sealed class ToolExecutionJournalException : Exception
     }
 
     internal JournaledTurnIdentity Identity { get; }
+    internal ExecutionTurnRecord? DurableTurn { get; }
+    internal ToolInvocationOutcome? Observation { get; }
 
     /// <summary>
     /// Gets the identifier of the turn whose evidence could not be persisted.
@@ -90,7 +92,6 @@ public sealed class ToolExecutionJournalException : Exception
     /// Gets the tool or execution error that accompanied the journal failure, when available.
     /// </summary>
     public Exception? ExecutionError { get; }
-    internal ToolInvocationOutcome? Observation { get; }
 
     /// <summary>
     /// Gets the tool outcome observed before the journal failure, when available.
@@ -101,7 +102,6 @@ public sealed class ToolExecutionJournalException : Exception
     /// Gets the function result produced before the journal failure, when available.
     /// </summary>
     public FunctionResultContent? Result { get; }
-    internal ExecutionTurnRecord? DurableTurn { get; }
 
     /// <summary>
     /// Gets whether a minimal capture-error observation was committed despite the failure.

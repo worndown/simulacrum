@@ -17,6 +17,14 @@ namespace Simulacrum.AI.Core.Tests.Converters;
 [TestCategory("Unit")]
 public sealed class AnthropicCitationTests
 {
+    private const string MessageDelta = """{"type":"message_delta","delta":{"stop_reason":"max_tokens","stop_sequence":null},"usage":{"output_tokens":99}}""";
+    private const string MessageStop = """{"type":"message_stop"}""";
+
+    private static readonly string MessageStart = $$$"""
+                                                     {"type":"message_start","message":{"id":"msg1","type":"message","role":"assistant","model":"test-model",
+                                                      "content":[],"stop_reason":null,"stop_sequence":null,"usage":{{{CanonicalStartUsage}}}}}
+                                                     """;
+
     [TestMethod]
     [DataRow(false, "char_location")]
     [DataRow(true, "char_location")]
@@ -55,6 +63,7 @@ public sealed class AnthropicCitationTests
             AssertStreamingMetadata(updates, response);
             AssertSdkAggregation(updates, "Initial. More.", [citation]);
         }
+
         await AssertReplay(client, handler, response, [expected]);
     }
 
@@ -143,6 +152,7 @@ public sealed class AnthropicCitationTests
             Assert.HasCount(text.Length == 0 ? 2 : 3, updates);
             AssertSdkAggregation(updates, text, [citation]);
         }
+
         await AssertReplay(client, handler, response, [block]);
     }
 
@@ -161,7 +171,11 @@ public sealed class AnthropicCitationTests
         string initial = NativeText("Initial ", state == "absent" ? null : state);
         string expected = NativeText(deltas ? "Initial plus deltas" : "Initial ", state == "absent" ? null : state);
         List<string> events = [MessageStart, BlockStart(0, initial)];
-        if (deltas) events.AddRange([TextDelta(0, "plus "), TextDelta(0, "deltas")]);
+        if (deltas)
+        {
+            events.AddRange([TextDelta(0, "plus "), TextDelta(0, "deltas")]);
+        }
+
         events.AddRange([BlockStop(0), MessageDelta, MessageStop]);
         using ScriptedHttpHandler handler = Handler(streaming, [expected], Sse(events.ToArray()));
         using AnthropicMessagesChatClient client = ChatClient(handler);
@@ -179,6 +193,7 @@ public sealed class AnthropicCitationTests
             Assert.AreEqual("Initial ", updates[0].Text);
             AssertSdkAggregation(updates, text.Text, []);
         }
+
         await AssertReplay(client, handler, response, [expected]);
     }
 
@@ -217,12 +232,15 @@ public sealed class AnthropicCitationTests
             """{"type":"web_search_tool_result","tool_use_id":"srv1","content":{"type":"web_search_tool_result_error","error_code":"unavailable"},"provider_context":{"opaque":true}}""",
             NativeText("Last", Array(secondCitation)), NativeText(" trailing", "[]")
         ];
-        List<string> events = [MessageStart, BlockStart(0, blocks[0]), BlockStop(0), BlockStart(1, blocks[1]), BlockStop(1),
+        List<string> events =
+        [
+            MessageStart, BlockStart(0, blocks[0]), BlockStop(0), BlockStart(1, blocks[1]), BlockStop(1),
             BlockStart(2, """{"type":"thinking","thinking":"","signature":""}"""),
             Delta(2, """{"type":"thinking_delta","thinking":" reason "}"""),
             Delta(2, """{"type":"signature_delta","signature":"signed-native-thinking"}"""), BlockStop(2),
             BlockStart(3, blocks[3]), BlockStop(3), BlockStart(4, blocks[4]), BlockStop(4),
-            BlockStart(5, blocks[5]), BlockStop(5), MessageDelta, MessageStop];
+            BlockStart(5, blocks[5]), BlockStop(5), MessageDelta, MessageStop
+        ];
         using ScriptedHttpHandler handler = Handler(streaming, blocks, Sse(events.ToArray()));
         using AnthropicMessagesChatClient client = ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
@@ -235,7 +253,11 @@ public sealed class AnthropicCitationTests
         AssertMetadata(response, before);
         AIContent[] replayable = response.Messages.Single().Contents.Where(content => content.RawRepresentation is ContentBlockParam).ToArray();
         Assert.HasCount(6, replayable);
-        for (int i = 0; i < blocks.Length; i++) AssertNative(replayable[i], blocks[i]);
+        for (int i = 0; i < blocks.Length; i++)
+        {
+            AssertNative(replayable[i], blocks[i]);
+        }
+
         AssertAnnotations((TextContent)replayable[0], [firstCitation]);
         Assert.IsNull(replayable[1].Annotations);
         AssertAnnotations((TextContent)replayable[4], [secondCitation]);
@@ -246,6 +268,7 @@ public sealed class AnthropicCitationTests
             AssertStreamingMetadata(updates, response);
             AssertSdkAggregation(updates, response.Text, [firstCitation, secondCitation]);
         }
+
         await AssertReplay(client, handler, response, blocks);
     }
 
@@ -263,7 +286,7 @@ public sealed class AnthropicCitationTests
             return Task.FromResult(response);
         });
         using AnthropicMessagesChatClient client = ChatClient(handler);
-        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new(ChatRole.User, "Question")]).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Question")]).GetAsyncEnumerator();
         Assert.IsTrue(await stream.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
         ChatResponseUpdate initial = stream.Current;
         Assert.AreEqual("Initial ", initial.Text);
@@ -289,7 +312,11 @@ public sealed class AnthropicCitationTests
         body.Append(Sse(BlockStart(1, NativeText("Later")), BlockStop(1), MessageDelta, MessageStop));
         body.Complete();
         List<ChatResponseUpdate> updates = [initial, completed];
-        while (await stream.MoveNextAsync()) updates.Add(stream.Current);
+        while (await stream.MoveNextAsync())
+        {
+            updates.Add(stream.Current);
+        }
+
         Assert.AreEqual("Initial Later", updates.ToChatResponseWithRawRepresentation().Text);
         Assert.HasCount(1, handler.Requests);
     }
@@ -306,8 +333,10 @@ public sealed class AnthropicCitationTests
         Conversation conversation = new(client) { AutoInvokeTools = false };
         List<ChatResponseUpdate> updates = [];
 
-        await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(new(ChatRole.User, "Question")))
+        await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(new ChatMessage(ChatRole.User, "Question")))
+        {
             updates.Add(update);
+        }
 
         Assert.AreEqual("First second", string.Concat(updates.Select(update => update.Text)));
         ChatMessage assistant = conversation.Messages[1];
@@ -317,15 +346,24 @@ public sealed class AnthropicCitationTests
             AssertNative(assistant.Contents[i], blocks[i]);
             AssertAnnotations((TextContent)assistant.Contents[i], [citation]);
         }
-        await conversation.CompleteAsync(new(ChatRole.User, "Continue"));
+
+        await conversation.CompleteAsync(new ChatMessage(ChatRole.User, "Continue"));
         Assert.HasCount(2, handler.Requests);
         AssertReplayedBlocks(handler, blocks);
     }
 
     private static async Task<ChatResponse> ReadResponse(AnthropicMessagesChatClient client, bool streaming, List<ChatResponseUpdate> updates)
     {
-        if (!streaming) return await client.GetResponseAsync([new(ChatRole.User, "Question")]);
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "Question")])) updates.Add(update);
+        if (!streaming)
+        {
+            return await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Question")]);
+        }
+
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Question")]))
+        {
+            updates.Add(update);
+        }
+
         return updates.ToChatResponseWithRawRepresentation();
     }
 
@@ -351,8 +389,11 @@ public sealed class AnthropicCitationTests
             Assert.AreEqual(response.ModelId, update.ModelId);
             Assert.AreEqual(response.CreatedAt, update.CreatedAt);
             foreach (TextContent text in update.Contents.OfType<TextContent>())
+            {
                 Assert.IsInstanceOfType<long>(text.AdditionalProperties!["anthropic.content_block_index"]);
+            }
         }
+
         Assert.IsTrue(updates.Take(updates.Count - 1).All(update => update.FinishReason is null));
         Assert.AreEqual(ChatFinishReason.Length, updates[^1].FinishReason);
         Assert.HasCount(1, updates.SelectMany(update => update.Contents).OfType<UsageContent>());
@@ -365,13 +406,19 @@ public sealed class AnthropicCitationTests
         AIAnnotation[] annotations = response.Messages.SelectMany(message => message.Contents)
             .OfType<TextContent>().SelectMany(content => content.Annotations ?? []).ToArray();
         Assert.HasCount(citations.Length, annotations);
-        for (int i = 0; i < citations.Length; i++) AssertAnnotation(annotations[i], citations[i]);
+        for (int i = 0; i < citations.Length; i++)
+        {
+            AssertAnnotation(annotations[i], citations[i]);
+        }
     }
 
     private static void AssertAnnotations(TextContent content, string[] citations)
     {
         Assert.HasCount(citations.Length, content.Annotations!);
-        for (int i = 0; i < citations.Length; i++) AssertAnnotation(content.Annotations![i], citations[i]);
+        for (int i = 0; i < citations.Length; i++)
+        {
+            AssertAnnotation(content.Annotations![i], citations[i]);
+        }
     }
 
     private static void AssertAnnotation(AIAnnotation value, string citationJson)
@@ -380,7 +427,8 @@ public sealed class AnthropicCitationTests
         CitationAnnotation annotation = (CitationAnnotation)value;
         JsonElement citation = JsonElement.Parse(citationJson);
         string type = citation.GetProperty("type").GetString()!;
-        string? title = citation.TryGetProperty("title", out JsonElement titleValue) ? titleValue.GetString()
+        string? title = citation.TryGetProperty("title", out JsonElement titleValue)
+            ? titleValue.GetString()
             : citation.GetProperty("document_title").GetString();
         Assert.AreEqual(title, annotation.Title);
         Assert.AreEqual(citation.GetProperty("cited_text").GetString(), annotation.Snippet);
@@ -411,7 +459,10 @@ public sealed class AnthropicCitationTests
                 Assert.IsInstanceOfType<long>(actual);
                 Assert.AreEqual(expected.GetInt64(), (long)actual);
             }
-            else Assert.AreEqual(expected.GetString(), actual);
+            else
+            {
+                Assert.AreEqual(expected.GetString(), actual);
+            }
         }
     }
 
@@ -426,7 +477,7 @@ public sealed class AnthropicCitationTests
     private static async Task AssertReplay(AnthropicMessagesChatClient client, ScriptedHttpHandler handler, ChatResponse response, string[] blocks)
     {
         Assert.HasCount(1, handler.Requests);
-        ChatResponse next = await client.GetResponseAsync([new(ChatRole.User, "Question"), response.Messages.Single(), new(ChatRole.User, "Continue")]);
+        ChatResponse next = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Question"), response.Messages.Single(), new ChatMessage(ChatRole.User, "Continue")]);
         Assert.AreEqual("ok", next.Text);
         Assert.HasCount(2, handler.Requests);
         AssertReplayedBlocks(handler, blocks);
@@ -440,7 +491,9 @@ public sealed class AnthropicCitationTests
             .GetProperty("content").EnumerateArray().ToArray();
         Assert.HasCount(expected.Length, actual, "Each completed block must replay exactly once.");
         for (int i = 0; i < expected.Length; i++)
+        {
             Assert.IsTrue(JsonElement.DeepEquals(JsonElement.Parse(expected[i]), actual[i]), $"Replay changed block {i}: {actual[i]}");
+        }
     }
 
     private static string Citation(string type, bool nullFields = false, bool invalidSource = false)
@@ -453,58 +506,65 @@ public sealed class AnthropicCitationTests
             citation["document_title"] = nullFields ? null : "Document title";
             citation["file_id"] = nullFields ? null : "file-native";
         }
-        else citation["title"] = nullFields ? null : "Search title";
+        else
+        {
+            citation["title"] = nullFields ? null : "Search title";
+        }
+
         switch (type)
         {
             case "char_location":
-                citation["start_char_index"] = index + 1; citation["end_char_index"] = index + 4;
+                citation["start_char_index"] = index + 1;
+                citation["end_char_index"] = index + 4;
                 break;
             case "page_location":
-                citation["start_page_number"] = index + 1; citation["end_page_number"] = index + 4;
+                citation["start_page_number"] = index + 1;
+                citation["end_page_number"] = index + 4;
                 break;
             case "content_block_location":
-                citation["start_block_index"] = index + 1; citation["end_block_index"] = index + 4;
+                citation["start_block_index"] = index + 1;
+                citation["end_block_index"] = index + 4;
                 break;
             case "search_result_location":
                 citation["search_result_index"] = index;
                 citation["source"] = invalidSource ? "unparseable source string" : "https://example.com/search";
-                citation["start_block_index"] = index + 1; citation["end_block_index"] = index + 4;
+                citation["start_block_index"] = index + 1;
+                citation["end_block_index"] = index + 4;
                 break;
             case "web_search_result_location":
                 citation["encrypted_index"] = "encrypted-native-index+/=";
                 citation["url"] = invalidSource ? "unparseable source string" : "https://example.com/web";
                 break;
         }
+
         return citation.ToJsonString();
     }
 
     private static string NativeText(string text, string? citations = null) => $$"""
-        {"type":"text","text":{{JsonSerializer.Serialize(text)}},"provider_context":{"opaque":[1,"kept",null]}{{(citations is null ? "" : ",\"citations\":" + citations)}}}
-        """;
+                                                                                 {"type":"text","text":{{JsonSerializer.Serialize(text)}},"provider_context":{"opaque":[1,"kept",null]}{{(citations is null ? "" : ",\"citations\":" + citations)}}}
+                                                                                 """;
+
     private static string Array(params string[] values) => "[" + string.Join(",", values) + "]";
+
     private static ScriptedHttpHandler Handler(bool streaming, string[] blocks, string sse)
     {
         int requests = 0;
-        return new((_, _) => Task.FromResult(++requests == 1
+        return new ScriptedHttpHandler((_, _) => Task.FromResult(++requests == 1
             ? streaming ? SseResponse(sse) : ScriptedHttpHandler.JsonResponse(Response(blocks))
             : ScriptedHttpHandler.JsonResponse(MessageResponse(CanonicalUsage))));
     }
 
     private static string Response(string[] blocks) => $$"""
-        {"id":"msg1","type":"message","role":"assistant","model":"test-model","content":{{Array(blocks)}},
-         "stop_reason":"max_tokens","stop_sequence":null,"usage":{{CanonicalUsage}}}
-        """;
-    private static readonly string MessageStart = $$$"""
-        {"type":"message_start","message":{"id":"msg1","type":"message","role":"assistant","model":"test-model",
-         "content":[],"stop_reason":null,"stop_sequence":null,"usage":{{{CanonicalStartUsage}}}}}
-        """;
-    private const string MessageDelta = """{"type":"message_delta","delta":{"stop_reason":"max_tokens","stop_sequence":null},"usage":{"output_tokens":99}}""";
-    private const string MessageStop = """{"type":"message_stop"}""";
+                                                         {"id":"msg1","type":"message","role":"assistant","model":"test-model","content":{{Array(blocks)}},
+                                                          "stop_reason":"max_tokens","stop_sequence":null,"usage":{{CanonicalUsage}}}
+                                                         """;
+
     private static string BlockStart(long index, string block) => $$$"""{"type":"content_block_start","index":{{{index}}},"content_block":{{{block}}}}""";
     private static string BlockStop(long index) => $$"""{"type":"content_block_stop","index":{{index}}}""";
     private static string TextDelta(long index, string text) => Delta(index, $$"""{"type":"text_delta","text":{{JsonSerializer.Serialize(text)}}}""");
     private static string CitationDelta(long index, string citation) => Delta(index, $$$"""{"type":"citations_delta","citation":{{{citation}}}}""");
     private static string Delta(long index, string delta) => $$$"""{"type":"content_block_delta","index":{{{index}}},"delta":{{{delta}}}}""";
+
     private static string Sse(params string[] events) => string.Concat(events.Select(json =>
     {
         JsonElement value = JsonElement.Parse(json);
@@ -516,13 +576,20 @@ public sealed class AnthropicCitationTests
         private readonly Channel<byte[]> chunks = Channel.CreateUnbounded<byte[]>();
         private ReadOnlyMemory<byte> remaining;
         public TaskCompletionSource ReadPending { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public void Append(string sse) => this.chunks.Writer.TryWrite(Encoding.UTF8.GetBytes(sse));
-        public void Complete() => this.chunks.Writer.TryComplete();
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
         public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public void Append(string sse) => this.chunks.Writer.TryWrite(Encoding.UTF8.GetBytes(sse));
+        public void Complete() => this.chunks.Writer.TryComplete();
+
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             if (this.remaining.IsEmpty)
@@ -531,25 +598,37 @@ public sealed class AnthropicCitationTests
                 while (!this.chunks.Reader.TryRead(out chunk))
                 {
                     this.ReadPending.TrySetResult();
-                    if (!await this.chunks.Reader.WaitToReadAsync(cancellationToken)) return 0;
+                    if (!await this.chunks.Reader.WaitToReadAsync(cancellationToken))
+                    {
+                        return 0;
+                    }
                 }
+
                 this.remaining = chunk;
             }
+
             int count = Math.Min(buffer.Length, this.remaining.Length);
             this.remaining[..count].CopyTo(buffer);
             this.remaining = this.remaining[count..];
             return count;
         }
+
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
             => this.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override void Flush() => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
         protected override void Dispose(bool disposing)
         {
-            if (disposing) this.Complete();
+            if (disposing)
+            {
+                this.Complete();
+            }
+
             base.Dispose(disposing);
         }
     }

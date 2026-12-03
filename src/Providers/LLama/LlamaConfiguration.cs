@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.LLama;
 
 /// <summary>
 /// Describes a GGUF file and the metadata retained during discovery.
@@ -35,7 +35,11 @@ internal sealed record GgufModelFile(string Path, IReadOnlyDictionary<string, st
 /// <param name="ToolSource">The source of the tool profile selection.</param>
 /// <param name="VisionSource">The source of an explicit vision setting, or null when none is specified.</param>
 internal sealed record LlamaModelConfiguration(
-    LLamaModelOptions Options, GgufModelFile? Projector, string? ProjectorSource, string ToolSource, string? VisionSource);
+    LLamaModelOptions Options,
+    GgufModelFile? Projector,
+    string? ProjectorSource,
+    string ToolSource,
+    string? VisionSource);
 
 /// <summary>
 /// Validates and resolves local model configuration from overrides, JSON sidecars, and discovered metadata.
@@ -73,7 +77,7 @@ internal static class LlamaConfiguration
             throw new ArgumentException("LLaMA input limits must be positive and PdfMode must be a defined value.", nameof(options));
         }
 
-        Dictionary<string, LLamaModelOptions> result = new Dictionary<string, LLamaModelOptions>(PathComparer);
+        Dictionary<string, LLamaModelOptions> result = new(PathComparer);
         foreach ((string key, LLamaModelOptions value) in options.ModelOverrides)
         {
             if (string.IsNullOrWhiteSpace(key) || value is null)
@@ -153,7 +157,7 @@ internal static class LlamaConfiguration
         }
 
         bool? enableVision = programmatic?.EnableVision ?? sidecar?.EnableVision;
-        string? visionSource = programmatic?.EnableVision is not null 
+        string? visionSource = programmatic?.EnableVision is not null
             ? "programmatic override"
             : sidecar?.EnableVision is not null
                 ? $"sidecar '{sidecarPath}'"
@@ -218,7 +222,6 @@ internal static class LlamaConfiguration
                     PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
                     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
                     MaxDepth = 16
-
                 }) ?? throw new InvalidDataException("Sidecar must contain a JSON object.");
 
             if (sidecar.SchemaVersion != 1)
@@ -238,7 +241,7 @@ internal static class LlamaConfiguration
     /// Creates a configuration error that identifies the affected model path.
     /// </summary>
     private static InvalidOperationException Error(string modelPath, string message) =>
-        new InvalidOperationException($"Invalid LLaMA configuration for '{modelPath}': {message}");
+        new($"Invalid LLaMA configuration for '{modelPath}': {message}");
 
     /// <summary>
     /// Contains the model settings read from a Simulacrum JSON sidecar.

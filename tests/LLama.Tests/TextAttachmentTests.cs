@@ -4,6 +4,7 @@ using LLama.Exceptions;
 using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Core;
 
 namespace Simulacrum.AI.LLama.Tests;
 
@@ -32,7 +33,7 @@ public sealed class TextAttachmentTests
         DataContent attachment = Attachment(text, "résumé.txt", mediaType);
         ScriptedBackend backend = new();
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
-        ChatResponse response = await Respond(client, streaming, [new(ChatRole.User, [attachment])]);
+        ChatResponse response = await Respond(client, streaming, [new ChatMessage(ChatRole.User, [attachment])]);
         Assert.AreEqual("Hello", response.Text);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
         Assert.AreEqual(100L, response.Usage!.InputTokenCount);
@@ -61,7 +62,7 @@ public sealed class TextAttachmentTests
         ChatMessage[] messages = [new(ChatRole.System, [new TextContent("sys"), new TextContent("tem")]), new(ChatRole.User, "old"), assistant, user];
         ScriptedBackend backend = new();
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
-        await Respond(client, streaming, messages, new() { Instructions = "instructions" });
+        await Respond(client, streaming, messages, new ChatOptions { Instructions = "instructions" });
         ChatHistory history = backend.FormattedHistory!;
         CollectionAssert.AreEqual(new[] { AuthorRole.System, AuthorRole.User, AuthorRole.Assistant, AuthorRole.User }, history.Messages.Select(m => m.AuthorRole).ToArray());
         Assert.AreEqual("instructions\n\nsystem", history.Messages[0].Content);
@@ -83,7 +84,7 @@ public sealed class TextAttachmentTests
         byte[] bytes = [0xef, 0xbb, 0xbf, .. Encoding.UTF8.GetBytes(text)];
         ScriptedBackend backend = new();
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
-        await Respond(client, streaming, [new(ChatRole.User, [new DataContent(bytes, "text/plain")])]);
+        await Respond(client, streaming, [new ChatMessage(ChatRole.User, [new DataContent(bytes, "text/plain")])]);
         LlamaTextAttachmentPart part = (LlamaTextAttachmentPart)backend.PreparedRequest!.Messages[0].Parts[0];
         Assert.AreEqual(text, part.Text);
         byte[] expected = [0xef, 0xbb, 0xbf, .. Encoding.UTF8.GetBytes(text)];
@@ -99,7 +100,7 @@ public sealed class TextAttachmentTests
         DataContent uri = new("data:text/plain;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes("😀 data"))) { Name = name };
         ScriptedBackend backend = new();
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
-        await Respond(client, streaming, [new(ChatRole.User, [uri, new DataContent(ReadOnlyMemory<byte>.Empty, "text/plain"), new DataContent(new byte[] { 0xef, 0xbb, 0xbf }, "text/plain")])]);
+        await Respond(client, streaming, [new ChatMessage(ChatRole.User, [uri, new DataContent(ReadOnlyMemory<byte>.Empty, "text/plain"), new DataContent(new byte[] { 0xef, 0xbb, 0xbf }, "text/plain")])]);
         Assert.AreEqual(name, ((LlamaTextAttachmentPart)backend.PreparedRequest!.Messages[0].Parts[0]).Name);
         string rendered = backend.FormattedHistory!.Messages[0].Content;
         StringAssert.Contains(rendered, "[Attachment: \"line\\n\\\"quoted\\\"\\\\file.txt\" (text/plain)]\n😀 data");
@@ -125,14 +126,18 @@ public sealed class TextAttachmentTests
     public async Task InvalidUtf8_FailsBeforeBackendCreation(bool streaming, string hex)
     {
         int created = 0;
-        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => { created++; return new ScriptedBackend(); });
+        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ =>
+        {
+            created++;
+            return new ScriptedBackend();
+        });
         SimulacrumChatException error = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() =>
-            Respond(client, streaming, [new(ChatRole.User, [new DataContent(Convert.FromHexString(hex), "text/plain") { Name = "bad.txt" }])]));
+            Respond(client, streaming, [new ChatMessage(ChatRole.User, [new DataContent(Convert.FromHexString(hex), "text/plain") { Name = "bad.txt" }])]));
         StringAssert.Contains(error.Message, "bad.txt");
         StringAssert.Contains(error.Message, "invalid UTF-8");
         Assert.IsInstanceOfType<DecoderFallbackException>(error.InnerException);
         Assert.AreEqual(0, created);
-        Assert.AreEqual("Hello", (await Respond(client, streaming, [new(ChatRole.User, "valid")])).Text);
+        Assert.AreEqual("Hello", (await Respond(client, streaming, [new ChatMessage(ChatRole.User, "valid")])).Text);
     }
 
     [TestMethod]
@@ -147,9 +152,13 @@ public sealed class TextAttachmentTests
     public async Task UnsupportedMediaAndCharsets_FailClearly(bool streaming, string mediaType)
     {
         int created = 0;
-        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => { created++; return new ScriptedBackend(); });
+        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ =>
+        {
+            created++;
+            return new ScriptedBackend();
+        });
         NotSupportedException error = await Assert.ThrowsExactlyAsync<NotSupportedException>(() =>
-            Respond(client, streaming, [new(ChatRole.User, [Attachment("text", "bad.bin", mediaType)])]));
+            Respond(client, streaming, [new ChatMessage(ChatRole.User, [Attachment("text", "bad.bin", mediaType)])]));
         StringAssert.Contains(error.Message, "bad.bin");
         Assert.AreEqual(0, created);
     }
@@ -163,11 +172,11 @@ public sealed class TextAttachmentTests
             [new TextContent("before"), Attachment("important", "history.txt"), new TextContent("after")])
         {
             RawRepresentation = "stale raw framing",
-            AdditionalProperties = new() { [LlamaConverter.RawResponseProperty] = "stale saved framing" }
+            AdditionalProperties = new AdditionalPropertiesDictionary { [LlamaConverter.RawResponseProperty] = "stale saved framing" }
         };
         ScriptedBackend backend = new();
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
-        await Respond(client, streaming, [assistant, new(ChatRole.User, "follow up")]);
+        await Respond(client, streaming, [assistant, new ChatMessage(ChatRole.User, "follow up")]);
         string rendered = backend.FormattedHistory!.Messages[0].Content;
         Assert.IsTrue(rendered.StartsWith("before\n\n", StringComparison.Ordinal));
         StringAssert.Contains(rendered, "important");
@@ -184,11 +193,11 @@ public sealed class TextAttachmentTests
         const string raw = "<think>reason</think>answer";
         ChatMessage assistant = new(ChatRole.Assistant, [new TextReasoningContent("reason"), new TextContent("answer")])
         {
-            AdditionalProperties = new() { [LlamaConverter.RawResponseProperty] = raw }
+            AdditionalProperties = new AdditionalPropertiesDictionary { [LlamaConverter.RawResponseProperty] = raw }
         };
         ScriptedBackend backend = new();
         using LLamaChatClient client = new(LlamaTestSupport.Model("qwen35"), 4096, _ => backend);
-        await Respond(client, streaming, [assistant, new(ChatRole.User, [Attachment("follow up", "question.txt")])]);
+        await Respond(client, streaming, [assistant, new ChatMessage(ChatRole.User, [Attachment("follow up", "question.txt")])]);
         Assert.AreEqual(raw, backend.FormattedHistory!.Messages[0].Content);
         Assert.IsInstanceOfType<LlamaReasoningPart>(backend.PreparedRequest!.Messages[0].Parts[0]);
         Assert.IsNull(assistant.RawRepresentation);
@@ -207,21 +216,24 @@ public sealed class TextAttachmentTests
     {
         ChatMessage attachment = new(ChatRole.User, [new TextContent("read"), Attachment("東京 😀", "data.txt"), new TextContent("please")]);
         const string rendered = "read\n\n[Attachment: \"data.txt\" (text/plain)]\n東京 😀\n[End attachment: \"data.txt\"]\n\nplease";
+
         ScriptedBackend NewBackend() => new()
         {
             BatchSize = 32,
-            PromptFormatter = history => new("USER:\n" + history.Messages[0].Content + "\nASSISTANT:", ""),
+            PromptFormatter = history => new LlamaPrompt("USER:\n" + history.Messages[0].Content + "\nASSISTANT:", ""),
+
             // A deterministic tokenizer measures the actual rendered UTF-8 prompt.
             PromptTokenizer = prompt => Encoding.UTF8.GetBytes(prompt).Select(value => (LLamaToken)value).ToArray(),
-            Tokens = [new("answer <E"), new("ND>"), new("", true)]
+            Tokens = [new ScriptedToken("answer <E"), new ScriptedToken("ND>"), new ScriptedToken("", true)]
         };
+
         ScriptedBackend withAttachment = NewBackend();
         ScriptedBackend withText = NewBackend();
         using LLamaChatClient first = new(LlamaTestSupport.Model(), 4096, _ => withAttachment);
         using LLamaChatClient second = new(LlamaTestSupport.Model(), 4096, _ => withText);
         ChatOptions options = new() { MaxOutputTokens = maximum, StopSequences = stop ? ["<END>"] : null };
         ChatResponse response = await Respond(first, streaming, [attachment], options);
-        ChatResponse equivalent = await Respond(second, streaming, [new(ChatRole.User, rendered)], options);
+        ChatResponse equivalent = await Respond(second, streaming, [new ChatMessage(ChatRole.User, rendered)], options);
         Assert.AreEqual(equivalent.Text, response.Text);
         Assert.AreEqual(equivalent.FinishReason, response.FinishReason);
         Assert.AreEqual((long)Encoding.UTF8.GetByteCount("USER:\n" + rendered + "\nASSISTANT:"), response.Usage!.InputTokenCount);
@@ -234,7 +246,9 @@ public sealed class TextAttachmentTests
         CollectionAssert.AreEqual(withText.Evaluations.Select(e => e.Position).ToArray(), withAttachment.Evaluations.Select(e => e.Position).ToArray());
         CollectionAssert.AreEqual(withText.Evaluations.Select(e => e.LogitsLast).ToArray(), withAttachment.Evaluations.Select(e => e.LogitsLast).ToArray());
         for (int i = 0; i < withText.Evaluations.Count; i++)
+        {
             CollectionAssert.AreEqual(withText.Evaluations[i].Tokens, withAttachment.Evaluations[i].Tokens);
+        }
     }
 
     [TestMethod]
@@ -245,11 +259,11 @@ public sealed class TextAttachmentTests
         ScriptedBackend backend = new()
         {
             ContextSize = 10,
-            PromptFormatter = history => new(history.Messages[0].Content, ""),
+            PromptFormatter = history => new LlamaPrompt(history.Messages[0].Content, ""),
             PromptTokenizer = prompt => Encoding.UTF8.GetBytes(prompt).Select(value => (LLamaToken)value).ToArray()
         };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 10, _ => backend);
-        await Assert.ThrowsExactlyAsync<ContextOverflowException>(() => Respond(client, streaming, [new(ChatRole.User, [Attachment("all the data", "data.txt")])]));
+        await Assert.ThrowsExactlyAsync<ContextOverflowException>(() => Respond(client, streaming, [new ChatMessage(ChatRole.User, [Attachment("all the data", "data.txt")])]));
         StringAssert.Contains(backend.TokenizedPrompt!, "all the data");
         Assert.HasCount(0, backend.Evaluations);
         Assert.AreEqual(0, backend.Samples);
@@ -266,9 +280,15 @@ public sealed class TextAttachmentTests
             new Dictionary<string, object> { ["llama.input_options"] = new LLamaInputOptions { MaxAttachmentBytes = 6 } });
         ScriptedBackend backend = new();
         int created = 0;
-        using LLamaChatClient client = new(model, 4096, _ => { created++; return backend; });
+        using LLamaChatClient client = new(model, 4096, _ =>
+        {
+            created++;
+            return backend;
+        });
+
         ChatMessage[] Messages(string second) =>
             [new(ChatRole.User, [Attachment("東京", "old.txt")]), new(ChatRole.Assistant, "ok"), new(ChatRole.User, [Attachment(second, "new.txt")])];
+
         SimulacrumChatException error = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Respond(client, streaming, Messages("x")));
         StringAssert.Contains(error.Message, "MaxAttachmentBytes");
         StringAssert.Contains(error.Message, "new.txt");
@@ -277,15 +297,23 @@ public sealed class TextAttachmentTests
         Assert.AreEqual(1, created);
     }
 
-    private static DataContent Attachment(string text, string? name, string mediaType = "text/plain")
-        => new(Encoding.UTF8.GetBytes(text), mediaType) { Name = name };
-
     internal static async Task<ChatResponse> Respond(IChatClient client, bool streaming,
         IEnumerable<ChatMessage> messages, ChatOptions? options = null)
     {
-        if (!streaming) return await client.GetResponseAsync(messages, options);
+        if (!streaming)
+        {
+            return await client.GetResponseAsync(messages, options);
+        }
+
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, options)) updates.Add(update);
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, options))
+        {
+            updates.Add(update);
+        }
+
         return updates.ToChatResponseWithRawRepresentation();
     }
+
+    private static DataContent Attachment(string text, string? name, string mediaType = "text/plain")
+        => new(Encoding.UTF8.GetBytes(text), mediaType) { Name = name };
 }

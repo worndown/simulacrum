@@ -21,7 +21,49 @@ public sealed class OpenAIResponsesHostedSearchTests
         foreach (bool streaming in new[] { false, true })
         foreach (bool text in new[] { false, true })
         foreach (bool nullUsage in new[] { false, true })
+        {
             yield return [type, status, streaming, text, nullUsage];
+        }
+    }
+
+    public static IEnumerable<object?[]> ResponseCases()
+    {
+        foreach (string type in SearchTypes)
+        foreach (bool streaming in new[] { false, true })
+        foreach (string reason in new[] { "completed", "max_output_tokens", "content_filter", "missing" })
+        foreach (bool hasCall in new[] { false, true })
+        {
+            yield return [type, streaming, reason, hasCall];
+        }
+    }
+
+    public static IEnumerable<object?[]> FinalizationCases()
+    {
+        foreach (string type in SearchTypes)
+        foreach (string scenario in new[] { "duplicate", "terminal-only", "buffered-only", "success-replaces", "failure-replaces", "unfinished-replaces", "success-finalized", "failure-finalized" })
+        {
+            yield return [type, scenario];
+        }
+    }
+
+    public static IEnumerable<object?[]> ReplayCases()
+    {
+        foreach (bool streaming in new[] { false, true })
+        foreach (bool followUp in new[] { false, true })
+        foreach (string status in new[] { "failed", "in_progress" })
+        {
+            yield return [streaming, followUp, status];
+        }
+    }
+
+    public static IEnumerable<object?[]> FailureCases()
+    {
+        foreach (string type in SearchTypes)
+        foreach (string eventType in new[] { "error", "response.failed", "response.completed", "response.incomplete" })
+        foreach (bool late in new[] { false, true })
+        {
+            yield return [type, eventType, late];
+        }
     }
 
     [TestMethod]
@@ -33,7 +75,7 @@ public sealed class OpenAIResponsesHostedSearchTests
         string envelope = Envelope(output: $"[{string.Join(',', items)}]", nullUsage: nullUsage);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SearchReply(streaming, envelope, items)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         ChatResponse response = await Read(client, streaming, updates);
@@ -51,6 +93,7 @@ public sealed class OpenAIResponsesHostedSearchTests
                 Assert.AreSame(raw.OutputItems[^1], errors[0].RawRepresentation);
             }
         }
+
         if (streaming)
         {
             Assert.IsEmpty(updates.SkipLast(1).SelectMany(update => update.Contents).OfType<ErrorContent>());
@@ -58,26 +101,25 @@ public sealed class OpenAIResponsesHostedSearchTests
             Assert.AreEqual(ChatFinishReason.Stop, updates[^1].FinishReason);
             UsageContent[] usage = updates.SelectMany(update => update.Contents).OfType<UsageContent>().ToArray();
             Assert.HasCount(nullUsage ? 0 : 1, usage);
-            if (!nullUsage) Assert.AreSame(usage[0], updates[^1].Contents[^1]);
+            if (!nullUsage)
+            {
+                Assert.AreSame(usage[0], updates[^1].Contents[^1]);
+            }
+
             foreach (ChatResponse aggregated in new[] { updates.ToChatResponse(), updates.ToChatResponseWithRawRepresentation() })
             {
                 Assert.AreEqual(response.Text, aggregated.Text);
                 AssertMetadata(aggregated, ChatFinishReason.Stop, nullUsage);
                 ErrorContent[] retained = aggregated.Messages.SelectMany(message => message.Contents).OfType<ErrorContent>().ToArray();
                 CollectionAssert.AreEqual(errors, retained);
-                for (int index = 0; index < errors.Length; index++) Assert.AreSame(errors[index].RawRepresentation, retained[index].RawRepresentation);
+                for (int index = 0; index < errors.Length; index++)
+                {
+                    Assert.AreSame(errors[index].RawRepresentation, retained[index].RawRepresentation);
+                }
             }
         }
-        Assert.HasCount(1, handler.Requests);
-    }
 
-    public static IEnumerable<object?[]> ResponseCases()
-    {
-        foreach (string type in SearchTypes)
-        foreach (bool streaming in new[] { false, true })
-        foreach (string reason in new[] { "completed", "max_output_tokens", "content_filter", "missing" })
-        foreach (bool hasCall in new[] { false, true })
-            yield return [type, streaming, reason, hasCall];
+        Assert.HasCount(1, handler.Requests);
     }
 
     [TestMethod]
@@ -90,7 +132,7 @@ public sealed class OpenAIResponsesHostedSearchTests
             incompleteDetails: reason is "completed" or "missing" ? null : IncompleteDetails(reason));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SearchReply(streaming, envelope, items)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         ChatResponse response = await Read(client, streaming, updates);
@@ -113,16 +155,15 @@ public sealed class OpenAIResponsesHostedSearchTests
                 Assert.AreSame(details, updates[^1].AdditionalProperties!["openai.responses.incomplete_details"]);
                 Assert.AreSame(details, updates.ToChatResponse().AdditionalProperties!["openai.responses.incomplete_details"]);
             }
-            else Assert.AreSame(details, ((ClientResult<ResponseResult>)response.Messages.Single().RawRepresentation!).Value.IncompleteStatusDetails);
+            else
+            {
+                Assert.AreSame(details, ((ClientResult<ResponseResult>)response.Messages.Single().RawRepresentation!).Value.IncompleteStatusDetails);
+            }
         }
-        else Assert.IsNull(response.AdditionalProperties);
-    }
-
-    public static IEnumerable<object?[]> FinalizationCases()
-    {
-        foreach (string type in SearchTypes)
-        foreach (string scenario in new[] { "duplicate", "terminal-only", "buffered-only", "success-replaces", "failure-replaces", "unfinished-replaces", "success-finalized", "failure-finalized" })
-            yield return [type, scenario];
+        else
+        {
+            Assert.IsNull(response.AdditionalProperties);
+        }
     }
 
     [TestMethod]
@@ -135,20 +176,29 @@ public sealed class OpenAIResponsesHostedSearchTests
         string buffered = SearchItem(type, bufferedStatus, "buffered");
         string terminal = SearchItem(type, terminalStatus, "terminal");
         List<string> events = [ResponseEvent("response.created", Envelope("in_progress", nullUsage: true))];
-        if (scenario != "terminal-only") events.AddRange([ItemDone(buffered), ItemDone(buffered)]);
+        if (scenario != "terminal-only")
+        {
+            events.AddRange([ItemDone(buffered), ItemDone(buffered)]);
+        }
+
         events.Add(TextDelta("marker", 1));
         string output = scenario == "buffered-only" ? "[]" : $"[{terminal}]";
         events.Add(ResponseEvent("response.completed", Envelope(output: output)));
+
         // Both successes and diagnostics must stay finalized even if later item/terminal copies disagree.
         if (scenario is "success-finalized" or "failure-finalized")
+        {
             events.Add(ItemDone(SearchItem(type, "failed", "late")));
+        }
+
         events.Add(ResponseEvent("response.completed", Envelope(output: scenario is "success-finalized" or "failure-finalized"
-            ? $"[{SearchItem(type, "failed", "late")}]" : output)));
+            ? $"[{SearchItem(type, "failed", "late")}]"
+            : output)));
         using HttpResponseMessage reply = SseResponse(Sse(events.ToArray()));
         Stream body = await reply.Content.ReadAsStreamAsync();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(reply));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
@@ -159,8 +209,12 @@ public sealed class OpenAIResponsesHostedSearchTests
         Assert.IsNull(updates[0].FinishReason);
         ErrorContent[] errors = updates.SelectMany(update => update.Contents).OfType<ErrorContent>().ToArray();
         Assert.HasCount(terminalStatus == "completed" && scenario != "buffered-only" ? 0 : 1, errors);
-        if (errors.Length > 0) AssertSearch(errors[0], type, scenario == "buffered-only" ? bufferedStatus : terminalStatus,
-            scenario == "buffered-only" ? "buffered" : "terminal");
+        if (errors.Length > 0)
+        {
+            AssertSearch(errors[0], type, scenario == "buffered-only" ? bufferedStatus : terminalStatus,
+                scenario == "buffered-only" ? "buffered" : "terminal");
+        }
+
         Assert.IsEmpty(updates[^1].Contents.OfType<ErrorContent>());
         Assert.IsTrue(updates.Skip(1).All(update => update.FinishReason == ChatFinishReason.Stop));
         Assert.IsTrue(updates.Skip(1).All(update => update.Contents[^1] is UsageContent));
@@ -172,13 +226,16 @@ public sealed class OpenAIResponsesHostedSearchTests
     [DataRow("incomplete", "length")]
     public async Task Streaming_MergesMixedItemsInOutputIndexOrderWithoutDeduplicatingEqualDiagnostics(string status, string finish)
     {
-        string[] items = [SearchItem("web_search"), FunctionItem(), SearchItem("file_search"),
-            SearchItem("web_search"), FunctionItem("incomplete", "{", "partial", "partial-call")];
+        string[] items =
+        [
+            SearchItem("web_search"), FunctionItem(), SearchItem("file_search"),
+            SearchItem("web_search"), FunctionItem("incomplete", "{", "partial", "partial-call")
+        ];
         string sse = Prefix() + Sse(ItemDone(items[4], 4), ItemDone(items[3], 3), ItemDone(items[0], 0), ItemDone(items[1], 1),
             ResponseEvent(status == "completed" ? "response.completed" : "response.incomplete", Envelope(status, output: $"[{string.Join(',', items)}]")));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
@@ -205,20 +262,12 @@ public sealed class OpenAIResponsesHostedSearchTests
             ItemDone(SearchItem(type)), TextDelta("marker", 1), ResponseEvent("response.completed", Envelope()));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
         Assert.HasCount(2, updates);
         Assert.AreEqual("marker", updates[0].Text);
         AssertSearch(updates[1].Contents.OfType<ErrorContent>().Single(), type, "failed");
-    }
-
-    public static IEnumerable<object?[]> ReplayCases()
-    {
-        foreach (bool streaming in new[] { false, true })
-        foreach (bool followUp in new[] { false, true })
-        foreach (string status in new[] { "failed", "in_progress" })
-            yield return [streaming, followUp, status];
     }
 
     [TestMethod]
@@ -230,14 +279,21 @@ public sealed class OpenAIResponsesHostedSearchTests
         Queue<HttpResponseMessage> replies = new([SearchReply(streaming, envelope, items), SearchReply(followUp, Envelope(output: $"[{TextItem("ok")}]"), TextItem("ok"))]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(replies.Dequeue()));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         ChatResponse response = await Read(client, streaming, updates);
         ErrorContent[] errors = response.Messages.Single().Contents.OfType<ErrorContent>().ToArray();
         Assert.HasCount(2, errors);
         ChatMessage[] history = [.. Messages, .. response.Messages, new(ChatRole.Tool, [new FunctionResultContent("call1", "tool result")]), new(ChatRole.User, "follow up")];
-        if (followUp) await Collect(client.GetStreamingResponseAsync(history), []);
-        else await client.GetResponseAsync(history);
+        if (followUp)
+        {
+            await Collect(client.GetStreamingResponseAsync(history), []);
+        }
+        else
+        {
+            await client.GetResponseAsync(history);
+        }
+
         AssertSearchReplay(handler.Requests[1].Body!, Answer, true);
         AssertSearch(errors[0], "web_search", status);
         AssertSearch(errors[1], "file_search", status);
@@ -254,17 +310,9 @@ public sealed class OpenAIResponsesHostedSearchTests
         string item = SearchItem(type, id: null);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SearchReply(streaming, Envelope(output: $"[{item}]"), item)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         ChatResponse response = await Read(client, streaming, []);
         AssertSearch(response.Messages.Single().Contents.OfType<ErrorContent>().Single(), type, "failed", null);
-    }
-
-    public static IEnumerable<object?[]> FailureCases()
-    {
-        foreach (string type in SearchTypes)
-        foreach (string eventType in new[] { "error", "response.failed", "response.completed", "response.incomplete" })
-        foreach (bool late in new[] { false, true })
-            yield return [type, eventType, late];
     }
 
     [TestMethod]
@@ -272,22 +320,27 @@ public sealed class OpenAIResponsesHostedSearchTests
     public async Task Streaming_ProviderFailurePrecedesFinalizationAndLateFailuresStillPropagate(string type, string eventType, bool late)
     {
         string search = SearchItem(type);
-        string failureEvent = eventType == "error" ? ErrorEvent()
+        string failureEvent = eventType == "error"
+            ? ErrorEvent()
             : ResponseEvent(eventType, Envelope(eventType == "response.failed" ? "failed" : "incomplete", Error(), output: $"[{search}]"));
         string sse = Prefix() + Sse(ItemDone(search, 1))
-            + (late ? Sse(ResponseEvent("response.completed", Envelope())) : "") + Sse(failureEvent);
+                              + (late ? Sse(ResponseEvent("response.completed", Envelope())) : "") + Sse(failureEvent);
         using HttpResponseMessage reply = SseResponse(sse);
         Stream body = await reply.Content.ReadAsStreamAsync();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(reply));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
         AssertFailure(failure, client.ModelInfo);
         AssertPartialUpdates(late ? updates.SkipLast(1).ToList() : updates);
         ErrorContent[] errors = updates.SelectMany(update => update.Contents).OfType<ErrorContent>().ToArray();
         Assert.HasCount(late ? 1 : 0, errors);
-        if (late) AssertSearch(errors[0], type, "failed");
+        if (late)
+        {
+            AssertSearch(errors[0], type, "failed");
+        }
+
         Assert.IsFalse(body.CanRead);
     }
 
@@ -298,7 +351,7 @@ public sealed class OpenAIResponsesHostedSearchTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Envelope("completed", Error(), $"[{TextItem(Answer)},{SearchItem(type)}]"));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => client.GetResponseAsync(Messages));
         AssertFailure(failure, client.ModelInfo);
         Assert.HasCount(1, handler.Requests);
@@ -315,7 +368,7 @@ public sealed class OpenAIResponsesHostedSearchTests
         body.Append(Sse(ItemDone(SearchItem(type)), TextDelta("marker", 1)));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         using CancellationTokenSource cancellation = new();
         await using (IAsyncEnumerator<ChatResponseUpdate> enumerator = client.GetStreamingResponseAsync(Messages, cancellationToken: cancellation.Token).GetAsyncEnumerator())
         {
@@ -326,11 +379,19 @@ public sealed class OpenAIResponsesHostedSearchTests
             if (cancel)
             {
                 Task<bool> next = enumerator.MoveNextAsync().AsTask();
-                try { await body.ReadPending.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
-                finally { cancellation.Cancel(); }
+                try
+                {
+                    await body.ReadPending.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                }
+                finally
+                {
+                    cancellation.Cancel();
+                }
+
                 await Assert.ThrowsAsync<OperationCanceledException>(() => next.WaitAsync(TimeSpan.FromSeconds(10)));
             }
         }
+
         Assert.IsTrue(body.Disposed);
     }
 
@@ -343,10 +404,9 @@ public sealed class OpenAIResponsesHostedSearchTests
         Stream body = await reply.Content.ReadAsStreamAsync();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(reply));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
-        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(
-            () => Collect(client.GetStreamingResponseAsync(Messages), updates));
+        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
         AssertPrematureEof(failure, client.ModelInfo);
         AssertPartialUpdates(updates);
         Assert.IsEmpty(updates.SelectMany(update => update.Contents).OfType<ErrorContent>());
@@ -355,7 +415,11 @@ public sealed class OpenAIResponsesHostedSearchTests
 
     private static async Task<ChatResponse> Read(OpenAIResponsesChatClient client, bool streaming, List<ChatResponseUpdate> updates)
     {
-        if (!streaming) return await client.GetResponseAsync(Messages);
+        if (!streaming)
+        {
+            return await client.GetResponseAsync(Messages);
+        }
+
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
         return updates.ToChatResponseWithRawRepresentation();
     }
@@ -366,7 +430,10 @@ public sealed class OpenAIResponsesHostedSearchTests
         Assert.AreEqual("resp1", response.ResponseId);
         Assert.AreEqual("test-model", response.ModelId);
         Assert.AreEqual(DateTimeOffset.FromUnixTimeSeconds(1700000000), response.CreatedAt);
-        if (nullUsage) Assert.IsNull(response.Usage);
+        if (nullUsage)
+        {
+            Assert.IsNull(response.Usage);
+        }
         else
         {
             Assert.AreEqual(10L, response.Usage!.InputTokenCount);

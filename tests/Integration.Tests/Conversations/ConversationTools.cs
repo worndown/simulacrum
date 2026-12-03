@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Core.Utilities;
 using Simulacrum.AI.Integration.Tests.Tools;
-using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Integration.Tests.Conversations;
 
@@ -16,9 +16,13 @@ internal sealed class ConversationTools(RecordingChatClient client)
     public List<Invocation> Invocations { get; } = [];
     public Action? CancelInsideTool { get; set; }
 
-    internal sealed record Invocation(string Name, string CallId, JsonElement Arguments, object? Result, string? Error);
-
     public IList<AITool> Functions => [this.Wrap(new LocationTool()), this.Wrap(new DateTimeTool()), this.Wrap(new WeatherTool())];
+
+    public async Task<FunctionResultContent> InvokeAsync(FunctionCallContent call, CancellationToken token)
+    {
+        AIFunction function = this.Functions.OfType<AIFunction>().Single(f => f.Name == call.Name);
+        return new FunctionResultContent(call.CallId, await function.InvokeAsync(new AIFunctionArguments(call.Arguments), token));
+    }
 
     private AIFunction Wrap(AIFunctionDeclaration declaration) => new Executable(declaration, (arguments, token) =>
     {
@@ -37,14 +41,22 @@ internal sealed class ConversationTools(RecordingChatClient client)
                 "get_location" => new LocationInfo { City = "Issaquah", Region = "Washington", RegionCode = "WA", Country = "United States", CountryCode = "US", Latitude = Latitude, Longitude = Longitude },
                 "get_datetime" => new { date = Today, time = "12:00:00", timezone = "America/Los_Angeles" },
                 "weather_info" => this.Weather(json),
-                _ => throw new AssertFailedException($"Unknown tool {declaration.Name}"),
+                _ => throw new AssertFailedException($"Unknown tool {declaration.Name}")
             };
+
             // Structured JSON also preserves the result when an adapter renders it via ToString().
             result = JsonSerializer.SerializeToElement(result);
             return ValueTask.FromResult<object?>(result);
         }
-        catch (Exception exception) { error = exception.ToString(); throw; }
-        finally { this.Invocations.Add(new(declaration.Name, call.CallId, json, result, error)); }
+        catch (Exception exception)
+        {
+            error = exception.ToString();
+            throw;
+        }
+        finally
+        {
+            this.Invocations.Add(new Invocation(declaration.Name, call.CallId, json, result, error));
+        }
     });
 
     private object Weather(JsonElement arguments)
@@ -52,8 +64,11 @@ internal sealed class ConversationTools(RecordingChatClient client)
         HashSet<string> availableResults = client.Requests[^1].Messages.SelectMany(m => m.Contents)
             .OfType<FunctionResultContent>().Select(r => r.CallId).ToHashSet();
         foreach (string dependency in new[] { "get_location", "get_datetime" })
+        {
             Assert.IsTrue(this.Invocations.Any(i => i.Name == dependency && i.Error is null && availableResults.Contains(i.CallId)),
                 $"Weather requires a {dependency} result in the model's outbound history.");
+        }
+
         Assert.AreEqual(Latitude, arguments.GetProperty("latitude").GetDouble(), 0.000001);
         Assert.AreEqual(Longitude, arguments.GetProperty("longitude").GetDouble(), 0.000001);
         string? date = arguments.GetProperty("date").GetString();
@@ -61,11 +76,7 @@ internal sealed class ConversationTools(RecordingChatClient client)
         return new { date, latitude = Latitude, longitude = Longitude, condition = date == Today ? "Cloudy" : "Sunny", temperature_c = date == Today ? 16 : 21, receipt_code = date == Today ? this.TodayReceipt : this.TomorrowReceipt };
     }
 
-    public async Task<FunctionResultContent> InvokeAsync(FunctionCallContent call, CancellationToken token)
-    {
-        AIFunction function = this.Functions.OfType<AIFunction>().Single(f => f.Name == call.Name);
-        return new(call.CallId, await function.InvokeAsync(new AIFunctionArguments(call.Arguments), token));
-    }
+    internal sealed record Invocation(string Name, string CallId, JsonElement Arguments, object? Result, string? Error);
 
     private sealed class Executable(AIFunctionDeclaration declaration, Func<AIFunctionArguments, CancellationToken, ValueTask<object?>> invoke) : AIFunction
     {

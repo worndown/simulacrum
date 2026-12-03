@@ -20,14 +20,14 @@ public sealed class StoreCrudTests : SqliteStoreTestBase
         string internalId = Guid.NewGuid().ToString("N");
         FunctionCallContent call = new(internalId, "lookup", new Dictionary<string, object?> { ["value"] = "東京" })
         {
-            AdditionalProperties = new() { ["google.function_call_id"] = providerId }
+            AdditionalProperties = new AdditionalPropertiesDictionary { ["google.function_call_id"] = providerId }
         };
         ChatMessage assistant = new(ChatRole.Assistant, [call, new TextReasoningContent(null) { ProtectedData = "c2lnbmF0dXJl" }]);
         Conversation conversation = this.NewConversation(messages: [Build.User("question"), assistant]);
         await store.CreateAsync(conversation);
         ConversationData created = (await store.GetConversationAsync(conversation.Id))!;
         AssertCall(created.Messages[1]);
-        await store.AppendMessagesAsync(conversation.Id, [new(ChatRole.Tool, [new FunctionResultContent(internalId, "result")])], created.Messages.Count);
+        await store.AppendMessagesAsync(conversation.Id, [new ChatMessage(ChatRole.Tool, [new FunctionResultContent(internalId, "result")])], created.Messages.Count);
         using SqliteConversationStore reopened = await this.CreateStoreAsync(path);
         ConversationData loaded = (await reopened.GetConversationAsync(conversation.Id))!;
         AssertCall(loaded.Messages[1]);
@@ -103,13 +103,13 @@ public sealed class StoreCrudTests : SqliteStoreTestBase
         ChatMessage assistant = new(ChatRole.Assistant, new List<AIContent>
         {
             new TextContent("calling a tool"),
-            new FunctionCallContent("call-1", "search", new Dictionary<string, object?> { ["q"] = "cats" }),
+            new FunctionCallContent("call-1", "search", new Dictionary<string, object?> { ["q"] = "cats" })
         });
         assistant.WithId(messageId);
 
         ChatMessage tool = new(ChatRole.Tool, new List<AIContent>
         {
-            new FunctionResultContent("call-1", "result text"),
+            new FunctionResultContent("call-1", "result text")
         });
 
         Conversation conversation = this.NewConversation(messages: [Build.User("find cats"), assistant, tool]);

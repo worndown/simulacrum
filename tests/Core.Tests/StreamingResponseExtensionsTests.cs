@@ -16,8 +16,8 @@ public sealed class StreamingResponseExtensionsTests
         TextContent second = OpenAIText("partial second", 1, 0);
         TextContent firstCompletion = OpenAIText("", 0, 0, "First exact.  ", firstRaw, [firstCitation]);
         TextContent secondCompletion = OpenAIText("Second exact.  ", 1, 0, "Second exact.  ", secondRaw, [secondCitation]);
-        TextContent emptyCompletion = OpenAIText("", 0, 2, "", new());
-        TextContent whitespaceCompletion = OpenAIText(" \t\r\n ", 0, 3, " \t\r\n ", new());
+        TextContent emptyCompletion = OpenAIText("", 0, 2, "", new object());
+        TextContent whitespaceCompletion = OpenAIText(" \t\r\n ", 0, 3, " \t\r\n ", new object());
         TextContent incomplete = OpenAIText("unfinished", 3, 0);
         TextContent incompleteTail = OpenAIText(" tail", 3, 0);
         ErrorContent refusal = new("between parts");
@@ -32,10 +32,14 @@ public sealed class StreamingResponseExtensionsTests
         IList<AIContent>[] originalContents = updates.Select(update => update.Contents).ToArray();
         AIContent[][] originalItems = updates.Select(update => update.Contents.ToArray()).ToArray();
         int enumerations = 0;
+
         IEnumerable<ChatResponseUpdate> Once()
         {
             Assert.AreEqual(1, ++enumerations);
-            foreach (ChatResponseUpdate update in updates) yield return update;
+            foreach (ChatResponseUpdate update in updates)
+            {
+                yield return update;
+            }
         }
 
         ChatResponse response = Once().ToChatResponseWithRawRepresentation();
@@ -63,6 +67,7 @@ public sealed class StreamingResponseExtensionsTests
             Assert.AreSame(originalContents[i], updates[i].Contents);
             CollectionAssert.AreEqual(originalItems[i], updates[i].Contents.ToArray());
         }
+
         Assert.AreEqual("partial first", first.Text);
         Assert.AreEqual("partial second", second.Text);
         Assert.AreEqual("", firstCompletion.Text);
@@ -78,8 +83,9 @@ public sealed class StreamingResponseExtensionsTests
     public void OpenAITextParts_RespectAllAssociationBoundaries(string boundary)
     {
         TextContent incomplete = OpenAIText("fragment ", 0, 0);
-        TextContent completed = boundary == "provider" ? TaggedText("", 0, new())
-            : OpenAIText("", boundary == "output" ? 1 : 0, boundary == "content" ? 1 : 0, "complete", new());
+        TextContent completed = boundary == "provider"
+            ? TaggedText("", 0, new object())
+            : OpenAIText("", boundary == "output" ? 1 : 0, boundary == "content" ? 1 : 0, "complete", new object());
         ChatResponseUpdate[] updates =
         [
             new(ChatRole.Assistant, [incomplete]) { ResponseId = "r1", MessageId = "m1" },
@@ -93,18 +99,6 @@ public sealed class StreamingResponseExtensionsTests
         Assert.AreSame(incomplete, contents[0]);
         Assert.AreSame(completed.RawRepresentation, contents[1].RawRepresentation);
         Assert.AreEqual(boundary == "provider" ? "fragment " : boundary == "message" ? $"fragment {Environment.NewLine}complete" : "fragment complete", response.Text);
-    }
-
-    private static TextContent OpenAIText(string text, int outputIndex, int contentIndex, string? completedText = null,
-        object? raw = null, IList<AIAnnotation>? annotations = null)
-    {
-        TextContent content = new(text)
-        {
-            RawRepresentation = raw, Annotations = annotations,
-            AdditionalProperties = new() { ["openai.responses.output_index"] = outputIndex, ["openai.responses.content_index"] = contentIndex }
-        };
-        if (completedText is not null) content.AdditionalProperties["openai.responses.completed_text"] = completedText;
-        return content;
     }
 
     [TestMethod]
@@ -133,10 +127,14 @@ public sealed class StreamingResponseExtensionsTests
         IList<AIContent>[] originalContents = updates.Select(update => update.Contents).ToArray();
         AIContent[][] originalItems = updates.Select(update => update.Contents.ToArray()).ToArray();
         int enumerations = 0;
+
         IEnumerable<ChatResponseUpdate> Once()
         {
             Assert.AreEqual(1, ++enumerations);
-            foreach (ChatResponseUpdate update in updates) yield return update;
+            foreach (ChatResponseUpdate update in updates)
+            {
+                yield return update;
+            }
         }
 
         ChatResponse response = Once().ToChatResponseWithRawRepresentation();
@@ -164,6 +162,7 @@ public sealed class StreamingResponseExtensionsTests
             Assert.AreSame(originalContents[i], updates[i].Contents);
             CollectionAssert.AreEqual(originalItems[i], updates[i].Contents.ToArray());
         }
+
         Assert.AreEqual("First ", first.Text);
         Assert.AreEqual("Second ", second.Text);
         Assert.AreEqual("end", firstEnd.Text);
@@ -218,17 +217,10 @@ public sealed class StreamingResponseExtensionsTests
         Assert.IsNull(partialSecond.RawRepresentation);
     }
 
-    private static TextContent TaggedText(string text, long index, object? raw = null, IList<AIAnnotation>? annotations = null) => new(text)
-    {
-        AdditionalProperties = new() { ["anthropic.content_block_index"] = index },
-        RawRepresentation = raw,
-        Annotations = annotations
-    };
-
     [TestMethod]
     public void CitationsArrivingAfterText_SurviveAggregationWithoutDuplicatingOrMutatingText()
     {
-        CitationAnnotation citation = new() { Url = new("https://example.com/news"), Title = "News" };
+        CitationAnnotation citation = new() { Url = new Uri("https://example.com/news"), Title = "News" };
         TextContent first = new("North ");
         TextContent second = new("Bend news.");
         TextContent annotated = new("") { Annotations = [citation] };
@@ -269,10 +261,14 @@ public sealed class StreamingResponseExtensionsTests
             new(ChatRole.Assistant, "other message") { MessageId = "m2" }
         ];
         int enumerations = 0;
+
         IEnumerable<ChatResponseUpdate> Once()
         {
             Assert.AreEqual(1, ++enumerations);
-            foreach (ChatResponseUpdate update in updates) yield return update;
+            foreach (ChatResponseUpdate update in updates)
+            {
+                yield return update;
+            }
         }
 
         ChatResponse response = Once().ToChatResponseWithRawRepresentation();
@@ -337,13 +333,13 @@ public sealed class StreamingResponseExtensionsTests
         [
             new(ChatRole.Assistant, [call]) { MessageId = "assistant" },
             new(ChatRole.Tool, [result]) { MessageId = "tool" },
-            new(ChatRole.Tool, [new UsageContent(new() { InputTokenCount = 10, OutputTokenCount = 2 })])
+            new(ChatRole.Tool, [new UsageContent(new UsageDetails { InputTokenCount = 10, OutputTokenCount = 2 })])
             {
                 ResponseId = "response", ModelId = "other-model", FinishReason = ChatFinishReason.Stop,
-                RawRepresentation = new object(), AdditionalProperties = new() { ["provider.property"] = "value" }
+                RawRepresentation = new object(), AdditionalProperties = new AdditionalPropertiesDictionary { ["provider.property"] = "value" }
             }
         ];
-        ChatResponse expected = Microsoft.Extensions.AI.ChatResponseExtensions.ToChatResponse(updates);
+        ChatResponse expected = ChatResponseExtensions.ToChatResponse(updates);
         ChatResponse actual = updates.ToChatResponseWithRawRepresentation();
 
         Assert.HasCount(2, actual.Messages);
@@ -355,6 +351,7 @@ public sealed class StreamingResponseExtensionsTests
             Assert.AreEqual(expected.Messages[i].RawRepresentation, actual.Messages[i].RawRepresentation);
             Assert.AreEqual(expected.Messages[i].AdditionalProperties, actual.Messages[i].AdditionalProperties);
         }
+
         Assert.AreEqual(expected.ResponseId, actual.ResponseId);
         Assert.AreEqual(expected.ModelId, actual.ModelId);
         Assert.AreEqual(expected.FinishReason, actual.FinishReason);
@@ -369,11 +366,16 @@ public sealed class StreamingResponseExtensionsTests
         const string raw = "<think>reason</think>answer";
         List<ChatResponseUpdate> updates = CreateUpdates(raw, "reason", "answer");
         int enumerations = 0;
+
         IEnumerable<ChatResponseUpdate> Once()
         {
             Assert.AreEqual(1, ++enumerations, "The input was enumerated more than once.");
-            foreach (ChatResponseUpdate update in updates) yield return update;
+            foreach (ChatResponseUpdate update in updates)
+            {
+                yield return update;
+            }
         }
+
         ChatResponse response = Once().ToChatResponseWithRawRepresentation();
 
         Assert.AreEqual(1, enumerations);
@@ -404,23 +406,46 @@ public sealed class StreamingResponseExtensionsTests
         Assert.AreEqual("updates", exception.ParamName);
     }
 
+    private static TextContent OpenAIText(string text, int outputIndex, int contentIndex, string? completedText = null,
+        object? raw = null, IList<AIAnnotation>? annotations = null)
+    {
+        TextContent content = new(text)
+        {
+            RawRepresentation = raw, Annotations = annotations,
+            AdditionalProperties = new AdditionalPropertiesDictionary { ["openai.responses.output_index"] = outputIndex, ["openai.responses.content_index"] = contentIndex }
+        };
+        if (completedText is not null)
+        {
+            content.AdditionalProperties["openai.responses.completed_text"] = completedText;
+        }
+
+        return content;
+    }
+
+    private static TextContent TaggedText(string text, long index, object? raw = null, IList<AIAnnotation>? annotations = null) => new(text)
+    {
+        AdditionalProperties = new AdditionalPropertiesDictionary { ["anthropic.content_block_index"] = index },
+        RawRepresentation = raw,
+        Annotations = annotations
+    };
+
     private static List<ChatResponseUpdate> CreateUpdates(string raw, string reasoning, string text)
     {
         DateTimeOffset createdAt = new(2026, 10, 28, 12, 0, 0, TimeSpan.Zero);
         int split = text.Length / 2;
         return
         [
-            new(ChatRole.Assistant, [new TextReasoningContent(reasoning), new TextContent(text[..split])])
+            new ChatResponseUpdate(ChatRole.Assistant, [new TextReasoningContent(reasoning), new TextContent(text[..split])])
             {
                 ResponseId = "r1", MessageId = "m1", CreatedAt = createdAt,
-                AdditionalProperties = new() { ["message.property"] = "value" }
+                AdditionalProperties = new AdditionalPropertiesDictionary { ["message.property"] = "value" }
             },
-            new(ChatRole.Assistant, text[split..]) { ResponseId = "r1", MessageId = "m1", CreatedAt = createdAt },
-            new(ChatRole.Assistant, [new UsageContent(new() { InputTokenCount = 100, OutputTokenCount = 3, TotalTokenCount = 103 })])
+            new ChatResponseUpdate(ChatRole.Assistant, text[split..]) { ResponseId = "r1", MessageId = "m1", CreatedAt = createdAt },
+            new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(new UsageDetails { InputTokenCount = 100, OutputTokenCount = 3, TotalTokenCount = 103 })])
             {
                 ResponseId = "r1", CreatedAt = createdAt, ModelId = "model", FinishReason = ChatFinishReason.Stop,
                 RawRepresentation = raw,
-                AdditionalProperties = new()
+                AdditionalProperties = new AdditionalPropertiesDictionary
                 {
                     ["llama.raw_response"] = raw,
                     ["llama.load_duration"] = TimeSpan.FromMilliseconds(2),

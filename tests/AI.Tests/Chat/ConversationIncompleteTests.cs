@@ -4,6 +4,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
 using OpenAI.Responses;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Tests.Utilities;
 using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesTestSupport;
 

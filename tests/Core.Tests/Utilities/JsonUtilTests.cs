@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
-using Simulacrum.AI.Utilities;
+using Google.GenAI.Types;
+using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Core.Tests.Utilities;
 
@@ -215,15 +216,15 @@ public sealed class JsonUtilTests
     {
         // Arrange
         string json = """
-        {
-            "name": "Alice",
-            "age": 30,
-            "isActive": true,
-            "balance": null,
-            "tags": ["admin", "user"],
-            "metadata": {"created": "2024-01-01"}
-        }
-        """;
+                      {
+                          "name": "Alice",
+                          "age": 30,
+                          "isActive": true,
+                          "balance": null,
+                          "tags": ["admin", "user"],
+                          "metadata": {"created": "2024-01-01"}
+                      }
+                      """;
 
         // Act
         IDictionary<string, object?>? result = JsonUtil.ExtractArguments(json);
@@ -265,10 +266,10 @@ public sealed class JsonUtilTests
     public void NormalizeArguments_SdkValues_MatchExtractArgumentsWithoutMutatingSource()
     {
         const string json = """
-            {"query":"weather","count":7,"fraction":1.25,"enabled":true,"disabled":false,"empty":null,
-                "options":{"region":"US","days":[1,2]},"items":["a",{"value":false},null]}
-            """;
-        var sdkCall = global::Google.GenAI.Types.FunctionCall.FromJson(
+                            {"query":"weather","count":7,"fraction":1.25,"enabled":true,"disabled":false,"empty":null,
+                                "options":{"region":"US","days":[1,2]},"items":["a",{"value":false},null]}
+                            """;
+        FunctionCall sdkCall = Google.GenAI.Types.FunctionCall.FromJson(
             $$"""{"id":"call1","name":"lookup","args":{{json}}}""", null)!;
         Dictionary<string, object> source = sdkCall.Args!;
         Assert.IsInstanceOfType<JsonElement>(source["query"]);
@@ -290,6 +291,7 @@ public sealed class JsonUtilTests
                 Assert.AreEqual(extracted[key], normalized[key], key);
             }
         }
+
         Assert.IsInstanceOfType<JsonElement>(source["query"]);
         Assert.IsInstanceOfType<JsonElement>(source["count"]);
         normalized["query"] = "changed";
@@ -301,8 +303,8 @@ public sealed class JsonUtilTests
     {
         IDictionary<string, object?> normalized;
         using (JsonDocument document = JsonDocument.Parse("""
-            {"options":{"region":"US","days":[1,2]},"items":["a",{"value":false},null]}
-            """))
+                                                          {"options":{"region":"US","days":[1,2]},"items":["a",{"value":false},null]}
+                                                          """))
         {
             Dictionary<string, object?> source = document.RootElement.EnumerateObject()
                 .ToDictionary(property => property.Name, property => (object?)property.Value);
@@ -326,7 +328,7 @@ public sealed class JsonUtilTests
     public void NormalizeArguments_NullEmptyAndClrValues_ArePreserved()
     {
         Assert.IsNull(JsonUtil.NormalizeArguments(null));
-        var sdkCall = global::Google.GenAI.Types.FunctionCall.FromJson("""{"name":"lookup","args":{}}""", null)!;
+        FunctionCall sdkCall = Google.GenAI.Types.FunctionCall.FromJson("""{"name":"lookup","args":{}}""", null)!;
         Assert.IsEmpty(JsonUtil.NormalizeArguments(sdkCall.Args!)!);
         object opaque = new();
         sdkCall.Args!["opaque"] = opaque;
@@ -372,7 +374,7 @@ public sealed class JsonUtilTests
     public void ArgumentsToJson_StringValue_ReturnsValidJson()
     {
         // Arrange
-        Dictionary<string, object?> arguments = new Dictionary<string, object?>
+        Dictionary<string, object?> arguments = new()
         {
             { "name", "John Doe" }
         };
@@ -393,7 +395,7 @@ public sealed class JsonUtilTests
     public void ArgumentsToJson_NumericValue_ReturnsValidJson()
     {
         // Arrange
-        Dictionary<string, object?> arguments = new Dictionary<string, object?>
+        Dictionary<string, object?> arguments = new()
         {
             { "age", 42 },
             { "price", 19.99 }
@@ -412,7 +414,7 @@ public sealed class JsonUtilTests
     public void ArgumentsToJson_BooleanValue_ReturnsValidJson()
     {
         // Arrange
-        Dictionary<string, object?> arguments = new Dictionary<string, object?>
+        Dictionary<string, object?> arguments = new()
         {
             { "isActive", true },
             { "isDeleted", false }
@@ -431,7 +433,7 @@ public sealed class JsonUtilTests
     public void ArgumentsToJson_NullValue_ReturnsValidJson()
     {
         // Arrange
-        Dictionary<string, object?> arguments = new Dictionary<string, object?>
+        Dictionary<string, object?> arguments = new()
         {
             { "value", null }
         };
@@ -448,7 +450,7 @@ public sealed class JsonUtilTests
     public void ArgumentsToJson_MixedValues_ReturnsValidJson()
     {
         // Arrange
-        Dictionary<string, object?> arguments = new Dictionary<string, object?>
+        Dictionary<string, object?> arguments = new()
         {
             { "name", "Alice" },
             { "age", 30 },
@@ -476,7 +478,7 @@ public sealed class JsonUtilTests
     public void RoundTrip_SimpleValues_MaintainsData()
     {
         // Arrange
-        Dictionary<string, object?> original = new Dictionary<string, object?>
+        Dictionary<string, object?> original = new()
         {
             { "name", "Test" },
             { "count", 5 },
@@ -501,7 +503,7 @@ public sealed class JsonUtilTests
     public void RoundTrip_EmptyDictionary_MaintainsStructure()
     {
         // Arrange
-        Dictionary<string, object?> original = new Dictionary<string, object?>();
+        Dictionary<string, object?> original = new();
 
         // Act
         string json = JsonUtil.ArgumentsToJson(original);
@@ -547,7 +549,7 @@ public sealed class JsonUtilTests
         // Arrange
         Dictionary<string, object?> input = new()
         {
-            { "key", null },
+            { "key", null }
         };
 
         // Act
@@ -569,7 +571,7 @@ public sealed class JsonUtilTests
         {
             { "name", root.GetProperty("name") },
             { "age", root.GetProperty("age") },
-            { "tags", root.GetProperty("tags") },
+            { "tags", root.GetProperty("tags") }
         };
 
         // Act
@@ -589,7 +591,7 @@ public sealed class JsonUtilTests
         // Arrange — default(JsonElement) has ValueKind == Undefined
         Dictionary<string, object?> input = new()
         {
-            { "undef", default(JsonElement) },
+            { "undef", default(JsonElement) }
         };
 
         // Act
@@ -606,7 +608,7 @@ public sealed class JsonUtilTests
         using JsonDocument doc = JsonDocument.Parse("""{"nested": true}""");
         Dictionary<string, object?> input = new()
         {
-            { "doc", doc },
+            { "doc", doc }
         };
 
         // Act
@@ -626,7 +628,7 @@ public sealed class JsonUtilTests
             { "text", "hello" },
             { "number", 42 },
             { "flag", true },
-            { "pi", 3.14 },
+            { "pi", 3.14 }
         };
 
         // Act
@@ -651,7 +653,7 @@ public sealed class JsonUtilTests
             { "count", 7 },
             { "active", false },
             { "missing", null },
-            { "items", doc.RootElement },
+            { "items", doc.RootElement }
         };
 
         // Act
@@ -706,7 +708,7 @@ public sealed class JsonUtilTests
         {
             { "name", root.GetProperty("name") },
             { "age", root.GetProperty("age") },
-            { "tags", root.GetProperty("tags") },
+            { "tags", root.GetProperty("tags") }
         };
 
         // Act
@@ -730,7 +732,7 @@ public sealed class JsonUtilTests
         // Arrange
         Dictionary<string, object?> input = new()
         {
-            { "key", null },
+            { "key", null }
         };
 
         // Act
@@ -750,7 +752,7 @@ public sealed class JsonUtilTests
             { "text", "hello" },
             { "number", 42 },
             { "flag", true },
-            { "pi", 3.14 },
+            { "pi", 3.14 }
         };
 
         // Act
@@ -770,7 +772,7 @@ public sealed class JsonUtilTests
         // Arrange — default(JsonElement) has ValueKind == Undefined
         Dictionary<string, object?> input = new()
         {
-            { "undef", default(JsonElement) },
+            { "undef", default(JsonElement) }
         };
 
         // Act
@@ -788,7 +790,7 @@ public sealed class JsonUtilTests
         JsonDocument doc = JsonDocument.Parse("""{"nested": true}""");
         Dictionary<string, object?> input = new()
         {
-            { "doc", doc },
+            { "doc", doc }
         };
 
         // Act
@@ -932,7 +934,7 @@ public sealed class JsonUtilTests
 
         // Act
         bool result = JsonUtil.IsValidAgainstSchema(schemaDoc.RootElement, json);
-            
+
         // Assert
         Assert.IsFalse(result);
     }

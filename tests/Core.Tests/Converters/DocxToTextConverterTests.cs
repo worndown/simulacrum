@@ -2,7 +2,7 @@ using System.Reflection;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
-using Simulacrum.AI.Converters;
+using Simulacrum.AI.Core.Converters;
 using A = DocumentFormat.OpenXml.Drawing;
 using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
 using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
@@ -18,552 +18,17 @@ public sealed class DocxToTextConverterTests
     private static readonly MethodInfo ConvertMethod = typeof(DocxToTextConverter)
         .GetMethod("Convert", BindingFlags.NonPublic | BindingFlags.Static, [typeof(WordprocessingDocument)])!;
 
-    #region Basic Conversion Tests
-
-    [TestMethod]
-    public void Convert_WithFilePath_ReturnsText()
-    {
-        // Arrange
-        string tempPath = Path.ChangeExtension(Path.GetTempFileName(), ".docx");
-        try
-        {
-            CreateSimpleDocument(tempPath, "Hello World");
-
-            // Act
-            string result = DocxToTextConverter.Convert(tempPath);
-
-            // Assert
-            Assert.IsTrue(result.Contains("Hello World"));
-        }
-        finally
-        {
-            if (File.Exists(tempPath)) File.Delete(tempPath);
-        }
-    }
-
-    [TestMethod]
-    public void Convert_WithStream_ReturnsText()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        CreateSimpleDocument(stream, "Stream Test");
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.IsTrue(result.Contains("Stream Test"));
-    }
-
-    [TestMethod]
-    public void Convert_EmptyDocument_ReturnsEmptyString()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            mainPart.Document = new Document(new Body());
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.AreEqual(string.Empty, result);
-    }
-
-    [TestMethod]
-    public void Convert_DocumentWithoutBody_ReturnsEmptyString()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            mainPart.Document = new Document();
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.AreEqual(string.Empty, result);
-    }
-
-    #endregion
-
-    #region Paragraph Tests
-
-    [TestMethod]
-    public void Convert_MultipleParagraphs_ReturnsSeparateLines()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            mainPart.Document = new Document(new Body(
-                new Paragraph(new Run(new Text("First paragraph"))),
-                new Paragraph(new Run(new Text("Second paragraph"))),
-                new Paragraph(new Run(new Text("Third paragraph")))
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.AreEqual(string.Join(Environment.NewLine,
-            "First paragraph", "Second paragraph", "Third paragraph", ""), result);
-    }
-
-    [TestMethod]
-    public void Convert_ParagraphWithLineBreak_IncludesLineBreak()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            mainPart.Document = new Document(new Body(
-                new Paragraph(new Run(
-                    new Text("Line 1"),
-                    new Break(),
-                    new Text("Line 2")
-                ))
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.IsTrue(result.Contains("Line 1" + Environment.NewLine + "Line 2"));
-    }
-
-    [TestMethod]
-    public void Convert_ParagraphWithTab_IncludesTab()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            mainPart.Document = new Document(new Body(
-                new Paragraph(new Run(
-                    new Text("Before"),
-                    new TabChar(),
-                    new Text("After")
-                ))
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.IsTrue(result.Contains("Before\tAfter"));
-    }
-
-    #endregion
-
-    #region Numbered List Tests
-
-    [TestMethod]
-    public void Convert_SimpleNumberedList_ReturnsNumberedItems()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            CreateNumberingPart(mainPart, out int numId);
-
-            mainPart.Document = new Document(new Body(
-                CreateNumberedParagraph("First item", numId, 0),
-                CreateNumberedParagraph("Second item", numId, 0),
-                CreateNumberedParagraph("Third item", numId, 0)
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.AreEqual(string.Join(Environment.NewLine,
-            "1. First item", "2. Second item", "3. Third item", ""), result);
-    }
-
-    [TestMethod]
-    public void Convert_NestedNumberedList_ReturnsIndentedItems()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            CreateNumberingPart(mainPart, out int numId);
-
-            mainPart.Document = new Document(new Body(
-                CreateNumberedParagraph("Level 1 Item 1", numId, 0),
-                CreateNumberedParagraph("Level 2 Item 1", numId, 1),
-                CreateNumberedParagraph("Level 2 Item 2", numId, 1),
-                CreateNumberedParagraph("Level 1 Item 2", numId, 0)
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.AreEqual(string.Join(Environment.NewLine,
-            "1. Level 1 Item 1", "  a. Level 2 Item 1",
-            "  b. Level 2 Item 2", "2. Level 1 Item 2", ""), result);
-    }
-
-    [TestMethod]
-    public void Convert_BulletList_ReturnsBulletedItems()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            CreateBulletNumberingPart(mainPart, out int numId);
-
-            mainPart.Document = new Document(new Body(
-                CreateNumberedParagraph("Bullet item 1", numId, 0),
-                CreateNumberedParagraph("Bullet item 2", numId, 0),
-                CreateNumberedParagraph("Bullet item 3", numId, 0)
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.AreEqual(string.Join(Environment.NewLine,
-            "• Bullet item 1", "• Bullet item 2", "• Bullet item 3", ""), result);
-    }
-
-    #endregion
-
-    #region Table Tests
-
-    [TestMethod]
-    public void Convert_SimpleTable_ReturnsMarkdownTable()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            mainPart.Document = new Document(new Body(
-                CreateTable(
-                    new[] { "Header 1", "Header 2" },
-                    new[] { "Row 1 Col 1", "Row 1 Col 2" },
-                    new[] { "Row 2 Col 1", "Row 2 Col 2" }
-                )
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.AreEqual(string.Join(Environment.NewLine,
-            "| Header 1 | Header 2 |", "| Row 1 Col 1 | Row 1 Col 2 |",
-            "| Row 2 Col 1 | Row 2 Col 2 |", ""), result);
-    }
-
-    [TestMethod]
-    public void Convert_TableWithEmptyCells_PreservesStructure()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            mainPart.Document = new Document(new Body(
-                CreateTable(
-                    new[] { "A", "", "C" },
-                    new[] { "", "B", "" }
-                )
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.AreEqual(string.Join(Environment.NewLine, "| A |  | C |", "|  | B |  |", ""), result);
-    }
-
-    [TestMethod]
-    public void Convert_NestedTable_ReturnsContent()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-
-            // Create inner table
-            Table innerTable = CreateTable(new[] { "Inner1", "Inner2" });
-
-            // Create outer table with nested table
-            Table outerTable = new Table(
-                new TableRow(
-                    new TableCell(new Paragraph(new Run(new Text("Outer Cell 1")))),
-                    new TableCell(innerTable)
-                )
-            );
-
-            mainPart.Document = new Document(new Body(outerTable));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.IsTrue(result.Contains("Outer Cell 1"));
-        Assert.IsTrue(result.Contains("Inner1"));
-        Assert.IsTrue(result.Contains("Inner2"));
-    }
-
-    #endregion
-
-    #region Hyperlink Tests
-
-    [TestMethod]
-    public void Convert_ExternalHyperlink_ReturnsMarkdownLink()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            var hyperlinkRel = mainPart.AddHyperlinkRelationship(new Uri("https://example.com"), true);
-
-            mainPart.Document = new Document(new Body(
-                new Paragraph(
-                    new Hyperlink(new Run(new Text("Click here"))) { Id = hyperlinkRel.Id }
-                )
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.AreEqual("[Click here](https://example.com/)" + Environment.NewLine, result);
-    }
-
-    [TestMethod]
-    public void Convert_InternalHyperlink_ReturnsAnchorLink()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            mainPart.Document = new Document(new Body(
-                new Paragraph(
-                    new Hyperlink(new Run(new Text("Go to bookmark"))) { Anchor = "bookmark1" }
-                )
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.AreEqual("[Go to bookmark](#bookmark1)" + Environment.NewLine, result);
-    }
-
-    [TestMethod]
-    [DataRow("[Text] with brackets", @"\[Text\] with brackets")]
-    [DataRow(@"a\b", @"a\\b")]
-    [DataRow(@"\[Text]", @"\\\[Text\]")]
-    public void Convert_HyperlinkWithSpecialCharacters_EscapesCharacters(string label, string escapedLabel)
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            var hyperlinkRel = mainPart.AddHyperlinkRelationship(new Uri("https://example.com"), true);
-
-            mainPart.Document = new Document(new Body(
-                new Paragraph(
-                    new Hyperlink(new Run(new Text(label))) { Id = hyperlinkRel.Id }
-                )
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.AreEqual($"[{escapedLabel}](https://example.com/)" + Environment.NewLine, result);
-    }
-
-    [TestMethod]
-    public void Convert_SimpleFieldHyperlink_ReturnsMarkdownLink()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            mainPart.Document = new Document(new Body(
-                new Paragraph(
-                    new SimpleField(
-                            new Run(new Text("Field Link"))
-                        )
-                        { Instruction = " HYPERLINK \"https://test.com\" " }
-                )
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.AreEqual("[Field Link](https://test.com)" + Environment.NewLine, result);
-    }
-
-    #endregion
-
-    #region Image Tests
-
-    [TestMethod]
-    public void Convert_ImageWithAltText_ReturnsImagePlaceholder()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            Drawing drawing = CreateDrawingWithAltText("Test Image");
-
-            mainPart.Document = new Document(new Body(
-                new Paragraph(new Run(drawing))
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.IsTrue(result.Contains("[Image: Test Image]"));
-    }
-
-    [TestMethod]
-    public void Convert_ImageWithoutAltText_ReturnsGenericPlaceholder()
-    {
-        // Arrange
-        using var stream = new MemoryStream();
-        using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
-        {
-            var mainPart = doc.AddMainDocumentPart();
-            Drawing drawing = CreateDrawingWithAltText(null);
-
-            mainPart.Document = new Document(new Body(
-                new Paragraph(new Run(drawing))
-            ));
-            mainPart.Document.Save();
-        }
-
-        stream.Position = 0;
-
-        // Act
-        string result = DocxToTextConverter.Convert(stream);
-
-        // Assert
-        Assert.IsTrue(result.Contains("[Image:"));
-    }
-
-    #endregion
-
     #region Content Control Tests
 
     [TestMethod]
     public void Convert_SdtRun_ExtractsText()
     {
         // Arrange
-        using var stream = new MemoryStream();
+        using MemoryStream stream = new();
         using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
         {
-            var mainPart = doc.AddMainDocumentPart();
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
             mainPart.Document = new Document(new Body(
                 new Paragraph(
                     new SdtRun(
@@ -594,11 +59,11 @@ public sealed class DocxToTextConverterTests
     public void Convert_ParagraphWithIndentation_ReturnsIndentedText()
     {
         // Arrange
-        using var stream = new MemoryStream();
+        using MemoryStream stream = new();
         using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
         {
-            var mainPart = doc.AddMainDocumentPart();
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
             mainPart.Document = new Document(new Body(
                 new Paragraph(
                     new ParagraphProperties(
@@ -627,11 +92,11 @@ public sealed class DocxToTextConverterTests
     public void Convert_MixedParagraphsListsAndTables_ReturnsAllContent()
     {
         // Arrange
-        using var stream = new MemoryStream();
+        using MemoryStream stream = new();
         using (WordprocessingDocument doc =
-                WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
         {
-            var mainPart = doc.AddMainDocumentPart();
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
             CreateNumberingPart(mainPart, out int numId);
 
             mainPart.Document = new Document(new Body(
@@ -660,12 +125,550 @@ public sealed class DocxToTextConverterTests
 
     #endregion
 
+    #region Basic Conversion Tests
+
+    [TestMethod]
+    public void Convert_WithFilePath_ReturnsText()
+    {
+        // Arrange
+        string tempPath = Path.ChangeExtension(Path.GetTempFileName(), ".docx");
+        try
+        {
+            CreateSimpleDocument(tempPath, "Hello World");
+
+            // Act
+            string result = DocxToTextConverter.Convert(tempPath);
+
+            // Assert
+            Assert.IsTrue(result.Contains("Hello World"));
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Convert_WithStream_ReturnsText()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        CreateSimpleDocument(stream, "Stream Test");
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.IsTrue(result.Contains("Stream Test"));
+    }
+
+    [TestMethod]
+    public void Convert_EmptyDocument_ReturnsEmptyString()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            mainPart.Document = new Document(new Body());
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.AreEqual(string.Empty, result);
+    }
+
+    [TestMethod]
+    public void Convert_DocumentWithoutBody_ReturnsEmptyString()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            mainPart.Document = new Document();
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.AreEqual(string.Empty, result);
+    }
+
+    #endregion
+
+    #region Paragraph Tests
+
+    [TestMethod]
+    public void Convert_MultipleParagraphs_ReturnsSeparateLines()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            mainPart.Document = new Document(new Body(
+                new Paragraph(new Run(new Text("First paragraph"))),
+                new Paragraph(new Run(new Text("Second paragraph"))),
+                new Paragraph(new Run(new Text("Third paragraph")))
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.AreEqual(string.Join(Environment.NewLine,
+            "First paragraph", "Second paragraph", "Third paragraph", ""), result);
+    }
+
+    [TestMethod]
+    public void Convert_ParagraphWithLineBreak_IncludesLineBreak()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            mainPart.Document = new Document(new Body(
+                new Paragraph(new Run(
+                    new Text("Line 1"),
+                    new Break(),
+                    new Text("Line 2")
+                ))
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.IsTrue(result.Contains("Line 1" + Environment.NewLine + "Line 2"));
+    }
+
+    [TestMethod]
+    public void Convert_ParagraphWithTab_IncludesTab()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            mainPart.Document = new Document(new Body(
+                new Paragraph(new Run(
+                    new Text("Before"),
+                    new TabChar(),
+                    new Text("After")
+                ))
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.IsTrue(result.Contains("Before\tAfter"));
+    }
+
+    #endregion
+
+    #region Numbered List Tests
+
+    [TestMethod]
+    public void Convert_SimpleNumberedList_ReturnsNumberedItems()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            CreateNumberingPart(mainPart, out int numId);
+
+            mainPart.Document = new Document(new Body(
+                CreateNumberedParagraph("First item", numId, 0),
+                CreateNumberedParagraph("Second item", numId, 0),
+                CreateNumberedParagraph("Third item", numId, 0)
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.AreEqual(string.Join(Environment.NewLine,
+            "1. First item", "2. Second item", "3. Third item", ""), result);
+    }
+
+    [TestMethod]
+    public void Convert_NestedNumberedList_ReturnsIndentedItems()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            CreateNumberingPart(mainPart, out int numId);
+
+            mainPart.Document = new Document(new Body(
+                CreateNumberedParagraph("Level 1 Item 1", numId, 0),
+                CreateNumberedParagraph("Level 2 Item 1", numId, 1),
+                CreateNumberedParagraph("Level 2 Item 2", numId, 1),
+                CreateNumberedParagraph("Level 1 Item 2", numId, 0)
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.AreEqual(string.Join(Environment.NewLine,
+            "1. Level 1 Item 1", "  a. Level 2 Item 1",
+            "  b. Level 2 Item 2", "2. Level 1 Item 2", ""), result);
+    }
+
+    [TestMethod]
+    public void Convert_BulletList_ReturnsBulletedItems()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            CreateBulletNumberingPart(mainPart, out int numId);
+
+            mainPart.Document = new Document(new Body(
+                CreateNumberedParagraph("Bullet item 1", numId, 0),
+                CreateNumberedParagraph("Bullet item 2", numId, 0),
+                CreateNumberedParagraph("Bullet item 3", numId, 0)
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.AreEqual(string.Join(Environment.NewLine,
+            "• Bullet item 1", "• Bullet item 2", "• Bullet item 3", ""), result);
+    }
+
+    #endregion
+
+    #region Table Tests
+
+    [TestMethod]
+    public void Convert_SimpleTable_ReturnsMarkdownTable()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            mainPart.Document = new Document(new Body(
+                CreateTable(
+                    new[] { "Header 1", "Header 2" },
+                    new[] { "Row 1 Col 1", "Row 1 Col 2" },
+                    new[] { "Row 2 Col 1", "Row 2 Col 2" }
+                )
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.AreEqual(string.Join(Environment.NewLine,
+            "| Header 1 | Header 2 |", "| Row 1 Col 1 | Row 1 Col 2 |",
+            "| Row 2 Col 1 | Row 2 Col 2 |", ""), result);
+    }
+
+    [TestMethod]
+    public void Convert_TableWithEmptyCells_PreservesStructure()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            mainPart.Document = new Document(new Body(
+                CreateTable(
+                    new[] { "A", "", "C" },
+                    new[] { "", "B", "" }
+                )
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.AreEqual(string.Join(Environment.NewLine, "| A |  | C |", "|  | B |  |", ""), result);
+    }
+
+    [TestMethod]
+    public void Convert_NestedTable_ReturnsContent()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+
+            // Create inner table
+            Table innerTable = CreateTable(new[] { "Inner1", "Inner2" });
+
+            // Create outer table with nested table
+            Table outerTable = new(
+                new TableRow(
+                    new TableCell(new Paragraph(new Run(new Text("Outer Cell 1")))),
+                    new TableCell(innerTable)
+                )
+            );
+
+            mainPart.Document = new Document(new Body(outerTable));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.IsTrue(result.Contains("Outer Cell 1"));
+        Assert.IsTrue(result.Contains("Inner1"));
+        Assert.IsTrue(result.Contains("Inner2"));
+    }
+
+    #endregion
+
+    #region Hyperlink Tests
+
+    [TestMethod]
+    public void Convert_ExternalHyperlink_ReturnsMarkdownLink()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            HyperlinkRelationship hyperlinkRel = mainPart.AddHyperlinkRelationship(new Uri("https://example.com"), true);
+
+            mainPart.Document = new Document(new Body(
+                new Paragraph(
+                    new Hyperlink(new Run(new Text("Click here"))) { Id = hyperlinkRel.Id }
+                )
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.AreEqual("[Click here](https://example.com/)" + Environment.NewLine, result);
+    }
+
+    [TestMethod]
+    public void Convert_InternalHyperlink_ReturnsAnchorLink()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            mainPart.Document = new Document(new Body(
+                new Paragraph(
+                    new Hyperlink(new Run(new Text("Go to bookmark"))) { Anchor = "bookmark1" }
+                )
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.AreEqual("[Go to bookmark](#bookmark1)" + Environment.NewLine, result);
+    }
+
+    [TestMethod]
+    [DataRow("[Text] with brackets", @"\[Text\] with brackets")]
+    [DataRow(@"a\b", @"a\\b")]
+    [DataRow(@"\[Text]", @"\\\[Text\]")]
+    public void Convert_HyperlinkWithSpecialCharacters_EscapesCharacters(string label, string escapedLabel)
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            HyperlinkRelationship hyperlinkRel = mainPart.AddHyperlinkRelationship(new Uri("https://example.com"), true);
+
+            mainPart.Document = new Document(new Body(
+                new Paragraph(
+                    new Hyperlink(new Run(new Text(label))) { Id = hyperlinkRel.Id }
+                )
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.AreEqual($"[{escapedLabel}](https://example.com/)" + Environment.NewLine, result);
+    }
+
+    [TestMethod]
+    public void Convert_SimpleFieldHyperlink_ReturnsMarkdownLink()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            mainPart.Document = new Document(new Body(
+                new Paragraph(
+                    new SimpleField(
+                            new Run(new Text("Field Link"))
+                        )
+                        { Instruction = " HYPERLINK \"https://test.com\" " }
+                )
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.AreEqual("[Field Link](https://test.com)" + Environment.NewLine, result);
+    }
+
+    #endregion
+
+    #region Image Tests
+
+    [TestMethod]
+    public void Convert_ImageWithAltText_ReturnsImagePlaceholder()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            Drawing drawing = CreateDrawingWithAltText("Test Image");
+
+            mainPart.Document = new Document(new Body(
+                new Paragraph(new Run(drawing))
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.IsTrue(result.Contains("[Image: Test Image]"));
+    }
+
+    [TestMethod]
+    public void Convert_ImageWithoutAltText_ReturnsGenericPlaceholder()
+    {
+        // Arrange
+        using MemoryStream stream = new();
+        using (WordprocessingDocument doc =
+               WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document))
+        {
+            MainDocumentPart mainPart = doc.AddMainDocumentPart();
+            Drawing drawing = CreateDrawingWithAltText(null);
+
+            mainPart.Document = new Document(new Body(
+                new Paragraph(new Run(drawing))
+            ));
+            mainPart.Document.Save();
+        }
+
+        stream.Position = 0;
+
+        // Act
+        string result = DocxToTextConverter.Convert(stream);
+
+        // Assert
+        Assert.IsTrue(result.Contains("[Image:"));
+    }
+
+    #endregion
+
     #region Helper Methods
 
     private static void CreateSimpleDocument(string path, string text)
     {
         using WordprocessingDocument doc = WordprocessingDocument.Create(path, WordprocessingDocumentType.Document);
-        var mainPart = doc.AddMainDocumentPart();
+        MainDocumentPart mainPart = doc.AddMainDocumentPart();
         mainPart.Document = new Document(new Body(new Paragraph(new Run(new Text(text)))));
         mainPart.Document.Save();
     }
@@ -674,17 +677,17 @@ public sealed class DocxToTextConverterTests
     {
         using WordprocessingDocument doc =
             WordprocessingDocument.Create(stream, WordprocessingDocumentType.Document, true);
-        var mainPart = doc.AddMainDocumentPart();
+        MainDocumentPart mainPart = doc.AddMainDocumentPart();
         mainPart.Document = new Document(new Body(new Paragraph(new Run(new Text(text)))));
         mainPart.Document.Save();
     }
 
     private static void CreateNumberingPart(MainDocumentPart mainPart, out int numId)
     {
-        var numberingPart = mainPart.AddNewPart<NumberingDefinitionsPart>();
+        NumberingDefinitionsPart numberingPart = mainPart.AddNewPart<NumberingDefinitionsPart>();
         numId = 1;
 
-        var abstractNum = new AbstractNum(
+        AbstractNum abstractNum = new(
             new Level(
                 new NumberingFormat { Val = NumberFormatValues.Decimal },
                 new LevelText { Val = "%1." },
@@ -697,21 +700,21 @@ public sealed class DocxToTextConverterTests
             ) { LevelIndex = 1 }
         ) { AbstractNumberId = 1 };
 
-        var numberingInstance = new NumberingInstance(
+        NumberingInstance numberingInstance = new(
             new AbstractNumId { Val = 1 }
         ) { NumberID = numId };
 
-        var numbering = new Numbering(abstractNum, numberingInstance);
+        Numbering numbering = new(abstractNum, numberingInstance);
         numberingPart.Numbering = numbering;
         numberingPart.Numbering.Save();
     }
 
     private static void CreateBulletNumberingPart(MainDocumentPart mainPart, out int numId)
     {
-        var numberingPart = mainPart.AddNewPart<NumberingDefinitionsPart>();
+        NumberingDefinitionsPart numberingPart = mainPart.AddNewPart<NumberingDefinitionsPart>();
         numId = 1;
 
-        var abstractNum = new AbstractNum(
+        AbstractNum abstractNum = new(
             new Level(
                 new NumberingFormat { Val = NumberFormatValues.Bullet },
                 new LevelText { Val = "•" },
@@ -719,11 +722,11 @@ public sealed class DocxToTextConverterTests
             ) { LevelIndex = 0 }
         ) { AbstractNumberId = 1 };
 
-        var numberingInstance = new NumberingInstance(
+        NumberingInstance numberingInstance = new(
             new AbstractNumId { Val = 1 }
         ) { NumberID = numId };
 
-        var numbering = new Numbering(abstractNum, numberingInstance);
+        Numbering numbering = new(abstractNum, numberingInstance);
         numberingPart.Numbering = numbering;
         numberingPart.Numbering.Save();
     }
@@ -743,13 +746,13 @@ public sealed class DocxToTextConverterTests
 
     private static Table CreateTable(params string[][] rows)
     {
-        Table table = new Table();
+        Table table = new();
         foreach (string[] rowData in rows)
         {
-            TableRow row = new TableRow();
+            TableRow row = new();
             foreach (string cellText in rowData)
             {
-                TableCell cell = new TableCell(new Paragraph(new Run(new Text(cellText))));
+                TableCell cell = new(new Paragraph(new Run(new Text(cellText))));
                 row.Append(cell);
             }
 
@@ -761,7 +764,7 @@ public sealed class DocxToTextConverterTests
 
     private static Drawing CreateDrawingWithAltText(string? altText)
     {
-        var drawing = new Drawing(
+        Drawing drawing = new(
             new DW.Inline(
                 new DW.Extent { Cx = 100000L, Cy = 100000L },
                 new DW.DocProperties { Id = 1U, Name = altText ?? "Image", Description = altText },

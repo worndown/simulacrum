@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using OpenAI;
+using OpenAI.Responses;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Core.Tests.Utilities;
@@ -16,10 +17,10 @@ namespace Simulacrum.AI.Core.Tests.Converters;
 public sealed class ReasoningResponseTests
 {
     private const string Completion = """
-        {"id":"chat1","object":"chat.completion","created":1700000000,"model":"test-model",
-         "choices":[{"index":0,"message":{"role":"assistant","content":"answer","reasoning_content":"secret"},"finish_reason":"stop"}],
-         "usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}
-        """;
+                                      {"id":"chat1","object":"chat.completion","created":1700000000,"model":"test-model",
+                                       "choices":[{"index":0,"message":{"role":"assistant","content":"answer","reasoning_content":"secret"},"finish_reason":"stop"}],
+                                       "usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}
+                                      """;
 
     [TestMethod]
     [DataRow(ReasoningOutput.None)]
@@ -31,8 +32,8 @@ public sealed class ReasoningResponseTests
         using HttpClient http = new(handler);
         IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
         using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
-        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")],
-            new() { Reasoning = new() { Effort = ReasoningEffort.Low, Output = output } });
+        ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")],
+            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low, Output = output } });
         Assert.AreEqual("answer", response.Messages[0].Text);
         Assert.AreEqual("secret", response.Messages[0].ReasoningText);
         AssertReplay(response.Messages[0]);
@@ -48,16 +49,16 @@ public sealed class ReasoningResponseTests
     public async Task StreamingCompletions_PreserveReasoningDeltasAndReplay(ReasoningOutput output)
     {
         const string sse = """
-            data: {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"sec"},"finish_reason":null}]}
+                           data: {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"sec"},"finish_reason":null}]}
 
-            data: {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{"reasoning_content":"ret","content":"answer"},"finish_reason":null}]}
+                           data: {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{"reasoning_content":"ret","content":"answer"},"finish_reason":null}]}
 
-            data: {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}
+                           data: {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}
 
-            data: [DONE]
+                           data: [DONE]
 
 
-            """;
+                           """;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(sse, Encoding.UTF8, "text/event-stream")
@@ -66,11 +67,12 @@ public sealed class ReasoningResponseTests
         IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
         using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")],
-            new() { Reasoning = new() { Output = output } }))
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")],
+                           new ChatOptions { Reasoning = new ReasoningOptions { Output = output } }))
         {
             updates.Add(update);
         }
+
         CollectionAssert.AreEqual(new[] { "sec", "ret" }, updates.SelectMany(update => update.Contents)
             .OfType<TextReasoningContent>().Select(content => content.Text).ToArray());
         ChatResponse response = updates.ToChatResponse();
@@ -89,17 +91,17 @@ public sealed class ReasoningResponseTests
     public async Task Responses_PreserveSummaryAndOriginalSignedItem(ReasoningOutput output)
     {
         const string json = """
-            {"id":"resp1","object":"response","created_at":1700000000,"status":"completed","model":"test-model",
-             "output":[{"type":"reasoning","id":"rs1","summary":[{"type":"summary_text","text":"secret"}],"encrypted_content":"encrypted"},
-                       {"type":"message","id":"msg1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"answer","annotations":[]}]}],
-             "usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":1}}}
-            """;
+                            {"id":"resp1","object":"response","created_at":1700000000,"status":"completed","model":"test-model",
+                             "output":[{"type":"reasoning","id":"rs1","summary":[{"type":"summary_text","text":"secret"}],"encrypted_content":"encrypted"},
+                                       {"type":"message","id":"msg1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"answer","annotations":[]}]}],
+                             "usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":1}}}
+                            """;
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(json);
         using HttpClient http = new(handler);
         IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.MandatoryMax);
         using OpenAIResponsesChatClient client = new(Sdk(http).GetResponsesClient(), model);
-        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")],
-            new() { Reasoning = new() { Effort = ReasoningEffort.High, Output = output } });
+        ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")],
+            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High, Output = output } });
         Assert.AreEqual("answer", response.Messages[0].Text);
         Assert.AreEqual("secret", response.Messages[0].ReasoningText);
         TextReasoningContent reasoning = response.Messages[0].Contents.OfType<TextReasoningContent>().Single();
@@ -130,11 +132,12 @@ public sealed class ReasoningResponseTests
         using HttpClient http = new(handler);
         using OpenAIResponsesChatClient client = new(Sdk(http).GetResponsesClient(), ModelRegistry.OpenAI.Gpt61Sol);
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")],
-            new() { Reasoning = new() { Effort = ReasoningEffort.High, Output = output } }))
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")],
+                           new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High, Output = output } }))
         {
             updates.Add(update);
         }
+
         ChatResponse response = updates.ToChatResponseWithRawRepresentation();
         Assert.AreEqual("answer", response.Messages[0].Text);
         Assert.AreEqual("secret" + Environment.NewLine, response.Messages[0].ReasoningText);
@@ -148,7 +151,7 @@ public sealed class ReasoningResponseTests
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
         Assert.AreEqual(10L, response.Usage!.InputTokenCount);
         Assert.HasCount(1, handler.Requests);
-        var replayOptions = OpenAIResponsesConverter.ToResponseCreationOptions(
+        CreateResponseOptions replayOptions = OpenAIResponsesConverter.ToResponseCreationOptions(
             response.Messages.Append(new ChatMessage(ChatRole.User, "follow up")), null, ModelRegistry.OpenAI.Gpt61Sol);
         using JsonDocument replay = JsonDocument.Parse(ModelReaderWriter.Write(replayOptions).ToString());
         JsonElement reasoningItem = replay.RootElement.GetProperty("input").EnumerateArray()

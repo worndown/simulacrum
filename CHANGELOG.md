@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.5.6] - 2026-12-06
+
+- Refactored code and namespaces.
+- Cleanup up, updated and streamlined documentation.
+- Minor bug fixes and improvements.
+
 ## [1.5.5] - 2026-12-02
 
 - Added Claude Fable 5.2 and GPT-6.2 Sol/Astra model definitions; replaced deprecated `Gemini4Argon` with Gemini 4 Hydrogen, Neon, and Carbon. Updated Anthropic to 13.15.0.

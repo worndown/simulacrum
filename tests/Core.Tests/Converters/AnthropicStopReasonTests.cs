@@ -38,10 +38,14 @@ public sealed class AnthropicStopReasonTests
         DateTimeOffset before = DateTimeOffset.UtcNow;
 
         if (streaming)
-            AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new(ChatRole.User, "hi")])),
+        {
+            AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")])),
                 nativeReason, finishReason, before);
+        }
         else
-            AssertResponse(await client.GetResponseAsync([new(ChatRole.User, "hi")]), nativeReason, finishReason, before);
+        {
+            AssertResponse(await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")]), nativeReason, finishReason, before);
+        }
 
         Assert.HasCount(1, handler.Requests, "Completion reasons must not trigger retries or continuation.");
         Assert.AreEqual(new Uri(Endpoint + "v1/messages"), handler.Requests[0].Uri);
@@ -61,10 +65,14 @@ public sealed class AnthropicStopReasonTests
         DateTimeOffset before = DateTimeOffset.UtcNow;
 
         if (streaming)
-            AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new(ChatRole.User, "hi")])),
+        {
+            AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")])),
                 null, null, before);
+        }
         else
-            AssertResponse(await client.GetResponseAsync([new(ChatRole.User, "hi")]), null, null, before);
+        {
+            AssertResponse(await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")]), null, null, before);
+        }
 
         Assert.HasCount(1, handler.Requests);
     }
@@ -76,7 +84,7 @@ public sealed class AnthropicStopReasonTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         DateTimeOffset before = DateTimeOffset.UtcNow;
 
-        AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new(ChatRole.User, "hi")])),
+        AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")])),
             null, null, before, outputTokens: 11);
 
         Assert.HasCount(1, handler.Requests);
@@ -95,10 +103,14 @@ public sealed class AnthropicStopReasonTests
         DateTimeOffset before = DateTimeOffset.UtcNow;
 
         if (streaming)
-            AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new(ChatRole.User, "hi")])),
+        {
+            AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")])),
                 nativeReason, "stop", before);
+        }
         else
-            AssertResponse(await client.GetResponseAsync([new(ChatRole.User, "hi")]), nativeReason, "stop", before);
+        {
+            AssertResponse(await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")]), nativeReason, "stop", before);
+        }
 
         Assert.HasCount(1, handler.Requests);
     }
@@ -117,7 +129,7 @@ public sealed class AnthropicStopReasonTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         DateTimeOffset before = DateTimeOffset.UtcNow;
 
-        AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new(ChatRole.User, "hi")])),
+        AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")])),
             nativeReason, finishReason, before);
 
         Assert.HasCount(1, handler.Requests);
@@ -131,10 +143,11 @@ public sealed class AnthropicStopReasonTests
     {
         Queue<string> streams = new([
             Stream(Delta(firstReason)), Stream(Delta(null)),
-            Stream(Delta(secondReason)), Stream(Delta(null, omitted: true))]);
+            Stream(Delta(secondReason)), Stream(Delta(null, omitted: true))
+        ]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(streams.Dequeue())));
         using AnthropicMessagesChatClient client = ChatClient(handler);
-        IAsyncEnumerable<ChatResponseUpdate> enumerable = client.GetStreamingResponseAsync([new(ChatRole.User, "hi")]);
+        IAsyncEnumerable<ChatResponseUpdate> enumerable = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]);
         DateTimeOffset before = DateTimeOffset.UtcNow;
 
         AssertStreamingResponse(await Collect(enumerable), firstReason, firstFinish, before);
@@ -149,7 +162,11 @@ public sealed class AnthropicStopReasonTests
     private static async Task<List<ChatResponseUpdate>> Collect(IAsyncEnumerable<ChatResponseUpdate> enumerable)
     {
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in enumerable) updates.Add(update);
+        await foreach (ChatResponseUpdate update in enumerable)
+        {
+            updates.Add(update);
+        }
+
         return updates;
     }
 
@@ -170,11 +187,13 @@ public sealed class AnthropicStopReasonTests
             Assert.AreEqual("test-model", update.ModelId);
             Assert.AreEqual(terminal.CreatedAt, update.CreatedAt);
         }
+
         foreach (ChatResponseUpdate update in updates.Take(updates.Count - 1))
         {
             Assert.IsNull(update.FinishReason);
             AssertNativeReason(update.AdditionalProperties, null);
         }
+
         if (nativeReason is not null)
         {
             Assert.HasCount(1, updates.Where(update =>
@@ -213,16 +232,21 @@ public sealed class AnthropicStopReasonTests
         foreach (ChatMessage message in response.Messages)
         {
             AssertNativeReason(message.AdditionalProperties, null);
-            foreach (AIContent content in message.Contents) AssertNativeReason(content.AdditionalProperties, null);
+            foreach (AIContent content in message.Contents)
+            {
+                AssertNativeReason(content.AdditionalProperties, null);
+            }
         }
     }
 
-    private static ChatFinishReason? ExpectedFinishReason(string? value) => value is null ? null : new(value);
+    private static ChatFinishReason? ExpectedFinishReason(string? value) => value is null ? null : new ChatFinishReason(value);
 
     private static void AssertNativeReason(AdditionalPropertiesDictionary? properties, string? nativeReason)
     {
         if (nativeReason is null)
+        {
             Assert.IsFalse(properties?.ContainsKey(StopReasonProperty) == true);
+        }
         else
         {
             Assert.IsNotNull(properties);
@@ -235,15 +259,26 @@ public sealed class AnthropicStopReasonTests
     private static string Response(string? reason, bool omitted = false)
     {
         JsonObject message = JsonNode.Parse(MessageResponse(CanonicalUsage))!.AsObject();
-        if (omitted) message.Remove("stop_reason");
-        else message["stop_reason"] = reason;
+        if (omitted)
+        {
+            message.Remove("stop_reason");
+        }
+        else
+        {
+            message["stop_reason"] = reason;
+        }
+
         return message.ToJsonString();
     }
 
     private static string Delta(string? reason, bool omitted = false, long outputTokens = 99)
     {
         JsonObject delta = new() { ["stop_sequence"] = null };
-        if (!omitted) delta["stop_reason"] = reason;
+        if (!omitted)
+        {
+            delta["stop_reason"] = reason;
+        }
+
         return new JsonObject
         {
             ["type"] = "message_delta", ["delta"] = delta,

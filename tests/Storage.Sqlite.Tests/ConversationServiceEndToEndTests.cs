@@ -2,6 +2,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Querying;
+using Simulacrum.AI.Core;
 using Simulacrum.AI.Services;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
@@ -9,19 +10,6 @@ namespace Simulacrum.AI.Storage.Sqlite.Tests;
 [TestClass]
 public sealed class ConversationServiceEndToEndTests : SqliteStoreTestBase
 {
-    private ServiceProvider BuildProvider(string databasePath, ISummarizer? summarizer = null)
-    {
-        ServiceCollection services = new();
-        services.AddLogging();
-        services.AddSingleton<TimeProvider>(this.Time);
-        if (summarizer is not null)
-        {
-            services.AddSingleton(summarizer);
-        }
-        services.AddSqliteConversations(databasePath);
-        return services.BuildServiceProvider();
-    }
-
     [TestMethod]
     public async Task AddSqliteConversations_CreateConversation_PersistsMessagesAndUsage()
     {
@@ -93,6 +81,7 @@ public sealed class ConversationServiceEndToEndTests : SqliteStoreTestBase
             using IServiceScope scope = provider.CreateScope();
             IConversationService service = scope.ServiceProvider.GetRequiredService<IConversationService>();
             FakeChatClient client = new FakeChatClient().RespondWith(Build.AssistantResponse("first answer"));
+
             // The path is the positional argument immediately before cancellation.
             id = await service.CreateConversationAsync(firstTurn ? client : null,
                 firstTurn ? Build.User("first question") : null, null, folder, cancellation.Token);
@@ -114,7 +103,7 @@ public sealed class ConversationServiceEndToEndTests : SqliteStoreTestBase
         Assert.HasCount(firstTurn ? 4 : 2, loaded.Messages);
         Assert.AreEqual("continued", loaded.Messages[^1].Text);
         Assert.HasCount(firstTurn ? 3 : 1, continuation.Calls.Single());
-        Assert.HasCount(1, await store.GetConversationsAsync(new() { Path = folder }));
+        Assert.HasCount(1, await store.GetConversationsAsync(new ConversationQuery { Path = folder }));
         FakeChatClient streaming = new FakeChatClient().StreamWith(new ChatResponseUpdate(ChatRole.Assistant, "answer") { MessageId = "reopened-stream" });
         await ConsumeStreamAsync(reopenedScope.ServiceProvider.GetRequiredService<IConversationService>(), id, streaming, "stream question", "answer");
         ConversationData streamed = (await store.GetConversationAsync(id))!;
@@ -165,11 +154,11 @@ public sealed class ConversationServiceEndToEndTests : SqliteStoreTestBase
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         FakeChatClient client = new FakeChatClient()
-            .RespondWith(Build.AssistantResponse("new answer", new() { InputTokenCount = 4, OutputTokenCount = 2 }))
+            .RespondWith(Build.AssistantResponse("new answer", new UsageDetails { InputTokenCount = 4, OutputTokenCount = 2 }))
             .StreamWith(
-                new(ChatRole.Assistant, "new ") { MessageId = "streamed" },
-                new(ChatRole.Assistant, "answer") { MessageId = "streamed" },
-                new(ChatRole.Assistant, [new UsageContent(new() { InputTokenCount = 4, OutputTokenCount = 2 })]) { FinishReason = ChatFinishReason.Stop });
+                new ChatResponseUpdate(ChatRole.Assistant, "new ") { MessageId = "streamed" },
+                new ChatResponseUpdate(ChatRole.Assistant, "answer") { MessageId = "streamed" },
+                new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(new UsageDetails { InputTokenCount = 4, OutputTokenCount = 2 })]) { FinishReason = ChatFinishReason.Stop });
         client.BeforeResponse = async () =>
         {
             started.TrySetResult();
@@ -207,9 +196,9 @@ public sealed class ConversationServiceEndToEndTests : SqliteStoreTestBase
         Assert.HasCount(4, loaded.Messages.Select(m => m.MessageId).Distinct().ToArray());
         Assert.IsTrue(loaded.UpdatedAt > snapshot.UpdatedAt.AddTicks(1));
         CollectionAssert.AreEqual(new[] { "earlier question", "earlier answer", "next question" }, client.Calls.Single().Select(m => m.Text).ToArray());
-        Assert.HasCount(1, await store.SearchAsync("new answer", new() { Path = "/destination", IncludeDescendants = true }));
-        Assert.HasCount(0, await store.SearchRawAsync("new", new() { Path = "/source", IncludeDescendants = true }));
-        UsageRecord usage = (await store.GetUsageAsync(new() { ConversationId = id })).Single(u => u.InputTokens == 4);
+        Assert.HasCount(1, await store.SearchAsync("new answer", new ConversationQuery { Path = "/destination", IncludeDescendants = true }));
+        Assert.HasCount(0, await store.SearchRawAsync("new", new ConversationQuery { Path = "/source", IncludeDescendants = true }));
+        UsageRecord usage = (await store.GetUsageAsync(new UsageQuery { ConversationId = id })).Single(u => u.InputTokens == 4);
         Assert.AreEqual(2, usage.OutputTokens);
         await AssertForeignKeysAsync(databasePath);
     }
@@ -233,9 +222,9 @@ public sealed class ConversationServiceEndToEndTests : SqliteStoreTestBase
             IConversationStore store = provider.GetRequiredService<IConversationStore>();
             ConversationRenamedEventArgs? renamed = null;
             service.ConversationRenamed += (_, e) => renamed = e;
-            FakeChatClient client = new FakeChatClient().RespondWith(Build.AssistantResponse("answer", new() { InputTokenCount = 3 }))
-                .StreamWith(new(ChatRole.Assistant, "answer") { MessageId = "answer" },
-                    new(ChatRole.Assistant, [new UsageContent(new() { InputTokenCount = 3 })]) { FinishReason = ChatFinishReason.Stop });
+            FakeChatClient client = new FakeChatClient().RespondWith(Build.AssistantResponse("answer", new UsageDetails { InputTokenCount = 3 }))
+                .StreamWith(new ChatResponseUpdate(ChatRole.Assistant, "answer") { MessageId = "answer" },
+                    new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(new UsageDetails { InputTokenCount = 3 })]) { FinishReason = ChatFinishReason.Stop });
             try
             {
                 id = await service.CreateConversationAsync(creation == "first-turn" ? client : null,
@@ -275,8 +264,8 @@ public sealed class ConversationServiceEndToEndTests : SqliteStoreTestBase
             Assert.AreEqual(id, renamed.ConversationId);
             Assert.AreEqual("first question", summarizer.LastMessage!.Text);
             Assert.HasCount(2, named.Messages);
-            Assert.HasCount(2, await store.GetUsageAsync(new() { ConversationId = id }));
-            UsageRecord namingUsage = (await store.GetUsageAsync(new() { ConversationId = id, Publisher = "openai" })).Single();
+            Assert.HasCount(2, await store.GetUsageAsync(new UsageQuery { ConversationId = id }));
+            UsageRecord namingUsage = (await store.GetUsageAsync(new UsageQuery { ConversationId = id, Publisher = "openai" })).Single();
             Assert.AreEqual("NamingProvider", namingUsage.Provider);
             Assert.AreEqual(7, namingUsage.InputTokens);
             Assert.IsNull(namingUsage.MessageId);
@@ -300,31 +289,60 @@ public sealed class ConversationServiceEndToEndTests : SqliteStoreTestBase
         FakeChatClient client = new FakeChatClient().RespondWith(Build.AssistantResponse("unused"));
         client.BeforeResponse = () =>
         {
-            if (!cancel) throw new InvalidOperationException("model failed");
+            if (!cancel)
+            {
+                throw new InvalidOperationException("model failed");
+            }
+
             cancellation.Cancel();
             return Task.CompletedTask;
         };
         IConversationService service = scope.ServiceProvider.GetRequiredService<IConversationService>();
         Func<Task> create = () => service.CreateConversationAsync(client, Build.User("question"), null, "/uncommitted/nested", cancellation.Token);
-        if (cancel) await Assert.ThrowsAsync<OperationCanceledException>(create);
-        else await Assert.ThrowsExactlyAsync<InvalidOperationException>(create);
+        if (cancel)
+        {
+            await Assert.ThrowsAsync<OperationCanceledException>(create);
+        }
+        else
+        {
+            await Assert.ThrowsExactlyAsync<InvalidOperationException>(create);
+        }
+
         IConversationStore store = provider.GetRequiredService<IConversationStore>();
         Assert.HasCount(0, await store.GetFoldersAsync(recursive: true));
-        Assert.HasCount(0, await store.GetConversationsAsync(new()));
-        Assert.HasCount(0, await store.GetUsageAsync(new()));
+        Assert.HasCount(0, await store.GetConversationsAsync(new ConversationQuery()));
+        Assert.HasCount(0, await store.GetUsageAsync(new UsageQuery()));
     }
-
-    private Conversation Rehydrate(ConversationData data) => new(
-        data.Id, data.Name, data.Path, data.CreatedAt, data.UpdatedAt, data.IsFavorite, data.IsArchived,
-        data.Messages, DummyClient, this.Time);
 
     private static async Task ConsumeStreamAsync(IConversationService service, Guid id, IChatClient client,
         string question = "next question", string expectedText = "new answer")
     {
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in service.CompleteStreamingAsync(id, client, Build.User(question))) updates.Add(update);
+        await foreach (ChatResponseUpdate update in service.CompleteStreamingAsync(id, client, Build.User(question)))
+        {
+            updates.Add(update);
+        }
+
         Assert.AreEqual(expectedText, string.Concat(updates.Select(u => u.Text)));
     }
+
+    private ServiceProvider BuildProvider(string databasePath, ISummarizer? summarizer = null)
+    {
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(this.Time);
+        if (summarizer is not null)
+        {
+            services.AddSingleton(summarizer);
+        }
+
+        services.AddSqliteConversations(databasePath);
+        return services.BuildServiceProvider();
+    }
+
+    private Conversation Rehydrate(ConversationData data) => new(
+        data.Id, data.Name, data.Path, data.CreatedAt, data.UpdatedAt, data.IsFavorite, data.IsArchived,
+        data.Messages, DummyClient, this.Time);
 
     private sealed class DelayedSummarizer : ISummarizer
     {
@@ -337,7 +355,7 @@ public sealed class ConversationServiceEndToEndTests : SqliteStoreTestBase
             this.LastMessage = userMessage;
             this.Started.TrySetResult();
             await this.Release.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            return new("Generated title", new() { InputTokenCount = 7, OutputTokenCount = 4 },
+            return new SummaryResponse<string>("Generated title", new UsageDetails { InputTokenCount = 7, OutputTokenCount = 4 },
                 new ModelInfo("openai", "naming-model", "Naming model", 100, 1000, Features.None, Modalities.Text, Modalities.Text),
                 new ChatClientMetadata("NamingProvider"));
         }

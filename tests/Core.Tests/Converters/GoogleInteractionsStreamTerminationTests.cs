@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Core.Tests.Providers.Google;
 using Simulacrum.AI.Core.Tests.Utilities;
 using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
@@ -15,10 +16,33 @@ namespace Simulacrum.AI.Core.Tests.Converters;
 public sealed class GoogleInteractionsStreamTerminationTests
 {
     internal const string PrematureEofMessage = "Google generateContent stream ended before receiving a terminal finish reason or blocked-prompt completion.";
-    private static readonly ChatMessage[] Messages = [new(ChatRole.User, "question")];
-    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(10);
     private const string Token = "Y2hlY2twb2ludA==";
     private const string ToolContent = """{"role":"model","parts":[{"functionCall":{"id":"call1","name":"echo","args":{"value":42}}}]}""";
+    private static readonly ChatMessage[] Messages = [new(ChatRole.User, "question")];
+    private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(10);
+
+    public static IEnumerable<object[]> IncompleteCandidates()
+    {
+        foreach (string content in EmptyContents.Concat(new[]
+                 {
+                     """{"parts":[{"text":"partial"}]}""",
+                     """{"parts":[{"text":"thinking","thought":true}]}""",
+                     ToolContent
+                 }))
+        foreach (string status in new[] { "omitted", "null", "FINISH_REASON_UNSPECIFIED", "CONTINUATION" })
+        {
+            yield return [content, status];
+        }
+    }
+
+    public static IEnumerable<object[]> BlockedCompletions()
+    {
+        foreach (string candidates in MissingCandidates)
+        foreach (string feedback in new[] { "{}", "{\"blockReason\":null}", "{\"blockReason\":\"BLOCKED_REASON_UNSPECIFIED\"}" })
+        {
+            yield return [candidates, feedback];
+        }
+    }
 
     [TestMethod]
     public async Task PartialTextThenNormalEof_PreservesDeliveredContentAndThrowsWithoutTerminalUpdate()
@@ -27,11 +51,10 @@ public sealed class GoogleInteractionsStreamTerminationTests
         body.Append(Sse(Envelope(TextCandidate("partial"), usage: Usage())));
         body.Complete();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
 
-        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(
-            () => Collect(client.GetStreamingResponseAsync(Messages), updates));
+        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
 
         AssertPrematureEof(failure, client.ModelInfo);
         Assert.HasCount(1, updates);
@@ -41,30 +64,21 @@ public sealed class GoogleInteractionsStreamTerminationTests
         Assert.HasCount(1, handler.Requests);
     }
 
-    public static IEnumerable<object[]> IncompleteCandidates()
-    {
-        foreach (string content in EmptyContents.Concat(new[]
-        {
-            """{"parts":[{"text":"partial"}]}""",
-            """{"parts":[{"text":"thinking","thought":true}]}""",
-            ToolContent
-        }))
-        foreach (string status in new[] { "omitted", "null", "FINISH_REASON_UNSPECIFIED", "CONTINUATION" })
-            yield return [content, status];
-    }
-
     [TestMethod]
     [DynamicData(nameof(IncompleteCandidates))]
     public async Task CandidateWithoutNativeCompletion_RejectsContentFreeTextReasoningAndToolOutput(string content, string status)
     {
         JsonArray candidates = JsonNode.Parse(Candidate(content))!.AsArray();
-        if (status != "omitted") candidates[0]!["finishReason"] = status == "null" ? null : JsonValue.Create(status);
+        if (status != "omitted")
+        {
+            candidates[0]!["finishReason"] = status == "null" ? null : JsonValue.Create(status);
+        }
+
         using ScriptedHttpHandler handler = Handler(true, Envelope(candidates.ToJsonString(), usage: Usage()));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
 
-        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(
-            () => Collect(client.GetStreamingResponseAsync(Messages), updates));
+        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
 
         AssertPrematureEof(failure, client.ModelInfo);
         AssertDelivered(updates);
@@ -75,9 +89,18 @@ public sealed class GoogleInteractionsStreamTerminationTests
             Assert.AreEqual("call1", call.CallId);
         }
         else if (content.Contains("thinking"))
+        {
             Assert.AreEqual("thinking", updates.Single().Contents.OfType<TextReasoningContent>().Single().Text);
-        else if (content.Contains("partial")) Assert.AreEqual("partial", updates.Single().Text);
-        else Assert.IsEmpty(updates);
+        }
+        else if (content.Contains("partial"))
+        {
+            Assert.AreEqual("partial", updates.Single().Text);
+        }
+        else
+        {
+            Assert.IsEmpty(updates);
+        }
+
         Assert.HasCount(1, handler.Requests);
     }
 
@@ -97,10 +120,9 @@ public sealed class GoogleInteractionsStreamTerminationTests
             _ => [Envelope(shape, feedback: "null")]
         };
         using ScriptedHttpHandler handler = Handler(true, events);
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
-        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(
-            () => Collect(client.GetStreamingResponseAsync(Messages), updates));
+        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
         AssertPrematureEof(failure, client.ModelInfo);
         Assert.IsEmpty(updates);
     }
@@ -113,13 +135,16 @@ public sealed class GoogleInteractionsStreamTerminationTests
     public async Task FeedbackWithCandidatesAndIgnoredSecondCandidate_CannotEstablishCompletion(bool feedback, bool secondTerminal)
     {
         JsonArray candidates = JsonNode.Parse(TextCandidate("partial"))!.AsArray();
-        if (secondTerminal) candidates.Add(JsonNode.Parse(TextCandidate("ignored", "STOP"))![0]!.DeepClone());
+        if (secondTerminal)
+        {
+            candidates.Add(JsonNode.Parse(TextCandidate("ignored", "STOP"))![0]!.DeepClone());
+        }
+
         using ScriptedHttpHandler handler = Handler(true,
             Envelope(candidates.ToJsonString(), feedback ? Feedback("SAFETY") : null, Usage()));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
-        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(
-            () => Collect(client.GetStreamingResponseAsync(Messages), updates));
+        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
         AssertPrematureEof(failure, client.ModelInfo);
         Assert.AreEqual("partial", updates.Single().Text);
         AssertDelivered(updates);
@@ -139,13 +164,13 @@ public sealed class GoogleInteractionsStreamTerminationTests
     {
         using ScriptedHttpHandler handler = Handler(true,
             Envelope(Candidate(reason: reason), usage: Usage()), Envelope(usage: "null"), Envelope());
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         ChatFinishReason expected = reason switch
         {
             "STOP" => ChatFinishReason.Stop,
             "MAX_TOKENS" => ChatFinishReason.Length,
-            "FUTURE_FINISH_REASON" => new(reason),
+            "FUTURE_FINISH_REASON" => new ChatFinishReason(reason),
             _ => ChatFinishReason.ContentFilter
         };
         Assert.HasCount(1, captured.Updates);
@@ -158,20 +183,13 @@ public sealed class GoogleInteractionsStreamTerminationTests
         }
     }
 
-    public static IEnumerable<object[]> BlockedCompletions()
-    {
-        foreach (string candidates in MissingCandidates)
-        foreach (string feedback in new[] { "{}", "{\"blockReason\":null}", "{\"blockReason\":\"BLOCKED_REASON_UNSPECIFIED\"}" })
-            yield return [candidates, feedback];
-    }
-
     [TestMethod]
     [DynamicData(nameof(BlockedCompletions))]
     public async Task FeedbackWithoutCandidates_CompletesEvenWithoutSpecificBlockReason(string candidates, string feedback)
     {
         using ScriptedHttpHandler handler = Handler(true,
             Envelope(candidates, feedback, Usage()), Envelope(Candidate()), Envelope(usage: "null"));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         Assert.HasCount(1, captured.Updates);
         AssertTerminal(captured, ChatFinishReason.ContentFilter);
@@ -189,7 +207,7 @@ public sealed class GoogleInteractionsStreamTerminationTests
             Envelope(Candidate(reason: "FINISH_REASON_UNSPECIFIED"), usage: Usage(3, 1, 4)),
             Envelope(Candidate(reason: "SAFETY", message: FinishMessage, ratings: Ratings), Feedback("SAFETY")),
             Envelope(usage: Usage()), Envelope(Candidate()), Envelope(usage: "null"));
-        using var client = ChatClient(handler, vertexAI: true);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertexAI: true);
         CapturedResponses captured = await Capture(client, true);
         AssertTerminal(captured, ChatFinishReason.ContentFilter);
         Assert.HasCount(1, captured.Updates);
@@ -211,7 +229,7 @@ public sealed class GoogleInteractionsStreamTerminationTests
         using ScriptedHttpHandler handler = Handler(true, sameEvent
             ? [Envelope(Candidate(ToolContent, "STOP"))]
             : [Envelope(Candidate(ToolContent, "FINISH_REASON_UNSPECIFIED")), Envelope(Candidate(reason: "STOP"))]);
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         AssertTerminal(captured, ChatFinishReason.ToolCalls);
         Assert.HasCount(2, captured.Updates);
@@ -237,7 +255,7 @@ public sealed class GoogleInteractionsStreamTerminationTests
             2 => StreamResponse(secondBody),
             _ => throw new AssertFailedException("Only two requests are expected.")
         }));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         AssertTerminal(captured, ChatFinishReason.Stop);
         Assert.HasCount(3, captured.Updates);
@@ -247,6 +265,7 @@ public sealed class GoogleInteractionsStreamTerminationTests
             AssertUsage(response.Usage, 15, 13, 20);
             Assert.AreEqual(8L, response.Usage!.ReasoningTokenCount);
         }
+
         AssertContinuationRequests(handler, 2);
         Assert.IsTrue(firstBody.Disposed);
         Assert.IsTrue(secondBody.Disposed);
@@ -277,10 +296,9 @@ public sealed class GoogleInteractionsStreamTerminationTests
                 };
             return Task.FromResult(EventStream(response));
         });
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
-        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(
-            () => Collect(client.GetStreamingResponseAsync(Messages), updates));
+        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
         AssertPrematureEof(failure, client.ModelInfo);
         Assert.AreEqual(ending == "exhausted" ? "firstpartial" : "first", string.Concat(updates.Select(update => update.Text)));
         AssertDelivered(updates);
@@ -292,10 +310,9 @@ public sealed class GoogleInteractionsStreamTerminationTests
     {
         HttpRequestException original = new("transport failed");
         using ScriptedHttpHandler handler = new((_, _) => throw original);
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
-        Assert.AreSame(original, await Assert.ThrowsExactlyAsync<HttpRequestException>(
-            () => Collect(client.GetStreamingResponseAsync(Messages), updates)));
+        Assert.AreSame(original, await Assert.ThrowsExactlyAsync<HttpRequestException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates)));
         Assert.IsEmpty(updates);
         Assert.HasCount(1, handler.Requests);
     }
@@ -310,7 +327,7 @@ public sealed class GoogleInteractionsStreamTerminationTests
         using ControlledAnthropicSseStream body = new();
         body.Append(Sse(Envelope(TextCandidate("partial", terminal ? "STOP" : null), usage: Usage())));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         using CancellationTokenSource cancellation = new();
         List<ChatResponseUpdate> updates = [];
         Task collection = Collect(client.GetStreamingResponseAsync(Messages, cancellationToken: cancellation.Token), updates);
@@ -319,11 +336,24 @@ public sealed class GoogleInteractionsStreamTerminationTests
             await body.ReadPending.Task.WaitAsync(WaitTimeout);
             Assert.IsFalse(collection.IsCompleted);
             IOException original = new("read failed");
-            if (cancel) cancellation.Cancel();
-            else body.Fail(original);
             if (cancel)
+            {
+                cancellation.Cancel();
+            }
+            else
+            {
+                body.Fail(original);
+            }
+
+            if (cancel)
+            {
                 await Assert.ThrowsAsync<OperationCanceledException>(() => collection.WaitAsync(WaitTimeout));
-            else Assert.AreSame(original, await Assert.ThrowsExactlyAsync<IOException>(() => collection.WaitAsync(WaitTimeout)));
+            }
+            else
+            {
+                Assert.AreSame(original, await Assert.ThrowsExactlyAsync<IOException>(() => collection.WaitAsync(WaitTimeout)));
+            }
+
             Assert.AreEqual("partial", updates.Single().Text);
             AssertDelivered(updates);
             Assert.IsTrue(body.Disposed);
@@ -333,7 +363,10 @@ public sealed class GoogleInteractionsStreamTerminationTests
         {
             cancellation.Cancel();
             body.Complete();
-            if (!collection.IsCompleted) await Assert.ThrowsAsync<OperationCanceledException>(() => collection.WaitAsync(WaitTimeout));
+            if (!collection.IsCompleted)
+            {
+                await Assert.ThrowsAsync<OperationCanceledException>(() => collection.WaitAsync(WaitTimeout));
+            }
         }
     }
 
@@ -347,10 +380,9 @@ public sealed class GoogleInteractionsStreamTerminationTests
         using CancellationTokenSource cancellation = new();
         using CancelAtEndStream body = new(Sse(Envelope(TextCandidate("partial", terminal ? "STOP" : null))), cancellation, onDispose);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
-        await Assert.ThrowsAsync<OperationCanceledException>(
-            () => Collect(client.GetStreamingResponseAsync(Messages, cancellationToken: cancellation.Token), updates));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => Collect(client.GetStreamingResponseAsync(Messages, cancellationToken: cancellation.Token), updates));
         Assert.AreEqual("partial", updates.Single().Text);
         AssertDelivered(updates);
         Assert.IsTrue(body.Disposed);
@@ -366,7 +398,7 @@ public sealed class GoogleInteractionsStreamTerminationTests
         using ControlledAnthropicSseStream body = new();
         body.Append(Sse(Envelope(TextCandidate("partial", terminal ? "STOP" : null), usage: Usage())));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
         IAsyncEnumerable<ChatResponseUpdate> enumerable = client.GetStreamingResponseAsync(Messages);
         if (explicitDisposal)
@@ -377,11 +409,14 @@ public sealed class GoogleInteractionsStreamTerminationTests
             await stream.DisposeAsync().AsTask().WaitAsync(WaitTimeout);
         }
         else
+        {
             await foreach (ChatResponseUpdate update in enumerable)
             {
                 updates.Add(update);
                 break;
             }
+        }
+
         Assert.AreEqual("partial", updates.Single().Text);
         AssertDelivered(updates);
         Assert.IsTrue(body.Disposed);
@@ -404,7 +439,10 @@ public sealed class GoogleInteractionsStreamTerminationTests
 
     internal static async Task Collect(IAsyncEnumerable<ChatResponseUpdate> enumerable, List<ChatResponseUpdate> updates)
     {
-        await foreach (ChatResponseUpdate update in enumerable) updates.Add(update);
+        await foreach (ChatResponseUpdate update in enumerable)
+        {
+            updates.Add(update);
+        }
     }
 
     private static HttpResponseMessage StreamResponse(Stream stream) => new(HttpStatusCode.OK)
@@ -429,21 +467,32 @@ public sealed class GoogleInteractionsStreamTerminationTests
         : MemoryStream(Encoding.UTF8.GetBytes(sse))
     {
         internal bool Disposed { get; private set; }
+
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             int read = await base.ReadAsync(buffer, cancellationToken);
-            if (read == 0 && !onDispose) cancellation.Cancel();
+            if (read == 0 && !onDispose)
+            {
+                cancellation.Cancel();
+            }
+
             return read;
         }
+
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
             => this.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
                 this.Disposed = true;
-                if (onDispose) cancellation.Cancel();
+                if (onDispose)
+                {
+                    cancellation.Cancel();
+                }
             }
+
             base.Dispose(disposing);
         }
     }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Core;
 
 namespace Simulacrum.AI.Tests.Chat;
 

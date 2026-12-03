@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat.Context;
+using Simulacrum.AI.Core.Execution;
 using Simulacrum.AI.Execution;
 
 namespace Simulacrum.AI.Chat;
@@ -9,13 +11,15 @@ namespace Simulacrum.AI.Chat;
 /// <param name="Journal">The configured journal facade, or <c>null</c> to use the conversation backend's journal.</param>
 /// <param name="Options">The journal configuration for conversation turns.</param>
 internal sealed record ConversationJournalDependencies(
-    IToolExecutor Executor, ToolExecutionJournal? Journal, ToolExecutionJournalOptions Options)
+    IToolExecutor Executor,
+    ToolExecutionJournal? Journal,
+    ToolExecutionJournalOptions Options)
 {
     /// <summary>
-	/// Creates default execution dependencies with automatic conversation journaling disabled.
-	/// </summary>
+    /// Creates default execution dependencies with automatic conversation journaling disabled.
+    /// </summary>
     internal static ConversationJournalDependencies Disabled(TimeProvider timeProvider)
-        => new(new ToolExecutor(timeProvider, new()), null, new());
+        => new(new ToolExecutor(timeProvider, new ToolExecutionJournalOptions()), null, new ToolExecutionJournalOptions());
 }
 
 /// <summary>Provides journaled turn creation, execution and atomic conversation-history completion.</summary>
@@ -30,11 +34,11 @@ public sealed partial class ConversationService
     {
         ArgumentNullException.ThrowIfNull(request);
         request = request with { Options = ToolRequestOptions.Snapshot(request.Options) };
-        var (scope, data, commitStore, options) = await this.BeginJournaledScopeAsync(request, client, cancellationToken).ConfigureAwait(false);
+        (JournaledTurnScope scope, ConversationData data, IJournaledConversationCommitStore commitStore, ToolExecutionJournalOptions options) = await this.BeginJournaledScopeAsync(request, client, cancellationToken).ConfigureAwait(false);
         return new ConversationTurn(scope, client, request.Options, async token =>
         {
-            using var activity = StartTurnActivity(data.Id, scope.TurnId, client);
-            var (result, _) = await this.CommitJournaledTurnAsync(scope, commitStore,
+            using Activity? activity = StartTurnActivity(data.Id, scope.TurnId, client);
+            (ConversationTurnCommitResult result, _) = await this.CommitJournaledTurnAsync(scope, commitStore,
                 request.ConversationId is null ? data : null, client, options, token).ConfigureAwait(false);
             RecordTurnMetrics(result.Responses.Count);
             this.MaybeTriggerNaming(data, request.UserMessage);
@@ -43,16 +47,26 @@ public sealed partial class ConversationService
     }
 
     /// <summary>
+    /// Checks whether a stored completed turn matches the prepared commit's identity, version and final messages.
+    /// </summary>
+    private static bool MatchesCompletion(ExecutionTurnRecord turn, PreparedTurnCompletion prepared)
+        => turn.Status == ExecutionTurnStatus.Completed && turn.Identity == prepared.Identity &&
+           turn.PersistenceMode == ExecutionPersistenceMode.ConversationStore && turn.Interruption is null &&
+           turn.Version == checked(prepared.ExpectedJournalVersion + 1) && turn.CompletedAt is not null &&
+           turn.Snapshots.Count > 0 && turn.Snapshots[^1].Sequence == prepared.FinalSnapshot.Sequence &&
+           turn.Snapshots[^1].Messages.Select(m => m.MessageId).SequenceEqual(prepared.Messages.Select(m => m.MessageId));
+
+    /// <summary>
     /// Runs an automatic journaled exchange and atomically commits it when complete, retaining evidence
     /// for interrupted exchanges and reporting ancillary failures after a confirmed commit.
     /// </summary>
     private async Task<ConversationTurnCommitResult> CompleteJournaledAsync(
         ConversationTurnRequest request, IChatClient client, CancellationToken cancellationToken)
     {
-        var (scope, data, commitStore, options) = await this.BeginJournaledScopeAsync(request, client, cancellationToken).ConfigureAwait(false);
+        (JournaledTurnScope scope, ConversationData data, IJournaledConversationCommitStore commitStore, ToolExecutionJournalOptions options) = await this.BeginJournaledScopeAsync(request, client, cancellationToken).ConfigureAwait(false);
         await using (scope.ConfigureAwait(false))
         {
-            using var activity = StartTurnActivity(data.Id, scope.TurnId, client);
+            using Activity? activity = StartTurnActivity(data.Id, scope.TurnId, client);
             Conversation domain = this.ToConversation(data, client);
             JournaledAutomaticTurnResult exchange = await domain.RunJournaledToolLoopAsync(scope, request.Options, cancellationToken).ConfigureAwait(false);
             if (!exchange.ExchangeComplete)
@@ -67,7 +81,10 @@ public sealed partial class ConversationService
             RecordTurnMetrics(result.Responses.Count);
             this.MaybeTriggerNaming(data, request.UserMessage);
             if (postCommitError is not null)
+            {
                 throw new JournaledConversationPostCommitException(scope.TurnId, data.Id, result.Responses, postCommitError);
+            }
+
             return result;
         }
     }
@@ -76,8 +93,7 @@ public sealed partial class ConversationService
     /// Validates the request and atomic store capability, loads or prepares conversation data, shapes
     /// completed history and begins a journal scope for the current turn.
     /// </summary>
-    private async Task<(JournaledTurnScope Scope, ConversationData Data,
-        IJournaledConversationCommitStore CommitStore, ToolExecutionJournalOptions Options)> BeginJournaledScopeAsync(
+    private async Task<(JournaledTurnScope Scope, ConversationData Data, IJournaledConversationCommitStore CommitStore, ToolExecutionJournalOptions Options)> BeginJournaledScopeAsync(
         ConversationTurnRequest request, IChatClient client, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(client);
@@ -86,23 +102,25 @@ public sealed partial class ConversationService
         options.Validate();
         IJournaledConversationCommitStore commitStore = JournaledConversationCapabilities.RequireAtomicCommit(
             this.store, this.journalDependencies.Journal?.Store);
-        ToolExecutionJournal journal = this.journalDependencies.Journal ?? new(commitStore.JournalStore, this.timeProvider, options);
+        ToolExecutionJournal journal = this.journalDependencies.Journal ?? new ToolExecutionJournal(commitStore.JournalStore, this.timeProvider, options);
         Guid turnId = Guid.NewGuid();
         Guid conversationId = request.ConversationId ?? Guid.NewGuid();
         DateTimeOffset now = this.timeProvider.GetUtcNow();
         ConversationData data = request.ConversationId is not null
             ? await this.store.GetConversationAsync(conversationId, cancellationToken).ConfigureAwait(false)
-                ?? throw new KeyNotFoundException($"Conversation {conversationId} not found.")
-            : new(conversationId, null, request.Path, now, now, false, false, []);
+              ?? throw new KeyNotFoundException($"Conversation {conversationId} not found.")
+            : new ConversationData(conversationId, null, request.Path, now, now, false, false, []);
         IReadOnlyList<ChatMessage> shaped = data.Messages;
         if (this.contextBuilder is not null)
+        {
             shaped = await this.contextBuilder.BuildAsync(data.Messages, new ContextProcessingContext
             {
                 Options = request.Options,
-                ClientMetadata = client.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata,
+                ClientMetadata = client.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata
             }, cancellationToken).ConfigureAwait(false);
+        }
 
-        JournaledTurnStart start = new(new(turnId, conversationId, options.ResolveOwnerId()),
+        JournaledTurnStart start = new(new JournaledTurnIdentity(turnId, conversationId, options.ResolveOwnerId()),
             ExecutionPersistenceMode.ConversationStore, data.Messages, [request.UserMessage], shaped, data.Messages.Count);
         JournaledTurnScope scope = await JournaledTurnScope.BeginAsync(journal, start,
             this.journalDependencies.Executor, this.timeProvider, options, cancellationToken).ConfigureAwait(false);
@@ -118,21 +136,25 @@ public sealed partial class ConversationService
         IChatClient client, ToolExecutionJournalOptions options, CancellationToken cancellationToken)
     {
         PreparedTurnCompletion prepared;
-        try { prepared = scope.PrepareCommit(); }
+        try
+        {
+            prepared = scope.PrepareCommit();
+        }
         catch (Exception error)
         {
             await scope.AbortWithErrorAsync(error, TurnInterruptionReason.JournalFailure).ConfigureAwait(false);
             throw;
         }
+
         List<PostCommitDiagnostic> diagnostics = [];
         Exception? postCommitError = null;
         ExecutionTurnRecord completed;
         try
         {
             JournaledConversationCommitResult committed = creation is null
-                ? await store.CommitAppendAsync(new(scope.ConversationId!.Value, prepared.Messages,
+                ? await store.CommitAppendAsync(new JournaledConversationAppend(scope.ConversationId!.Value, prepared.Messages,
                     scope.CompletedHistory.Count, prepared.Identity, prepared.ExpectedJournalVersion, prepared.FinalSnapshot), cancellationToken).ConfigureAwait(false)
-                : await store.CommitCreateAsync(new(creation with { Messages = prepared.Messages }, prepared.Identity,
+                : await store.CommitCreateAsync(new JournaledConversationCreate(creation with { Messages = prepared.Messages }, prepared.Identity,
                     prepared.ExpectedJournalVersion, prepared.FinalSnapshot), cancellationToken).ConfigureAwait(false);
             scope.ApplyCommittedCompletion(committed.CompletedTurn);
             completed = committed.CompletedTurn;
@@ -141,13 +163,17 @@ public sealed partial class ConversationService
         {
             // A read failure leaves ownership/durability unknown. Never issue a speculative cleanup write.
             ExecutionReviewRecord review;
-            try { review = await this.ReadCommitStateAsync(store.JournalStore, scope.TurnId, options).ConfigureAwait(false); }
+            try
+            {
+                review = await this.ReadCommitStateAsync(store.JournalStore, scope.TurnId, options).ConfigureAwait(false);
+            }
             catch (Exception readError)
             {
                 scope.PreserveCommitEvidence();
                 throw new JournaledConversationCommitException(scope.TurnId, scope.ConversationId!.Value, true,
                     new AggregateException(error, readError));
             }
+
             if (MatchesCompletion(review.Turn, prepared))
             {
                 scope.ApplyCommittedCompletion(review.Turn);
@@ -163,30 +189,45 @@ public sealed partial class ConversationService
                 try
                 {
                     if (review.Status == ExecutionTurnStatus.Active)
+                    {
                         await scope.AbortWithErrorAsync(error, TurnInterruptionReason.CommitFailure).ConfigureAwait(false);
-                    else scope.PreserveCommitEvidence();
+                    }
+                    else
+                    {
+                        scope.PreserveCommitEvidence();
+                    }
                 }
                 catch (Exception cleanupError)
                 {
                     // A terminal-state race during cleanup must not overwrite a completed commit.
                     ExecutionReviewRecord? latest = null;
-                    try { latest = await this.ReadCommitStateAsync(store.JournalStore, scope.TurnId, options).ConfigureAwait(false); }
-                    catch { }
+                    try
+                    {
+                        latest = await this.ReadCommitStateAsync(store.JournalStore, scope.TurnId, options).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                    }
+
                     scope.PreserveCommitEvidence();
                     if (latest is not null && MatchesCompletion(latest.Turn, prepared))
                     {
                         scope.ApplyCommittedCompletion(latest.Turn);
                         return await this.FinishJournaledCommitAsync(scope, prepared, latest.Turn, client,
-                            [new("commit acknowledgement", JournalCodec.CaptureException(error))], error, cancellationToken).ConfigureAwait(false);
+                            [new PostCommitDiagnostic("commit acknowledgement", JournalCodec.CaptureException(error))], error, cancellationToken).ConfigureAwait(false);
                     }
+
                     throw new JournaledConversationCommitException(scope.TurnId, scope.ConversationId!.Value,
                         latest is null || latest.Status == ExecutionTurnStatus.Completed, new AggregateException(error, cleanupError));
                 }
+
                 throw;
             }
+
             postCommitError = error;
-            diagnostics.Add(new("commit acknowledgement", JournalCodec.CaptureException(error)));
+            diagnostics.Add(new PostCommitDiagnostic("commit acknowledgement", JournalCodec.CaptureException(error)));
         }
+
         return await this.FinishJournaledCommitAsync(scope, prepared, completed, client, diagnostics, postCommitError, cancellationToken).ConfigureAwait(false);
     }
 
@@ -200,16 +241,6 @@ public sealed partial class ConversationService
         ExecutionReviewRecord? review = await store.GetReviewAsync(turnId, cleanup.Token).WaitAsync(cleanup.Token).ConfigureAwait(false);
         return review ?? throw new InvalidOperationException("The journal disappeared during commit reconciliation.");
     }
-
-    /// <summary>
-    /// Checks whether a stored completed turn matches the prepared commit's identity, version and final messages.
-    /// </summary>
-    private static bool MatchesCompletion(ExecutionTurnRecord turn, PreparedTurnCompletion prepared)
-        => turn.Status == ExecutionTurnStatus.Completed && turn.Identity == prepared.Identity &&
-            turn.PersistenceMode == ExecutionPersistenceMode.ConversationStore && turn.Interruption is null &&
-            turn.Version == checked(prepared.ExpectedJournalVersion + 1) && turn.CompletedAt is not null &&
-            turn.Snapshots.Count > 0 && turn.Snapshots[^1].Sequence == prepared.FinalSnapshot.Sequence &&
-            turn.Snapshots[^1].Messages.Select(m => m.MessageId).SequenceEqual(prepared.Messages.Select(m => m.MessageId));
 
     /// <summary>
     /// Records per-call usage after a confirmed commit and returns the result with any ancillary failure diagnostics.
@@ -230,9 +261,10 @@ public sealed partial class ConversationService
         }
         catch (Exception error)
         {
-            diagnostics.Add(new("usage", JournalCodec.CaptureException(error), requestIndex));
+            diagnostics.Add(new PostCommitDiagnostic("usage", JournalCodec.CaptureException(error), requestIndex));
             postCommitError = postCommitError is null ? error : new AggregateException(postCommitError, error);
         }
-        return (new(completed, scope.ConversationId!.Value, prepared.Responses, diagnostics), postCommitError);
+
+        return (new ConversationTurnCommitResult(completed, scope.ConversationId!.Value, prepared.Responses, diagnostics), postCommitError);
     }
 }

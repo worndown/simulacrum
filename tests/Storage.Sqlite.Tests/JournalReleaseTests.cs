@@ -2,6 +2,8 @@ using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Chat.Querying;
+using Simulacrum.AI.Core.Execution;
 using Simulacrum.AI.Execution;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
@@ -24,15 +26,18 @@ public sealed class JournalReleaseTests : SqliteStoreTestBase
         await using ServiceProvider provider = services.BuildServiceProvider();
         int effects = 0;
         ChatOptions options = new() { Tools = [new JournalConversationFunction(_ => ValueTask.FromResult<object?>(++effects))] };
+
         ChatResponse Calls(int count) => new(new ChatMessage(ChatRole.Assistant,
             Enumerable.Range(0, count).Select(_ => (AIContent)new FunctionCallContent("reused", "echo")).ToList()));
+
         for (int turn = 0; turn < 2; turn++)
         {
             FakeChatClient client = new FakeChatClient().RespondWith(Calls(2)).RespondWith(Calls(1)).RespondWith(Build.AssistantResponse("finished"));
             await provider.GetRequiredService<IConversationService>().CompleteAsync(baseline.Id, client, Build.User("question"), options);
             Assert.HasCount(3, client.Calls);
         }
-        ExecutionReviewPage reviews = await store.Journal.QueryReviewsAsync(new(Status: ExecutionTurnStatus.Completed));
+
+        ExecutionReviewPage reviews = await store.Journal.QueryReviewsAsync(new ExecutionReviewQuery(Status: ExecutionTurnStatus.Completed));
         Assert.HasCount(2, reviews.Records);
         Assert.AreEqual(6, effects);
         Assert.HasCount(6, reviews.Records.SelectMany(r => r.Attempts).Select(a => a.AttemptId).Distinct().ToArray());
@@ -41,6 +46,7 @@ public sealed class JournalReleaseTests : SqliteStoreTestBase
             CollectionAssert.AreEqual(new[] { 0, 0, 1 }, review.Attempts.Select(a => a.ModelRequestIndex).ToArray());
             Assert.IsTrue(review.Attempts.All(a => a.CallId == "reused" && a.Observation == ToolObservation.Returned));
         }
+
         Assert.HasCount(6, (await store.GetConversationAsync(baseline.Id))!.Messages.SelectMany(m => m.Contents).OfType<FunctionResultContent>().ToArray());
     }
 
@@ -62,19 +68,31 @@ public sealed class JournalReleaseTests : SqliteStoreTestBase
             "text" => new TextContent("日本語🙂"),
             "function" => new FunctionResultContent("nested", new { answer = 42 }),
             "mcp" => new { structuredContent = new { success = true }, content = new[] { new { type = "text", text = "日本語🙂" } } },
-            _ => throw new ArgumentException(kind),
+            _ => throw new ArgumentException(kind)
         };
         string expected = JsonSerializer.Serialize(value, AIJsonUtilities.DefaultOptions);
         string path = this.NewDbPath();
         using SqliteConversationStore store = await this.CreateStoreAsync(path);
         await using JournaledTurnScope scope = await JournaledTurnScope.BeginAsync(store.Journal, [Build.User("question")]);
-        FakeChatClient client = new FakeChatClient().RespondWith(new(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("id", "echo",
-            new Dictionary<string, object?> { ["nested"] = document.RootElement.Clone(), ["null"] = null, ["bool"] = true })])))
+        FakeChatClient client = new FakeChatClient().RespondWith(new ChatResponse(new ChatMessage(ChatRole.Assistant, [
+                new FunctionCallContent("id", "echo",
+                    new Dictionary<string, object?> { ["nested"] = document.RootElement.Clone(), ["null"] = null, ["bool"] = true })
+            ])))
             .RespondWith(Build.AssistantResponse("finished"));
         await scope.GenerateResponseAsync(client);
         int effects = 0;
         FunctionResultContent live = await scope.InvokeToolAsync(scope.PendingToolCalls.Single(),
-            new() { Tools = [new JournalConversationFunction(_ => { effects++; return ValueTask.FromResult(value); })] });
+            new ChatOptions
+            {
+                Tools =
+                [
+                    new JournalConversationFunction(_ =>
+                    {
+                        effects++;
+                        return ValueTask.FromResult(value);
+                    })
+                ]
+            });
         Assert.AreSame(value, live.Result);
         await scope.GenerateResponseAsync(client);
         Assert.AreSame(value, client.Calls[^1].SelectMany(m => m.Contents).OfType<FunctionResultContent>().Single().Result);
@@ -105,15 +123,25 @@ public sealed class JournalReleaseTests : SqliteStoreTestBase
         await using ServiceProvider provider = services.BuildServiceProvider();
         IConversationService conversations = provider.GetRequiredService<IConversationService>();
         int effects = 0;
-        FakeChatClient failed = new FakeChatClient().RespondWith(new(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("id", "echo")])));
+        FakeChatClient failed = new FakeChatClient().RespondWith(new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("id", "echo")])));
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => conversations.CompleteAsync(baseline.Id, failed, Build.User("journalonlyneedle"),
-            new() { Tools = [new JournalConversationFunction(_ => { effects++; return ValueTask.FromResult<object?>("journalonlyneedle"); })] }));
+            new ChatOptions
+            {
+                Tools =
+                [
+                    new JournalConversationFunction(_ =>
+                    {
+                        effects++;
+                        return ValueTask.FromResult<object?>("journalonlyneedle");
+                    })
+                ]
+            }));
         using SqliteConversationStore reopened = await this.CreateStoreAsync(path);
-        ExecutionReviewRecord interrupted = (await reopened.Journal.QueryReviewsAsync(new())).Records.Single();
+        ExecutionReviewRecord interrupted = (await reopened.Journal.QueryReviewsAsync(new ExecutionReviewQuery())).Records.Single();
         Assert.IsTrue(interrupted.Snapshots[^1].Messages.Any(m => m.Text == "journalonlyneedle"));
-        Assert.HasCount(0, await reopened.SearchAsync("journalonlyneedle", new()));
-        Assert.HasCount(0, await reopened.SearchRawAsync("journalonlyneedle", new()));
-        Assert.AreEqual("baseline", (await reopened.GetConversationsAsync(new())).Single().Name);
+        Assert.HasCount(0, await reopened.SearchAsync("journalonlyneedle", new ConversationQuery()));
+        Assert.HasCount(0, await reopened.SearchRawAsync("journalonlyneedle", new ConversationQuery()));
+        Assert.AreEqual("baseline", (await reopened.GetConversationsAsync(new ConversationQuery())).Single().Name);
         FakeChatClient next = new FakeChatClient().RespondWith(Build.AssistantResponse("new answer"));
         await conversations.CompleteAsync(baseline.Id, next, Build.User("new question"));
         Assert.IsFalse(JsonSerializer.Serialize(next.Calls, AIJsonUtilities.DefaultOptions).Contains("journalonlyneedle", StringComparison.Ordinal));
@@ -123,7 +151,11 @@ public sealed class JournalReleaseTests : SqliteStoreTestBase
         await reopened.Journal.AcknowledgeReviewAsync(interrupted, "reviewer");
         await reopened.Journal.PurgeAsync((await reopened.Journal.GetReviewAsync(interrupted.TurnId))!);
         Dictionary<string, string> after = await JournalTransactionTests.ReadRowsAsync(path, includeJournal: false);
-        foreach (string table in before.Keys) Assert.AreEqual(before[table], after[table], $"Review/purge changed surviving {table}.");
-        Assert.AreEqual(ExecutionTurnStatus.Completed, (await reopened.Journal.QueryReviewsAsync(new(Status: ExecutionTurnStatus.Completed))).Records.Single().Status);
+        foreach (string table in before.Keys)
+        {
+            Assert.AreEqual(before[table], after[table], $"Review/purge changed surviving {table}.");
+        }
+
+        Assert.AreEqual(ExecutionTurnStatus.Completed, (await reopened.Journal.QueryReviewsAsync(new ExecutionReviewQuery(Status: ExecutionTurnStatus.Completed))).Records.Single().Status);
     }
 }

@@ -1,6 +1,6 @@
 ﻿using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Extensions;
+namespace Simulacrum.AI.Core.Extensions;
 
 /// <summary>
 /// Provides extension members for additional per-request reasoning controls.
@@ -18,8 +18,8 @@ public static class ChatOptionsExtensions
         /// </summary>
         public string? ReasoningEffortOverride
         {
-            get => ChatOptionsExtensions.GetProperty<string>(options, ReasoningEffortOverrideKey);
-            set => ChatOptionsExtensions.SetProperty(options, ReasoningEffortOverrideKey, value);
+            get => GetProperty<string>(options, ReasoningEffortOverrideKey);
+            set => SetProperty(options, ReasoningEffortOverrideKey, value);
         }
     }
 

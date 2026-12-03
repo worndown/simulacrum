@@ -6,25 +6,6 @@ namespace Simulacrum.AI.Storage.Sqlite.Tests;
 [TestClass]
 public sealed class StoreUsageTests : SqliteStoreTestBase
 {
-    private UsageRecord NewUsage(
-        Guid conversationId,
-        Guid? turnId = null,
-        string provider = "OpenAI",
-        string modelId = "gpt-x",
-        int input = 10,
-        int output = 20)
-        => new()
-        {
-            ConversationId = conversationId,
-            TurnId = turnId ?? Guid.NewGuid(),
-            Provider = provider,
-            ModelId = modelId,
-            ModelName = modelId,
-            Timestamp = this.Time.GetUtcNow(),
-            InputTokens = input,
-            OutputTokens = output,
-        };
-
     [TestMethod]
     public async Task RecordUsageAsync_AssignsIdAndTimestampWhenUnset()
     {
@@ -36,7 +17,7 @@ public sealed class StoreUsageTests : SqliteStoreTestBase
             Provider = "Anthropic",
             ModelId = "claude",
             ModelName = "claude",
-            InputTokens = 5,
+            InputTokens = 5
         };
 
         await store.RecordUsageAsync(usage);
@@ -61,12 +42,12 @@ public sealed class StoreUsageTests : SqliteStoreTestBase
         await store.RecordUsageAsync(azure);
         await store.RecordUsageAsync(anthropic);
 
-        IReadOnlyList<UsageRecord> acrossProviders = await store.GetUsageAsync(new() { Publisher = "openai", ModelId = "gpt-x" });
+        IReadOnlyList<UsageRecord> acrossProviders = await store.GetUsageAsync(new UsageQuery { Publisher = "openai", ModelId = "gpt-x" });
         CollectionAssert.AreEquivalent(new[] { openAI.Id, azure.Id }, acrossProviders.Select(u => u.Id).ToArray());
         Assert.IsTrue(acrossProviders.All(u => u.Publisher == "openai"));
-        IReadOnlyList<UsageRecord> azureOnly = await store.GetUsageAsync(new() { Publisher = "openai", Provider = "Azure" });
+        IReadOnlyList<UsageRecord> azureOnly = await store.GetUsageAsync(new UsageQuery { Publisher = "openai", Provider = "Azure" });
         Assert.AreEqual(azure.Id, azureOnly.Single().Id);
-        Assert.AreEqual(0, (await store.GetUsageAsync(new() { Publisher = "unknown" })).Count);
+        Assert.AreEqual(0, (await store.GetUsageAsync(new UsageQuery { Publisher = "unknown" })).Count);
     }
 
     [TestMethod]
@@ -83,13 +64,13 @@ public sealed class StoreUsageTests : SqliteStoreTestBase
         await store.RecordUsageAsync(second);
         await store.RecordUsageAsync(third);
 
-        await AssertIds(new() { ConversationId = conversationA }, first, second);
-        await AssertIds(new() { Provider = "OpenAI" }, first, third);
-        await AssertIds(new() { ModelId = "claude" }, second);
-        await AssertIds(new() { TurnId = turn }, first);
-        await AssertIds(new(), first, second, third);
-        await AssertIds(new() { ConversationId = conversationA, Provider = "OpenAI" }, first);
-        await AssertIds(new() { ConversationId = conversationB, ModelId = "claude" });
+        await AssertIds(new UsageQuery { ConversationId = conversationA }, first, second);
+        await AssertIds(new UsageQuery { Provider = "OpenAI" }, first, third);
+        await AssertIds(new UsageQuery { ModelId = "claude" }, second);
+        await AssertIds(new UsageQuery { TurnId = turn }, first);
+        await AssertIds(new UsageQuery(), first, second, third);
+        await AssertIds(new UsageQuery { ConversationId = conversationA, Provider = "OpenAI" }, first);
+        await AssertIds(new UsageQuery { ConversationId = conversationB, ModelId = "claude" });
 
         async Task AssertIds(UsageQuery query, params UsageRecord[] expected)
         {
@@ -153,6 +134,25 @@ public sealed class StoreUsageTests : SqliteStoreTestBase
         Assert.AreEqual("kept", surviving.Name);
         Assert.AreEqual("keep this message", surviving.Messages.Single().Text);
         CollectionAssert.AreEqual(new[] { kept.Id },
-            (await store.GetConversationsAsync(new())).Select(conversation => conversation.Id).ToArray());
+            (await store.GetConversationsAsync(new ConversationQuery())).Select(conversation => conversation.Id).ToArray());
     }
+
+    private UsageRecord NewUsage(
+        Guid conversationId,
+        Guid? turnId = null,
+        string provider = "OpenAI",
+        string modelId = "gpt-x",
+        int input = 10,
+        int output = 20)
+        => new()
+        {
+            ConversationId = conversationId,
+            TurnId = turnId ?? Guid.NewGuid(),
+            Provider = provider,
+            ModelId = modelId,
+            ModelName = modelId,
+            Timestamp = this.Time.GetUtcNow(),
+            InputTokens = input,
+            OutputTokens = output
+        };
 }

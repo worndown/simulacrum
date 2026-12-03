@@ -40,9 +40,9 @@ public sealed class AnthropicUsageAccountingTests
     public async Task CumulativeDeltas_ReplaceAllCountersIncludingRepeatedSnapshots()
     {
         const string intermediate = """
-            {"input_tokens":20,"cache_creation_input_tokens":5,"cache_read_input_tokens":2,
-             "output_tokens":50,"output_tokens_details":{"thinking_tokens":9}}
-            """;
+                                    {"input_tokens":20,"cache_creation_input_tokens":5,"cache_read_input_tokens":2,
+                                     "output_tokens":50,"output_tokens_details":{"thinking_tokens":9}}
+                                    """;
         UsageDetails usage = await StreamingUsageAsync(
             """{"input_tokens":10,"cache_creation_input_tokens":1,"cache_read_input_tokens":1,"output_tokens":4,"output_tokens_details":{"thinking_tokens":2}}""",
             intermediate, intermediate, CanonicalUsage, CanonicalUsage);
@@ -124,7 +124,8 @@ public sealed class AnthropicUsageAccountingTests
     {
         Queue<string> streams = new([
             MessageStream(CanonicalStartUsage, """{"output_tokens":99}"""),
-            MessageStream("""{"input_tokens":2,"output_tokens":0}""", """{"output_tokens":4}""")]);
+            MessageStream("""{"input_tokens":2,"output_tokens":0}""", """{"output_tokens":4}""")
+        ]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(streams.Dequeue())));
         using AnthropicMessagesChatClient client = ChatClient(handler);
         AssertUsage(await CollectStreamingUsageAsync(client), 35, 99, 7, 3, 11);
@@ -140,7 +141,7 @@ public sealed class AnthropicUsageAccountingTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         UsageDetails result = streaming
             ? await CollectStreamingUsageAsync(client)
-            : (await client.GetResponseAsync([new(ChatRole.User, "hi")])).Usage!;
+            : (await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")])).Usage!;
         Assert.HasCount(1, handler.Requests);
         Assert.AreEqual(new Uri(Endpoint + "v1/messages"), handler.Requests[0].Uri);
         return result;
@@ -152,8 +153,10 @@ public sealed class AnthropicUsageAccountingTests
     private static async Task<UsageDetails> CollectStreamingUsageAsync(AnthropicMessagesChatClient client)
     {
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "hi")]))
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]))
+        {
             updates.Add(update);
+        }
 
         UsageContent[] usageContents = updates.SelectMany(update => update.Contents).OfType<UsageContent>().ToArray();
         Assert.HasCount(1, usageContents);
@@ -163,7 +166,10 @@ public sealed class AnthropicUsageAccountingTests
         Assert.IsNotNull(assembled.Usage);
         Assert.AreEqual("ok", assembled.Text);
         foreach (PropertyInfo property in typeof(UsageDetails).GetProperties().Where(p => p.Name != nameof(UsageDetails.AdditionalCounts)))
+        {
             Assert.AreEqual(property.GetValue(terminal), property.GetValue(assembled.Usage), property.Name);
+        }
+
         CollectionAssert.AreEquivalent(
             terminal.AdditionalCounts?.ToArray() ?? [], assembled.Usage.AdditionalCounts?.ToArray() ?? []);
         return terminal;
@@ -178,8 +184,16 @@ public sealed class AnthropicUsageAccountingTests
         Assert.AreEqual(read, usage.CachedInputTokenCount, nameof(UsageDetails.CachedInputTokenCount));
         Assert.AreEqual(reasoning, usage.ReasoningTokenCount, nameof(UsageDetails.ReasoningTokenCount));
         Dictionary<string, long> expected = [];
-        if (creation is { } creationCount) expected[nameof(Usage.CacheCreationInputTokens)] = creationCount;
-        if (read is { } readCount) expected[nameof(Usage.CacheReadInputTokens)] = readCount;
+        if (creation is { } creationCount)
+        {
+            expected[nameof(Usage.CacheCreationInputTokens)] = creationCount;
+        }
+
+        if (read is { } readCount)
+        {
+            expected[nameof(Usage.CacheReadInputTokens)] = readCount;
+        }
+
         CollectionAssert.AreEquivalent(expected.ToArray(), usage.AdditionalCounts?.ToArray() ?? []);
     }
 }

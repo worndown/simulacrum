@@ -1,6 +1,6 @@
-﻿namespace Simulacrum.AI.Extensions;
+﻿using Microsoft.Extensions.AI;
 
-using Microsoft.Extensions.AI;
+namespace Simulacrum.AI.Core.Extensions;
 
 /// <summary>
 /// Provides extension members for retrieving chat client model metadata.

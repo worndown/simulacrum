@@ -17,7 +17,11 @@ public sealed class PdfProcessorTests
         StringAssert.Contains(searchable, "Tuesday");
         Assert.IsTrue(string.IsNullOrWhiteSpace(pdf.ExtractText(2, default)), "Scanned fixture must have no text layer.");
         string chart = pdf.ExtractText(3, default);
-        foreach (string label in new[] { "Apples", "Bananas", "Cherries" }) StringAssert.Contains(chart, label);
+        foreach (string label in new[] { "Apples", "Bananas", "Cherries" })
+        {
+            StringAssert.Contains(chart, label);
+        }
+
         Assert.IsFalse(chart.Contains("tallest") || chart.Contains("150"), "Chart answer must require rendered bar heights.");
         Assert.IsTrue(string.IsNullOrWhiteSpace(pdf.ExtractText(4, default)));
         Assert.IsTrue(string.IsNullOrWhiteSpace(pdf.ExtractText(5, default)));
@@ -97,6 +101,7 @@ public sealed class PdfProcessorTests
         Assert.IsTrue(pixel[channel] > 150 && pixel[channel] > pixel[(channel + 1) % 3] * 2 && pixel[channel] > pixel[(channel + 2) % 3] * 2,
             $"Expected channel {channel} at ({x},{y}), got RGB {pixel[0]}/{pixel[1]}/{pixel[2]}.");
     }
+
     private static void AssertWhite(ILlamaImage image, int x, int y)
         => CollectionAssert.AreEqual(new byte[] { 255, 255, 255 }, image.RgbPixels.Slice((y * image.Width + x) * 3, 3).ToArray());
 }

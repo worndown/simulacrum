@@ -7,19 +7,6 @@ namespace Simulacrum.AI.Storage.Sqlite.Tests;
 [TestClass]
 public sealed class StoreListingAndSearchTests : SqliteStoreTestBase
 {
-    private async Task<Guid> SeedAsync(
-        SqliteConversationStore store,
-        string? name,
-        bool isFavorite = false,
-        bool isArchived = false,
-        params ChatMessage[] messages)
-    {
-        Conversation conversation = this.NewConversation(name, messages, isFavorite, isArchived);
-        await store.CreateAsync(conversation);
-        this.Time.Advance(TimeSpan.FromSeconds(1));
-        return conversation.Id;
-    }
-
     [TestMethod]
     public async Task GetConversationsAsync_SortsByNameAscending()
     {
@@ -67,7 +54,7 @@ public sealed class StoreListingAndSearchTests : SqliteStoreTestBase
             SortBy = ConversationSortField.Name,
             Direction = SortDirection.Ascending,
             Offset = 1,
-            Limit = 1,
+            Limit = 1
         });
 
         Assert.AreEqual(1, page.Count);
@@ -183,8 +170,7 @@ public sealed class StoreListingAndSearchTests : SqliteStoreTestBase
         SqliteConversationStore store = await this.CreateStoreAsync();
         await this.SeedAsync(store, "Greeting", messages: [Build.User("hello world")]);
 
-        await Assert.ThrowsExactlyAsync<ArgumentException>(
-            () => store.SearchRawAsync("\"", new ConversationQuery()));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => store.SearchRawAsync("\"", new ConversationQuery()));
     }
 
     [TestMethod]
@@ -200,5 +186,18 @@ public sealed class StoreListingAndSearchTests : SqliteStoreTestBase
         IReadOnlyList<ConversationMetadata> all = await store.SearchAsync(
             "budget", new ConversationQuery { Filter = ConversationFilter.All });
         Assert.AreEqual(1, all.Count);
+    }
+
+    private async Task<Guid> SeedAsync(
+        SqliteConversationStore store,
+        string? name,
+        bool isFavorite = false,
+        bool isArchived = false,
+        params ChatMessage[] messages)
+    {
+        Conversation conversation = this.NewConversation(name, messages, isFavorite, isArchived);
+        await store.CreateAsync(conversation);
+        this.Time.Advance(TimeSpan.FromSeconds(1));
+        return conversation.Id;
     }
 }

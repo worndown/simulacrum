@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.OpenAI;
 
 /// <summary>
 /// A list of models returned by OpenAI.

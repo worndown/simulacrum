@@ -1,9 +1,10 @@
 using System.Net;
+using System.Reflection;
 using System.Runtime.Versioning;
 using System.Text;
 using Moq;
 using Moq.Protected;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Core.Tests.Utilities;
 
@@ -31,63 +32,63 @@ public sealed class WebContentRetrieverTests
     public async Task GetRemoteResourceAsDataUriAsync_TextHtmlContent_ReturnsEncodedDataUri()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "text/html",
             "<html><body>Test</body></html>",
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/page.html");
+        Uri uri = new("http://example.com/page.html");
 
         // Act
-        var result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
+        (string DataUri, MimeType MimeType) result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
 
         // Assert
         Assert.IsNotNull(result.DataUri);
         Assert.IsTrue(result.DataUri.StartsWith("data:text/html,"));
         Assert.AreEqual(MimeType.TextHtml, result.MimeType);
-        Assert.AreEqual("<html><body>Test</body></html>", System.Net.WebUtility.UrlDecode(result.DataUri[(result.DataUri.IndexOf(',') + 1)..]));
+        Assert.AreEqual("<html><body>Test</body></html>", WebUtility.UrlDecode(result.DataUri[(result.DataUri.IndexOf(',') + 1)..]));
     }
 
     [TestMethod]
     public async Task GetRemoteResourceAsDataUriAsync_TextPlainContent_ReturnsEncodedDataUri()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "text/plain",
             "Plain text content",
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/file.txt");
+        Uri uri = new("http://example.com/file.txt");
 
         // Act
-        var result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
+        (string DataUri, MimeType MimeType) result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
 
         // Assert
         Assert.IsNotNull(result.DataUri);
         Assert.IsTrue(result.DataUri.StartsWith("data:text/plain,"));
         Assert.AreEqual(MimeType.TextPlain, result.MimeType);
-        Assert.AreEqual("Plain text content", System.Net.WebUtility.UrlDecode(result.DataUri[(result.DataUri.IndexOf(',') + 1)..]));
+        Assert.AreEqual("Plain text content", WebUtility.UrlDecode(result.DataUri[(result.DataUri.IndexOf(',') + 1)..]));
     }
 
     [TestMethod]
     public async Task GetRemoteResourceAsDataUriAsync_JsonContent_ReturnsEncodedDataUri()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "application/json",
             "{\"key\":\"value\"}",
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://api.example.com/data.json");
+        Uri uri = new("http://api.example.com/data.json");
 
         // Act
-        var result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
+        (string DataUri, MimeType MimeType) result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
 
         // Assert
         Assert.IsNotNull(result.DataUri);
         Assert.IsTrue(result.DataUri.StartsWith("data:application/json,"));
         Assert.AreEqual(MimeType.ApplicationJson, result.MimeType);
-        Assert.AreEqual("{\"key\":\"value\"}", System.Net.WebUtility.UrlDecode(result.DataUri[(result.DataUri.IndexOf(',') + 1)..]));
+        Assert.AreEqual("{\"key\":\"value\"}", WebUtility.UrlDecode(result.DataUri[(result.DataUri.IndexOf(',') + 1)..]));
     }
 
     [TestMethod]
@@ -96,15 +97,15 @@ public sealed class WebContentRetrieverTests
     {
         // Arrange
         byte[] pngData = (byte[])SamplePngBytes.Clone();
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "image/png",
             pngData,
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/image.png");
+        Uri uri = new("http://example.com/image.png");
 
         // Act
-        var result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
+        (string DataUri, MimeType MimeType) result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
 
         // Assert
         Assert.IsNotNull(result.DataUri);
@@ -119,15 +120,15 @@ public sealed class WebContentRetrieverTests
     {
         // Arrange
         byte[] jpegData = (byte[])SampleJpegBytes.Clone();
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "image/jpeg",
             jpegData,
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/image.jpg");
+        Uri uri = new("http://example.com/image.jpg");
 
         // Act
-        var result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
+        (string DataUri, MimeType MimeType) result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
 
         // Assert
         Assert.IsNotNull(result.DataUri);
@@ -141,15 +142,15 @@ public sealed class WebContentRetrieverTests
     {
         // Arrange
         byte[] webpData = [0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]; // RIFF....WEBP header
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "image/webp",
             webpData,
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/image.webp");
+        Uri uri = new("http://example.com/image.webp");
 
         // Act
-        var result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
+        (string DataUri, MimeType MimeType) result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
 
         // Assert
         Assert.IsNotNull(result.DataUri);
@@ -164,15 +165,15 @@ public sealed class WebContentRetrieverTests
     {
         // Arrange
         byte[] bmpData = (byte[])SampleBmpBytes.Clone();
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "image/bmp",
             bmpData,
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/image.bmp");
+        Uri uri = new("http://example.com/image.bmp");
 
         // Act
-        var result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
+        (string DataUri, MimeType MimeType) result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
 
         // Assert
         Assert.IsNotNull(result.DataUri);
@@ -187,15 +188,15 @@ public sealed class WebContentRetrieverTests
     {
         // Arrange
         byte[] gifData = (byte[])SampleGifBytes.Clone();
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "image/gif",
             gifData,
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/image.gif");
+        Uri uri = new("http://example.com/image.gif");
 
         // Act
-        var result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
+        (string DataUri, MimeType MimeType) result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
 
         // Assert
         Assert.IsNotNull(result.DataUri);
@@ -209,15 +210,15 @@ public sealed class WebContentRetrieverTests
     {
         // Arrange
         byte[] pdfData = Encoding.UTF8.GetBytes("%PDF-1.4 sample");
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "application/pdf",
             pdfData,
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/document.pdf");
+        Uri uri = new("http://example.com/document.pdf");
 
         // Act
-        var result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
+        (string DataUri, MimeType MimeType) result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
 
         // Assert
         Assert.IsNotNull(result.DataUri);
@@ -230,15 +231,15 @@ public sealed class WebContentRetrieverTests
     public async Task GetRemoteResourceAsDataUriAsync_NoContentType_ReturnsEmptyResult()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             null, // No content type
             "Some content",
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/unknown");
+        Uri uri = new("http://example.com/unknown");
 
         // Act
-        var result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
+        (string DataUri, MimeType MimeType) result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
 
         // Assert
         Assert.AreEqual(string.Empty, result.DataUri);
@@ -249,98 +250,91 @@ public sealed class WebContentRetrieverTests
     public async Task GetRemoteResourceAsDataUriAsync_UnknownContentType_ThrowsNotSupportedException()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "application/x-custom-unknown",
             "Content",
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/file");
+        Uri uri = new("http://example.com/file");
 
         // Act
-        await Assert.ThrowsAsync<NotSupportedException>(
-            async () => await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None));
+        await Assert.ThrowsAsync<NotSupportedException>(async () => await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None));
     }
 
     [TestMethod]
     public async Task GetRemoteResourceAsDataUriAsync_RelativeUri_ThrowsArgumentException()
     {
         // Arrange
-        var retriever = new WebContentRetriever();
-        var uri = new Uri("/relative/path", UriKind.Relative);
+        WebContentRetriever retriever = new();
+        Uri uri = new("/relative/path", UriKind.Relative);
 
         // Act
-        await Assert.ThrowsAsync<ArgumentException>(
-            async () => await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None));
     }
 
     [TestMethod]
     public async Task GetRemoteResourceAsDataUriAsync_NotFound_ThrowsHttpRequestException()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "text/html",
             "Not Found",
             HttpStatusCode.NotFound);
 
-        var uri = new Uri("http://example.com/notfound");
+        Uri uri = new("http://example.com/notfound");
 
         // Act
-        await Assert.ThrowsAsync<HttpRequestException>(
-            async () => await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None));
+        await Assert.ThrowsAsync<HttpRequestException>(async () => await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None));
     }
 
     [TestMethod]
     public async Task GetRemoteResourceAsDataUriAsync_ServerError_ThrowsHttpRequestException()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "text/html",
             "Internal Server Error",
             HttpStatusCode.InternalServerError);
 
-        var uri = new Uri("http://example.com/error");
+        Uri uri = new("http://example.com/error");
 
         // Act
-        await Assert.ThrowsAsync<HttpRequestException>(
-            async () => await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None));
+        await Assert.ThrowsAsync<HttpRequestException>(async () => await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None));
     }
 
     [TestMethod]
     public async Task GetRemoteResourceAsDataUriAsync_WithCancellation_PropagatesCancellation()
     {
         // Arrange
-        var cts = new CancellationTokenSource();
+        CancellationTokenSource cts = new();
         cts.Cancel(); // Cancel immediately
 
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "text/plain",
             "Content",
             HttpStatusCode.OK,
             simulateDelay: true);
 
-        var uri = new Uri("http://example.com/file.txt");
+        Uri uri = new("http://example.com/file.txt");
 
         // Act & Assert
-        await Assert.ThrowsAsync<TaskCanceledException>(async () =>
-        {
-            await retriever.GetRemoteResourceAsDataUriAsync(uri, cts.Token);
-        });
+        await Assert.ThrowsAsync<TaskCanceledException>(async () => { await retriever.GetRemoteResourceAsDataUriAsync(uri, cts.Token); });
     }
 
     [TestMethod]
     public async Task GetRemoteResourceAsDataUriAsync_CharsetInContentType_ParsesCorrectly()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "text/html", // MediaTypeHeaderValue doesn't accept charset in constructor
             "<html><body>Test</body></html>",
             HttpStatusCode.OK,
             addCharset: true); // Add charset separately
 
-        var uri = new Uri("http://example.com/page.html");
+        Uri uri = new("http://example.com/page.html");
 
         // Act
-        var result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
+        (string DataUri, MimeType MimeType) result = await retriever.GetRemoteResourceAsDataUriAsync(uri, CancellationToken.None);
 
         // Assert
         Assert.IsNotNull(result.DataUri);
@@ -356,15 +350,15 @@ public sealed class WebContentRetrieverTests
     {
         // Arrange
         string expectedContent = "<html><body>Test Content</body></html>";
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "text/html",
             expectedContent,
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/page.html");
+        Uri uri = new("http://example.com/page.html");
 
         // Act
-        var result = await retriever.GetWebPageContentAsync(uri);
+        string result = await retriever.GetWebPageContentAsync(uri);
 
         // Assert
         Assert.AreEqual(expectedContent, result);
@@ -374,16 +368,16 @@ public sealed class WebContentRetrieverTests
     public async Task GetWebPageContentAsync_LargeContent_ReturnsFullContent()
     {
         // Arrange
-        string largeContent = new string('x', 100000);
-        var retriever = CreateRetrieverWithMockResponse(
+        string largeContent = new('x', 100000);
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "text/html",
             largeContent,
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/large.html");
+        Uri uri = new("http://example.com/large.html");
 
         // Act
-        var result = await retriever.GetWebPageContentAsync(uri);
+        string result = await retriever.GetWebPageContentAsync(uri);
 
         // Assert
         Assert.AreEqual(largeContent, result);
@@ -394,43 +388,41 @@ public sealed class WebContentRetrieverTests
     public async Task GetWebPageContentAsync_RelativeUri_ThrowsArgumentException()
     {
         // Arrange
-        var retriever = new WebContentRetriever();
-        var uri = new Uri("/relative/path", UriKind.Relative);
+        WebContentRetriever retriever = new();
+        Uri uri = new("/relative/path", UriKind.Relative);
 
         // Act
-        await Assert.ThrowsAsync<ArgumentException>(
-            async () => await retriever.GetWebPageContentAsync(uri));
+        await Assert.ThrowsAsync<ArgumentException>(async () => await retriever.GetWebPageContentAsync(uri));
     }
 
     [TestMethod]
     public async Task GetWebPageContentAsync_NotFound_ThrowsHttpRequestException()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "text/html",
             "Not Found",
             HttpStatusCode.NotFound);
 
-        var uri = new Uri("http://example.com/notfound");
+        Uri uri = new("http://example.com/notfound");
 
         // Act
-        await Assert.ThrowsAsync<HttpRequestException>(
-            async () => await retriever.GetWebPageContentAsync(uri));
+        await Assert.ThrowsAsync<HttpRequestException>(async () => await retriever.GetWebPageContentAsync(uri));
     }
 
     [TestMethod]
     public async Task GetWebPageContentAsync_EmptyContent_ReturnsEmptyString()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponse(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponse(
             "text/html",
             string.Empty,
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/empty.html");
+        Uri uri = new("http://example.com/empty.html");
 
         // Act
-        var result = await retriever.GetWebPageContentAsync(uri);
+        string result = await retriever.GetWebPageContentAsync(uri);
 
         // Assert
         Assert.AreEqual(string.Empty, result);
@@ -446,14 +438,14 @@ public sealed class WebContentRetrieverTests
     public async Task GetRemoteResourceContentTypeAsync_ValidHtmlResource_ReturnsMimeType(string contentType)
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponseForHeadAndGet(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponseForHeadAndGet(
             contentType,
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/page.html");
+        Uri uri = new("http://example.com/page.html");
 
         // Act
-        var result = await retriever.GetRemoteResourceContentTypeAsync(uri);
+        MimeType? result = await retriever.GetRemoteResourceContentTypeAsync(uri);
 
         // Assert
         Assert.IsNotNull(result);
@@ -464,14 +456,14 @@ public sealed class WebContentRetrieverTests
     public async Task GetRemoteResourceContentTypeAsync_ValidImageResource_ReturnsMimeType()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponseForHeadAndGet(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponseForHeadAndGet(
             "image/png",
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/image.png");
+        Uri uri = new("http://example.com/image.png");
 
         // Act
-        var result = await retriever.GetRemoteResourceContentTypeAsync(uri);
+        MimeType? result = await retriever.GetRemoteResourceContentTypeAsync(uri);
 
         // Assert
         Assert.IsNotNull(result);
@@ -483,12 +475,12 @@ public sealed class WebContentRetrieverTests
     {
         // Arrange
         List<HttpMethod> requests = [];
-        var retriever = CreateRetrieverWithHeadFailingButGetSucceeding("text/plain", requests);
+        WebContentRetriever retriever = CreateRetrieverWithHeadFailingButGetSucceeding("text/plain", requests);
 
-        var uri = new Uri("http://example.com/file.txt");
+        Uri uri = new("http://example.com/file.txt");
 
         // Act
-        var result = await retriever.GetRemoteResourceContentTypeAsync(uri);
+        MimeType? result = await retriever.GetRemoteResourceContentTypeAsync(uri);
 
         // Assert
         Assert.IsNotNull(result);
@@ -500,14 +492,14 @@ public sealed class WebContentRetrieverTests
     public async Task GetRemoteResourceContentTypeAsync_NoContentTypeHeader_InfersFromExtension()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponseForHeadAndGet(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponseForHeadAndGet(
             null, // No content type header
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/file.txt");
+        Uri uri = new("http://example.com/file.txt");
 
         // Act
-        var result = await retriever.GetRemoteResourceContentTypeAsync(uri);
+        MimeType? result = await retriever.GetRemoteResourceContentTypeAsync(uri);
 
         // Assert
         Assert.IsNotNull(result);
@@ -518,15 +510,15 @@ public sealed class WebContentRetrieverTests
     public async Task GetRemoteResourceContentTypeAsync_UnknownExtension_ReturnsTextHtml()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponseForHeadAndGet(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponseForHeadAndGet(
             null, // No content type header
             HttpStatusCode.OK);
 
         // Use a URI with an unknown extension that doesn't map to anything
-        var uri = new Uri("http://example.com/file.xyz123");
+        Uri uri = new("http://example.com/file.xyz123");
 
         // Act
-        var result = await retriever.GetRemoteResourceContentTypeAsync(uri);
+        MimeType? result = await retriever.GetRemoteResourceContentTypeAsync(uri);
 
         // Assert
         Assert.IsNotNull(result);
@@ -537,15 +529,14 @@ public sealed class WebContentRetrieverTests
     public async Task GetRemoteResourceContentTypeAsync_UnsupportedMimeType_ThrowsNotSupportedException()
     {
         // Arrange
-        var retriever = CreateRetrieverWithMockResponseForHeadAndGet(
+        WebContentRetriever retriever = CreateRetrieverWithMockResponseForHeadAndGet(
             "application/x-unknown-type",
             HttpStatusCode.OK);
 
-        var uri = new Uri("http://example.com/file.unknown");
+        Uri uri = new("http://example.com/file.unknown");
 
         // Act
-        await Assert.ThrowsAsync<NotSupportedException>(
-            async () => await retriever.GetRemoteResourceContentTypeAsync(uri));
+        await Assert.ThrowsAsync<NotSupportedException>(async () => await retriever.GetRemoteResourceContentTypeAsync(uri));
     }
 
     #endregion
@@ -568,7 +559,7 @@ public sealed class WebContentRetrieverTests
                 System.Drawing.Color before = expected.GetPixel(x, y);
                 System.Drawing.Color after = actual.GetPixel(x, y);
                 Assert.IsTrue(Math.Abs(before.R - after.R) <= 20 &&
-                    Math.Abs(before.G - after.G) <= 20 && Math.Abs(before.B - after.B) <= 20,
+                              Math.Abs(before.G - after.G) <= 20 && Math.Abs(before.B - after.B) <= 20,
                     $"Converted pixel ({x}, {y}) changed from {before} to {after}.");
             }
         }
@@ -584,8 +575,8 @@ public sealed class WebContentRetrieverTests
         bool simulateDelay = false,
         bool addCharset = false)
     {
-        var messageHandler = new Mock<HttpMessageHandler>();
-        var response = new HttpResponseMessage(statusCode)
+        Mock<HttpMessageHandler> messageHandler = new();
+        HttpResponseMessage response = new(statusCode)
         {
             Content = new StringContent(content)
         };
@@ -619,7 +610,7 @@ public sealed class WebContentRetrieverTests
                 return Task.FromResult(response);
             });
 
-        var httpClient = new HttpClient(messageHandler.Object);
+        HttpClient httpClient = new(messageHandler.Object);
         return CreateRetrieverWithHttpClient(httpClient);
     }
 
@@ -631,8 +622,8 @@ public sealed class WebContentRetrieverTests
         byte[] content,
         HttpStatusCode statusCode)
     {
-        var messageHandler = new Mock<HttpMessageHandler>();
-        var response = new HttpResponseMessage(statusCode)
+        Mock<HttpMessageHandler> messageHandler = new();
+        HttpResponseMessage response = new(statusCode)
         {
             Content = new ByteArrayContent(content)
         };
@@ -650,7 +641,7 @@ public sealed class WebContentRetrieverTests
                 ItExpr.IsAny<CancellationToken>())
             .ReturnsAsync(response);
 
-        var httpClient = new HttpClient(messageHandler.Object);
+        HttpClient httpClient = new(messageHandler.Object);
         return CreateRetrieverWithHttpClient(httpClient);
     }
 
@@ -661,7 +652,7 @@ public sealed class WebContentRetrieverTests
         string? contentType,
         HttpStatusCode statusCode)
     {
-        var messageHandler = new Mock<HttpMessageHandler>();
+        Mock<HttpMessageHandler> messageHandler = new();
 
         messageHandler
             .Protected()
@@ -671,7 +662,7 @@ public sealed class WebContentRetrieverTests
                 ItExpr.IsAny<CancellationToken>())
             .ReturnsAsync((HttpRequestMessage request, CancellationToken token) =>
             {
-                var response = new HttpResponseMessage(statusCode)
+                HttpResponseMessage response = new(statusCode)
                 {
                     // Use ByteArrayContent to avoid automatic content type
                     Content = new ByteArrayContent(Array.Empty<byte>())
@@ -691,7 +682,7 @@ public sealed class WebContentRetrieverTests
                 return response;
             });
 
-        var httpClient = new HttpClient(messageHandler.Object);
+        HttpClient httpClient = new(messageHandler.Object);
         return CreateRetrieverWithHttpClient(httpClient);
     }
 
@@ -700,7 +691,7 @@ public sealed class WebContentRetrieverTests
     /// </summary>
     private static WebContentRetriever CreateRetrieverWithHeadFailingButGetSucceeding(string contentType, List<HttpMethod> requests)
     {
-        var messageHandler = new Mock<HttpMessageHandler>();
+        Mock<HttpMessageHandler> messageHandler = new();
 
         messageHandler
             .Protected()
@@ -723,7 +714,7 @@ public sealed class WebContentRetrieverTests
             .ReturnsAsync((HttpRequestMessage request, CancellationToken _) =>
             {
                 requests.Add(request.Method);
-                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                HttpResponseMessage response = new(HttpStatusCode.OK)
                 {
                     Content = new StringContent("")
                 };
@@ -732,7 +723,7 @@ public sealed class WebContentRetrieverTests
                 return response;
             });
 
-        var httpClient = new HttpClient(messageHandler.Object);
+        HttpClient httpClient = new(messageHandler.Object);
         return CreateRetrieverWithHttpClient(httpClient);
     }
 
@@ -741,8 +732,8 @@ public sealed class WebContentRetrieverTests
     /// </summary>
     private static WebContentRetriever CreateRetrieverWithHttpClient(HttpClient httpClient)
     {
-        var retriever = new WebContentRetriever();
-        var field = typeof(WebContentRetriever).GetField("httpClient",
+        WebContentRetriever retriever = new();
+        FieldInfo? field = typeof(WebContentRetriever).GetField("httpClient",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         field?.SetValue(retriever, httpClient);
         return retriever;

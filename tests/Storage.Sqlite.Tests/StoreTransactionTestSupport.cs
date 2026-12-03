@@ -31,7 +31,11 @@ internal static class StoreTransactionTestSupport
         try
         {
             await firstGate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            if (observeWhileHeld is not null) await observeWhileHeld();
+            if (observeWhileHeld is not null)
+            {
+                await observeWhileHeld();
+            }
+
             secondConnection.Armed = true;
             secondTask = Task.Run(() => CaptureAsync(second));
             await secondConnection.Opened.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -40,9 +44,13 @@ internal static class StoreTransactionTestSupport
         finally
         {
             firstGate.Release.TrySetResult();
+
             // Drain writers even if an observation or coordination assertion failed.
             await firstTask.WaitAsync(TimeSpan.FromSeconds(10));
-            if (secondTask is not null) await secondTask.WaitAsync(TimeSpan.FromSeconds(10));
+            if (secondTask is not null)
+            {
+                await secondTask.WaitAsync(TimeSpan.FromSeconds(10));
+            }
         }
 
         Exception? firstError = await firstTask.WaitAsync(TimeSpan.FromSeconds(10));
@@ -52,8 +60,15 @@ internal static class StoreTransactionTestSupport
 
     private static async Task<Exception?> CaptureAsync(Func<Task> action)
     {
-        try { await action(); return null; }
-        catch (Exception exception) { return exception; }
+        try
+        {
+            await action();
+            return null;
+        }
+        catch (Exception exception)
+        {
+            return exception;
+        }
     }
 }
 
@@ -63,15 +78,6 @@ internal sealed class WriteGate(Func<DbCommand, bool>? match = null) : DbCommand
     public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public void Arm() => Interlocked.Exchange(ref this.armed, 1);
-
-    private async Task PauseAsync(DbCommand command, CancellationToken cancellationToken)
-    {
-        if (command.Transaction is not null && (match?.Invoke(command) ?? true) && Interlocked.Exchange(ref this.armed, 0) == 1)
-        {
-            this.Entered.TrySetResult();
-            await this.Release.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
-        }
-    }
 
     public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
         DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
@@ -86,6 +92,15 @@ internal sealed class WriteGate(Func<DbCommand, bool>? match = null) : DbCommand
         await this.PauseAsync(command, cancellationToken);
         return result;
     }
+
+    private async Task PauseAsync(DbCommand command, CancellationToken cancellationToken)
+    {
+        if (command.Transaction is not null && (match?.Invoke(command) ?? true) && Interlocked.Exchange(ref this.armed, 0) == 1)
+        {
+            this.Entered.TrySetResult();
+            await this.Release.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        }
+    }
 }
 
 internal sealed class ConnectionSignal : DbConnectionInterceptor
@@ -95,7 +110,11 @@ internal sealed class ConnectionSignal : DbConnectionInterceptor
 
     public override Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
     {
-        if (this.Armed) this.Opened.TrySetResult();
+        if (this.Armed)
+        {
+            this.Opened.TrySetResult();
+        }
+
         return Task.CompletedTask;
     }
 }

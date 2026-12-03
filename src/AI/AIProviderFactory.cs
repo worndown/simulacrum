@@ -1,9 +1,10 @@
-﻿using Simulacrum.AI.Providers;
-using Simulacrum.AI.Providers.Anthropic;
+﻿using Simulacrum.AI.Providers.Anthropic;
 using Simulacrum.AI.Providers.Azure;
 using Simulacrum.AI.Providers.DeepSeek;
 using Simulacrum.AI.Providers.Google;
 using Simulacrum.AI.Providers.LLama;
+using Simulacrum.AI.Providers.OpenAI;
+using Simulacrum.AI.Providers.OpenRouter;
 
 namespace Simulacrum.AI;
 

@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
-namespace Simulacrum.AI.Execution;
+namespace Simulacrum.AI.Core.Execution;
 
 /// <summary>
 /// Provides the shared activity source, meter, and tool invocation counter.

@@ -28,6 +28,7 @@ public sealed class InputProcessingBoundaryTests
     {
         using CancellationTokenSource cancellation = new();
         InvalidDataException expected = new($"Invalid media at {stage}");
+
         void Interrupt(CancellationToken token)
         {
             Assert.IsTrue(token.CanBeCanceled);
@@ -36,23 +37,32 @@ public sealed class InputProcessingBoundaryTests
                 cancellation.Cancel();
                 Assert.IsTrue(token.IsCancellationRequested);
             }
-            else throw expected;
+            else
+            {
+                throw expected;
+            }
         }
 
         List<ScriptedImage> acquiredImages = [];
+
         ScriptedImage NewImage()
         {
             ScriptedImage image = new();
             acquiredImages.Add(image);
             return image;
         }
+
         int decoded = 0;
         ScriptedImageProcessor imageProcessor = new()
         {
             OnDecode = (data, token) =>
             {
                 Assert.IsTrue(data.Span.SequenceEqual(new byte[] { 1 }));
-                if (++decoded == 2 && stage == "image") Interrupt(token);
+                if (++decoded == 2 && stage == "image")
+                {
+                    Interrupt(token);
+                }
+
                 return NewImage();
             }
         };
@@ -60,12 +70,20 @@ public sealed class InputProcessingBoundaryTests
         {
             OnExtract = (page, token) =>
             {
-                if (page == 2 && stage == "extract") Interrupt(token);
+                if (page == 2 && stage == "extract")
+                {
+                    Interrupt(token);
+                }
+
                 return $"Page {page}";
             },
             OnRender = (page, token) =>
             {
-                if (page == 2 && stage == "render") Interrupt(token);
+                if (page == 2 && stage == "render")
+                {
+                    Interrupt(token);
+                }
+
                 return NewImage();
             }
         };
@@ -74,13 +92,17 @@ public sealed class InputProcessingBoundaryTests
             OnOpen = (data, token) =>
             {
                 Assert.IsTrue(data.Span.SequenceEqual(new byte[] { 2 }));
-                if (stage == "open") Interrupt(token);
+                if (stage == "open")
+                {
+                    Interrupt(token);
+                }
+
                 return document;
             }
         };
         ScriptedMediaInput[] inputs = stage == "image"
-            ? [new(new byte[] { 1 }), new(new byte[] { 1 })]
-            : [new(new byte[] { 1 }), new(new byte[] { 2 }, true)];
+            ? [new ScriptedMediaInput(new byte[] { 1 }), new ScriptedMediaInput(new byte[] { 1 })]
+            : [new ScriptedMediaInput(new byte[] { 1 }), new ScriptedMediaInput(new byte[] { 2 }, true)];
         ScriptedPreparedPrompt prompt = new();
         ScriptedBackend failure = new()
         {
@@ -94,18 +116,27 @@ public sealed class InputProcessingBoundaryTests
         Queue<ScriptedBackend> backends = new([failure, success]);
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backends.Dequeue());
         if (cancel)
+        {
             await Assert.ThrowsAsync<OperationCanceledException>(() => LlamaTestSupport.GetResponseAsync(client, streaming, cancellation.Token));
+        }
         else
+        {
             Assert.AreSame(expected, await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
                 LlamaTestSupport.GetResponseAsync(client, streaming, cancellation.Token)));
+        }
+
         Assert.IsTrue(prompt.Disposed && failure.Disposed);
         Assert.AreEqual(0, prompt.Evaluations);
         Assert.AreEqual(0, failure.Samples);
         Assert.IsFalse(failure.PerformanceRead);
         Assert.IsNotEmpty(acquiredImages);
         Assert.IsTrue(acquiredImages.All(image => image.DisposeCalls == 1));
-        Assert.AreEqual(stage == "image" || stage == "open" && !cancel ? 0 : 1, document.DisposeCalls);
-        if (stage == "image") Assert.AreEqual(0, pdfProcessor.Calls);
+        Assert.AreEqual(stage == "image" || (stage == "open" && !cancel) ? 0 : 1, document.DisposeCalls);
+        if (stage == "image")
+        {
+            Assert.AreEqual(0, pdfProcessor.Calls);
+        }
+
         Assert.AreEqual("Hello", (await LlamaTestSupport.GetResponseAsync(client, streaming)).Text);
         Assert.IsTrue(success.Disposed);
     }
@@ -133,13 +164,13 @@ public sealed class InputProcessingBoundaryTests
             PromptFactory = (_, token) =>
             {
                 // Acquire the failing image last so cleanup must continue after its error.
-                prompt.PrepareMedia([new(new byte[] { 2 }, true), new(new byte[] { 1 })],
+                prompt.PrepareMedia([new ScriptedMediaInput(new byte[] { 2 }, true), new ScriptedMediaInput(new byte[] { 1 })],
                     new ScriptedImageProcessor { OnDecode = (_, _) => image },
                     new ScriptedPdfProcessor { OnOpen = (_, _) => document }, token);
                 return prompt;
             }
         };
-        Queue<ScriptedBackend> backends = new([failure, new()]);
+        Queue<ScriptedBackend> backends = new([failure, new ScriptedBackend()]);
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backends.Dequeue());
         Assert.AreSame(expected, await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
             LlamaTestSupport.GetResponseAsync(client, streaming)));
@@ -169,7 +200,7 @@ public sealed class InputProcessingBoundaryTests
                 PromptFactory = (_, token) =>
                 {
                     ScriptedPreparedPrompt prompt = new();
-                    prompt.PrepareMedia([new(new byte[] { 1 }), new(new byte[] { 2 }, true)], images, pdfs, token);
+                    prompt.PrepareMedia([new ScriptedMediaInput(new byte[] { 1 }), new ScriptedMediaInput(new byte[] { 2 }, true)], images, pdfs, token);
                     return prompt;
                 }
             };

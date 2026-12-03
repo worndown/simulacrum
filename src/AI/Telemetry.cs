@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using Simulacrum.AI.Core.Execution;
 
 namespace Simulacrum.AI;
 
@@ -17,12 +18,12 @@ public static class Telemetry
     /// <summary>
     /// Activity source for the assembly's spans/traces.
     /// </summary>
-    public static readonly ActivitySource ActivitySource = Execution.ToolExecutionTelemetry.ActivitySource;
+    public static readonly ActivitySource ActivitySource = ToolExecutionTelemetry.ActivitySource;
 
     /// <summary>
     /// Meter for the assembly's metrics.
     /// </summary>
-    public static readonly Meter Meter = Execution.ToolExecutionTelemetry.Meter;
+    public static readonly Meter Meter = ToolExecutionTelemetry.Meter;
 
     /// <summary>
     /// Counter of conversation turns completed.
@@ -40,7 +41,7 @@ public static class Telemetry
     /// Counter of tool calls invoked.
     /// </summary>
     public static readonly Counter<long> ToolCalls =
-        Execution.ToolExecutionTelemetry.ToolCalls;
+        ToolExecutionTelemetry.ToolCalls;
 
     /// <summary>
     /// Histogram of FTS5 sync duration, in milliseconds.

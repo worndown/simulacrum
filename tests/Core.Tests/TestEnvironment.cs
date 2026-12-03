@@ -64,7 +64,7 @@ internal static class TestEnvironment
             return overridePath;
         }
 
-        DirectoryInfo? directory = new DirectoryInfo(AppContext.BaseDirectory);
+        DirectoryInfo? directory = new(AppContext.BaseDirectory);
         while (directory is not null)
         {
             string candidate = Path.Combine(directory.FullName, EnvFileName);
@@ -123,7 +123,7 @@ internal static class TestEnvironment
     {
         if (value.Length >= 2 &&
             ((value[0] == '"' && value[^1] == '"') ||
-                (value[0] == '\'' && value[^1] == '\'')))
+             (value[0] == '\'' && value[^1] == '\'')))
         {
             return value.Substring(1, value.Length - 2);
         }

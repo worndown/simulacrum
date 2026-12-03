@@ -23,6 +23,7 @@ public sealed class ModelCacheTests
         };
         using LLamaProvider first = new(options, cache.Path);
         Assert.HasCount(1, Directory.GetFiles(cache.Path, "llama-*.models.json"));
+
         // A metadata read would fail while this handle denies access.
         using FileStream locked = new(model, FileMode.Open, FileAccess.Read, FileShare.None);
         using LLamaProvider second = new(options, cache.Path);
@@ -54,10 +55,22 @@ public sealed class ModelCacheTests
             case "added-model": files.Model("added.gguf"); break;
             case "sidecar": File.WriteAllText(path + ".simulacrum.json", """{"schemaVersion":1,"toolProfile":"generic-json"}"""); break;
         }
+
         using LLamaProvider second = new(files.DirectoryPath, files.CacheDirectory);
-        if (change == "metadata") Assert.StartsWith("Changed model", second.SupportedModels.Single().Name);
-        if (change == "added-model") Assert.HasCount(2, second.SupportedModels);
-        if (change == "sidecar") Assert.AreEqual("generic-json", ((LLamaModelOptions)second.SupportedModels.Single().Properties!["llama.options"]).ToolProfile);
+        if (change == "metadata")
+        {
+            Assert.StartsWith("Changed model", second.SupportedModels.Single().Name);
+        }
+
+        if (change == "added-model")
+        {
+            Assert.HasCount(2, second.SupportedModels);
+        }
+
+        if (change == "sidecar")
+        {
+            Assert.AreEqual("generic-json", ((LLamaModelOptions)second.SupportedModels.Single().Properties!["llama.options"]).ToolProfile);
+        }
     }
 
     [TestMethod]
@@ -68,10 +81,13 @@ public sealed class ModelCacheTests
         long length = new FileInfo(path).Length;
         DateTime lastWriteUtc = File.GetLastWriteTimeUtc(path);
         using (LLamaProvider first = new(files.DirectoryPath, files.CacheDirectory))
+        {
             Assert.AreEqual("model-bf16", first.SupportedModels.Single().Id);
+        }
 
         string renamedPath = Path.Combine(files.DirectoryPath, "model-BF16.gguf");
         string intermediatePath = Path.Combine(files.DirectoryPath, "renaming.gguf");
+
         // Use an intermediate name so case-insensitive filesystems perform the rename.
         File.Move(path, intermediatePath);
         File.Move(intermediatePath, renamedPath);
@@ -85,6 +101,7 @@ public sealed class ModelCacheTests
             Assert.AreEqual("model-BF16", model.Id);
             Assert.AreEqual(renamedPath, model.Properties!["path"]);
         }
+
         // The refreshed casing must also survive a warm load without reading the GGUF.
         using FileStream locked = new(renamedPath, FileMode.Open, FileAccess.Read, FileShare.None);
         using LLamaProvider restored = new(files.DirectoryPath, files.CacheDirectory);
@@ -169,7 +186,7 @@ public sealed class ModelCacheTests
         files.Model();
         LLamaProviderOptions options = new() { ModelsDirectoryPath = files.DirectoryPath };
         using LLamaProvider first = new(options, (model, context, layers) => new LLamaChatClient(
-            LlamaModelCapabilities.VerifyText(model, new(new Dictionary<string, string> { ["general.architecture"] = "llama" },
+            LlamaModelCapabilities.VerifyText(model, new LlamaLoadedModelChecks(new Dictionary<string, string> { ["general.architecture"] = "llama" },
                 8192, false, true, false, true)), context, _ => new ScriptedBackend()), files.CacheDirectory);
         using IChatClient client = first.GetChatClient(first.SupportedModels.Single(), 2048);
         Assert.AreEqual(LLamaVerificationStatus.Verified, ((LLamaCapabilityReport)first.SupportedModels.Single().Properties!["llama.capabilities"]).Text.Verification);

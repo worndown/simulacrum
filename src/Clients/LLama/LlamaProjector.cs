@@ -49,7 +49,11 @@ internal sealed class LlamaProjector(MtmdWeights weights) : ILlamaProjector
     internal static ILlamaProjector? Load(IModelInfo model, Func<string, ILlamaProjector> load)
     {
         LLamaModelOptions? options = model.Properties?.GetValueOrDefault("llama.options") as LLamaModelOptions;
-        if (options?.EnableVision == false) return null;
+        if (options?.EnableVision == false)
+        {
+            return null;
+        }
+
         if (options?.ProjectorPath is not { } path)
         {
             if (options?.EnableVision == true)
@@ -63,10 +67,17 @@ internal sealed class LlamaProjector(MtmdWeights weights) : ILlamaProjector
         ILlamaProjector? projector = null;
         try
         {
-            if (!File.Exists(path)) throw new FileNotFoundException("The configured projector GGUF is missing.", path);
+            if (!File.Exists(path))
+            {
+                throw new FileNotFoundException("The configured projector GGUF is missing.", path);
+            }
+
             projector = load(path);
             if (!projector.SupportsVision)
+            {
                 throw new NotSupportedException("The loaded projector does not support vision.");
+            }
+
             return projector;
         }
         catch (Exception exception)
@@ -88,7 +99,13 @@ internal sealed class LlamaModelResources(IDisposable weights, IDisposable? proj
     /// </summary>
     public void Dispose()
     {
-        try { projector?.Dispose(); }
-        finally { weights.Dispose(); }
+        try
+        {
+            projector?.Dispose();
+        }
+        finally
+        {
+            weights.Dispose();
+        }
     }
 }

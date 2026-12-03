@@ -1,10 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using Simulacrum.AI.Clients.LLama;
-using Simulacrum.AI.Providers.LLama;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.LLama;
 
 /// <summary>
 /// Validated constructor inputs and metadata-only discovery snapshots.
@@ -13,6 +12,7 @@ internal sealed class LlamaCatalogCache
 {
     // Older snapshots discarded general.author and must be rediscovered.
     private const int MetadataVersion = 2;
+
     private static readonly EnumerationOptions Enumeration = new()
     {
         RecurseSubdirectories = true,
@@ -37,7 +37,7 @@ internal sealed class LlamaCatalogCache
                     options = pair.Value with
                     {
                         ProjectorPath = pair.Value.ProjectorPath is { } path &&
-                            !string.IsNullOrWhiteSpace(path)
+                                        !string.IsNullOrWhiteSpace(path)
                             ? ScopePath(LlamaConfiguration.CanonicalPath(path, options.ModelsDirectoryPath!))
                             : pair.Value.ProjectorPath
                     }
@@ -58,6 +58,12 @@ internal sealed class LlamaCatalogCache
     public ModelCatalogCache Cache { get; }
 
     /// <summary>
+    /// Enumerates full GGUF paths recursively in a stable order using the platform's path comparer.
+    /// </summary>
+    public string[] ModelPaths() => Directory.EnumerateFiles(this.Options.ModelsDirectoryPath!, "*.gguf", Enumeration)
+        .Select(Path.GetFullPath).Order(LlamaConfiguration.PathComparer).ToArray();
+
+    /// <summary>
     /// Validates the models directory and provider options, then creates a cache with copied configuration.
     /// </summary>
     internal static LlamaCatalogCache Create(LLamaProviderOptions options, string? cacheDirectory)
@@ -76,7 +82,7 @@ internal sealed class LlamaCatalogCache
         }
 
         IReadOnlyDictionary<string, LLamaModelOptions> overrides = LlamaConfiguration.SnapshotOverrides(options, directory);
-        
+
         return new LlamaCatalogCache(
             options with
             {
@@ -86,12 +92,6 @@ internal sealed class LlamaCatalogCache
             },
             cacheDirectory);
     }
-
-    /// <summary>
-    /// Enumerates full GGUF paths recursively in a stable order using the platform's path comparer.
-    /// </summary>
-    public string[] ModelPaths() => Directory.EnumerateFiles(this.Options.ModelsDirectoryPath!, "*.gguf", Enumeration)
-        .Select(Path.GetFullPath).Order(LlamaConfiguration.PathComparer).ToArray();
 
     /// <summary>
     /// Captures file stamps for GGUF models, their sidecars, and external projector paths.
@@ -120,35 +120,42 @@ internal sealed class LlamaCatalogCache
     }
 
     /// <summary>
+    /// Normalizes path casing for cache scope identity on Windows.
+    /// </summary>
+    private static string ScopePath(string path) => OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
+
+    /// <summary>
     /// Validates a cached snapshot against current files and restores models from its metadata and configuration.
     /// </summary>
     private IReadOnlyList<IModelInfo> Decode(JsonElement payload)
     {
         Snapshot snapshot = payload.Deserialize<Snapshot>(ModelCatalogCache.JsonOptions)
-            ?? throw new JsonException("Missing local model snapshot.");
+                            ?? throw new JsonException("Missing local model snapshot.");
         if (snapshot.Version != MetadataVersion || snapshot.Manifest is null || snapshot.Manifest.Any(stamp => stamp is null) || snapshot.Models is null || snapshot.Models.Any(model =>
                 model is null || model.Model is null || model.Model.Metadata is null ||
                 string.IsNullOrWhiteSpace(model.Model.Path) || !Path.IsPathFullyQualified(model.Model.Path) ||
                 model.Configuration is null || model.Configuration.Options is null ||
                 (model.Configuration.Projector is { } projector && (projector.Metadata is null || string.IsNullOrWhiteSpace(projector.Path))) ||
                 model.Configuration.Options.ToolProfile is null || !LlamaModelCapabilities.IsTextModel(model.Model.Metadata)))
+        {
             throw new JsonException("Invalid local model snapshot.");
+        }
+
         string[] externalPaths = snapshot.Models.Select(model => model.Configuration.Projector?.Path).OfType<string>().ToArray();
         FileStamp[] current = this.Manifest(externalPaths);
+
         // Model IDs preserve filename casing, even on case-insensitive filesystems.
         if (snapshot.Manifest.Length != current.Length || snapshot.Manifest.Zip(current).Any(pair =>
                 !StringComparer.Ordinal.Equals(pair.First.Path, pair.Second.Path) ||
                 pair.First.Exists != pair.Second.Exists || pair.First.Length != pair.Second.Length ||
                 pair.First.LastWriteUtcTicks != pair.Second.LastWriteUtcTicks))
+        {
             throw new JsonException("Local model inputs have changed.");
+        }
+
         return Array.AsReadOnly(snapshot.Models.Select(model => LlamaModel.Discover(
             model.Model, model.Configuration, this.Options.Input)).ToArray());
     }
-
-    /// <summary>
-    /// Normalizes path casing for cache scope identity on Windows.
-    /// </summary>
-    private static string ScopePath(string path) => OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
 
     /// <summary>
     /// Stores discovered GGUF metadata and the resolved configuration needed to restore a model.

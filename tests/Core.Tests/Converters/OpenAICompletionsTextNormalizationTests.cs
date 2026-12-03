@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using OpenAI.Chat;
+using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Core.Tests.Utilities;
 using static Simulacrum.AI.Core.Tests.Utilities.OpenAICompletionsTestSupport;
 using ChatFinishReason = Microsoft.Extensions.AI.ChatFinishReason;
@@ -12,18 +13,37 @@ namespace Simulacrum.AI.Core.Tests.Converters;
 [TestClass]
 public sealed class OpenAICompletionsTextNormalizationTests
 {
-    private static readonly ChatMessage[] Messages = [new(ChatRole.User, "question")];
     private const string PaddedAnswer = "  answer  ";
+
     private const string AnswerCitation = """
-        [{"type":"url_citation","url_citation":{"start_index":2,"end_index":8,"title":"Source","url":"https://example.com/source"}}]
-        """;
+                                          [{"type":"url_citation","url_citation":{"start_index":2,"end_index":8,"title":"Source","url":"https://example.com/source"}}]
+                                          """;
+
+    private static readonly ChatMessage[] Messages = [new(ChatRole.User, "question")];
+
+    public static IEnumerable<object[]> MultipleTextParts()
+    {
+        yield return [new[] { "  first ", " second  ", "\n    third\r\n" }];
+        yield return [new[] { "", " \t ", "", "\u00a0" }];
+        yield return [new[] { "  🧪", " e", "\u0301  " }];
+    }
+
+    public static IEnumerable<object[]> FragmentedText()
+    {
+        yield return [new[] { "  ", "ans", "wer", "  " }];
+        yield return [new[] { " ", "\t", "\r\n", " " }];
+        yield return [new[] { "\n    first", "\n", "      second\r", "\n" }];
+        yield return [new[] { "\u00a0", "answer", "\u2003\u3000" }];
+        yield return [new[] { "  東京 ", "🧪", "🙂  " }];
+        yield return [new[] { "  e", "\u0301", " and a", "\u0308  " }];
+    }
 
     [TestMethod]
     public async Task ReportedReproduction_PreservesPaddedTextCitationSpanAndNativeIdentity()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Completion(PaddedAnswer, annotations: AnswerCitation));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
 
         ChatResponse response = await client.GetResponseAsync(Messages);
 
@@ -67,7 +87,7 @@ public sealed class OpenAICompletionsTextNormalizationTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Completion(expected));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
 
         ChatResponse response = await client.GetResponseAsync(Messages);
 
@@ -80,20 +100,13 @@ public sealed class OpenAICompletionsTextNormalizationTests
         Assert.IsNull(text.Annotations);
     }
 
-    public static IEnumerable<object[]> MultipleTextParts()
-    {
-        yield return [new[] { "  first ", " second  ", "\n    third\r\n" }];
-        yield return [new[] { "", " \t ", "", "\u00a0" }];
-        yield return [new[] { "  🧪", " e", "\u0301  " }];
-    }
-
     [TestMethod]
     [DynamicData(nameof(MultipleTextParts))]
     public async Task MultipleParts_PreserveWhitespaceOrderAndConcatenation(string[] expected)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(CompletionWithContent(expected));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
 
         ChatResponse response = await client.GetResponseAsync(Messages);
 
@@ -107,6 +120,7 @@ public sealed class OpenAICompletionsTextNormalizationTests
             Assert.AreSame(native.Content[index], texts[index].RawRepresentation);
             Assert.IsNull(texts[index].Annotations);
         }
+
         Assert.AreEqual(string.Concat(expected), message.Text);
         Assert.AreEqual(message.Text, response.Text);
     }
@@ -116,7 +130,7 @@ public sealed class OpenAICompletionsTextNormalizationTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(CompletionWithContent(null));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
 
         ChatResponse response = await client.GetResponseAsync(Messages);
 
@@ -133,13 +147,13 @@ public sealed class OpenAICompletionsTextNormalizationTests
     public async Task MultipleCitations_PreserveCoordinatesMetadataOrderAndNativeIdentity()
     {
         const string annotations = """
-            [{"type":"url_citation","url_citation":{"start_index":2,"end_index":8,"title":"Answer","url":"https://example.com/answer"}},
-             {"type":"url_citation","url_citation":{"start_index":8,"end_index":10,"title":"Trailing spaces","url":"https://example.com/trailing"}},
-             {"type":"url_citation","url_citation":{"start_index":0,"end_index":2,"title":"Leading spaces","url":"https://example.com/leading"}}]
-            """;
+                                   [{"type":"url_citation","url_citation":{"start_index":2,"end_index":8,"title":"Answer","url":"https://example.com/answer"}},
+                                    {"type":"url_citation","url_citation":{"start_index":8,"end_index":10,"title":"Trailing spaces","url":"https://example.com/trailing"}},
+                                    {"type":"url_citation","url_citation":{"start_index":0,"end_index":2,"title":"Leading spaces","url":"https://example.com/leading"}}]
+                                   """;
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Completion(PaddedAnswer, annotations: annotations));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
 
         ChatResponse response = await client.GetResponseAsync(Messages);
 
@@ -171,7 +185,7 @@ public sealed class OpenAICompletionsTextNormalizationTests
         envelope["choices"]![0]!["message"]!["annotations"] = JsonNode.Parse(AnswerCitation);
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(envelope.ToJsonString());
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
 
         ChatResponse response = await client.GetResponseAsync(Messages);
 
@@ -185,7 +199,9 @@ public sealed class OpenAICompletionsTextNormalizationTests
         AssertCitation(citation, texts[1].Text, 2, 8, "Source", new Uri("https://example.com/source"), "answer");
         ChatCompletion native = (ChatCompletion)message.RawRepresentation!;
         for (int index = 0; index < texts.Length; index++)
+        {
             Assert.AreSame(native.Content[index], texts[index].RawRepresentation);
+        }
 #pragma warning disable OPENAI001
         Assert.AreSame(native.Annotations.Single(), citation.RawRepresentation);
 #pragma warning restore OPENAI001
@@ -205,7 +221,7 @@ public sealed class OpenAICompletionsTextNormalizationTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Completion(PaddedAnswer, finishReason: reason,
             includeUsage: withUsage, annotations: AnswerCitation));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
 
         ChatResponse response = await client.GetResponseAsync(Messages);
 
@@ -219,18 +235,14 @@ public sealed class OpenAICompletionsTextNormalizationTests
         Assert.AreSame(native.Annotations.Single(), citation.RawRepresentation);
 #pragma warning restore OPENAI001
         AssertMetadata(response, reason);
-        if (withUsage) AssertUsage(response.Usage);
-        else Assert.IsNull(response.Usage);
-    }
-
-    public static IEnumerable<object[]> FragmentedText()
-    {
-        yield return [new[] { "  ", "ans", "wer", "  " }];
-        yield return [new[] { " ", "\t", "\r\n", " " }];
-        yield return [new[] { "\n    first", "\n", "      second\r", "\n" }];
-        yield return [new[] { "\u00a0", "answer", "\u2003\u3000" }];
-        yield return [new[] { "  東京 ", "🧪", "🙂  " }];
-        yield return [new[] { "  e", "\u0301", " and a", "\u0308  " }];
+        if (withUsage)
+        {
+            AssertUsage(response.Usage);
+        }
+        else
+        {
+            Assert.IsNull(response.Usage);
+        }
     }
 
     [TestMethod]
@@ -241,10 +253,11 @@ public sealed class OpenAICompletionsTextNormalizationTests
         string sse = Sse([.. fragments.Select(fragment => Chunk(text: fragment)), Chunk(finishReason: "stop"), UsageChunk()]) + Done;
         Queue<HttpResponseMessage> replies = new([
             ScriptedHttpHandler.JsonResponse(Completion(expected, annotations: expected == PaddedAnswer ? AnswerCitation : null)),
-            SseResponse(sse)]);
+            SseResponse(sse)
+        ]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(replies.Dequeue()));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
 
         ChatResponse nonStreaming = await client.GetResponseAsync(Messages);
         List<ChatResponseUpdate> updates = [];
@@ -264,13 +277,15 @@ public sealed class OpenAICompletionsTextNormalizationTests
             Assert.AreEqual(ChatRole.Assistant, streaming.Messages.Single().Role);
             AssertUsage(streaming.Usage);
         }
+
         Assert.IsEmpty(replies);
     }
 
     private static string CompletionWithContent(string[]? parts)
     {
         JsonNode envelope = JsonNode.Parse(Completion())!;
-        envelope["choices"]![0]!["message"]!["content"] = parts is null ? null
+        envelope["choices"]![0]!["message"]!["content"] = parts is null
+            ? null
             : JsonSerializer.SerializeToNode(parts.Select(text => new { type = "text", text }));
         return envelope.ToJsonString();
     }

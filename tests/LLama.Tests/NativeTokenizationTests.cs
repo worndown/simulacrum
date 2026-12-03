@@ -20,7 +20,7 @@ public sealed class NativeTokenizationTests
         const string raw = "<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>final<|message|>answer";
         ChatMessage assistant = LlamaConverter.ResponseToChatMessage(raw, LlamaTestSupport.Model("gpt-oss"));
         ChatHistory history = LlamaConverter.ToChatHistory(LlamaTestSupport.Model("gpt-oss"),
-            [new(ChatRole.User, "question"), assistant, new(ChatRole.User, "next question")]);
+            [new ChatMessage(ChatRole.User, "question"), assistant, new ChatMessage(ChatRole.User, "next question")]);
         string prompt = backend.FormatPrompt(history).Text;
         Assert.IsFalse(prompt.Contains("<|message|><|start|>assistant", StringComparison.Ordinal), prompt);
         Assert.IsTrue(prompt.Contains(raw, StringComparison.Ordinal), prompt);
@@ -42,6 +42,7 @@ public sealed class NativeTokenizationTests
             bufferedBytes |= piece.Length == 0;
             decoded.Append(piece);
         }
+
         Assert.AreEqual(text, decoded.ToString());
         Assert.IsTrue(bufferedBytes, "The fixture should exercise UTF-8 characters split across tokens.");
         Assert.IsTrue(weights.Vocab.EOS!.Value.IsEndOfGeneration(weights.Vocab));

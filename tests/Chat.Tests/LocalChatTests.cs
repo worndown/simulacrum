@@ -8,16 +8,6 @@ namespace Simulacrum.AI.Chat.Tests;
 [DoNotParallelize]
 public sealed class LocalChatTests
 {
-    private static ChatSettingsStore Store(GgufTestFiles files) => new(Path.Combine(files.DirectoryPath, "settings.json"));
-    private static string[] Config(GgufTestFiles files, string model = "model", string context = "128", string layers = "0") =>
-        ["config", "--provider", "llama", "--models-path", files.DirectoryPath, "--model", model, "--context-size", context, "--gpu-layers", layers];
-    private static Task<int> Run(string[] args, ChatSettingsStore store, SampleProviderFactory factory, params string?[] input)
-    {
-        Queue<string?> lines = new(input);
-        return ChatApplication.RunAsync(args, store, factory, () => lines.TryDequeue(out string? line) ? line : null,
-            initializeLocalBackend: _ => { });
-    }
-
     [TestMethod]
     [DataRow("0")]
     [DataRow("-1")]
@@ -70,7 +60,10 @@ public sealed class LocalChatTests
             StringAssert.Contains(console.Output.ToString(), "2. b");
             Assert.IsFalse(console.Output.ToString().Contains("projector.gguf", StringComparison.Ordinal));
         }
-        finally { Environment.SetEnvironmentVariable("LLAMA_MODELS_PATH", prior); }
+        finally
+        {
+            Environment.SetEnvironmentVariable("LLAMA_MODELS_PATH", prior);
+        }
     }
 
     [TestMethod]
@@ -163,9 +156,21 @@ public sealed class LocalChatTests
         SampleProviderFactory factory = new();
         ChatSettingsStore store = Store(files);
         Assert.AreEqual(0, await Run(Config(files), store, factory));
-        if (failure == "missing") File.Delete(path);
-        if (failure == "context") files.Model(contextLength: 32);
-        if (failure == "native") factory.LoadFailure = new DllNotFoundException("Native backend is unavailable.");
+        if (failure == "missing")
+        {
+            File.Delete(path);
+        }
+
+        if (failure == "context")
+        {
+            files.Model(contextLength: 32);
+        }
+
+        if (failure == "native")
+        {
+            factory.LoadFailure = new DllNotFoundException("Native backend is unavailable.");
+        }
+
         Assert.AreEqual(1, await ChatApplication.RunAsync(["run"], store, factory,
             () => throw new AssertFailedException("Startup failed but input was read."), initializeLocalBackend: _ => { }));
         Assert.IsEmpty(factory.Client.Requests);
@@ -249,12 +254,17 @@ public sealed class LocalChatTests
     public async Task Config_InvalidCatalog_DoesNotSaveOrLoad(string scenario)
     {
         using GgufTestFiles files = new();
-        if (scenario == "projectors-only") files.Projector();
+        if (scenario == "projectors-only")
+        {
+            files.Projector();
+        }
+
         if (scenario == "sidecar")
         {
             string model = files.Model();
             File.WriteAllText(model + ".simulacrum.json", "{\"schemaVersion\":99}");
         }
+
         using CapturedConsole console = new();
         ChatSettingsStore store = Store(files);
         SampleProviderFactory factory = new();
@@ -291,7 +301,7 @@ public sealed class LocalChatTests
         using CapturedConsole console = new();
         SampleProviderFactory factory = new();
         ChatSettingsStore store = Store(files);
-        await store.SaveAsync(new() { Provider = Provider.Azure, ModelId = "gpt-5.4-mini", ApiKey = "old-secret", Endpoint = "https://example.test" });
+        await store.SaveAsync(new ChatSettings { Provider = Provider.Azure, ModelId = "gpt-5.4-mini", ApiKey = "old-secret", Endpoint = "https://example.test" });
         Assert.AreEqual(0, await Run(Config(files), store, factory));
         Assert.AreEqual(string.Empty, (await store.LoadAsync())!.ApiKey);
         Assert.AreEqual(0, await Run(["config", "--provider", "google", "--model", ChatModelCatalog.GetSuggestedModelId(Provider.Google), "--api-key", "new-secret"], store, factory));
@@ -314,7 +324,7 @@ public sealed class LocalChatTests
     {
         using GgufTestFiles files = new();
         using CapturedConsole console = new();
-        Assert.AreEqual(1, await Run(["config", "--provider", "llama", option, "unused"], Store(files), new()));
+        Assert.AreEqual(1, await Run(["config", "--provider", "llama", option, "unused"], Store(files), new SampleProviderFactory()));
         StringAssert.Contains(console.Error.ToString(), "cloud-only");
     }
 
@@ -326,7 +336,19 @@ public sealed class LocalChatTests
     {
         using GgufTestFiles files = new();
         using CapturedConsole console = new();
-        Assert.AreEqual(1, await Run(["config", "--provider", "openai", option, value], Store(files), new()));
+        Assert.AreEqual(1, await Run(["config", "--provider", "openai", option, value], Store(files), new SampleProviderFactory()));
         StringAssert.Contains(console.Error.ToString(), "require --provider llama");
+    }
+
+    private static ChatSettingsStore Store(GgufTestFiles files) => new(Path.Combine(files.DirectoryPath, "settings.json"));
+
+    private static string[] Config(GgufTestFiles files, string model = "model", string context = "128", string layers = "0") =>
+        ["config", "--provider", "llama", "--models-path", files.DirectoryPath, "--model", model, "--context-size", context, "--gpu-layers", layers];
+
+    private static Task<int> Run(string[] args, ChatSettingsStore store, SampleProviderFactory factory, params string?[] input)
+    {
+        Queue<string?> lines = new(input);
+        return ChatApplication.RunAsync(args, store, factory, () => lines.TryDequeue(out string? line) ? line : null,
+            initializeLocalBackend: _ => { });
     }
 }

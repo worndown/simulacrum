@@ -1,5 +1,5 @@
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Extensions;
+using Simulacrum.AI.Core.Extensions;
 
 namespace Simulacrum.AI.Core.Tests;
 
@@ -21,7 +21,7 @@ public sealed class ReasoningValidationTests
             Assert.AreEqual(efforts.Contains(ReasoningEffort.None), model.Reasoning.CanDisable);
             foreach (ReasoningEffort effort in efforts)
             {
-                CheckBoth(model, new() { Reasoning = new() { Effort = effort } });
+                CheckBoth(model, new ChatOptions { Reasoning = new ReasoningOptions { Effort = effort } });
             }
         }
     }
@@ -41,16 +41,16 @@ public sealed class ReasoningValidationTests
     {
         ReasoningCapabilities capabilities = scenario switch
         {
-            0 => new() { CanDisable = true },
-            1 => new() { MinimalReasoning = true },
-            2 => new() { MaxReasoning = true },
-            3 => new() { SupportedEfforts = [ReasoningEffort.Low] },
-            4 => new() { IsSupported = true, SupportedEfforts = [ReasoningEffort.Low, ReasoningEffort.Low] },
-            5 => new() { IsSupported = true, SupportedEfforts = [(ReasoningEffort)999] },
-            6 => new() { IsSupported = true, SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low] },
-            7 => new() { IsSupported = true, CanDisable = true, SupportedEfforts = [ReasoningEffort.Low] },
-            8 => new() { IsSupported = true, SupportedEfforts = [] },
-            _ => new() { IsSupported = true, CanDisable = true, SupportedEfforts = [ReasoningEffort.None] }
+            0 => new ReasoningCapabilities { CanDisable = true },
+            1 => new ReasoningCapabilities { MinimalReasoning = true },
+            2 => new ReasoningCapabilities { MaxReasoning = true },
+            3 => new ReasoningCapabilities { SupportedEfforts = [ReasoningEffort.Low] },
+            4 => new ReasoningCapabilities { IsSupported = true, SupportedEfforts = [ReasoningEffort.Low, ReasoningEffort.Low] },
+            5 => new ReasoningCapabilities { IsSupported = true, SupportedEfforts = [(ReasoningEffort)999] },
+            6 => new ReasoningCapabilities { IsSupported = true, SupportedEfforts = [ReasoningEffort.None, ReasoningEffort.Low] },
+            7 => new ReasoningCapabilities { IsSupported = true, CanDisable = true, SupportedEfforts = [ReasoningEffort.Low] },
+            8 => new ReasoningCapabilities { IsSupported = true, SupportedEfforts = [] },
+            _ => new ReasoningCapabilities { IsSupported = true, CanDisable = true, SupportedEfforts = [ReasoningEffort.None] }
         };
         IModelInfo model = ReasoningTestSupport.Model(capabilities);
         Assert.ThrowsExactly<ArgumentException>(() => new CloudProbe(model));
@@ -63,19 +63,20 @@ public sealed class ReasoningValidationTests
         Assert.ThrowsExactly<ArgumentNullException>(() => new CloudProbe(null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => new CoreProbe(null!));
         foreach (IModelInfo model in new IModelInfo[]
-        {
-            new UntrustedModel { Id = " " }, new UntrustedModel { Name = "\t" },
-            new UntrustedModel { Reasoning = null! }
-        })
+                 {
+                     new UntrustedModel { Id = " " }, new UntrustedModel { Name = "\t" },
+                     new UntrustedModel { Reasoning = null! }
+                 })
         {
             Assert.ThrowsExactly<ArgumentException>(() => new CloudProbe(model));
             Assert.ThrowsExactly<ArgumentException>(() => new CoreProbe(model));
         }
+
         foreach (IModelInfo model in new IModelInfo[]
-        {
-            new UntrustedModel { MaxTokens = 0 }, new UntrustedModel { MaxTokens = -1 },
-            new UntrustedModel { ContextLength = 0 }, new UntrustedModel { ContextLength = -1 }
-        })
+                 {
+                     new UntrustedModel { MaxTokens = 0 }, new UntrustedModel { MaxTokens = -1 },
+                     new UntrustedModel { ContextLength = 0 }, new UntrustedModel { ContextLength = -1 }
+                 })
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new CloudProbe(model));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new CoreProbe(model));
@@ -87,20 +88,21 @@ public sealed class ReasoningValidationTests
     {
         foreach (ReasoningEffort[]? efforts in new ReasoningEffort[]?[] { null, [], [ReasoningEffort.None] })
         {
-            IModelInfo model = ReasoningTestSupport.Model(new() { SupportedEfforts = efforts });
+            IModelInfo model = ReasoningTestSupport.Model(new ReasoningCapabilities { SupportedEfforts = efforts });
             foreach (ChatOptions? options in new ChatOptions?[]
-            {
-                null, new(), new() { Temperature = 0.7f }, new() { Reasoning = new() },
-                new() { Reasoning = new() { Effort = ReasoningEffort.None, Output = ReasoningOutput.None } },
-                new() { ReasoningEffortOverride = "" }
-            })
+                     {
+                         null, new(), new() { Temperature = 0.7f }, new() { Reasoning = new ReasoningOptions() },
+                         new() { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None, Output = ReasoningOutput.None } },
+                         new() { ReasoningEffortOverride = "" }
+                     })
             {
                 CheckBoth(model, options);
                 Assert.AreEqual(default, ReasoningValidation.ResolveOptions(model, options));
             }
-            AssertUnsupportedBoth(model, new() { Reasoning = new() { Effort = ReasoningEffort.Low } });
-            AssertUnsupportedBoth(model, new() { Reasoning = new() { Output = ReasoningOutput.Full } });
-            AssertUnsupportedBoth(model, new() { ReasoningEffortOverride = "max" });
+
+            AssertUnsupportedBoth(model, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low } });
+            AssertUnsupportedBoth(model, new ChatOptions { Reasoning = new ReasoningOptions { Output = ReasoningOutput.Full } });
+            AssertUnsupportedBoth(model, new ChatOptions { ReasoningEffortOverride = "max" });
         }
     }
 
@@ -109,31 +111,33 @@ public sealed class ReasoningValidationTests
     {
         IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.MandatoryMax);
         CheckBoth(model, null);
-        CheckBoth(model, new() { Reasoning = new() });
+        CheckBoth(model, new ChatOptions { Reasoning = new ReasoningOptions() });
         foreach (ReasoningOutput output in Enum.GetValues<ReasoningOutput>())
         {
-            CheckBoth(model, new() { Reasoning = new() { Output = output } });
+            CheckBoth(model, new ChatOptions { Reasoning = new ReasoningOptions { Output = output } });
         }
-        AssertUnsupportedBoth(model, new() { Reasoning = new() { Effort = ReasoningEffort.None } });
+
+        AssertUnsupportedBoth(model, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
     }
 
     [TestMethod]
     public void UnknownEfforts_AcceptDefaultsAndConfirmedControls()
     {
-        IModelInfo unknown = ReasoningTestSupport.Model(new() { IsSupported = true });
+        IModelInfo unknown = ReasoningTestSupport.Model(new ReasoningCapabilities { IsSupported = true });
         CheckBoth(unknown, null);
-        CheckBoth(unknown, new() { Reasoning = new() { Output = ReasoningOutput.Summary } });
+        CheckBoth(unknown, new ChatOptions { Reasoning = new ReasoningOptions { Output = ReasoningOutput.Summary } });
         foreach (ReasoningEffort effort in Enum.GetValues<ReasoningEffort>())
         {
-            AssertUnsupportedBoth(unknown, new() { Reasoning = new() { Effort = effort } });
+            AssertUnsupportedBoth(unknown, new ChatOptions { Reasoning = new ReasoningOptions { Effort = effort } });
         }
-        IModelInfo confirmed = ReasoningTestSupport.Model(new()
+
+        IModelInfo confirmed = ReasoningTestSupport.Model(new ReasoningCapabilities
         {
             IsSupported = true, CanDisable = true, MaxReasoning = true, MinimalReasoning = true
         });
-        CheckBoth(confirmed, new() { Reasoning = new() { Effort = ReasoningEffort.None } });
-        CheckBoth(confirmed, new() { ReasoningEffortOverride = "max" });
-        CheckBoth(confirmed, new() { ReasoningEffortOverride = "minimal" });
+        CheckBoth(confirmed, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
+        CheckBoth(confirmed, new ChatOptions { ReasoningEffortOverride = "max" });
+        CheckBoth(confirmed, new ChatOptions { ReasoningEffortOverride = "minimal" });
     }
 
     [TestMethod]
@@ -141,28 +145,28 @@ public sealed class ReasoningValidationTests
     [DataRow("minimal")]
     public void SupportedOverride_TakesPrecedenceWithoutMutatingOptions(string effortOverride)
     {
-        IModelInfo model = ReasoningTestSupport.Model(new()
+        IModelInfo model = ReasoningTestSupport.Model(new ReasoningCapabilities
         {
             IsSupported = true, MaxReasoning = true, MinimalReasoning = true, SupportedEfforts = [ReasoningEffort.High]
         });
         ChatOptions options = new()
         {
             ReasoningEffortOverride = effortOverride,
-            Reasoning = new() { Effort = ReasoningEffort.None, Output = ReasoningOutput.None }
+            Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None, Output = ReasoningOutput.None }
         };
         CheckBoth(model, options);
         Assert.AreEqual(new ReasoningSelection(null, effortOverride, ReasoningOutput.None), ReasoningValidation.ResolveOptions(model, options));
         Assert.AreEqual(ReasoningEffort.None, options.Reasoning.Effort);
         Assert.AreEqual(effortOverride, options.ReasoningEffortOverride);
-        CheckBoth(model, new() { ReasoningEffortOverride = effortOverride });
+        CheckBoth(model, new ChatOptions { ReasoningEffortOverride = effortOverride });
     }
 
     [TestMethod]
     public void NativeOnlyEfforts_CanEnableReasoning()
     {
-        IModelInfo model = ReasoningTestSupport.Model(new() { IsSupported = true, MaxReasoning = true, SupportedEfforts = [] });
-        CheckBoth(model, new() { ReasoningEffortOverride = "max" });
-        AssertUnsupportedBoth(model, new() { Reasoning = new() { Effort = ReasoningEffort.High } });
+        IModelInfo model = ReasoningTestSupport.Model(new ReasoningCapabilities { IsSupported = true, MaxReasoning = true, SupportedEfforts = [] });
+        CheckBoth(model, new ChatOptions { ReasoningEffortOverride = "max" });
+        AssertUnsupportedBoth(model, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High } });
     }
 
     [TestMethod]
@@ -182,15 +186,16 @@ public sealed class ReasoningValidationTests
     {
         IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax);
         foreach (ChatOptions options in new ChatOptions[]
-        {
-            new() { Reasoning = new() { Effort = (ReasoningEffort)999 } },
-            new() { Reasoning = new() { Output = (ReasoningOutput)999 }, ReasoningEffortOverride = "max" }
-        })
+                 {
+                     new() { Reasoning = new ReasoningOptions { Effort = (ReasoningEffort)999 } },
+                     new() { Reasoning = new ReasoningOptions { Output = (ReasoningOutput)999 }, ReasoningEffortOverride = "max" }
+                 })
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new CloudProbe(model).Check(options));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new CoreProbe(model).Check(options));
         }
-        ChatOptions wrongType = new() { AdditionalProperties = new() { ["reasoning.effort.override"] = 5 } };
+
+        ChatOptions wrongType = new() { AdditionalProperties = new AdditionalPropertiesDictionary { ["reasoning.effort.override"] = 5 } };
         Assert.ThrowsExactly<ArgumentException>(() => new CloudProbe(model).Check(wrongType));
         Assert.ThrowsExactly<ArgumentException>(() => new CoreProbe(model).Check(wrongType));
     }
@@ -199,7 +204,7 @@ public sealed class ReasoningValidationTests
     public void CapabilityMutation_CannotBypassValidation()
     {
         ReasoningEffort[] efforts = [ReasoningEffort.Low];
-        IModelInfo model = ReasoningTestSupport.Model(new() { IsSupported = true, SupportedEfforts = efforts });
+        IModelInfo model = ReasoningTestSupport.Model(new ReasoningCapabilities { IsSupported = true, SupportedEfforts = efforts });
         CloudProbe cloud = new(model);
         CoreProbe core = new(model);
         efforts[0] = (ReasoningEffort)999;

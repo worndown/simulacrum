@@ -18,12 +18,13 @@ internal static class GoogleInteractionsTestSupport
     internal const string SafetyRatingsKey = "google.safety_ratings";
     internal const string PromptFeedbackKey = "google.prompt_feedback";
     internal const string FinishMessage = "  Provider explanation.\n";
+
     internal const string Ratings = """
-        [{"category":"HARM_CATEGORY_HATE_SPEECH","probability":"HIGH","blocked":true,
-          "probabilityScore":0.75,"severity":"HARM_SEVERITY_MEDIUM","severityScore":0.5,
-          "overwrittenThreshold":"BLOCK_LOW_AND_ABOVE"},
-         {"category":"HARM_CATEGORY_HARASSMENT","probability":"LOW","blocked":false}]
-        """;
+                                    [{"category":"HARM_CATEGORY_HATE_SPEECH","probability":"HIGH","blocked":true,
+                                      "probabilityScore":0.75,"severity":"HARM_SEVERITY_MEDIUM","severityScore":0.5,
+                                      "overwrittenThreshold":"BLOCK_LOW_AND_ABOVE"},
+                                     {"category":"HARM_CATEGORY_HARASSMENT","probability":"LOW","blocked":false}]
+                                    """;
 
     internal static IEnumerable<string> MissingCandidates => ["omitted", "null", "[]"];
     internal static IEnumerable<string> EmptyContents => ["omitted", "null", "{}", "{\"parts\":[]}"];
@@ -41,10 +42,26 @@ internal static class GoogleInteractionsTestSupport
     {
         JsonObject candidate = [];
         Set(candidate, "content", content);
-        if (reason is not null) candidate["finishReason"] = reason;
-        if (message is not null) candidate["finishMessage"] = message;
-        if (ratings is not null) candidate["safetyRatings"] = JsonNode.Parse(ratings);
-        if (continuationToken is not null) candidate["continuationToken"] = continuationToken;
+        if (reason is not null)
+        {
+            candidate["finishReason"] = reason;
+        }
+
+        if (message is not null)
+        {
+            candidate["finishMessage"] = message;
+        }
+
+        if (ratings is not null)
+        {
+            candidate["safetyRatings"] = JsonNode.Parse(ratings);
+        }
+
+        if (continuationToken is not null)
+        {
+            candidate["continuationToken"] = continuationToken;
+        }
+
         return new JsonArray(candidate).ToJsonString();
     }
 
@@ -57,15 +74,23 @@ internal static class GoogleInteractionsTestSupport
             ["createTime"] = "2026-12-02T00:00:00Z"
         };
         Set(response, "candidates", candidates);
-        if (feedback is not null) response["promptFeedback"] = JsonNode.Parse(feedback);
-        if (usage is not null) response["usageMetadata"] = JsonNode.Parse(usage);
+        if (feedback is not null)
+        {
+            response["promptFeedback"] = JsonNode.Parse(feedback);
+        }
+
+        if (usage is not null)
+        {
+            response["usageMetadata"] = JsonNode.Parse(usage);
+        }
+
         return response.ToJsonString();
     }
 
     internal static string Usage(int input = 10, int output = 2, int total = 12, int thoughts = 4) => $$"""
-        {"promptTokenCount":{{input}},"candidatesTokenCount":{{output}},"totalTokenCount":{{total}},
-         "cachedContentTokenCount":3,"thoughtsTokenCount":{{thoughts}},"toolUsePromptTokenCount":5}
-        """;
+                                                                                                        {"promptTokenCount":{{input}},"candidatesTokenCount":{{output}},"totalTokenCount":{{total}},
+                                                                                                         "cachedContentTokenCount":3,"thoughtsTokenCount":{{thoughts}},"toolUsePromptTokenCount":5}
+                                                                                                        """;
 
     internal static string TextCandidate(string text, string? reason = null, string? token = null)
         => Candidate(new JsonObject
@@ -77,8 +102,16 @@ internal static class GoogleInteractionsTestSupport
     internal static string TextPart(string? text, bool thought = false, string? signature = null)
     {
         JsonObject part = new() { ["text"] = text };
-        if (thought) part["thought"] = true;
-        if (signature is not null) part["thoughtSignature"] = signature;
+        if (thought)
+        {
+            part["thought"] = true;
+        }
+
+        if (signature is not null)
+        {
+            part["thoughtSignature"] = signature;
+        }
+
         return part.ToJsonString();
     }
 
@@ -90,8 +123,12 @@ internal static class GoogleInteractionsTestSupport
             ["parts"] = new JsonArray(parts.Select(part => JsonNode.Parse(part)).ToArray())
         }.ToJsonString(), reason))!;
         if (citations is not null)
+
             // Gemini's wire citationSources becomes CitationMetadata.Citations in the SDK.
+        {
             candidates[0]!["citationMetadata"] = new JsonObject { ["citationSources"] = JsonNode.Parse(citations) };
+        }
+
         return candidates.ToJsonString();
     }
 
@@ -121,9 +158,13 @@ internal static class GoogleInteractionsTestSupport
     internal static void AssertProviderId(System.Text.Json.JsonElement content, string? expected)
     {
         if (expected is null)
+        {
             Assert.IsFalse(content.TryGetProperty("id", out _), "Null SDK IDs must be omitted on the wire.");
+        }
         else
+        {
             Assert.AreEqual(expected, content.GetProperty("id").GetString());
+        }
     }
 
     internal static HttpResponseMessage EventStream(params string[] events) => new(HttpStatusCode.OK)
@@ -138,22 +179,32 @@ internal static class GoogleInteractionsTestSupport
 
     // Gemini's SDK conversion omits finishMessage; Vertex retains it. Both use local HTTP fixtures.
     internal static GoogleInteractionsChatClient ChatClient(ScriptedHttpHandler handler, bool vertexAI = false)
-        => vertexAI ? new(new Client(
-            vertexAI: true,
-            project: "test-project",
-            location: "us-central1",
-            credential: GoogleCredential.FromAccessToken("test-token"),
-            httpOptions: new() { BaseUrl = "https://us-central1-aiplatform.googleapis.com", RetryOptions = new() { Attempts = 1 } },
-            clientOptions: new() { HttpClientFactory = () => new GoogleTestSupport.TrackingHttpClient(handler) }),
-            ModelRegistry.Google.Gemini4Hydrogen) : GoogleTestSupport.ChatClient(handler);
+        => vertexAI
+            ? new GoogleInteractionsChatClient(new Client(
+                    vertexAI: true,
+                    project: "test-project",
+                    location: "us-central1",
+                    credential: GoogleCredential.FromAccessToken("test-token"),
+                    httpOptions: new HttpOptions { BaseUrl = "https://us-central1-aiplatform.googleapis.com", RetryOptions = new HttpRetryOptions { Attempts = 1 } },
+                    clientOptions: new ClientOptions { HttpClientFactory = () => new GoogleTestSupport.TrackingHttpClient(handler) }),
+                ModelRegistry.Google.Gemini4Hydrogen)
+            : GoogleTestSupport.ChatClient(handler);
 
     internal static async Task<CapturedResponses> Capture(IChatClient client, bool streaming)
     {
         ChatMessage[] messages = [new(ChatRole.User, "question")];
-        if (!streaming) return new([await client.GetResponseAsync(messages)], []);
+        if (!streaming)
+        {
+            return new CapturedResponses([await client.GetResponseAsync(messages)], []);
+        }
+
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages)) updates.Add(update);
-        return new([updates.ToChatResponse(), updates.ToChatResponseWithRawRepresentation()], updates);
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages))
+        {
+            updates.Add(update);
+        }
+
+        return new CapturedResponses([updates.ToChatResponse(), updates.ToChatResponseWithRawRepresentation()], updates);
     }
 
     internal static void AssertEmptyAssistant(ChatResponse response, ChatFinishReason? finishReason)
@@ -218,21 +269,32 @@ internal static class GoogleInteractionsTestSupport
             Assert.AreEqual(usage.Details.TotalTokenCount, response.Usage.TotalTokenCount);
             Assert.AreEqual(usage.Details.CachedInputTokenCount, response.Usage.CachedInputTokenCount);
             Assert.AreEqual(usage.Details.ReasoningTokenCount, response.Usage.ReasoningTokenCount);
-            if (usage.Details.AdditionalCounts is null) Assert.IsNull(response.Usage.AdditionalCounts);
+            if (usage.Details.AdditionalCounts is null)
+            {
+                Assert.IsNull(response.Usage.AdditionalCounts);
+            }
             else
             {
                 Assert.IsNotNull(response.Usage.AdditionalCounts);
                 CollectionAssert.AreEquivalent(usage.Details.AdditionalCounts.ToArray(), response.Usage.AdditionalCounts.ToArray());
             }
+
             if (terminal.AdditionalProperties is not null)
+            {
                 foreach ((string key, object? value) in terminal.AdditionalProperties)
+                {
                     Assert.AreSame(value, response.AdditionalProperties![key]);
+                }
+            }
         }
     }
 
     private static void Set(JsonObject target, string key, string json)
     {
-        if (json != "omitted") target[key] = JsonNode.Parse(json);
+        if (json != "omitted")
+        {
+            target[key] = JsonNode.Parse(json);
+        }
     }
 
     internal sealed record CapturedResponses(ChatResponse[] Responses, List<ChatResponseUpdate> Updates);
@@ -247,25 +309,40 @@ internal static class GoogleInteractionsTestSupport
         public override bool CanSeek => false;
         public override bool CanWrite => false;
         public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             int read = await this.prefix.ReadAsync(buffer, cancellationToken);
-            if (read > 0) return read;
+            if (read > 0)
+            {
+                return read;
+            }
+
             this.ReadInterrupted.TrySetResult();
-            if (fail) throw new IOException("stream failed");
+            if (fail)
+            {
+                throw new IOException("stream failed");
+            }
+
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return 0;
         }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
             => this.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override void Flush() => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -273,6 +350,7 @@ internal static class GoogleInteractionsTestSupport
                 this.Disposed = true;
                 this.prefix.Dispose();
             }
+
             base.Dispose(disposing);
         }
     }

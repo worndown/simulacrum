@@ -3,10 +3,10 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.OpenAI.Completions;
+using Simulacrum.AI.Core.Extensions;
 using Simulacrum.AI.Core.Tests.Utilities;
-using Simulacrum.AI.Extensions;
+using Simulacrum.AI.Core.Utilities;
 using Simulacrum.AI.Providers.DeepSeek;
-using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Core.Tests.Providers.DeepSeek;
 
@@ -64,6 +64,7 @@ public sealed class DeepSeekProviderTests
             Assert.IsInstanceOfType<OpenAICompletionsChatClient>(client);
             Assert.AreSame(model, client.ModelInfo);
         }
+
         Assert.HasCount(1, handler.Requests);
         Assert.Throws<ArgumentException>(() => provider.GetChatClient(ModelRegistry.OpenAI.AllModels[0]));
     }
@@ -76,15 +77,15 @@ public sealed class DeepSeekProviderTests
         using HttpClient http = new(handler);
         using DeepSeekProvider provider = new("test-key", directory.Path, http);
         using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient(provider.SupportedModels[0]);
-        JsonElement unspecified = SerializeOptions(client, new());
+        JsonElement unspecified = SerializeOptions(client, new ChatOptions());
         Assert.IsFalse(unspecified.TryGetProperty("reasoning_effort", out _));
         Assert.IsFalse(unspecified.TryGetProperty("thinking", out _));
-        JsonElement max = SerializeOptions(client, new() { ReasoningEffortOverride = "max" });
+        JsonElement max = SerializeOptions(client, new ChatOptions { ReasoningEffortOverride = "max" });
         Assert.AreEqual("max", max.GetProperty("reasoning_effort").GetString());
-        JsonElement disabled = SerializeOptions(client, new() { Reasoning = new() { Effort = ReasoningEffort.None } });
+        JsonElement disabled = SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
         Assert.AreEqual("disabled", disabled.GetProperty("thinking").GetProperty("type").GetString());
-        Assert.Throws<SimulacrumException>(() => SerializeOptions(client, new() { Reasoning = new() { Effort = ReasoningEffort.ExtraHigh } }));
-        Assert.Throws<SimulacrumException>(() => SerializeOptions(client, new() { Reasoning = new() { Effort = ReasoningEffort.Medium } }));
+        Assert.Throws<SimulacrumException>(() => SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } }));
+        Assert.Throws<SimulacrumException>(() => SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Medium } }));
     }
 
     [TestMethod]
@@ -106,10 +107,10 @@ public sealed class DeepSeekProviderTests
     public void Modalities_CombineKnownNamesAndRespectEmptyArrays()
     {
         const string response = """
-            {"data":[{"id":"future-model","name":" ","context_window":8192,"max_output_tokens":4096,
-              "input_modalities":["text","image","audio","video","pdf","file","future","image",null],
-              "output_modalities":[],"future":{"nested":true}}]}
-            """;
+                                {"data":[{"id":"future-model","name":" ","context_window":8192,"max_output_tokens":4096,
+                                  "input_modalities":["text","image","audio","video","pdf","file","future","image",null],
+                                  "output_modalities":[],"future":{"nested":true}}]}
+                                """;
         using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(response);
         using HttpClient http = new(handler);
@@ -125,16 +126,19 @@ public sealed class DeepSeekProviderTests
     public void Reasoning_MapsDistinctStandardLevelsAndSeparateOverrides()
     {
         const string response = """
-            {"data":[{"id":"future-model","context_window":8192,"max_output_tokens":4096,
-              "effort":{"supported_levels":["low","max","minimal","medium","high","xhigh","none","low","future"]}}]}
-            """;
+                                {"data":[{"id":"future-model","context_window":8192,"max_output_tokens":4096,
+                                  "effort":{"supported_levels":["low","max","minimal","medium","high","xhigh","none","low","future"]}}]}
+                                """;
         using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(response);
         using HttpClient http = new(handler);
         using DeepSeekProvider provider = new("test-key", directory.Path, http);
         ReasoningCapabilities reasoning = provider.SupportedModels.Single().Reasoning;
-        CollectionAssert.AreEqual(new[] { ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium,
-            ReasoningEffort.High, ReasoningEffort.ExtraHigh }, reasoning.SupportedEfforts);
+        CollectionAssert.AreEqual(new[]
+        {
+            ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium,
+            ReasoningEffort.High, ReasoningEffort.ExtraHigh
+        }, reasoning.SupportedEfforts);
         Assert.IsTrue(reasoning.MinimalReasoning);
         Assert.IsTrue(reasoning.MaxReasoning);
     }
@@ -157,9 +161,9 @@ public sealed class DeepSeekProviderTests
         Assert.IsFalse(model.Reasoning.MaxReasoning);
         Assert.IsFalse(model.Reasoning.MinimalReasoning);
         using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient(model);
-        SerializeOptions(client, new());
-        SerializeOptions(client, new() { Reasoning = new() { Effort = ReasoningEffort.None } });
-        Assert.Throws<SimulacrumException>(() => SerializeOptions(client, new() { Reasoning = new() { Effort = ReasoningEffort.High } }));
+        SerializeOptions(client, new ChatOptions());
+        SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
+        Assert.Throws<SimulacrumException>(() => SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High } }));
     }
 
     [TestMethod]
@@ -173,7 +177,7 @@ public sealed class DeepSeekProviderTests
         using HttpClient http = new(handler);
         using DeepSeekProvider provider = new("test-key", directory.Path, http);
         using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient(provider.SupportedModels.Single());
-        Assert.AreEqual(level, SerializeOptions(client, new() { ReasoningEffortOverride = level })
+        Assert.AreEqual(level, SerializeOptions(client, new ChatOptions { ReasoningEffortOverride = level })
             .GetProperty("reasoning_effort").GetString());
     }
 
@@ -181,9 +185,9 @@ public sealed class DeepSeekProviderTests
     public async Task Refresh_ReplacesEntireCatalogAndPreservesSourceOrderAndSnapshots()
     {
         const string replacement = """
-            {"data":[{"id":"new-model","context_window":2048,"max_output_tokens":1024},
-              {"id":"original","context_window":4096,"max_output_tokens":2048}]}
-            """;
+                                   {"data":[{"id":"new-model","context_window":2048,"max_output_tokens":1024},
+                                     {"id":"original","context_window":4096,"max_output_tokens":2048}]}
+                                   """;
         using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OriginalResponse, replacement, EmptyResponse);
         using HttpClient http = new(handler);
@@ -305,6 +309,7 @@ public sealed class DeepSeekProviderTests
                 started.TrySetResult();
                 await release.Task.WaitAsync(token);
             }
+
             return ScriptedHttpHandler.JsonResponse("{\"data\":[{\"id\":\"refresh-" + index + "\",\"context_window\":8192,\"max_output_tokens\":4096}]}");
         });
         using HttpClient http = new(handler);

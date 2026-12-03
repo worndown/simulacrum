@@ -13,7 +13,7 @@ public sealed class ToolExecutionJournal
         ArgumentNullException.ThrowIfNull(store);
         this.Store = store;
         this.TimeProvider = timeProvider ?? TimeProvider.System;
-        this.Options = options is null ? new() : options with { };
+        this.Options = options is null ? new ToolExecutionJournalOptions() : options with { };
         this.Options.Validate();
     }
 
@@ -26,7 +26,11 @@ public sealed class ToolExecutionJournal
     /// </summary>
     public async Task<ExecutionReviewRecord?> GetReviewAsync(Guid turnId, CancellationToken cancellationToken = default)
     {
-        if (turnId == Guid.Empty) { throw new ArgumentException("Turn ID must not be empty.", nameof(turnId)); }
+        if (turnId == Guid.Empty)
+        {
+            throw new ArgumentException("Turn ID must not be empty.", nameof(turnId));
+        }
+
         ExecutionReviewRecord? review = await this.Store.GetReviewAsync(turnId, cancellationToken).ConfigureAwait(false);
         return review?.FromJournal(this.Store);
     }
@@ -39,7 +43,7 @@ public sealed class ToolExecutionJournal
         ArgumentNullException.ThrowIfNull(query);
         query.Validate();
         ExecutionReviewPage page = await this.Store.QueryReviewsAsync(query, cancellationToken).ConfigureAwait(false);
-        return new(Array.AsReadOnly(page.Records.Select(r => r.FromJournal(this.Store)).ToArray()), page.NextCursor);
+        return new ExecutionReviewPage(Array.AsReadOnly(page.Records.Select(r => r.FromJournal(this.Store)).ToArray()), page.NextCursor);
     }
 
     /// <summary>
@@ -70,7 +74,7 @@ public sealed class ToolExecutionJournal
     public Task<JournalPurgeResult> PurgeOrphanedAsync(
         bool allowActiveTurns = false, DateTimeOffset? createdBefore = null, CancellationToken cancellationToken = default)
         => this.Store is IJournalOrphanMaintenanceStore maintenance
-            ? maintenance.PurgeOrphanedAsync(new(allowActiveTurns, createdBefore), cancellationToken)
+            ? maintenance.PurgeOrphanedAsync(new OrphanedJournalPurgeRequest(allowActiveTurns, createdBefore), cancellationToken)
             : throw new NotSupportedException("This journal has no authoritative conversation database for orphan cleanup.");
 
     private void ValidateOrigin(ExecutionReviewRecord review)

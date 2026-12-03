@@ -1,6 +1,7 @@
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Execution;
 
-namespace Simulacrum.AI.Execution;
+namespace Simulacrum.AI.Core.Execution;
 
 /// <summary>
 /// Contains the identity, persistence mode, and initial message state needed to begin a journaled turn.
@@ -12,9 +13,12 @@ namespace Simulacrum.AI.Execution;
 /// <param name="RequestHistory">The history to send to the model, or null to use the full history.</param>
 /// <param name="BaseMessageCount">The persisted conversation message count before the turn, when applicable.</param>
 internal sealed record JournaledTurnStart(
-    JournaledTurnIdentity Identity, ExecutionPersistenceMode PersistenceMode,
-    IReadOnlyList<ChatMessage> History, IReadOnlyList<ChatMessage> InitialMessages,
-    IReadOnlyList<ChatMessage>? RequestHistory = null, int? BaseMessageCount = null);
+    JournaledTurnIdentity Identity,
+    ExecutionPersistenceMode PersistenceMode,
+    IReadOnlyList<ChatMessage> History,
+    IReadOnlyList<ChatMessage> InitialMessages,
+    IReadOnlyList<ChatMessage>? RequestHistory = null,
+    int? BaseMessageCount = null);
 
 /// <summary>
 /// Contains detached completion evidence and the expected journal version for an atomic conversation commit.
@@ -26,5 +30,9 @@ internal sealed record JournaledTurnStart(
 /// <param name="Responses">The accepted model responses for the turn.</param>
 /// <param name="ExchangeComplete">Whether the model and tool exchange is complete.</param>
 internal sealed record PreparedTurnCompletion(
-    JournaledTurnIdentity Identity, long ExpectedJournalVersion, TurnTranscriptSnapshot FinalSnapshot,
-    IReadOnlyList<ChatMessage> Messages, IReadOnlyList<ChatResponse> Responses, bool ExchangeComplete);
+    JournaledTurnIdentity Identity,
+    long ExpectedJournalVersion,
+    TurnTranscriptSnapshot FinalSnapshot,
+    IReadOnlyList<ChatMessage> Messages,
+    IReadOnlyList<ChatResponse> Responses,
+    bool ExchangeComplete);

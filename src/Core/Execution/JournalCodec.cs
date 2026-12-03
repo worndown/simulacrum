@@ -2,8 +2,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Execution;
 
-namespace Simulacrum.AI.Execution;
+namespace Simulacrum.AI.Core.Execution;
 
 /// <summary>
 /// Contains a detached evidence value, its capture status, and any capture diagnostics.
@@ -25,29 +26,6 @@ internal static class JournalCodec
     private static readonly JsonSerializerOptions Options = CreateOptions();
 
     /// <summary>
-    /// Creates journal serialization options that exclude runtime representations and reject live exceptions.
-    /// </summary>
-    private static JsonSerializerOptions CreateOptions()
-    {
-        JsonSerializerOptions options = new(AIJsonUtilities.DefaultOptions);
-        // Remove runtime properties from the serialization contract before any getter is evaluated.
-        options.TypeInfoResolver = (options.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver()).WithAddedModifier(info =>
-        {
-            if (typeof(AIContent).IsAssignableFrom(info.Type) || typeof(ChatMessage).IsAssignableFrom(info.Type) ||
-                typeof(ChatResponseUpdate).IsAssignableFrom(info.Type) || typeof(ChatResponse).IsAssignableFrom(info.Type))
-            {
-                for (int i = info.Properties.Count - 1; i >= 0; i--)
-                {
-                    if (info.Properties[i].Name.Equals("RawRepresentation", StringComparison.OrdinalIgnoreCase) ||
-                        info.Properties[i].Name.Equals("Exception", StringComparison.OrdinalIgnoreCase)) info.Properties.RemoveAt(i);
-                }
-            }
-        });
-        options.Converters.Add(new LiveExceptionConverter());
-        return options;
-    }
-
-    /// <summary>
     /// Captures a detached transcript with replay data, or returns capture diagnostics on failure.
     /// </summary>
     public static JournalCapture<TurnTranscriptSnapshot> CaptureTranscript(TurnTranscriptSnapshot source)
@@ -57,44 +35,27 @@ internal static class JournalCodec
             ChatMessage[] messages = source.Messages.Select(message =>
             {
                 ChatMessage copy = Clone(message);
-                PreserveReplay(message.RawRepresentation, copy.AdditionalProperties ??= new());
+                PreserveReplay(message.RawRepresentation, copy.AdditionalProperties ??= new AdditionalPropertiesDictionary());
                 PreserveContentReplay(message.Contents, copy.Contents);
                 return copy;
             }).ToArray();
             ChatResponseUpdate[] updates = source.PartialUpdates.Select(update =>
             {
                 ChatResponseUpdate copy = Clone(update);
-                PreserveReplay(update.RawRepresentation, copy.AdditionalProperties ??= new());
+                PreserveReplay(update.RawRepresentation, copy.AdditionalProperties ??= new AdditionalPropertiesDictionary());
                 PreserveContentReplay(update.Contents, copy.Contents);
                 return copy;
             }).ToArray();
-            return new(source with { Messages = messages, PartialUpdates = updates,
-                CaptureErrors = source.CaptureErrors.Select(Bound).ToArray() }, true, []);
+            return new JournalCapture<TurnTranscriptSnapshot>(source with
+            {
+                Messages = messages, PartialUpdates = updates,
+                CaptureErrors = source.CaptureErrors.Select(Bound).ToArray()
+            }, true, []);
         }
         catch (Exception error)
         {
-            return new(null, false, [CaptureDiagnostic("Transcript", error)]);
+            return new JournalCapture<TurnTranscriptSnapshot>(null, false, [CaptureDiagnostic("Transcript", error)]);
         }
-    }
-
-    /// <summary>
-    /// Copies supported replay representations from source content to its detached copies.
-    /// </summary>
-    private static void PreserveContentReplay(IList<AIContent> source, IList<AIContent> copies)
-    {
-        for (int i = 0; i < source.Count; i++)
-            PreserveReplay(source[i].RawRepresentation, copies[i].AdditionalProperties ??= new());
-    }
-
-    /// <summary>
-    /// Stores string or JSON replay data in additional properties without traversing runtime provider objects.
-    /// </summary>
-    private static void PreserveReplay(object? raw, AdditionalPropertiesDictionary properties)
-    {
-        // Never enumerate an SDK representation, even when it would happen to serialize.
-        if (raw is string text) properties[ReplayProperty] = text;
-        else if (raw is JsonElement json) properties[ReplayProperty] = json.Clone();
-        else if (raw is JsonDocument document) properties[ReplayProperty] = document.RootElement.Clone();
     }
 
     /// <summary>
@@ -109,15 +70,6 @@ internal static class JournalCodec
     public static JournalCapture<JsonElement> CaptureResult(object? result) => CaptureJson(result, "Result");
 
     /// <summary>
-    /// Serializes a value to detached JSON and records diagnostics if capture fails.
-    /// </summary>
-    private static JournalCapture<JsonElement> CaptureJson(object? value, string stage)
-    {
-        try { return new(JsonSerializer.SerializeToElement(value, Options).Clone(), true, []); }
-        catch (Exception error) { return new(default, false, [CaptureDiagnostic(stage, error)]); }
-    }
-
-    /// <summary>
     /// Captures bounded exception type, message, and stack details without traversing the exception graph.
     /// </summary>
     public static ToolErrorDiagnostic CaptureException(Exception exception)
@@ -125,9 +77,25 @@ internal static class JournalCodec
         // Exception.Data, inner graphs and user-defined formatting are never evaluated.
         string message;
         string? stack;
-        try { message = exception.Message; } catch { message = "Exception message unavailable."; }
-        try { stack = exception.StackTrace; } catch { stack = null; }
-        return new(Limit(exception.GetType().FullName ?? "Exception")!, Limit(message)!, Limit(stack));
+        try
+        {
+            message = exception.Message;
+        }
+        catch
+        {
+            message = "Exception message unavailable.";
+        }
+
+        try
+        {
+            stack = exception.StackTrace;
+        }
+        catch
+        {
+            stack = null;
+        }
+
+        return new ToolErrorDiagnostic(Limit(exception.GetType().FullName ?? "Exception")!, Limit(message)!, Limit(stack));
     }
 
     /// <summary>
@@ -148,14 +116,8 @@ internal static class JournalCodec
     public static EvidenceCaptureError CaptureDiagnostic(string stage, Exception error)
     {
         ToolErrorDiagnostic diagnostic = CaptureException(error);
-        return new(stage, diagnostic.Type, diagnostic.Message);
+        return new EvidenceCaptureError(stage, diagnostic.Type, diagnostic.Message);
     }
-
-    /// <summary>
-    /// Truncates an oversized diagnostic string and appends a truncation marker.
-    /// </summary>
-    private static string? Limit(string? value)
-        => value is { Length: > DiagnosticLimit } ? value[..DiagnosticLimit] + " [truncated]" : value;
 
     /// <summary>
     /// Creates a transcript snapshot containing bounded diagnostics and no message or update content.
@@ -180,7 +142,11 @@ internal static class JournalCodec
         RequireVersion(payloadVersion);
         SnapshotEnvelope envelope = Deserialize<SnapshotEnvelope>(json);
         RequireVersion(envelope.PayloadVersion);
-        if (envelope.Snapshots is not { Count: > 0 }) throw new JsonException("Missing transcript snapshots.");
+        if (envelope.Snapshots is not { Count: > 0 })
+        {
+            throw new JsonException("Missing transcript snapshots.");
+        }
+
         long expected = 0;
         DateTimeOffset previous = DateTimeOffset.MinValue;
         foreach (TurnTranscriptSnapshot snapshot in envelope.Snapshots)
@@ -191,9 +157,13 @@ internal static class JournalCodec
                 snapshot.Messages.Any(m => m is null || m.Contents is null || m.Contents.Any(c => c is null)) ||
                 snapshot.PartialUpdates.Any(u => u is null || u.Contents is null || u.Contents.Any(c => c is null)) ||
                 snapshot.CaptureErrors.Any(e => e is null || e.Stage is null || e.Type is null || e.Message is null))
+            {
                 throw new JsonException("Invalid transcript snapshot envelope.");
+            }
+
             previous = snapshot.CapturedAt;
         }
+
         return envelope.Snapshots;
     }
 
@@ -210,7 +180,11 @@ internal static class JournalCodec
         RequireVersion(payloadVersion);
         ValueEnvelope envelope = Deserialize<ValueEnvelope>(json);
         RequireVersion(envelope.PayloadVersion);
-        if (envelope.Value.ValueKind == JsonValueKind.Undefined) throw new JsonException("Missing evidence value.");
+        if (envelope.Value.ValueKind == JsonValueKind.Undefined)
+        {
+            throw new JsonException("Missing evidence value.");
+        }
+
         return envelope.Value.Clone();
     }
 
@@ -225,17 +199,99 @@ internal static class JournalCodec
     public static T Deserialize<T>(string json) => JsonSerializer.Deserialize<T>(json, Options) ?? throw new JsonException("Missing evidence payload.");
 
     /// <summary>
-    /// Creates a detached copy of a value through journal serialization.
-    /// </summary>
-    private static T Clone<T>(T value) => Deserialize<T>(Serialize(value));
-
-    /// <summary>
     /// Throws if the evidence payload version is unsupported.
     /// </summary>
     public static void RequireVersion(int version)
     {
-        if (version != PayloadVersion) throw new NotSupportedException("Unsupported journal evidence payload version.");
+        if (version != PayloadVersion)
+        {
+            throw new NotSupportedException("Unsupported journal evidence payload version.");
+        }
     }
+
+    /// <summary>
+    /// Creates journal serialization options that exclude runtime representations and reject live exceptions.
+    /// </summary>
+    private static JsonSerializerOptions CreateOptions()
+    {
+        JsonSerializerOptions options = new(AIJsonUtilities.DefaultOptions);
+
+        // Remove runtime properties from the serialization contract before any getter is evaluated.
+        options.TypeInfoResolver = (options.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver()).WithAddedModifier(info =>
+        {
+            if (typeof(AIContent).IsAssignableFrom(info.Type) || typeof(ChatMessage).IsAssignableFrom(info.Type) ||
+                typeof(ChatResponseUpdate).IsAssignableFrom(info.Type) || typeof(ChatResponse).IsAssignableFrom(info.Type))
+            {
+                for (int i = info.Properties.Count - 1; i >= 0; i--)
+                {
+                    if (info.Properties[i].Name.Equals("RawRepresentation", StringComparison.OrdinalIgnoreCase) ||
+                        info.Properties[i].Name.Equals("Exception", StringComparison.OrdinalIgnoreCase))
+                    {
+                        info.Properties.RemoveAt(i);
+                    }
+                }
+            }
+        });
+        options.Converters.Add(new LiveExceptionConverter());
+        return options;
+    }
+
+    /// <summary>
+    /// Copies supported replay representations from source content to its detached copies.
+    /// </summary>
+    private static void PreserveContentReplay(IList<AIContent> source, IList<AIContent> copies)
+    {
+        for (int i = 0; i < source.Count; i++)
+        {
+            PreserveReplay(source[i].RawRepresentation, copies[i].AdditionalProperties ??= new AdditionalPropertiesDictionary());
+        }
+    }
+
+    /// <summary>
+    /// Stores string or JSON replay data in additional properties without traversing runtime provider objects.
+    /// </summary>
+    private static void PreserveReplay(object? raw, AdditionalPropertiesDictionary properties)
+    {
+        // Never enumerate an SDK representation, even when it would happen to serialize.
+        if (raw is string text)
+        {
+            properties[ReplayProperty] = text;
+        }
+        else if (raw is JsonElement json)
+        {
+            properties[ReplayProperty] = json.Clone();
+        }
+        else if (raw is JsonDocument document)
+        {
+            properties[ReplayProperty] = document.RootElement.Clone();
+        }
+    }
+
+    /// <summary>
+    /// Serializes a value to detached JSON and records diagnostics if capture fails.
+    /// </summary>
+    private static JournalCapture<JsonElement> CaptureJson(object? value, string stage)
+    {
+        try
+        {
+            return new JournalCapture<JsonElement>(JsonSerializer.SerializeToElement(value, Options).Clone(), true, []);
+        }
+        catch (Exception error)
+        {
+            return new JournalCapture<JsonElement>(default, false, [CaptureDiagnostic(stage, error)]);
+        }
+    }
+
+    /// <summary>
+    /// Truncates an oversized diagnostic string and appends a truncation marker.
+    /// </summary>
+    private static string? Limit(string? value)
+        => value is { Length: > DiagnosticLimit } ? value[..DiagnosticLimit] + " [truncated]" : value;
+
+    /// <summary>
+    /// Creates a detached copy of a value through journal serialization.
+    /// </summary>
+    private static T Clone<T>(T value) => Deserialize<T>(Serialize(value));
 
     /// <summary>
     /// Contains transcript snapshots and the version of their serialized payload.

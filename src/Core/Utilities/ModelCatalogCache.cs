@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Simulacrum.AI.Utilities;
+namespace Simulacrum.AI.Core.Utilities;
 
 /// <summary>
 /// Provider-scoped storage; decoding never depends on a constructed provider.
@@ -12,8 +12,8 @@ namespace Simulacrum.AI.Utilities;
 internal sealed class ModelCatalogCache
 {
     internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly Provider provider;
     private readonly Func<JsonElement, IReadOnlyList<IModelInfo>> decode;
+    private readonly Provider provider;
 
     /// <summary>
     /// Initializes provider-scoped model storage with a payload decoder and a cache path derived from the scope.
@@ -112,7 +112,7 @@ internal sealed class ModelCatalogCache
     /// </summary>
     internal static ModelCatalog RegistryCatalog(IReadOnlyList<IModelInfo> models)
     {
-        return new(models, JsonSerializer.SerializeToElement(models.Select(model => model.Id).ToArray(), JsonOptions));
+        return new ModelCatalog(models, JsonSerializer.SerializeToElement(models.Select(model => model.Id).ToArray(), JsonOptions));
     }
 
     /// <summary>
@@ -121,7 +121,11 @@ internal sealed class ModelCatalogCache
     internal bool TryLoad(out IReadOnlyList<IModelInfo> models)
     {
         models = [];
-        if (this.FilePath is null) return false;
+        if (this.FilePath is null)
+        {
+            return false;
+        }
+
         try
         {
             using FileStream stream = File.OpenRead(this.FilePath);
@@ -161,7 +165,11 @@ internal sealed class ModelCatalogCache
     /// </summary>
     internal void Store(JsonElement payload)
     {
-        if (this.FilePath is null) return;
+        if (this.FilePath is null)
+        {
+            return;
+        }
+
         string temporary = this.FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

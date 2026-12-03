@@ -1,7 +1,7 @@
 using System.Drawing;
 using System.Runtime.Versioning;
 using System.Text;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core.Utilities;
 using Color = System.Drawing.Color;
 
 namespace Simulacrum.AI.Core.Tests.Utilities;
@@ -12,6 +12,38 @@ namespace Simulacrum.AI.Core.Tests.Utilities;
 [TestClass]
 public sealed class DataUriTests
 {
+    #region EncodeImage Tests
+
+    [TestMethod]
+    [SupportedOSPlatform("windows")]
+    public void EncodeImage_ValidImage_ReturnsDataUri()
+    {
+        // Arrange
+        using Bitmap image = new(1, 1);
+        image.SetPixel(0, 0, Color.Red);
+
+        // Act
+        string result = DataUri.EncodeImage(image);
+
+        // Assert
+        Assert.IsTrue(result.StartsWith("data:image/jpeg;base64,"));
+        Assert.IsTrue(result.Length > 30);
+
+        // Verify it can be parsed back
+        DataUri parsed = DataUri.Parse(result);
+        Assert.AreEqual("image/jpeg", parsed.MediaType);
+        Assert.IsTrue(parsed.IsBase64Encoded);
+        using MemoryStream encodedImage = new(parsed.GetBinaryData());
+        using Bitmap decoded = new(encodedImage);
+        Assert.AreEqual(image.Width, decoded.Width);
+        Assert.AreEqual(image.Height, decoded.Height);
+        Color pixel = decoded.GetPixel(0, 0);
+        Assert.IsTrue(pixel.R > 220 && pixel.G < 40 && pixel.B < 40,
+            $"Expected a red JPEG pixel, got {pixel}.");
+    }
+
+    #endregion
+
     #region Parse Tests
 
     [TestMethod]
@@ -291,38 +323,6 @@ public sealed class DataUriTests
 
     #endregion
 
-    #region EncodeImage Tests
-
-    [TestMethod]
-    [SupportedOSPlatform("windows")]
-    public void EncodeImage_ValidImage_ReturnsDataUri()
-    {
-        // Arrange
-        using Bitmap image = new Bitmap(1, 1);
-        image.SetPixel(0, 0, Color.Red);
-
-        // Act
-        string result = DataUri.EncodeImage(image);
-
-        // Assert
-        Assert.IsTrue(result.StartsWith("data:image/jpeg;base64,"));
-        Assert.IsTrue(result.Length > 30);
-
-        // Verify it can be parsed back
-        DataUri parsed = DataUri.Parse(result);
-        Assert.AreEqual("image/jpeg", parsed.MediaType);
-        Assert.IsTrue(parsed.IsBase64Encoded);
-        using MemoryStream encodedImage = new(parsed.GetBinaryData());
-        using Bitmap decoded = new(encodedImage);
-        Assert.AreEqual(image.Width, decoded.Width);
-        Assert.AreEqual(image.Height, decoded.Height);
-        Color pixel = decoded.GetPixel(0, 0);
-        Assert.IsTrue(pixel.R > 220 && pixel.G < 40 && pixel.B < 40,
-            $"Expected a red JPEG pixel, got {pixel}.");
-    }
-
-    #endregion
-
     #region EncodeContent Tests
 
     [TestMethod]
@@ -431,7 +431,9 @@ public sealed class DataUriTests
         finally
         {
             if (File.Exists(newFile))
+            {
                 File.Delete(newFile);
+            }
         }
     }
 
@@ -452,7 +454,9 @@ public sealed class DataUriTests
         finally
         {
             if (File.Exists(newFile))
+            {
                 File.Delete(newFile);
+            }
         }
     }
 
@@ -478,7 +482,9 @@ public sealed class DataUriTests
         finally
         {
             if (File.Exists(newFile))
+            {
                 File.Delete(newFile);
+            }
         }
     }
 
@@ -501,7 +507,9 @@ public sealed class DataUriTests
         finally
         {
             if (File.Exists(tempFile))
+            {
                 File.Delete(tempFile);
+            }
         }
     }
 
@@ -525,7 +533,9 @@ public sealed class DataUriTests
         finally
         {
             if (File.Exists(newFile))
+            {
                 File.Delete(newFile);
+            }
         }
     }
 

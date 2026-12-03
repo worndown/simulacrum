@@ -58,20 +58,6 @@ internal sealed class LlamaTextPreparedPrompt : ILlamaPreparedPrompt
     public int ContextTokenCount => this.tokens.Length;
 
     /// <summary>
-    /// Renders and tokenizes a snapshotted text request, checking cancellation during preparation.
-    /// </summary>
-    internal static LlamaTextPreparedPrompt Create(
-        ILlamaGenerationBackend backend, LlamaRequest request, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        LlamaPrompt prompt = LlamaConverter.FormatPrompt(backend, request);
-        cancellationToken.ThrowIfCancellationRequested();
-        LLamaToken[] tokens = backend.Tokenize(prompt.Text);
-        cancellationToken.ThrowIfCancellationRequested();
-        return new(backend, prompt, tokens);
-    }
-
-    /// <summary>
     /// Evaluates text tokens in backend-sized batches and returns the next decoder position.
     /// </summary>
     public int Evaluate(CancellationToken cancellationToken)
@@ -85,11 +71,28 @@ internal sealed class LlamaTextPreparedPrompt : ILlamaPreparedPrompt
             this.backend.Decode(this.tokens.AsSpan(offset, count), offset, logitsLast: offset + count == this.tokens.Length);
             offset += count;
         }
+
         return this.tokens.Length;
     }
 
     /// <summary>
     /// Completes prompt disposal; text prompts own no unmanaged resources.
     /// </summary>
-    public void Dispose() { } // Text prompts own no unmanaged resources.
+    public void Dispose()
+    {
+    } // Text prompts own no unmanaged resources.
+
+    /// <summary>
+    /// Renders and tokenizes a snapshotted text request, checking cancellation during preparation.
+    /// </summary>
+    internal static LlamaTextPreparedPrompt Create(
+        ILlamaGenerationBackend backend, LlamaRequest request, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        LlamaPrompt prompt = LlamaConverter.FormatPrompt(backend, request);
+        cancellationToken.ThrowIfCancellationRequested();
+        LLamaToken[] tokens = backend.Tokenize(prompt.Text);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new LlamaTextPreparedPrompt(backend, prompt, tokens);
+    }
 }

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Core.Execution;
 using Simulacrum.AI.Execution;
 
 namespace Simulacrum.AI.Chat;
@@ -11,11 +12,11 @@ internal sealed class ConversationTurn : IConversationTurn
 {
     private readonly JournaledTurnScope scope;
     private IChatClient? client;
-    private ChatOptions? defaults;
     private Func<CancellationToken, Task<ConversationTurnCommitResult>>? commit;
-    private int operation;
-    private bool disposed;
     private ConversationTurnCommitResult? committed;
+    private ChatOptions? defaults;
+    private bool disposed;
+    private int operation;
 
     /// <summary>
     /// Creates a manual turn adapter over its journal scope, begin client, default options and commit callback.
@@ -70,8 +71,14 @@ internal sealed class ConversationTurn : IConversationTurn
     public async Task<ChatResponse> GenerateResponseAsync(ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         this.Enter();
-        try { return await this.scope.GenerateResponseAsync(this.client!, options ?? this.defaults, cancellationToken).ConfigureAwait(false); }
-        finally { this.Exit(); }
+        try
+        {
+            return await this.scope.GenerateResponseAsync(this.client!, options ?? this.defaults, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this.Exit();
+        }
     }
 
     /// <summary>
@@ -84,10 +91,15 @@ internal sealed class ConversationTurn : IConversationTurn
         try
         {
             await foreach (ChatResponseUpdate update in this.scope.GenerateStreamingResponseAsync(this.client!, options ?? this.defaults, cancellationToken)
-                .ConfigureAwait(false))
+                               .ConfigureAwait(false))
+            {
                 yield return update;
+            }
         }
-        finally { this.Exit(); }
+        finally
+        {
+            this.Exit();
+        }
     }
 
     /// <summary>
@@ -97,9 +109,16 @@ internal sealed class ConversationTurn : IConversationTurn
         CancellationToken cancellationToken = default)
     {
         this.Enter();
+
         // Null selects the originating request's snapshotted registration in the shared scope.
-        try { return await this.scope.InvokeToolAsync(call, options, cancellationToken).ConfigureAwait(false); }
-        finally { this.Exit(); }
+        try
+        {
+            return await this.scope.InvokeToolAsync(call, options, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this.Exit();
+        }
     }
 
     /// <summary>
@@ -108,19 +127,37 @@ internal sealed class ConversationTurn : IConversationTurn
     public async Task<ConversationTurnCommitResult> CommitAsync(CancellationToken cancellationToken = default)
     {
         if (Interlocked.CompareExchange(ref this.operation, 1, 0) != 0)
+        {
             throw this.Incomplete();
+        }
+
         try
         {
-            if (this.committed is not null) return this.committed;
-            if (this.disposed) throw new ObjectDisposedException(nameof(IConversationTurn));
-            try { this.scope.ValidateCommitEligibility(); }
+            if (this.committed is not null)
+            {
+                return this.committed;
+            }
+
+            if (this.disposed)
+            {
+                throw new ObjectDisposedException(nameof(IConversationTurn));
+            }
+
+            try
+            {
+                this.scope.ValidateCommitEligibility();
+            }
             catch (InvalidOperationException) when (this.scope.Status == ExecutionTurnStatus.Active)
             {
                 throw this.Incomplete();
             }
+
             return this.committed = await this.commit!(cancellationToken).ConfigureAwait(false);
         }
-        finally { this.Exit(); }
+        finally
+        {
+            this.Exit();
+        }
     }
 
     /// <summary>
@@ -130,8 +167,14 @@ internal sealed class ConversationTurn : IConversationTurn
         CancellationToken cancellationToken = default)
     {
         this.Enter();
-        try { await this.scope.AbortAsync(reason, cancellationToken).ConfigureAwait(false); }
-        finally { this.Exit(); }
+        try
+        {
+            await this.scope.AbortAsync(reason, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            this.Exit();
+        }
     }
 
     /// <summary>
@@ -139,9 +182,16 @@ internal sealed class ConversationTurn : IConversationTurn
     /// </summary>
     public async ValueTask DisposeAsync()
     {
-        if (this.disposed) return;
+        if (this.disposed)
+        {
+            return;
+        }
+
         this.Enter();
-        try { await this.scope.DisposeAsync().ConfigureAwait(false); }
+        try
+        {
+            await this.scope.DisposeAsync().ConfigureAwait(false);
+        }
         finally
         {
             this.disposed = true;
@@ -164,7 +214,10 @@ internal sealed class ConversationTurn : IConversationTurn
     private void Enter()
     {
         if (Interlocked.CompareExchange(ref this.operation, 1, 0) != 0)
+        {
             throw new InvalidOperationException("A conversation turn permits only one operation at a time, including disposal.");
+        }
+
         if (this.disposed)
         {
             this.Exit();

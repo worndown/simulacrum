@@ -40,16 +40,24 @@ public sealed class OfflineGuard
 
 internal sealed class CapturedConsole : IDisposable
 {
-    private readonly TextWriter originalOutput = Console.Out;
     private readonly TextWriter originalError = Console.Error;
+    private readonly TextWriter originalOutput = Console.Out;
+
+    public CapturedConsole()
+    {
+        Console.SetOut(this.Output);
+        Console.SetError(this.Error);
+    }
+
     public StringWriter Output { get; } = new();
     public StringWriter Error { get; } = new();
-    public CapturedConsole() { Console.SetOut(this.Output); Console.SetError(this.Error); }
+
     public void Dispose()
     {
         Console.SetOut(this.originalOutput);
         Console.SetError(this.originalError);
-        this.Output.Dispose(); this.Error.Dispose();
+        this.Output.Dispose();
+        this.Error.Dispose();
     }
 }
 
@@ -72,7 +80,9 @@ internal sealed class SampleProviderFactory : IAIProviderFactory
         this.Providers.Add(provider);
         return provider;
     }
+
     public IAIProvider CreateProvider(Provider provider) => throw new NotSupportedException();
+
     public IAIProvider CreateProvider(Provider provider, string apiKey, Uri? endpoint = null)
     {
         this.CloudOptions.Add((provider, apiKey, endpoint));
@@ -83,22 +93,33 @@ internal sealed class SampleProviderFactory : IAIProviderFactory
 
     internal sealed class SampleProvider(SampleProviderFactory owner, Provider type, IReadOnlyList<IModelInfo> models, IAIProvider? metadata = null) : IAIProvider
     {
+        public int DisposeCalls { get; private set; }
         public Provider Type => type;
         public IReadOnlyList<IModelInfo> SupportedModels => models;
-        public int DisposeCalls { get; private set; }
         public Task RefreshModelsAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public IChatClient GetChatClient(IModelInfo modelInfo) => this.Create(modelInfo, null, null);
         public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount) => this.Create(modelInfo, contextSize, gpuLayerCount);
+
+        public void Dispose()
+        {
+            this.DisposeCalls++;
+            metadata?.Dispose();
+        }
+
         private IChatClient Create(IModelInfo model, int? context, int? layers)
         {
             owner.ClientCreations++;
-            owner.ContextSize = context; owner.GpuLayers = layers;
-            if (owner.LoadFailure is { } failure) throw failure;
+            owner.ContextSize = context;
+            owner.GpuLayers = layers;
+            if (owner.LoadFailure is { } failure)
+            {
+                throw failure;
+            }
+
             owner.Client.Model = model;
             owner.Client.Provider = type;
             return owner.Client;
         }
-        public void Dispose() { this.DisposeCalls++; metadata?.Dispose(); }
     }
 }
 
@@ -109,34 +130,45 @@ internal sealed class SampleClient : IChatClient
     public List<(ChatMessage[] Messages, ChatOptions? Options)> Requests { get; } = [];
     public Func<int, Exception?>? Failure { get; set; }
     public int DisposeCalls { get; private set; }
+
     public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(this.Respond(messages, options));
     }
+
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ChatResponse response = this.Respond(messages, options);
-        yield return new(ChatRole.Assistant, response.Text);
+        yield return new ChatResponseUpdate(ChatRole.Assistant, response.Text);
         await Task.Yield();
-        yield return new(ChatRole.Assistant, [])
+        yield return new ChatResponseUpdate(ChatRole.Assistant, [])
         {
             ModelId = this.Model!.Id, FinishReason = ChatFinishReason.Stop,
-            AdditionalProperties = new() { ["llama.raw_response"] = response.Messages[0].RawRepresentation }
+            AdditionalProperties = new AdditionalPropertiesDictionary { ["llama.raw_response"] = response.Messages[0].RawRepresentation }
         };
     }
+
+    public object? GetService(Type serviceType, object? serviceKey = null) => serviceType == typeof(IModelInfo) ? this.Model : null;
+    public void Dispose() => this.DisposeCalls++;
+
     private ChatResponse Respond(IEnumerable<ChatMessage> messages, ChatOptions? options)
     {
         int index = this.Requests.Count;
         this.Requests.Add((messages.ToArray(), options));
         if (this.Provider == Provider.LLama && options?.Reasoning is not null)
+        {
             throw new NotSupportedException("Local reasoning controls are unsupported.");
-        if (this.Failure?.Invoke(index) is { } failure) throw failure;
-        return new(new ChatMessage(ChatRole.Assistant, index switch { 0 => "Hello", 1 => "ORCHID742", _ => "fresh" })
-        { RawRepresentation = "raw-" + index }) { FinishReason = ChatFinishReason.Stop, ModelId = this.Model!.Id };
+        }
+
+        if (this.Failure?.Invoke(index) is { } failure)
+        {
+            throw failure;
+        }
+
+        return new ChatResponse(new ChatMessage(ChatRole.Assistant, index switch { 0 => "Hello", 1 => "ORCHID742", _ => "fresh" })
+            { RawRepresentation = "raw-" + index }) { FinishReason = ChatFinishReason.Stop, ModelId = this.Model!.Id };
     }
-    public object? GetService(Type serviceType, object? serviceKey = null) => serviceType == typeof(IModelInfo) ? this.Model : null;
-    public void Dispose() => this.DisposeCalls++;
 }

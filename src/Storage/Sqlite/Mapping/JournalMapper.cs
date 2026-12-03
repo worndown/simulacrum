@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Simulacrum.AI.Core.Execution;
 using Simulacrum.AI.Execution;
 using Simulacrum.AI.Storage.Sqlite.Entities;
 
@@ -27,12 +28,15 @@ internal static class JournalMapper
         try
         {
             snapshots = JournalCodec.DeserializeSnapshots(entity.TranscriptSnapshotsJson, entity.TranscriptPayloadVersion);
-            if (snapshots[^1].Sequence != entity.LatestSnapshotSequence) throw new JsonException("Snapshot sequence disagrees with scalar evidence.");
+            if (snapshots[^1].Sequence != entity.LatestSnapshotSequence)
+            {
+                throw new JsonException("Snapshot sequence disagrees with scalar evidence.");
+            }
         }
         catch (Exception error)
         {
             errors.Add(JournalCodec.CaptureDiagnostic("ReadTranscript", error));
-            snapshots = [new(JournalCodec.PayloadVersion, entity.LatestSnapshotSequence, entity.UpdatedAt, [], [], [])];
+            snapshots = [new TurnTranscriptSnapshot(JournalCodec.PayloadVersion, entity.LatestSnapshotSequence, entity.UpdatedAt, [], [], [])];
         }
 
         TurnInterruption? interruption = null;
@@ -44,23 +48,33 @@ internal static class JournalMapper
                 InterruptionEnvelope envelope = JournalCodec.Deserialize<InterruptionEnvelope>(entity.InterruptionJson ?? "null");
                 JournalCodec.RequireVersion(envelope.PayloadVersion);
                 interruption = envelope.Interruption ?? throw new JsonException("Missing interruption.");
-                if (interruption.Reason != reason) throw new JsonException("Interruption disagrees with scalar evidence.");
+                if (interruption.Reason != reason)
+                {
+                    throw new JsonException("Interruption disagrees with scalar evidence.");
+                }
+
                 cleanup = envelope.CleanupErrors ?? [];
             }
             catch (Exception error)
             {
                 EvidenceCaptureError diagnostic = JournalCodec.CaptureDiagnostic("ReadInterruption", error);
                 errors.Add(diagnostic);
-                interruption = new(reason, entity.UpdatedAt, CaptureError: diagnostic);
+                interruption = new TurnInterruption(reason, entity.UpdatedAt, CaptureError: diagnostic);
             }
         }
+
         if (errors.Count > 0)
+        {
             snapshots = snapshots.Take(snapshots.Count - 1).Append(snapshots[^1] with
-                { CaptureErrors = snapshots[^1].CaptureErrors.Concat(errors).ToArray() }).ToArray();
+            {
+                CaptureErrors = snapshots[^1].CaptureErrors.Concat(errors).ToArray()
+            }).ToArray();
+        }
 
         ExecutionReviewAcknowledgement? acknowledgement = entity.ReviewedExecutionVersion is { } reviewed
-            ? new(entity.ReviewerId!, entity.ReviewedAt!.Value, reviewed, entity.ReviewNote, entity.ReviewVersion) : null;
-        return new(new(entity.TurnId, entity.ConversationId, entity.OwnerId), entity.PersistenceMode, entity.Status,
+            ? new ExecutionReviewAcknowledgement(entity.ReviewerId!, entity.ReviewedAt!.Value, reviewed, entity.ReviewNote, entity.ReviewVersion)
+            : null;
+        return new ExecutionTurnRecord(new JournaledTurnIdentity(entity.TurnId, entity.ConversationId, entity.OwnerId), entity.PersistenceMode, entity.Status,
             entity.Version, entity.BaseMessageCount, entity.CreatedAt, entity.UpdatedAt, entity.CompletedAt,
             snapshots, interruption, acknowledgement, cleanup);
     }
@@ -71,24 +85,46 @@ internal static class JournalMapper
     public static ToolExecutionRecord ToRecord(ToolExecutionEntity entity, JournaledTurnIdentity identity)
     {
         EvidenceCaptureError? readError = null;
+
         // Decodes an optional payload and retains the first encoding or deserialization error.
         T? Read<T>(string? json, string stage, Func<string, T> decode)
         {
-            if (json is null) return default;
-            try { JournalCodec.RequireVersion(entity.PayloadVersion); return decode(json); }
-            catch (Exception error) { readError ??= JournalCodec.CaptureDiagnostic(stage, error); return default; }
+            if (json is null)
+            {
+                return default;
+            }
+
+            try
+            {
+                JournalCodec.RequireVersion(entity.PayloadVersion);
+                return decode(json);
+            }
+            catch (Exception error)
+            {
+                readError ??= JournalCodec.CaptureDiagnostic(stage, error);
+                return default;
+            }
         }
 
         // Even payload-less unresolved rows must report an unsupported encoding version.
-        try { JournalCodec.RequireVersion(entity.PayloadVersion); }
-        catch (Exception error) { readError = JournalCodec.CaptureDiagnostic("ReadAttempt", error); }
+        try
+        {
+            JournalCodec.RequireVersion(entity.PayloadVersion);
+        }
+        catch (Exception error)
+        {
+            readError = JournalCodec.CaptureDiagnostic("ReadAttempt", error);
+        }
+
         if (entity.ArgumentsJson is null || (entity.ResultCaptured && entity.ResultJson is null))
-            readError ??= new("ReadAttempt", nameof(JsonException), "Required captured evidence payload is missing.");
+        {
+            readError ??= new EvidenceCaptureError("ReadAttempt", nameof(JsonException), "Required captured evidence payload is missing.");
+        }
+
         IReadOnlyDictionary<string, object?>? arguments = Read(entity.ArgumentsJson, "ReadArguments", json =>
         {
             JsonElement value = JournalCodec.DeserializeValue(json, entity.PayloadVersion);
-            return value.ValueKind == JsonValueKind.Null ? null :
-                JournalCodec.Deserialize<Dictionary<string, object?>>(value.GetRawText());
+            return value.ValueKind == JsonValueKind.Null ? null : JournalCodec.Deserialize<Dictionary<string, object?>>(value.GetRawText());
         });
         object? result = Read<object>(entity.ResultJson, "ReadResult", json =>
         {
@@ -98,19 +134,28 @@ internal static class JournalMapper
         ToolErrorDiagnostic? diagnostic = Read(entity.ErrorJson, "ReadError", json =>
         {
             ToolErrorDiagnostic value = JournalCodec.Deserialize<ToolErrorDiagnostic>(json);
-            if (value.Type is null || value.Message is null) throw new JsonException("Invalid error diagnostic.");
+            if (value.Type is null || value.Message is null)
+            {
+                throw new JsonException("Invalid error diagnostic.");
+            }
+
             return value;
         });
         EvidenceCaptureError? captureError = Read(entity.CaptureErrorJson, "ReadCaptureError", json =>
         {
             EvidenceCaptureError value = JournalCodec.Deserialize<EvidenceCaptureError>(json);
-            if (value.Stage is null || value.Type is null || value.Message is null) throw new JsonException("Invalid capture diagnostic.");
+            if (value.Stage is null || value.Type is null || value.Message is null)
+            {
+                throw new JsonException("Invalid capture diagnostic.");
+            }
+
             return value;
         });
         ToolInvocationOutcome? outcome = entity.Observation is { } observation
-            ? new(entity.AttemptId, observation, entity.NotInvokedReason, entity.InvocationStartedAt, entity.ObservedAt!.Value,
-                result, entity.ResultCaptured, diagnostic, captureError ?? readError) : null;
-        return new(entity.AttemptId, identity, new(entity.ModelRequestIndex, entity.MessageIndex, entity.ContentIndex, entity.CallOccurrenceIndex),
+            ? new ToolInvocationOutcome(entity.AttemptId, observation, entity.NotInvokedReason, entity.InvocationStartedAt, entity.ObservedAt!.Value,
+                result, entity.ResultCaptured, diagnostic, captureError ?? readError)
+            : null;
+        return new ToolExecutionRecord(entity.AttemptId, identity, new ToolCallPosition(entity.ModelRequestIndex, entity.MessageIndex, entity.ContentIndex, entity.CallOccurrenceIndex),
             entity.CallId, entity.ToolName, arguments, entity.DispatchState, entity.CheckpointedAt,
             entity.CheckpointedAt ?? entity.ObservedAt!.Value, entity.AttemptSequence, outcome, readError);
     }
@@ -121,7 +166,7 @@ internal static class JournalMapper
     public static ExecutionReviewRecord ToReview(ExecutionTurnEntity entity)
     {
         ExecutionTurnRecord turn = ToRecord(entity);
-        return new(turn, entity.Attempts.OrderBy(a => a.AttemptSequence)
+        return new ExecutionReviewRecord(turn, entity.Attempts.OrderBy(a => a.AttemptSequence)
             .Select(a => ToolExecutionReview.FromRecord(ToRecord(a, turn.Identity), turn.Status)).ToArray());
     }
 }

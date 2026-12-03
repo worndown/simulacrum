@@ -6,7 +6,9 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Owns a media embedding used to tokenize and evaluate a multimodal prompt.
 /// </summary>
-internal interface ILlamaMediaEmbedding : IDisposable { }
+internal interface ILlamaMediaEmbedding : IDisposable
+{
+}
 
 /// <summary>Owns tokenized media chunks; evaluation returns native decoder positions, not token counts.</summary>
 internal interface ILlamaMediaChunks : IDisposable
@@ -69,8 +71,8 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
     private readonly ILlamaGenerationBackend backend;
     private readonly LlamaRequest request;
     private readonly List<IDisposable> resources = [];
-    private ILlamaMediaChunks chunks = null!;
     private LLamaToken? bosPrefix;
+    private ILlamaMediaChunks chunks = null!;
     private bool disposed;
 
     /// <summary>
@@ -95,6 +97,71 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
     public int ContextTokenCount => this.InputTokenCount;
 
     /// <summary>
+    /// Evaluates the required prefix token and media chunks, checking cancellation between native operations.
+    /// </summary>
+    public int Evaluate(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(this.disposed, this);
+        try
+        {
+            int position = 0;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (this.bosPrefix is { } bos)
+            {
+                this.backend.Decode([bos], 0, logitsLast: false);
+                position = 1;
+            }
+
+            for (int index = 0; index < this.chunks.Count; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // Synchronous helper owns the active native operation; cancellation takes effect between chunks.
+                position = this.chunks.EvaluateChunk(index, position, logitsLast: index == this.chunks.Count - 1);
+                ArgumentOutOfRangeException.ThrowIfNegative(position);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            return position;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException and not SimulacrumChatException)
+        {
+            throw new SimulacrumChatException(this.request.ModelInfo, $"MTMD image evaluation failed: {exception.Message}", exception, Provider.LLama);
+        }
+    }
+
+    /// <summary>
+    /// Releases owned chunks, embeddings, and decoded images in reverse acquisition order.
+    /// </summary>
+    public void Dispose()
+    {
+        if (this.disposed)
+        {
+            return;
+        }
+
+        this.disposed = true;
+        Exception? failure = null;
+        for (int i = this.resources.Count - 1; i >= 0; i--)
+        {
+            try
+            {
+                this.resources[i].Dispose();
+            }
+            catch (Exception exception)
+            {
+                failure ??= exception;
+            }
+        }
+
+        this.resources.Clear();
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
+
+    /// <summary>
     /// Renders and validates image placeholders, prepares embeddings and chunks, and releases partial resources on failure.
     /// </summary>
     internal static LlamaImagePreparedPrompt Create(ILlamaGenerationBackend backend, ILlamaMediaBackend media,
@@ -114,17 +181,24 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
             });
             prepared.AssistantPrefix = prompt.AssistantPrefix;
             string text = prompt.Text;
+
             // The template must preserve every typed image exactly once and in part order.
             int previous = -1;
             foreach ((_, string placeholder) in images)
             {
                 int index = text.IndexOf(placeholder, StringComparison.Ordinal);
                 if (index <= previous || text.IndexOf(placeholder, index + placeholder.Length, StringComparison.Ordinal) >= 0)
+                {
                     throw new InvalidDataException("The chat template did not preserve image order and placeholders exactly once.");
+                }
+
                 previous = index;
             }
+
             if (text.Contains(media.Marker, StringComparison.Ordinal))
+            {
                 throw new InvalidDataException("The rendered chat contains a reserved MTMD media marker outside a typed image.");
+            }
 
             List<ILlamaMediaEmbedding> embeddings = [];
             foreach ((LlamaImageRequestPart image, string placeholder) in images)
@@ -137,83 +211,55 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
                     LlamaRenderedImagePart rendered => rendered.Image,
                     _ => throw new NotSupportedException($"Unsupported image part: {image.GetType().Name}.")
                 };
+
                 // Rendered pages belong to the outer PDF prompt; embeddings are released before page images.
-                if (image is LlamaImagePart) prepared.resources.Add(decoded);
+                if (image is LlamaImagePart)
+                {
+                    prepared.resources.Add(decoded);
+                }
+
                 cancellationToken.ThrowIfCancellationRequested();
                 if (decoded.Width <= 0 || decoded.Height <= 0 || (long)decoded.Width * decoded.Height > request.InputOptions.MaxImagePixels)
+                {
                     throw new InvalidDataException($"Image dimensions exceed the configured MaxImagePixels limit of {request.InputOptions.MaxImagePixels}.");
+                }
+
                 if ((long)decoded.Width * decoded.Height * 3 != decoded.RgbPixels.Length)
+                {
                     throw new InvalidDataException("Decoded image must contain exactly three RGB bytes per pixel.");
+                }
+
                 ILlamaMediaEmbedding embed = media.CreateEmbedding(decoded);
                 prepared.resources.Add(embed);
                 embeddings.Add(embed);
                 cancellationToken.ThrowIfCancellationRequested();
                 text = text.Replace(placeholder, media.Marker, StringComparison.Ordinal);
             }
+
             prepared.chunks = media.Tokenize(text, embeddings);
             prepared.resources.Add(prepared.chunks);
             cancellationToken.ThrowIfCancellationRequested();
             if (media.ShouldAddBos)
             {
                 LLamaToken bos = media.Bos ?? throw new InvalidOperationException("The vocabulary requires BOS but has no BOS token.");
-                if (prepared.chunks.FirstToken != bos) prepared.bosPrefix = bos;
+                if (prepared.chunks.FirstToken != bos)
+                {
+                    prepared.bosPrefix = bos;
+                }
             }
+
             prepared.InputTokenCount = checked(prepared.chunks.TokenCount + (prepared.bosPrefix.HasValue ? 1 : 0));
             return prepared;
         }
         catch (Exception exception)
         {
             prepared.Dispose();
-            if (exception is OperationCanceledException or SimulacrumChatException) throw;
+            if (exception is OperationCanceledException or SimulacrumChatException)
+            {
+                throw;
+            }
+
             throw new SimulacrumChatException(request.ModelInfo, $"Image preparation failed for '{name ?? "unnamed image"}': {exception.Message}", exception, Provider.LLama);
         }
-    }
-
-    /// <summary>
-    /// Evaluates the required prefix token and media chunks, checking cancellation between native operations.
-    /// </summary>
-    public int Evaluate(CancellationToken cancellationToken)
-    {
-        ObjectDisposedException.ThrowIf(this.disposed, this);
-        try
-        {
-            int position = 0;
-            cancellationToken.ThrowIfCancellationRequested();
-            if (this.bosPrefix is { } bos)
-            {
-                this.backend.Decode([bos], 0, logitsLast: false);
-                position = 1;
-            }
-            for (int index = 0; index < this.chunks.Count; index++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                // Synchronous helper owns the active native operation; cancellation takes effect between chunks.
-                position = this.chunks.EvaluateChunk(index, position, logitsLast: index == this.chunks.Count - 1);
-                ArgumentOutOfRangeException.ThrowIfNegative(position);
-            }
-            cancellationToken.ThrowIfCancellationRequested();
-            return position;
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException and not SimulacrumChatException)
-        {
-            throw new SimulacrumChatException(this.request.ModelInfo, $"MTMD image evaluation failed: {exception.Message}", exception, Provider.LLama);
-        }
-    }
-
-    /// <summary>
-    /// Releases owned chunks, embeddings, and decoded images in reverse acquisition order.
-    /// </summary>
-    public void Dispose()
-    {
-        if (this.disposed) return;
-        this.disposed = true;
-        Exception? failure = null;
-        for (int i = this.resources.Count - 1; i >= 0; i--)
-        {
-            try { this.resources[i].Dispose(); }
-            catch (Exception exception) { failure ??= exception; }
-        }
-        this.resources.Clear();
-        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 }

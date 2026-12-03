@@ -1,8 +1,9 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Extensions;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Extensions;
+using Simulacrum.AI.Core.Utilities;
 using Simulacrum.AI.Integration.Tests.Tools;
-using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Integration.Tests;
 
@@ -44,7 +45,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
         };
@@ -69,7 +70,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
             Instructions = $"Begin your answer with the literal text {InstructionsMarker}. Do not format the prefix."
@@ -96,7 +97,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
         };
@@ -104,7 +105,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
         List<ChatMessage> input =
         [
             MessageBuilder.CreateSystemPrompt($"Begin your answer with the literal text {SystemMessageMarker}. Do not format the prefix."),
-                TestPrompt.Archimedes
+            TestPrompt.Archimedes
         ];
 
         StreamingResponseSummary response = await AssertGetStreamingResponseAsync(client, input, options).ConfigureAwait(false);
@@ -128,7 +129,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions
             {
@@ -177,11 +178,11 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     public async Task ToolCall_Single_WithArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         IChatClient client = this.CreateChatClient(provider, modelId);
-        WebSearchTool webSearchTool = new WebSearchTool();
+        WebSearchTool webSearchTool = new();
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
-            Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput},
+            Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
             ToolMode = new AutoChatToolMode(),
             Tools = [webSearchTool]
         };
@@ -206,9 +207,9 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     public async Task ToolCall_Single_NoArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         IChatClient client = this.CreateChatClient(provider, modelId);
-        LocationTool locationTool = new LocationTool();
+        LocationTool locationTool = new();
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
             ToolMode = new AutoChatToolMode(),
@@ -242,11 +243,11 @@ public class ChatClientStreamingTests : IntegrationTestsBase
         bool sawLocationCall = false;
         bool sawDateTimeCall = false;
         bool sawWeatherCall = false;
-        LocationTool locationTool = new LocationTool();
-        DateTimeTool dateTimeTool = new DateTimeTool();
-        WeatherTool weatherTool = new WeatherTool();
+        LocationTool locationTool = new();
+        DateTimeTool dateTimeTool = new();
+        WeatherTool weatherTool = new();
         List<string> observedToolSequence = [];
-        LocationInfo locationInfo = new LocationInfo
+        LocationInfo locationInfo = new()
         {
             City = "Issaquah",
             Region = "Washington",
@@ -257,7 +258,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
             Longitude = -122.0326
         };
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
             ToolMode = new AutoChatToolMode(),
@@ -361,11 +362,11 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
     public async Task ToolCall_MultipleCalls_SameAssistantTurn(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        LocationTool locationTool = new LocationTool();
-        DateTimeTool dateTimeTool = new DateTimeTool();
-        WeatherTool weatherTool = new WeatherTool();
+        LocationTool locationTool = new();
+        DateTimeTool dateTimeTool = new();
+        WeatherTool weatherTool = new();
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
             ToolMode = new AutoChatToolMode(),
@@ -410,7 +411,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             MaxOutputTokens = 16,
             Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low }
@@ -444,7 +445,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.DeepSeek, "deepseek-flash")]
     public async Task ResponseFormat_Json(Provider provider, string modelId)
     {
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low },
             ResponseFormat = ChatResponseFormat.Json
@@ -486,25 +487,25 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     {
         JsonDocument schema = JsonDocument.Parse(
             """
-                {
-                    "type": "object",
-                    "properties": {
-                        "animal": {
-                            "type": "string"
-                        },
-                        "legs": {
-                            "type": "integer"
-                        }
+            {
+                "type": "object",
+                "properties": {
+                    "animal": {
+                        "type": "string"
                     },
-                    "required": [
-                        "animal",
-                        "legs"
-                    ],
-                    "additionalProperties": false
-                }
-                """);
+                    "legs": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "animal",
+                    "legs"
+                ],
+                "additionalProperties": false
+            }
+            """);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low },
             ResponseFormat = ChatResponseFormat.ForJsonSchema(schema.RootElement, "animal_fact", "A simple animal fact object")
@@ -539,7 +540,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task UsageDetails_Mapped(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort }
         };
@@ -605,7 +606,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort }
         };
@@ -622,8 +623,8 @@ public class ChatClientStreamingTests : IntegrationTestsBase
         List<ChatMessage> secondInput =
         [
             firstInput[0],
-                firstResponse.Message,
-                await MessageBuilder.CreateUserMessageAsync("What is the special word?")
+            firstResponse.Message,
+            await MessageBuilder.CreateUserMessageAsync("What is the special word?")
         ];
 
         StreamingResponseSummary secondResponse = await AssertGetStreamingResponseAsync(client, secondInput, options).ConfigureAwait(false);
@@ -646,7 +647,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low },
             StopSequences = ["<END>"]
@@ -678,9 +679,9 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
-            Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
+            Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
         };
 
         ChatMessage message = await MessageBuilder.CreateUserMessageAsync("Describe this photo");
@@ -705,7 +706,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
     public async Task HostedWebSearch_Annotations(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort },
             Tools = [new HostedWebSearchTool()],

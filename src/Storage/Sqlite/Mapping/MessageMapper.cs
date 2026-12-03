@@ -31,7 +31,7 @@ internal static class MessageMapper
             Role = message.Role.Value,
             AuthorName = message.AuthorName,
             AdditionalPropertiesJson = SerializeAdditionalProperties(message.AdditionalProperties),
-            CreatedAt = createdAt,
+            CreatedAt = createdAt
         };
 
         int partIndex = 0;
@@ -44,7 +44,7 @@ internal static class MessageMapper
                 OrderIndex = partIndex++,
                 ContentType = part.GetType().Name,
                 Json = JsonSerializer.Serialize(part, JsonOptions),
-                Text = ExtractText(part),
+                Text = ExtractText(part)
             });
         }
 
@@ -69,7 +69,7 @@ internal static class MessageMapper
         ChatMessage message = new(new ChatRole(entity.Role), contents)
         {
             MessageId = entity.Id.ToString(),
-            AuthorName = entity.AuthorName,
+            AuthorName = entity.AuthorName
         };
 
         if (entity.AdditionalPropertiesJson is not null)

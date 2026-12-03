@@ -23,8 +23,8 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         c => new ConversationMetadata(c.Id, c.Name, c.Path, c.CreatedAt, c.UpdatedAt, c.IsFavorite, c.IsArchived);
 
     private readonly IDbContextFactory<ConversationDbContext> contextFactory;
-    private readonly TimeProvider timeProvider;
     private readonly SemaphoreSlim initLock = new(1, 1);
+    private readonly TimeProvider timeProvider;
     private volatile bool initialized;
 
     /// <summary>
@@ -151,7 +151,7 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
             CreatedAt = conversation.CreatedAt,
             UpdatedAt = conversation.UpdatedAt,
             IsFavorite = conversation.IsFavorite,
-            IsArchived = conversation.IsArchived,
+            IsArchived = conversation.IsArchived
         };
 
         int index = 0;
@@ -175,7 +175,7 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         await using SqliteTransaction tx = await BeginWriteTransactionAsync(db, cancellationToken).ConfigureAwait(false);
 
         ConversationEntity conversation = await db.Conversations.FirstOrDefaultAsync(c => c.Id == id, cancellationToken).ConfigureAwait(false)
-            ?? throw new KeyNotFoundException($"Conversation {id} not found.");
+                                          ?? throw new KeyNotFoundException($"Conversation {id} not found.");
         if (conversation.UpdatedAt != expectedUpdatedAt)
         {
             throw new ConcurrencyConflictException(id, "UpdatedAt token mismatch");
@@ -201,6 +201,7 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
             ? folders.Where(f => f.Path != path && f.Path.IndexOf(prefix) == 0)
             : folders.Where(f => f.ParentPath == path);
         List<string> paths = await folders.Select(f => f.Path).ToListAsync(cancellationToken).ConfigureAwait(false);
+
         // Ordinal .NET ordering also covers supplementary Unicode characters consistently.
         paths.Sort(StringComparer.Ordinal);
         return paths;
@@ -317,9 +318,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         await using SqliteTransaction tx = await BeginWriteTransactionAsync(db, cancellationToken).ConfigureAwait(false);
 
         ConversationEntity conversation = await db.Conversations
-            .FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new KeyNotFoundException($"Conversation {id} not found.");
+                                              .FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
+                                              .ConfigureAwait(false)
+                                          ?? throw new KeyNotFoundException($"Conversation {id} not found.");
 
         int currentCount = await db.Messages
             .CountAsync(m => m.ConversationId == id, cancellationToken)
@@ -461,7 +462,7 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
             InputTokens = usage.InputTokens,
             OutputTokens = usage.OutputTokens,
             CachedInputTokens = usage.CachedInputTokens,
-            ReasoningTokens = usage.ReasoningTokens,
+            ReasoningTokens = usage.ReasoningTokens
         });
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -528,7 +529,7 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
                 InputTokens = u.InputTokens,
                 OutputTokens = u.OutputTokens,
                 CachedInputTokens = u.CachedInputTokens,
-                ReasoningTokens = u.ReasoningTokens,
+                ReasoningTokens = u.ReasoningTokens
             })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
@@ -544,49 +545,6 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
     /// </summary>
     internal Task InitializeAsync(CancellationToken cancellationToken = default)
         => this.EnsureInitializedAsync(cancellationToken);
-
-    /// <summary>
-    /// Runs a full-text query, intersects the matched conversation ids with the listing
-    /// filter/sort/paging, and returns metadata. Malformed raw FTS5 expressions surface as
-    /// <see cref="ArgumentException"/>.
-    /// </summary>
-    private async Task<IReadOnlyList<ConversationMetadata>> SearchCoreAsync(
-        string matchExpression,
-        ConversationQuery query,
-        bool raw,
-        CancellationToken cancellationToken)
-    {
-        await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
-
-        List<Guid> matchedIds;
-        try
-        {
-            string sql = $"SELECT DISTINCT conversationId AS Value FROM {ConversationDbContext.FtsTableName} " +
-                $"WHERE {ConversationDbContext.FtsTableName} MATCH {{0}}";
-            matchedIds = await db.Database
-                .SqlQueryRaw<Guid>(sql, matchExpression)
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (SqliteException ex) when (raw)
-        {
-            throw new ArgumentException("Invalid FTS5 expression.", nameof(matchExpression), ex);
-        }
-
-        if (matchedIds.Count == 0)
-        {
-            return [];
-        }
-
-        IQueryable<ConversationEntity> q = ApplyPaging(
-            ApplySort(
-                ApplyFolderFilter(ApplyFilter(db.Conversations.AsNoTracking().Where(c => matchedIds.Contains(c.Id)), query.Filter), query),
-                query.SortBy,
-                query.Direction),
-            query);
-
-        return await q.Select(ToMetadata).ToListAsync(cancellationToken).ConfigureAwait(false);
-    }
 
     /// <summary>Validates folder filters before opening the database, including empty searches.</summary>
     private static void ValidateQuery(ConversationQuery query)
@@ -647,6 +605,7 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         foreach (string segment in path[1..].Split('/'))
         {
             string current = parent == ConversationPath.Root ? parent + segment : parent + "/" + segment;
+
             // Each insert runs parent-first under the same write lock and transaction.
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"INSERT INTO Folders (Path, ParentPath) VALUES ({current}, {parent}) ON CONFLICT(Path) DO NOTHING",
@@ -697,6 +656,7 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         }
 
         string prefix = DescendantPrefix(path);
+
         // IndexOf translates to SQLite instr: case-sensitive, literal, and Unicode-safe. Unlike
         // LIKE/GLOB it gives '%'/'_'/'*'/'[' no special meaning and matches only a bounded prefix.
         return query.IncludeDescendants
@@ -711,7 +671,7 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
             ConversationFilter.Active => q.Where(c => !c.IsArchived),
             ConversationFilter.Favorites => q.Where(c => c.IsFavorite),
             ConversationFilter.Archived => q.Where(c => c.IsArchived),
-            _ => q,
+            _ => q
         };
 
     /// <summary>Orders by the requested field/direction with a stable <c>Id</c> tiebreaker.</summary>
@@ -725,7 +685,7 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         {
             ConversationSortField.CreatedAt => asc ? q.OrderBy(c => c.CreatedAt) : q.OrderByDescending(c => c.CreatedAt),
             ConversationSortField.Name => asc ? q.OrderBy(c => c.Name) : q.OrderByDescending(c => c.Name),
-            _ => asc ? q.OrderBy(c => c.UpdatedAt) : q.OrderByDescending(c => c.UpdatedAt),
+            _ => asc ? q.OrderBy(c => c.UpdatedAt) : q.OrderByDescending(c => c.UpdatedAt)
         };
 
         return ordered.ThenBy(c => c.Id);
@@ -758,6 +718,49 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         }
 
         throw new KeyNotFoundException($"Conversation {id} not found.");
+    }
+
+    /// <summary>
+    /// Runs a full-text query, intersects the matched conversation ids with the listing
+    /// filter/sort/paging, and returns metadata. Malformed raw FTS5 expressions surface as
+    /// <see cref="ArgumentException"/>.
+    /// </summary>
+    private async Task<IReadOnlyList<ConversationMetadata>> SearchCoreAsync(
+        string matchExpression,
+        ConversationQuery query,
+        bool raw,
+        CancellationToken cancellationToken)
+    {
+        await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
+
+        List<Guid> matchedIds;
+        try
+        {
+            string sql = $"SELECT DISTINCT conversationId AS Value FROM {ConversationDbContext.FtsTableName} " +
+                         $"WHERE {ConversationDbContext.FtsTableName} MATCH {{0}}";
+            matchedIds = await db.Database
+                .SqlQueryRaw<Guid>(sql, matchExpression)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (SqliteException ex) when (raw)
+        {
+            throw new ArgumentException("Invalid FTS5 expression.", nameof(matchExpression), ex);
+        }
+
+        if (matchedIds.Count == 0)
+        {
+            return [];
+        }
+
+        IQueryable<ConversationEntity> q = ApplyPaging(
+            ApplySort(
+                ApplyFolderFilter(ApplyFilter(db.Conversations.AsNoTracking().Where(c => matchedIds.Contains(c.Id)), query.Filter), query),
+                query.SortBy,
+                query.Direction),
+            query);
+
+        return await q.Select(ToMetadata).ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

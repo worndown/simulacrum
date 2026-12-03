@@ -20,7 +20,10 @@ public sealed class ChatSettingsTests
             Assert.IsNull(settings.ContextSize);
             Assert.IsNull(settings.GpuLayerCount);
         }
-        finally { Directory.Delete(directory, recursive: true); }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [TestMethod]

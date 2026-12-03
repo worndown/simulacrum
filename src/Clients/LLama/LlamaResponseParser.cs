@@ -14,14 +14,14 @@ internal sealed class LlamaResponseParser
     private readonly string assistantPrefix;
     private readonly Action<AIContent> emit;
     private readonly Action<bool>? onSectionCompleted;
-    private Mode mode;
-    private string pending = string.Empty;
-    private string lineBreaks = string.Empty;
     private string blankReasoning = string.Empty;
-    private bool reasoning;
     private bool bodyStarted;
     private bool hasReasoning;
     private bool hasText;
+    private string lineBreaks = string.Empty;
+    private Mode mode;
+    private string pending = string.Empty;
+    private bool reasoning;
 
     /// <summary>
     /// Initializes an incremental response parser using the model's architecture, assistant prefix, and content callbacks.
@@ -42,7 +42,7 @@ internal sealed class LlamaResponseParser
     public void Append(string text)
     {
         this.pending += text;
-        Process(complete: false);
+        this.Process(complete: false);
     }
 
     /// <summary>
@@ -50,8 +50,32 @@ internal sealed class LlamaResponseParser
     /// </summary>
     public void Complete()
     {
-        Process(complete: true);
-        if (!this.hasText) this.emit(new TextContent(string.Empty));
+        this.Process(complete: true);
+        if (!this.hasText)
+        {
+            this.emit(new TextContent(string.Empty));
+        }
+    }
+
+    /// <summary>
+    /// Returns the text length that can be emitted without exposing a possible incomplete framing marker.
+    /// </summary>
+    private static int SafeLength(string text, IReadOnlyList<string> markers, StringComparison comparison)
+    {
+        int held = 0;
+        foreach (string marker in markers)
+        {
+            for (int length = Math.Min(text.Length, marker.Length - 1); length > held; length--)
+            {
+                if (text.AsSpan(text.Length - length).Equals(marker.AsSpan(0, length), comparison))
+                {
+                    held = length;
+                    break;
+                }
+            }
+        }
+
+        return text.Length - held;
     }
 
     /// <summary>
@@ -64,81 +88,134 @@ internal sealed class LlamaResponseParser
             switch (this.mode)
             {
                 case Mode.Plain:
-                    EmitBody(this.pending);
+                    this.EmitBody(this.pending);
                     this.pending = string.Empty;
-                    if (complete) this.onSectionCompleted?.Invoke(false);
+                    if (complete)
+                    {
+                        this.onSectionCompleted?.Invoke(false);
+                    }
+
                     return;
                 case Mode.ThinkStart:
                     this.pending = this.pending.TrimStart('\r', '\n');
-                    if (this.pending.Length == 0) return;
+                    if (this.pending.Length == 0)
+                    {
+                        return;
+                    }
+
                     if (this.pending.StartsWith("<think>", StringComparison.OrdinalIgnoreCase))
                     {
                         this.pending = this.pending[7..];
                         this.mode = Mode.ThinkReasoning;
                     }
-                    else if (!complete && "<think>".StartsWith(this.pending, StringComparison.OrdinalIgnoreCase)) return;
-                    else this.mode = this.assistantPrefix.TrimEnd().EndsWith("<think>", StringComparison.OrdinalIgnoreCase)
-                        ? Mode.ThinkReasoning : Mode.ThinkText;
+                    else if (!complete && "<think>".StartsWith(this.pending, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+                    else
+                    {
+                        this.mode = this.assistantPrefix.TrimEnd().EndsWith("<think>", StringComparison.OrdinalIgnoreCase)
+                            ? Mode.ThinkReasoning
+                            : Mode.ThinkText;
+                    }
+
                     this.reasoning = this.mode == Mode.ThinkReasoning;
                     continue;
                 case Mode.ThinkReasoning:
                     int end = this.pending.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
                     if (end >= 0)
                     {
-                        EmitThinkText(this.pending[..end], final: true);
+                        this.EmitThinkText(this.pending[..end], final: true);
                         this.onSectionCompleted?.Invoke(true);
                         this.pending = this.pending[(end + 8)..];
-                        ResetBody();
+                        this.ResetBody();
                         this.reasoning = false;
                         this.mode = Mode.ThinkText;
                         continue;
                     }
+
                     int thinkLength = complete ? this.pending.Length : SafeLength(this.pending, ["</think>"], StringComparison.OrdinalIgnoreCase);
-                    EmitThinkText(this.pending[..thinkLength], final: complete);
+                    this.EmitThinkText(this.pending[..thinkLength], final: complete);
                     this.pending = this.pending[thinkLength..];
-                    if (complete) this.onSectionCompleted?.Invoke(true);
+                    if (complete)
+                    {
+                        this.onSectionCompleted?.Invoke(true);
+                    }
+
                     return;
                 case Mode.ThinkText:
-                    EmitThinkText(this.pending, final: complete);
+                    this.EmitThinkText(this.pending, final: complete);
                     this.pending = string.Empty;
-                    if (complete) this.onSectionCompleted?.Invoke(false);
+                    if (complete)
+                    {
+                        this.onSectionCompleted?.Invoke(false);
+                    }
+
                     return;
                 case Mode.GptStart:
-                    if (this.pending.Length == 0) return;
-                    if (this.pending.StartsWith(AssistantStart, StringComparison.Ordinal)) this.mode = Mode.GptHeader;
-                    else if (!complete && new[] { AssistantStart, Channel, Message }.Any(m => m.StartsWith(this.pending, StringComparison.Ordinal))) return;
+                    if (this.pending.Length == 0)
+                    {
+                        return;
+                    }
+
+                    if (this.pending.StartsWith(AssistantStart, StringComparison.Ordinal))
+                    {
+                        this.mode = Mode.GptHeader;
+                    }
+                    else if (!complete && new[] { AssistantStart, Channel, Message }.Any(m => m.StartsWith(this.pending, StringComparison.Ordinal)))
+                    {
+                        return;
+                    }
                     else
                     {
                         int start = this.assistantPrefix.LastIndexOf(AssistantStart, StringComparison.Ordinal);
-                        if (start >= 0) this.pending = this.assistantPrefix[start..] + this.pending;
+                        if (start >= 0)
+                        {
+                            this.pending = this.assistantPrefix[start..] + this.pending;
+                        }
                         else if (this.pending.StartsWith(Channel, StringComparison.Ordinal) || this.pending.StartsWith(Message, StringComparison.Ordinal))
+                        {
                             this.pending = AssistantStart + this.pending;
+                        }
                         else
                         {
                             this.mode = Mode.Plain;
                             continue;
                         }
+
                         this.mode = Mode.GptHeader;
                     }
+
                     continue;
                 case Mode.GptHeader:
                     if (!this.pending.StartsWith(AssistantStart, StringComparison.Ordinal))
                     {
                         if (AssistantStart.StartsWith(this.pending, StringComparison.Ordinal))
                         {
-                            if (complete) this.pending = string.Empty;
+                            if (complete)
+                            {
+                                this.pending = string.Empty;
+                            }
+
                             return;
                         }
+
                         this.reasoning = false;
                         this.mode = Mode.Plain;
                         continue;
                     }
+
                     int message = this.pending.IndexOf(Message, AssistantStart.Length, StringComparison.Ordinal);
                     if (message < 0)
                     {
-                        if (complete) this.pending = string.Empty; // Truncated channel header.
+                        if (complete)
+                        {
+                            this.pending = string.Empty; // Truncated channel header.
+                        }
+
                         return;
                     }
+
                     string header = this.pending[AssistantStart.Length..message];
                     string channel = header.StartsWith(Channel, StringComparison.Ordinal) ? header[Channel.Length..] : header;
                     if (channel is not ("" or "analysis" or "final"))
@@ -147,7 +224,8 @@ internal sealed class LlamaResponseParser
                         this.mode = Mode.Plain;
                         continue;
                     }
-                    ResetBody();
+
+                    this.ResetBody();
                     this.reasoning = channel == "analysis";
                     this.pending = this.pending[(message + Message.Length)..];
                     this.mode = Mode.GptBody;
@@ -164,18 +242,24 @@ internal sealed class LlamaResponseParser
                             marker = terminator;
                         }
                     }
+
                     if (markerIndex >= 0)
                     {
-                        EmitBody(this.pending[..markerIndex]);
+                        this.EmitBody(this.pending[..markerIndex]);
                         this.onSectionCompleted?.Invoke(this.reasoning);
                         this.pending = this.pending[(markerIndex + (marker == "<|start|>" ? 0 : marker!.Length))..];
                         this.mode = marker == "<|start|>" ? Mode.GptHeader : Mode.GptBetween;
                         continue;
                     }
+
                     int gptLength = complete ? this.pending.Length : SafeLength(this.pending, GptTerminators, StringComparison.Ordinal);
-                    EmitBody(this.pending[..gptLength]);
+                    this.EmitBody(this.pending[..gptLength]);
                     this.pending = this.pending[gptLength..];
-                    if (complete) this.onSectionCompleted?.Invoke(this.reasoning);
+                    if (complete)
+                    {
+                        this.onSectionCompleted?.Invoke(this.reasoning);
+                    }
+
                     return;
                 case Mode.GptBetween:
                     int next = this.pending.IndexOf("<|start|>", StringComparison.Ordinal);
@@ -185,6 +269,7 @@ internal sealed class LlamaResponseParser
                         this.mode = Mode.GptHeader;
                         continue;
                     }
+
                     this.pending = complete ? string.Empty : this.pending[SafeLength(this.pending, ["<|start|>"], StringComparison.Ordinal)..];
                     return;
             }
@@ -197,11 +282,19 @@ internal sealed class LlamaResponseParser
     private void EmitThinkText(string text, bool final)
     {
         string value = this.lineBreaks + text;
-        if (!this.bodyStarted) value = value.TrimStart('\r', '\n');
+        if (!this.bodyStarted)
+        {
+            value = value.TrimStart('\r', '\n');
+        }
+
         string trimmed = value.TrimEnd('\r', '\n');
         this.lineBreaks = final ? string.Empty : value[trimmed.Length..];
-        if (trimmed.Length > 0) this.bodyStarted = true;
-        EmitBody(trimmed);
+        if (trimmed.Length > 0)
+        {
+            this.bodyStarted = true;
+        }
+
+        this.EmitBody(trimmed);
     }
 
     /// <summary>
@@ -209,18 +302,27 @@ internal sealed class LlamaResponseParser
     /// </summary>
     private void EmitBody(string text)
     {
-        if (text.Length == 0) return;
+        if (text.Length == 0)
+        {
+            return;
+        }
+
         if (this.reasoning)
         {
             // Entirely blank reasoning sections are omitted in both response modes.
             if (!this.hasReasoning)
             {
                 this.blankReasoning += text;
-                if (string.IsNullOrWhiteSpace(this.blankReasoning)) return;
+                if (string.IsNullOrWhiteSpace(this.blankReasoning))
+                {
+                    return;
+                }
+
                 text = this.blankReasoning;
                 this.blankReasoning = string.Empty;
                 this.hasReasoning = true;
             }
+
             this.emit(new TextReasoningContent(text));
         }
         else
@@ -242,23 +344,17 @@ internal sealed class LlamaResponseParser
     }
 
     /// <summary>
-    /// Returns the text length that can be emitted without exposing a possible incomplete framing marker.
-    /// </summary>
-    private static int SafeLength(string text, IReadOnlyList<string> markers, StringComparison comparison)
-    {
-        int held = 0;
-        foreach (string marker in markers)
-            for (int length = Math.Min(text.Length, marker.Length - 1); length > held; length--)
-                if (text.AsSpan(text.Length - length).Equals(marker.AsSpan(0, length), comparison))
-                {
-                    held = length;
-                    break;
-                }
-        return text.Length - held;
-    }
-
-    /// <summary>
     /// Identifies the current plain-text, reasoning-tag, or Harmony parsing state.
     /// </summary>
-    private enum Mode { Plain, ThinkStart, ThinkReasoning, ThinkText, GptStart, GptHeader, GptBody, GptBetween }
+    private enum Mode
+    {
+        Plain,
+        ThinkStart,
+        ThinkReasoning,
+        ThinkText,
+        GptStart,
+        GptHeader,
+        GptBody,
+        GptBetween
+    }
 }

@@ -29,7 +29,49 @@ public sealed class GoogleInteractionsCodeExecutionTests
         ];
         foreach ((string[] parts, string[] ids) in cases)
         foreach (string mode in new[] { "response", "one-event", "separate-events" })
+        {
             yield return [parts, ids, mode];
+        }
+    }
+
+    public static IEnumerable<object[]> PayloadCases()
+    {
+        foreach (bool streaming in new[] { false, true })
+        foreach (string outcome in new[] { "omitted", "null", "\"OUTCOME_OK\"", "\"OUTCOME_FAILED\"", "\"OUTCOME_DEADLINE_EXCEEDED\"", "\"OUTCOME_UNSPECIFIED\"", "\"FUTURE_OUTCOME\"" })
+        foreach (string output in new[] { "omitted", "null", "\"\"", "\" \\n\\t\"", JsonSerializer.Serialize(Output) })
+        {
+            yield return [streaming, outcome, output];
+        }
+    }
+
+    public static IEnumerable<object[]> CodeCases()
+    {
+        foreach (bool streaming in new[] { false, true })
+        foreach (string code in new[] { "omitted", "null", "\"\"", JsonSerializer.Serialize(Code) })
+        foreach (string language in new[] { "omitted", "null", "\"PYTHON\"", "\"LANGUAGE_UNSPECIFIED\"", "\"FUTURE_LANGUAGE\"" })
+        {
+            yield return [streaming, code, language];
+        }
+    }
+
+    public static IEnumerable<object?[]> MalformedMetadata()
+    {
+        foreach (bool call in new[] { false, true })
+        foreach (string value in new[] { "null", "[]", "1", "true", "\"json text\"", "{\"id\":1}", "{\"unexpected\":true}", "{\"id\":\"a\",\"id\":\"b\"}" })
+        foreach (bool streaming in new[] { false, true })
+        {
+            yield return [call, value, streaming];
+        }
+
+        foreach (string value in new[] { "{}", "{\"code\":null}", "{\"code\":1}", "{\"code\":\"x\",\"language\":false}" })
+        {
+            yield return [true, value, false];
+        }
+
+        foreach (string value in new[] { "{\"outcome\":false}", "{\"output\":42}" })
+        {
+            yield return [false, value, false];
+        }
     }
 
     [TestMethod]
@@ -41,7 +83,7 @@ public sealed class GoogleInteractionsCodeExecutionTests
             ? parts.Select((p, i) => Event([p], i == parts.Length - 1 ? "STOP" : null)).ToArray()
             : [Event(parts)];
         using ScriptedHttpHandler handler = Handler(streaming, events);
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
         Dictionary<string, string> generated = [];
         foreach (ChatResponse response in captured.Responses)
@@ -55,35 +97,40 @@ public sealed class GoogleInteractionsCodeExecutionTests
                 if (expected.StartsWith('$'))
                 {
                     Assert.IsTrue(Guid.TryParse(id, out _));
-                    if (generated.TryGetValue(expected, out string? prior)) Assert.AreEqual(prior, id);
+                    if (generated.TryGetValue(expected, out string? prior))
+                    {
+                        Assert.AreEqual(prior, id);
+                    }
                     else
                     {
                         Assert.IsFalse(generated.Values.Contains(id));
                         generated.Add(expected, id);
                     }
                 }
-                else Assert.AreEqual(expected, id);
+                else
+                {
+                    Assert.AreEqual(expected, id);
+                }
+
                 AssertPayload(hosted[i]);
                 Assert.IsTrue(JsonElement.DeepEquals(PayloadJson(JsonSerializer.Deserialize<Part>(parts[i])), PayloadJson(hosted[i].RawRepresentation)),
                     "The SDK's native part must retain the supplied hosted payload.");
             }
         }
+
         if (streaming)
         {
             AssertTerminal(captured, ChatFinishReason.Stop);
             AIContent[] emitted = captured.Updates.SelectMany(u => u.Contents)
                 .Where(c => c is CodeInterpreterToolCallContent or CodeInterpreterToolResultContent).ToArray();
             foreach (ChatResponse response in captured.Responses)
-                for (int i = 0; i < emitted.Length; i++) Assert.AreSame(emitted[i], Hosted(response)[i]);
+            {
+                for (int i = 0; i < emitted.Length; i++)
+                {
+                    Assert.AreSame(emitted[i], Hosted(response)[i]);
+                }
+            }
         }
-    }
-
-    public static IEnumerable<object[]> PayloadCases()
-    {
-        foreach (bool streaming in new[] { false, true })
-        foreach (string outcome in new[] { "omitted", "null", "\"OUTCOME_OK\"", "\"OUTCOME_FAILED\"", "\"OUTCOME_DEADLINE_EXCEEDED\"", "\"OUTCOME_UNSPECIFIED\"", "\"FUTURE_OUTCOME\"" })
-        foreach (string output in new[] { "omitted", "null", "\"\"", "\" \\n\\t\"", JsonSerializer.Serialize(Output) })
-            yield return [streaming, outcome, output];
     }
 
     [TestMethod]
@@ -92,7 +139,7 @@ public sealed class GoogleInteractionsCodeExecutionTests
     {
         string initial = Event([ResultPart("null", outcome, output, Signature)]);
         using ScriptedHttpHandler handler = ReplayHandler(streaming, initial);
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
         foreach (ChatResponse response in captured.Responses)
         {
@@ -112,18 +159,20 @@ public sealed class GoogleInteractionsCodeExecutionTests
             Assert.HasCount(1, originalParts);
             Assert.AreEqual(Signature, originalParts[0].GetProperty("thoughtSignature").GetString());
             JsonElement payload = originalParts[0].GetProperty("codeExecutionResult");
-            if (native.Output is null) Assert.IsFalse(payload.TryGetProperty("output", out _));
-            else Assert.AreEqual(native.Output, payload.GetProperty("output").GetString());
+            if (native.Output is null)
+            {
+                Assert.IsFalse(payload.TryGetProperty("output", out _));
+            }
+            else
+            {
+                Assert.AreEqual(native.Output, payload.GetProperty("output").GetString());
+            }
         }
-        if (streaming) AssertTerminal(captured, ChatFinishReason.Stop);
-    }
 
-    public static IEnumerable<object[]> CodeCases()
-    {
-        foreach (bool streaming in new[] { false, true })
-        foreach (string code in new[] { "omitted", "null", "\"\"", JsonSerializer.Serialize(Code) })
-        foreach (string language in new[] { "omitted", "null", "\"PYTHON\"", "\"LANGUAGE_UNSPECIFIED\"", "\"FUTURE_LANGUAGE\"" })
-            yield return [streaming, code, language];
+        if (streaming)
+        {
+            AssertTerminal(captured, ChatFinishReason.Stop);
+        }
     }
 
     [TestMethod]
@@ -131,7 +180,7 @@ public sealed class GoogleInteractionsCodeExecutionTests
     public async Task ExecutableCode_RequiresCodeAndRetainsLanguageSourceAndSignature(bool streaming, string code, string language)
     {
         using ScriptedHttpHandler handler = ReplayHandler(streaming, Event([CodePart("\"native\"", code, language, Signature)]));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
         foreach (ChatResponse response in captured.Responses)
         {
@@ -141,6 +190,7 @@ public sealed class GoogleInteractionsCodeExecutionTests
                 Assert.AreEqual(Signature, response.Messages.Single().Contents.OfType<TextReasoningContent>().Single().ProtectedData);
                 continue;
             }
+
             AIContent call = Hosted(response).Single();
             Assert.AreEqual("native", Id(call));
             AssertPayload(call);
@@ -157,17 +207,22 @@ public sealed class GoogleInteractionsCodeExecutionTests
     public async Task AggregationAndJsonUpdates_RetainTranscriptWithoutMutatingDeliveredUpdates()
     {
         using ScriptedHttpHandler handler = Handler(true, Transcript.Select((p, i) => Event([p], i == Transcript.Length - 1 ? "STOP" : null)).ToArray());
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
         List<string> snapshots = [];
         List<AIContent[]> contents = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")]))
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]))
         {
-            for (int i = 0; i < updates.Count; i++) Assert.AreEqual(snapshots[i], JsonSerializer.Serialize(updates[i]));
+            for (int i = 0; i < updates.Count; i++)
+            {
+                Assert.AreEqual(snapshots[i], JsonSerializer.Serialize(updates[i]));
+            }
+
             updates.Add(update);
             snapshots.Add(JsonSerializer.Serialize(update));
             contents.Add(update.Contents.ToArray());
         }
+
         ChatResponse standard = updates.ToChatResponse(), exact = updates.ToChatResponseWithRawRepresentation();
         Assert.HasCount(9, Hosted(exact));
         AssertSameTranscript(exact.Messages.Single(), standard.Messages.Single());
@@ -185,10 +240,12 @@ public sealed class GoogleInteractionsCodeExecutionTests
     [DataRow(true)]
     public async Task RepeatedInvocations_IsolateUnmatchedCalls(bool streaming)
     {
-        Queue<HttpResponseMessage> replies = new([Reply(streaming, Event([CodePart()])), Reply(streaming, Event([ResultPart()])),
-            Reply(streaming, Event([CodePart(), ResultPart()]))]);
+        Queue<HttpResponseMessage> replies = new([
+            Reply(streaming, Event([CodePart()])), Reply(streaming, Event([ResultPart()])),
+            Reply(streaming, Event([CodePart(), ResultPart()]))
+        ]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(replies.Dequeue()));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         AIContent first = Hosted((await Capture(client, streaming)).Responses[^1]).Single();
         AIContent orphan = Hosted((await Capture(client, streaming)).Responses[^1]).Single();
         AIContent[] paired = Hosted((await Capture(client, streaming)).Responses[^1]);
@@ -209,34 +266,33 @@ public sealed class GoogleInteractionsCodeExecutionTests
         string first = Event([CodePart(), CodePart("\"identified\"")], recovery is "explicit" or "response" ? "CONTINUATION" : null, "Y2hlY2twb2ludA==");
         string second = Event([ResultPart("\"identified\""), ResultPart()]);
         body.Append(Sse(first));
-        if (recovery == "read") body.Fail(new IOException("recoverable read"));
-        else body.Complete();
+        if (recovery == "read")
+        {
+            body.Fail(new IOException("recoverable read"));
+        }
+        else
+        {
+            body.Complete();
+        }
+
         Queue<HttpResponseMessage> replies = recovery == "response"
-            ? new([ScriptedHttpHandler.JsonResponse(first), ScriptedHttpHandler.JsonResponse(second)])
-            : new([new(HttpStatusCode.OK) { Content = new StreamContent(body) }, EventStream(second)]);
+            ? new Queue<HttpResponseMessage>([ScriptedHttpHandler.JsonResponse(first), ScriptedHttpHandler.JsonResponse(second)])
+            : new Queue<HttpResponseMessage>([new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }, EventStream(second)]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(replies.Dequeue()));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, recovery != "response");
         AIContent[] hosted = Hosted(captured.Responses[^1]);
         Assert.HasCount(4, hosted);
         Assert.AreEqual("identified", Id(hosted[1]));
         Assert.AreEqual("identified", Id(hosted[2]));
         Assert.AreEqual(Id(hosted[0]), Id(hosted[3]));
-        if (recovery != "response") AssertTerminal(captured, ChatFinishReason.Stop);
+        if (recovery != "response")
+        {
+            AssertTerminal(captured, ChatFinishReason.Stop);
+        }
+
         Assert.HasCount(2, handler.Requests);
         Assert.AreEqual("Y2hlY2twb2ludA==", JsonDocument.Parse(handler.Requests[1].Body!).RootElement.GetProperty("continuationToken").GetString());
-    }
-
-    public static IEnumerable<object?[]> MalformedMetadata()
-    {
-        foreach (bool call in new[] { false, true })
-        foreach (string value in new[] { "null", "[]", "1", "true", "\"json text\"", "{\"id\":1}", "{\"unexpected\":true}", "{\"id\":\"a\",\"id\":\"b\"}" })
-        foreach (bool streaming in new[] { false, true })
-            yield return [call, value, streaming];
-        foreach (string value in new[] { "{}", "{\"code\":null}", "{\"code\":1}", "{\"code\":\"x\",\"language\":false}" })
-            yield return [true, value, false];
-        foreach (string value in new[] { "{\"outcome\":false}", "{\"output\":42}" })
-            yield return [false, value, false];
     }
 
     [TestMethod]
@@ -245,10 +301,10 @@ public sealed class GoogleInteractionsCodeExecutionTests
     {
         string key = call ? CallKey : ResultKey;
         AIContent content = call ? new CodeInterpreterToolCallContent("internal-id") : new CodeInterpreterToolResultContent("internal-id");
-        content.AdditionalProperties = new() { [key] = JsonElement.Parse(json) };
+        content.AdditionalProperties = new AdditionalPropertiesDictionary { [key] = JsonElement.Parse(json) };
         using ScriptedHttpHandler handler = Handler(false, Event([]));
-        using var client = ChatClient(handler);
-        ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() => Send(client, streaming, [new(ChatRole.Assistant, [content])]));
+        using GoogleInteractionsChatClient client = ChatClient(handler);
+        ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() => Send(client, streaming, [new ChatMessage(ChatRole.Assistant, [content])]));
         Assert.AreEqual("messages", exception.ParamName);
         StringAssert.Contains(exception.Message, key);
         StringAssert.Contains(exception.Message, "internal-id");
@@ -258,25 +314,25 @@ public sealed class GoogleInteractionsCodeExecutionTests
     [TestMethod]
     public void Replay_PrefersNativePartsAndAcceptsSdkMetadataWithoutLeakingCorrelationIds()
     {
-        Part nativeCall = new() { ExecutableCode = new() { Code = Code, Language = Language.Python, Id = "native" } };
-        Part nativeResult = new() { CodeExecutionResult = new() { Outcome = Outcome.OutcomeOk } };
-        CodeInterpreterToolCallContent call = new("internal-call") { RawRepresentation = nativeCall, AdditionalProperties = new() { [CallKey] = false } };
-        CodeInterpreterToolResultContent result = new("internal-result") { RawRepresentation = nativeResult, AdditionalProperties = new() { [ResultKey] = false } };
-        var (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen, [new(ChatRole.Assistant, [call, result])], null);
+        Part nativeCall = new() { ExecutableCode = new ExecutableCode { Code = Code, Language = Language.Python, Id = "native" } };
+        Part nativeResult = new() { CodeExecutionResult = new CodeExecutionResult { Outcome = Outcome.OutcomeOk } };
+        CodeInterpreterToolCallContent call = new("internal-call") { RawRepresentation = nativeCall, AdditionalProperties = new AdditionalPropertiesDictionary { [CallKey] = false } };
+        CodeInterpreterToolResultContent result = new("internal-result") { RawRepresentation = nativeResult, AdditionalProperties = new AdditionalPropertiesDictionary { [ResultKey] = false } };
+        (List<Content> contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen, [new ChatMessage(ChatRole.Assistant, [call, result])], null);
         Assert.AreSame(nativeCall, contents.Single().Parts![0]);
         Assert.AreSame(nativeResult, contents.Single().Parts![1]);
         call.RawRepresentation = null;
         result.RawRepresentation = null;
         call.AdditionalProperties[CallKey] = nativeCall.ExecutableCode;
         result.AdditionalProperties[ResultKey] = nativeResult.CodeExecutionResult;
-        (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen, [new(ChatRole.Assistant, [call, result])], null);
+        (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen, [new ChatMessage(ChatRole.Assistant, [call, result])], null);
         Assert.AreSame(nativeCall.ExecutableCode, contents.Single().Parts![0].ExecutableCode);
         Assert.AreSame(nativeResult.CodeExecutionResult, contents.Single().Parts![1].CodeExecutionResult);
         Assert.IsFalse(JsonSerializer.Serialize(contents).Contains("internal-", StringComparison.Ordinal));
 
         call.AdditionalProperties[CallKey] = new Dictionary<string, object?> { ["code"] = Code, ["language"] = "FUTURE_LANGUAGE", ["id"] = "" };
         result.AdditionalProperties[ResultKey] = new Dictionary<string, object?>();
-        (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen, [new(ChatRole.Assistant, [call, result])], null);
+        (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen, [new ChatMessage(ChatRole.Assistant, [call, result])], null);
         Assert.AreEqual("", contents.Single().Parts![0].ExecutableCode!.Id);
         Assert.AreEqual(Code, contents.Single().Parts![0].ExecutableCode!.Code);
         Assert.AreEqual("FUTURE_LANGUAGE", contents.Single().Parts![0].ExecutableCode!.Language!.ToString());
@@ -291,9 +347,9 @@ public sealed class GoogleInteractionsCodeExecutionTests
     {
         string key = call ? CallKey : ResultKey;
         AIContent content = call ? new CodeInterpreterToolCallContent("internal-id") : new CodeInterpreterToolResultContent("internal-id");
-        content.AdditionalProperties = new() { [key] = new ExecutableCode() };
+        content.AdditionalProperties = new AdditionalPropertiesDictionary { [key] = new ExecutableCode() };
         ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(() => GoogleInteractionsConverter.CreateRequest(
-            ModelRegistry.Google.Gemini4Hydrogen, [new(ChatRole.Assistant, [content])], null));
+            ModelRegistry.Google.Gemini4Hydrogen, [new ChatMessage(ChatRole.Assistant, [content])], null));
         Assert.AreEqual("messages", exception.ParamName);
         StringAssert.Contains(exception.Message, key);
         StringAssert.Contains(exception.Message, "internal-id");
@@ -302,8 +358,8 @@ public sealed class GoogleInteractionsCodeExecutionTests
     [TestMethod]
     public void UnmarkedHostedContent_RetainsExistingConversionBehavior()
     {
-        var (contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen,
-            [new(ChatRole.Assistant, [new CodeInterpreterToolCallContent("foreign"), new CodeInterpreterToolResultContent("foreign")]), new(ChatRole.User, "question")], null);
+        (List<Content> contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen,
+            [new ChatMessage(ChatRole.Assistant, [new CodeInterpreterToolCallContent("foreign"), new CodeInterpreterToolResultContent("foreign")]), new ChatMessage(ChatRole.User, "question")], null);
         Assert.HasCount(1, contents);
         Assert.AreEqual("question", contents.Single().Parts!.Single().Text);
     }
@@ -317,13 +373,21 @@ public sealed class GoogleInteractionsCodeExecutionTests
     {
         using ControlledAnthropicSseStream body = new();
         body.Append(Sse(Event([CodePart(), ResultPart(outcome: "\"OUTCOME_FAILED\"")], termination == "eof" ? null : "STOP")));
-        if (termination == "eof") body.Complete();
+        if (termination == "eof")
+        {
+            body.Complete();
+        }
+
         IOException readFailure = new("failed read");
-        if (termination == "read") body.Fail(readFailure);
+        if (termination == "read")
+        {
+            body.Fail(readFailure);
+        }
+
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         using CancellationTokenSource cancellation = new();
-        await using var iterator = client.GetStreamingResponseAsync([new(ChatRole.User, "question")], cancellationToken: cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ChatResponseUpdate> iterator = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")], cancellationToken: cancellation.Token).GetAsyncEnumerator();
         Assert.IsTrue(await iterator.MoveNextAsync());
         Assert.HasCount(2, iterator.Current.Contents);
         Assert.AreEqual(Id(iterator.Current.Contents[0]), Id(iterator.Current.Contents[1]));
@@ -333,33 +397,63 @@ public sealed class GoogleInteractionsCodeExecutionTests
         string delivered = JsonSerializer.Serialize(deliveredUpdate);
         if (termination != "dispose")
         {
-            if (termination == "cancel") cancellation.Cancel();
+            if (termination == "cancel")
+            {
+                cancellation.Cancel();
+            }
+
             Exception exception = await Assert.ThrowsAsync<Exception>(async () => await iterator.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
-            if (termination == "eof") Assert.IsInstanceOfType<SimulacrumChatException>(exception);
-            if (termination == "cancel") Assert.IsInstanceOfType<OperationCanceledException>(exception);
-            if (termination == "read") Assert.AreSame(readFailure, exception);
+            if (termination == "eof")
+            {
+                Assert.IsInstanceOfType<SimulacrumChatException>(exception);
+            }
+
+            if (termination == "cancel")
+            {
+                Assert.IsInstanceOfType<OperationCanceledException>(exception);
+            }
+
+            if (termination == "read")
+            {
+                Assert.AreSame(readFailure, exception);
+            }
         }
+
         Assert.AreEqual(delivered, JsonSerializer.Serialize(deliveredUpdate));
         await iterator.DisposeAsync();
         Assert.IsTrue(body.Disposed);
     }
 
-    private static ScriptedHttpHandler ReplayHandler(bool streaming, params string[] initial)
-    {
-        int request = 0;
-        return new((_, _) => Task.FromResult(++request == 1 ? Reply(streaming, initial) : Reply(streaming, Event([TextPart("ok")]))));
-    }
-    private static HttpResponseMessage Reply(bool streaming, params string[] events)
-        => streaming ? EventStream(events) : ScriptedHttpHandler.JsonResponse(events.Single());
-    private static async Task Send(IChatClient client, bool streaming, IEnumerable<ChatMessage> messages)
-    {
-        ChatMessage[] history = [new(ChatRole.User, "question"), .. messages, new(ChatRole.User, "follow up")];
-        if (streaming) await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(history)) { }
-        else await client.GetResponseAsync(history);
-    }
     internal static void AssertWireEqual(JsonElement[] expected, JsonElement[] actual)
     {
         Assert.HasCount(expected.Length, actual);
-        for (int i = 0; i < expected.Length; i++) Assert.IsTrue(JsonElement.DeepEquals(expected[i], actual[i]), $"Hosted part {i} changed during replay.");
+        for (int i = 0; i < expected.Length; i++)
+        {
+            Assert.IsTrue(JsonElement.DeepEquals(expected[i], actual[i]), $"Hosted part {i} changed during replay.");
+        }
+    }
+
+    private static ScriptedHttpHandler ReplayHandler(bool streaming, params string[] initial)
+    {
+        int request = 0;
+        return new ScriptedHttpHandler((_, _) => Task.FromResult(++request == 1 ? Reply(streaming, initial) : Reply(streaming, Event([TextPart("ok")]))));
+    }
+
+    private static HttpResponseMessage Reply(bool streaming, params string[] events)
+        => streaming ? EventStream(events) : ScriptedHttpHandler.JsonResponse(events.Single());
+
+    private static async Task Send(IChatClient client, bool streaming, IEnumerable<ChatMessage> messages)
+    {
+        ChatMessage[] history = [new(ChatRole.User, "question"), .. messages, new(ChatRole.User, "follow up")];
+        if (streaming)
+        {
+            await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(history))
+            {
+            }
+        }
+        else
+        {
+            await client.GetResponseAsync(history);
+        }
     }
 }

@@ -15,15 +15,15 @@ public abstract class GetResponseTests
 
         List<ChatMessage> history =
         [
-            new ChatMessage(ChatRole.System, "You are my personal assistant called Bob. You always provide accurate information and follow my instructions."),
-            new ChatMessage(ChatRole.User, "Who are you?"),
-            new ChatMessage(ChatRole.Assistant,
+            new(ChatRole.System, "You are my personal assistant called Bob. You always provide accurate information and follow my instructions."),
+            new(ChatRole.User, "Who are you?"),
+            new(ChatRole.Assistant,
             [
                 new TextReasoningContent("The user is asking who I am. Based on my system prompt, I am Bob, their personal assistant. I should introduce myself as Bob in a friendly, concise way."),
                 new TextContent("Hi there! I'm Bob, your personal assistant. I'm here to help you with whatever you need — whether that's answering questions, brainstorming ideas, drafting text, working through problems, or just having a conversation. What can I help you with today?")
             ]),
 
-            new ChatMessage(ChatRole.User, "Hello, Bob! How old are you?")
+            new(ChatRole.User, "Hello, Bob! How old are you?")
         ];
 
         ChatResponse response = await chatClient.GetResponseAsync(history, options: null);

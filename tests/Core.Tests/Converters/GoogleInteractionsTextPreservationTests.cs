@@ -1,5 +1,6 @@
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Core.Tests.Utilities;
 using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
 
@@ -9,21 +10,24 @@ namespace Simulacrum.AI.Core.Tests.Converters;
 public sealed class GoogleInteractionsTextPreservationTests
 {
     private const string PaddedAnswer = "  answer  ";
+
     private const string Citation = """
-        [{"startIndex":2,"endIndex":8,"title":"Source","uri":"https://example.com/source"}]
-        """;
+                                    [{"startIndex":2,"endIndex":8,"title":"Source","uri":"https://example.com/source"}]
+                                    """;
 
     public static IEnumerable<object[]> TextCases()
     {
         foreach (bool streaming in new[] { false, true })
         foreach (bool reasoning in new[] { false, true })
         foreach (string text in new[]
+                 {
+                     "hello", "  answer", "answer  ", "\tanswer\t", "\n", "\r\nanswer\r\n",
+                     "    first\n      second\n", "    first\r\n      second\r\n",
+                     "\u00a0\u2003answer\u202f\u3000", " \t\r\n ", "\u00a0\u2003\u202f\u3000", "   ", "  東京 🧪 e\u0301  "
+                 })
         {
-            "hello", "  answer", "answer  ", "\tanswer\t", "\n", "\r\nanswer\r\n",
-            "    first\n      second\n", "    first\r\n      second\r\n",
-            "\u00a0\u2003answer\u202f\u3000", " \t\r\n ", "\u00a0\u2003\u202f\u3000", "   ", "  東京 🧪 e\u0301  "
-        })
             yield return [streaming, reasoning, text];
+        }
     }
 
     [TestMethod]
@@ -31,7 +35,7 @@ public sealed class GoogleInteractionsTextPreservationTests
     public async Task NonemptyText_PreservesEveryCharacter(bool streaming, bool reasoning, string expected)
     {
         using ScriptedHttpHandler handler = Handler(streaming, Envelope(PartsCandidate("STOP", [TextPart(expected, reasoning)])));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
         AIContent emitted = streaming ? captured.Updates[0].Contents.Single() : captured.Responses[0].Messages.Single().Contents.Single();
 
@@ -48,7 +52,12 @@ public sealed class GoogleInteractionsTextPreservationTests
             Assert.AreSame(native, content.RawRepresentation);
             Assert.IsNull(content.Annotations);
         }
-        if (streaming) AssertTerminal(captured, ChatFinishReason.Stop);
+
+        if (streaming)
+        {
+            AssertTerminal(captured, ChatFinishReason.Stop);
+        }
+
         Assert.HasCount(1, handler.Requests);
     }
 
@@ -60,13 +69,16 @@ public sealed class GoogleInteractionsTextPreservationTests
         using ScriptedHttpHandler handler = Handler(true,
             Envelope(PartsCandidate(null, [TextPart("hello ", reasoning)])),
             Envelope(PartsCandidate("STOP", [TextPart("world\n", reasoning)])));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
 
         CollectionAssert.AreEqual(new[] { "hello ", "world\n" },
             captured.Updates.SkipLast(1).SelectMany(update => update.Contents).Select(Text).ToArray());
         foreach (ChatResponse response in captured.Responses)
+        {
             AssertText(response, reasoning ? "" : "hello world\n", reasoning ? "hello world\n" : "");
+        }
+
         AssertTerminal(captured, ChatFinishReason.Stop);
     }
 
@@ -79,9 +91,13 @@ public sealed class GoogleInteractionsTextPreservationTests
         string[] events = fragments.Select((parts, index) => Envelope(PartsCandidate(
             index == fragments.Length - 1 ? "STOP" : null, parts.Select(text => TextPart(text, reasoning)).ToArray()))).ToArray();
         using ScriptedHttpHandler handler = Handler(true, events);
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")])) updates.Add(update);
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]))
+        {
+            updates.Add(update);
+        }
+
         IList<AIContent>[] lists = updates.Select(update => update.Contents).ToArray();
         AIContent[][] items = updates.Select(update => update.Contents.ToArray()).ToArray();
         object?[][] natives = items.Select(contents => contents.Select(content => content.RawRepresentation).ToArray()).ToArray();
@@ -95,14 +111,18 @@ public sealed class GoogleInteractionsTextPreservationTests
             string expected = string.Concat(expectedFragments);
             AssertText(response, reasoning ? "" : expected, reasoning ? expected : "");
             if (reasoning && preserveRaw)
+            {
                 CollectionAssert.AreEqual(items.SelectMany(contents => contents).OfType<TextReasoningContent>().ToArray(),
                     response.Messages.Single().Contents.OfType<TextReasoningContent>().ToArray());
+            }
+
             for (int i = 0; i < updates.Count; i++)
             {
                 Assert.AreSame(lists[i], updates[i].Contents);
                 CollectionAssert.AreEqual(items[i], updates[i].Contents.ToArray());
                 CollectionAssert.AreEqual(natives[i], updates[i].Contents.Select(content => content.RawRepresentation).ToArray());
             }
+
             AIContent[] emitted = updates.SkipLast(1).SelectMany(update => update.Contents).ToArray();
             CollectionAssert.AreEqual(expectedFragments, emitted.Select(Text).ToArray());
             CollectionAssert.AreEqual(expectedFragments, emitted.Select(content => ((Part)content.RawRepresentation!).Text).ToArray());
@@ -124,17 +144,24 @@ public sealed class GoogleInteractionsTextPreservationTests
             """{"thought":true,"thoughtSignature":"b25seQ=="}""",
             TextPart(tail)
         ])));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
         AIContent[] emitted = (streaming ? captured.Updates[0].Contents : captured.Responses[0].Messages.Single().Contents).ToArray();
 
-        CollectionAssert.AreEqual(new[] { typeof(TextContent), typeof(TextReasoningContent), typeof(TextReasoningContent),
-            typeof(TextReasoningContent), typeof(TextReasoningContent), typeof(TextContent) }, emitted.Select(content => content.GetType()).ToArray());
+        CollectionAssert.AreEqual(new[]
+        {
+            typeof(TextContent), typeof(TextReasoningContent), typeof(TextReasoningContent),
+            typeof(TextReasoningContent), typeof(TextReasoningContent), typeof(TextContent)
+        }, emitted.Select(content => content.GetType()).ToArray());
         CollectionAssert.AreEqual(new[] { ordinary, "", reasoning, "", "", tail }, emitted.Select(Text).ToArray());
         AssertNativeSignature(emitted[0], ordinary, "b3JkaW5hcnk=");
         AssertNativeSignature(emitted[2], reasoning, "dGhvdWdodA==");
         Assert.AreEqual(tail, ((Part)emitted[5].RawRepresentation!).Text);
-        foreach (int index in new[] { 1, 3, 4 }) Assert.IsNull(emitted[index].RawRepresentation);
+        foreach (int index in new[] { 1, 3, 4 })
+        {
+            Assert.IsNull(emitted[index].RawRepresentation);
+        }
+
         foreach (ChatResponse response in captured.Responses)
         {
             AssertText(response, ordinary + tail, reasoning);
@@ -142,8 +169,11 @@ public sealed class GoogleInteractionsTextPreservationTests
                 response.Messages.Single().Contents.OfType<TextReasoningContent>()
                     .Where(content => content.ProtectedData is not null).Select(content => content.ProtectedData).ToArray());
         }
+
         if (streaming)
+        {
             CollectionAssert.AreEqual(emitted, captured.Responses[1].Messages.Single().Contents.ToArray());
+        }
     }
 
     [TestMethod]
@@ -156,7 +186,7 @@ public sealed class GoogleInteractionsTextPreservationTests
             TextPart(null), TextPart(""), "{}", TextPart(null, true), TextPart("", true), """{"thought":true}""",
             TextPart(null, true, "bnVsbA=="), TextPart("", true, "ZW1wdHk=")
         ])));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
 
         foreach (ChatResponse response in captured.Responses)
@@ -168,7 +198,11 @@ public sealed class GoogleInteractionsTextPreservationTests
             CollectionAssert.AreEqual(new[] { "bnVsbA==", "ZW1wdHk=" },
                 contents.Cast<TextReasoningContent>().Select(content => content.ProtectedData).ToArray());
         }
-        if (streaming) AssertTerminal(captured, ChatFinishReason.Stop);
+
+        if (streaming)
+        {
+            AssertTerminal(captured, ChatFinishReason.Stop);
+        }
     }
 
     [TestMethod]
@@ -177,16 +211,24 @@ public sealed class GoogleInteractionsTextPreservationTests
     public async Task CitationSpan_PreservesPaddedTextIndicesAndMetadataThroughAggregation(bool streaming)
     {
         string cited = Envelope(PartsCandidate(streaming ? null : "STOP", [TextPart(PaddedAnswer)], Citation));
-        using ScriptedHttpHandler handler = streaming ? Handler(true, cited, Envelope(TextCandidate(" \n", "STOP")), Envelope(usage: Usage()))
+        using ScriptedHttpHandler handler = streaming
+            ? Handler(true, cited, Envelope(TextCandidate(" \n", "STOP")), Envelope(usage: Usage()))
             : Handler(false, cited);
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
         ChatResponse? nonStreamingResponse = null;
         if (streaming)
         {
-            await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")])) updates.Add(update);
+            await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]))
+            {
+                updates.Add(update);
+            }
         }
-        else nonStreamingResponse = await client.GetResponseAsync([new(ChatRole.User, "question")]);
+        else
+        {
+            nonStreamingResponse = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")]);
+        }
+
         TextContent emitted = streaming ? (TextContent)updates[0].Contents.Single() : (TextContent)nonStreamingResponse!.Messages.Single().Contents.Single();
         TextContent attributed = streaming
             ? updates.SelectMany(update => update.Contents).OfType<TextContent>().Single(content => content.Annotations is { Count: > 0 })
@@ -209,15 +251,25 @@ public sealed class GoogleInteractionsTextPreservationTests
             Assert.AreEqual(2, span.StartIndex);
             Assert.AreEqual(8, span.EndIndex);
             if (!streaming || response == responses[^1])
+            {
                 Assert.AreEqual("answer", annotated.Text[span.StartIndex.GetValueOrDefault()..span.EndIndex.GetValueOrDefault()]);
+            }
         }
+
         Assert.AreSame(annotations, attributed.Annotations);
         Assert.AreSame(annotation, attributed.Annotations!.Single());
-        if (streaming) Assert.IsNull(emitted.Annotations);
+        if (streaming)
+        {
+            Assert.IsNull(emitted.Annotations);
+        }
+
         Assert.AreSame(native, emitted.RawRepresentation);
         Assert.AreEqual(PaddedAnswer, emitted.Text);
         Assert.AreEqual(PaddedAnswer, native.Text);
-        if (streaming) AssertTerminal(new(responses, updates), ChatFinishReason.Stop);
+        if (streaming)
+        {
+            AssertTerminal(new CapturedResponses(responses, updates), ChatFinishReason.Stop);
+        }
     }
 
     private static string? Text(AIContent content) => content switch

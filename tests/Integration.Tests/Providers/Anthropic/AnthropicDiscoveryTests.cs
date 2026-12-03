@@ -2,10 +2,10 @@ using System.Text.Json;
 using Anthropic;
 using Anthropic.Models.Models;
 using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Core.Utilities;
 using Simulacrum.AI.Providers.Anthropic;
-using Simulacrum.AI.Utilities;
-using AnthropicModelInfo = Anthropic.Models.Models.ModelInfo;
 using static Simulacrum.AI.Integration.Tests.Providers.DiscoveryTestSupport;
+using AnthropicModelInfo = Anthropic.Models.Models.ModelInfo;
 
 namespace Simulacrum.AI.Integration.Tests.Providers.Anthropic;
 
@@ -30,13 +30,14 @@ public sealed class AnthropicDiscoveryTests
         foreach (IModelInfo model in provider.SupportedModels)
         {
             AnthropicModelInfo source = sources.Single(entry => entry.ID == model.Id);
-            IModelInfo? registered = ModelRegistry.Anthropic.AllModels.FirstOrDefault(entry => entry.Id == model.Id);
+            IModelInfo? registered = Core.ModelRegistry.Anthropic.AllModels.FirstOrDefault(entry => entry.Id == model.Id);
             Assert.IsTrue(source.Lifecycle == ModelInfoLifecycle.Active);
             if (source.Capabilities is { } capabilities)
             {
                 Assert.IsTrue(capabilities.Thinking.Supported);
                 Assert.IsTrue(capabilities.Thinking.Types.Adaptive.Supported);
             }
+
             Assert.AreEqual(source.DisplayName, model.Name);
             Assert.AreEqual(source.MaxInputTokens ?? registered!.ContextLength, (long)model.ContextLength);
             Assert.AreEqual(source.MaxTokens ?? registered!.MaxTokens, (long)model.MaxTokens);

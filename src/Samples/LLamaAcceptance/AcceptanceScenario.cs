@@ -23,20 +23,24 @@ public static class AcceptanceScenario
                 Require(Convert.ToHexStringLower(SHA256.HashData(bytes)) == file.GetProperty("sha256").GetString(), $"Fixture hash differs: {path}");
             }
         }
-        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new()
+
+        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = modelsDirectory,
             ModelOverrides = new Dictionary<string, LLamaModelOptions>
             {
                 [modelId + ".gguf"] = new() { ProjectorPath = "mmproj-F16.gguf", ToolProfile = "qwen-xml" }
             },
-            Input = new() { PdfMode = PdfMode.Auto }
+            Input = new LLamaInputOptions { PdfMode = PdfMode.Auto }
         });
         IModelInfo discovered = provider.SupportedModels.Single(model => model.Id == modelId);
         using IChatClient client = provider.GetChatClient(discovered, 8192, -1);
         LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;
         foreach (LLamaCapability capability in new[] { report.Image, report.Pdf, report.Functions })
+        {
             Require(capability.IsSupported && capability.Verification == LLamaVerificationStatus.Verified, "Expected verified image, PDF, and function paths.");
+        }
+
         IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
         Require(effective.InputModality.HasFlag(Modalities.Image | Modalities.Pdf) && effective.Features.HasFlag(Features.Functions), "Effective flags missing.");
         int invocations = 0;
@@ -61,7 +65,7 @@ public static class AcceptanceScenario
             new TextContent("The scanned PDF page:"),
             new DataContent(File.ReadAllBytes(Path.Combine(fixturesDirectory, "pdf-pages.pdf")), "application/pdf")
             {
-                Name = "scanned.pdf", AdditionalProperties = new() { ["llama.pdf.pages"] = new[] { 2 } }
+                Name = "scanned.pdf", AdditionalProperties = new AdditionalPropertiesDictionary { ["llama.pdf.pages"] = new[] { 2 } }
             }
         ]);
         ChatResponse called = await Turn(user, options);
@@ -72,14 +76,18 @@ public static class AcceptanceScenario
         Require(call.CallId == saved.CallId && call.Name == function.Name, "Call identity changed during aggregation.");
         object? result = await function.InvokeAsync(new AIFunctionArguments(call.Arguments));
         options.ToolMode = ChatToolMode.None;
-        ChatResponse final = await Turn(new(ChatRole.Tool, [new FunctionResultContent(call.CallId, result)]), options);
+        ChatResponse final = await Turn(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, result)]), options);
         Require(final.Text.Contains("ACCEPTED915", StringComparison.Ordinal), "The answer did not consume the tool receipt.");
+
         // Continue without declarations: typed tool history and historical media still replay.
-        ChatResponse followUp = await Turn(new(ChatRole.User,
-            "What color and shape were in the image, and what was the numeric part of the scanned PDF access code? Answer briefly. /no_think"),
-            new() { MaxOutputTokens = 1024, Temperature = 0, Seed = 42 });
+        ChatResponse followUp = await Turn(new ChatMessage(ChatRole.User,
+                "What color and shape were in the image, and what was the numeric part of the scanned PDF access code? Answer briefly. /no_think"),
+            new ChatOptions { MaxOutputTokens = 1024, Temperature = 0, Seed = 42 });
         foreach (string expected in new[] { "red", "square", "742" })
+        {
             Require(followUp.Text.Contains(expected, StringComparison.OrdinalIgnoreCase), $"Follow-up omitted {expected}.");
+        }
+
         Require(invocations == 1, "Expected exactly one explicit invocation.");
         Require(conversation.Messages[0].Contents.OfType<DataContent>().Count() == 2, "Historical attachments were lost.");
         Console.WriteLine($"COMBINED {(streaming ? "STREAM" : "RESPONSE")} PASSED");
@@ -92,13 +100,19 @@ public static class AcceptanceScenario
             Require(response.Usage?.InputTokenCount > 0 && response.Usage.OutputTokenCount > 0, "Usage missing.");
             Console.WriteLine($"{(streaming ? "stream" : "response")} {response.FinishReason}; usage {response.Usage!.InputTokenCount}/{response.Usage.OutputTokenCount}; {response.Text}");
             foreach (FunctionCallContent generated in response.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>())
+            {
                 Console.WriteLine($"{generated.Name} {JsonSerializer.Serialize(generated.Arguments)}");
+            }
+
             return response;
         }
     }
 
     private static void Require(bool condition, string message)
     {
-        if (!condition) throw new InvalidOperationException(message);
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
     }
 }

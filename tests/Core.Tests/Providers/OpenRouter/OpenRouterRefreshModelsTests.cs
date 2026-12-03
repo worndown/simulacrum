@@ -2,7 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Core.Tests.Utilities;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Providers.OpenRouter;
 
 namespace Simulacrum.AI.Core.Tests.Providers.OpenRouter;
 
@@ -62,6 +62,7 @@ public sealed class OpenRouterRefreshModelsTests
             using IChatClient client = provider.GetChatClient(model);
             Assert.IsNotNull(client);
         }
+
         // All requests were model-list requests; constructing clients must not contact an API.
         Assert.HasCount(2, handler.Requests);
     }
@@ -70,18 +71,18 @@ public sealed class OpenRouterRefreshModelsTests
     public async Task ModalitiesAndFeatures_IgnoreUnknownMetadata()
     {
         IModelInfo model = await ReadModelAsync("""
-            {"data":[{
-              "id":"provider/model", "name":"Model", "context_length":8192,
-              "canonical_slug":"ignored", "description":"ignored", "created":123,
-              "architecture":{
-                "tokenizer":"FutureTokenizer", "modality":"ignored",
-                "input_modalities":["text","image","audio","video","pdf","file","hologram","image"],
-                "output_modalities":["audio","image","hologram"]
-              },
-              "supported_parameters":["tools","tool_choice","future_parameter"],
-              "future_model":{"value":true}
-            }]}
-            """);
+                                                {"data":[{
+                                                  "id":"provider/model", "name":"Model", "context_length":8192,
+                                                  "canonical_slug":"ignored", "description":"ignored", "created":123,
+                                                  "architecture":{
+                                                    "tokenizer":"FutureTokenizer", "modality":"ignored",
+                                                    "input_modalities":["text","image","audio","video","pdf","file","hologram","image"],
+                                                    "output_modalities":["audio","image","hologram"]
+                                                  },
+                                                  "supported_parameters":["tools","tool_choice","future_parameter"],
+                                                  "future_model":{"value":true}
+                                                }]}
+                                                """);
 
         Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf | Modalities.File,
             model.InputModality);
@@ -110,13 +111,18 @@ public sealed class OpenRouterRefreshModelsTests
     {
         string json = JsonSerializer.Serialize(new
         {
-            data = new[] { new {
-                id = "model", context_length = 8192,
-                reasoning = new {
-                    mandatory = false, default_enabled = false,
-                    supported_efforts = new[] { "max", "xhigh", "high", "medium", "low", "minimal", "none", "unknown" }
+            data = new[]
+            {
+                new
+                {
+                    id = "model", context_length = 8192,
+                    reasoning = new
+                    {
+                        mandatory = false, default_enabled = false,
+                        supported_efforts = new[] { "max", "xhigh", "high", "medium", "low", "minimal", "none", "unknown" }
+                    }
                 }
-            } }
+            }
         });
         IModelInfo model = await ReadModelAsync(json);
 
@@ -208,7 +214,8 @@ public sealed class OpenRouterRefreshModelsTests
     {
         string json = JsonSerializer.Serialize(new
         {
-            data = new[] {
+            data = new[]
+            {
                 new { id = "valid/model", context_length = 8192, top_provider = new { max_completion_tokens = 4096 } },
                 new { id = "invalid/model", context_length = contextLength, top_provider = new { max_completion_tokens = maxTokens } }
             }
@@ -232,9 +239,15 @@ public sealed class OpenRouterRefreshModelsTests
         using ScriptedHttpHandler handler = new(async (_, token) =>
         {
             if (++requests == 1)
+            {
                 return ScriptedHttpHandler.JsonResponse(OriginalPage);
+            }
+
             if (requests == 2)
+            {
                 return ScriptedHttpHandler.JsonResponse("""{"data":[{"id":"new/model","context_length":8192}],"links":{"next":"models?offset=1"}}""");
+            }
+
             laterPageStarted.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return ScriptedHttpHandler.JsonResponse("""{"data":[]}""");

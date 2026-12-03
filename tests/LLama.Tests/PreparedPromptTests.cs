@@ -15,12 +15,14 @@ public sealed class PreparedPromptTests
     {
         List<string> lifetime = [];
         List<ScriptedImage> images = [];
+
         ScriptedImage NewImage(string name)
         {
             ScriptedImage image = new() { OnDispose = () => lifetime.Add(name) };
             images.Add(image);
             return image;
         }
+
         ScriptedImageProcessor imageProcessor = new() { OnDecode = (_, _) => NewImage("image") };
         ScriptedPdfDocument document = new()
         {
@@ -36,15 +38,23 @@ public sealed class PreparedPromptTests
         };
         ScriptedBackend backend = new()
         {
-            ContextSize = 102, Tokens = [new("a"), new("b")],
+            ContextSize = 102, Tokens = [new ScriptedToken("a"), new ScriptedToken("b")],
             PromptFactory = (_, token) =>
             {
-                prompt.PrepareMedia([new(new byte[] { 1 }), new(new byte[] { 2 }), new(new byte[] { 3 }, true)],
+                prompt.PrepareMedia([new ScriptedMediaInput(new byte[] { 1 }), new ScriptedMediaInput(new byte[] { 2 }), new ScriptedMediaInput(new byte[] { 3 }, true)],
                     imageProcessor, pdfProcessor, token);
                 return prompt;
             },
-            OnPerformance = () => { Assert.IsFalse(prompt.Disposed); lifetime.Add("performance"); },
-            OnDispose = () => { Assert.IsTrue(prompt.Disposed); lifetime.Add("backend"); }
+            OnPerformance = () =>
+            {
+                Assert.IsFalse(prompt.Disposed);
+                lifetime.Add("performance");
+            },
+            OnDispose = () =>
+            {
+                Assert.IsTrue(prompt.Disposed);
+                lifetime.Add("backend");
+            }
         };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 102, _ => backend);
         ChatResponse response = await LlamaTestSupport.GetResponseAsync(client, streaming);
@@ -124,10 +134,15 @@ public sealed class PreparedPromptTests
         {
             if (streaming)
             {
-                await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")]))
+                await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]))
+                {
                     updates.Add(update);
+                }
             }
-            else await LlamaTestSupport.GetResponseAsync(client, false);
+            else
+            {
+                await LlamaTestSupport.GetResponseAsync(client, false);
+            }
         });
         Assert.AreSame(expected, actual);
         Assert.IsFalse(updates.Any(update => update.FinishReason is not null || update.Contents.OfType<UsageContent>().Any()));
@@ -155,11 +170,17 @@ public sealed class PreparedPromptTests
         {
             OnFormat = stage == "format" ? cancellation.Cancel : null,
             OnTokenize = stage == "tokenize" ? cancellation.Cancel : null,
-            PromptFactory = customPrompt ? (_, _) =>
-            {
-                if (stage == "prepared") cancellation.Cancel();
-                return prompt;
-            } : null
+            PromptFactory = customPrompt
+                ? (_, _) =>
+                {
+                    if (stage == "prepared")
+                    {
+                        cancellation.Cancel();
+                    }
+
+                    return prompt;
+                }
+                : null
         };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
         await Assert.ThrowsAsync<OperationCanceledException>(() => LlamaTestSupport.GetResponseAsync(client, streaming, cancellation.Token));
@@ -180,7 +201,11 @@ public sealed class PreparedPromptTests
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ScriptedPreparedPrompt prompt = new()
         {
-            OnEvaluate = _ => { entered.TrySetResult(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); }
+            OnEvaluate = _ =>
+            {
+                entered.TrySetResult();
+                Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+            }
         };
         ScriptedBackend first = new() { PromptFactory = (_, _) => prompt };
         ScriptedBackend second = new();
@@ -193,7 +218,11 @@ public sealed class PreparedPromptTests
             cancellation.Cancel();
             Assert.IsFalse(prompt.Disposed || first.Disposed);
         }
-        finally { release.Set(); }
+        finally
+        {
+            release.Set();
+        }
+
         await Assert.ThrowsAsync<OperationCanceledException>(() => response);
         Assert.IsTrue(prompt.Disposed && first.Disposed);
         Assert.AreEqual("Hello", (await LlamaTestSupport.GetResponseAsync(client, streaming)).Text);
@@ -207,7 +236,7 @@ public sealed class PreparedPromptTests
         using ScriptedBackend backend = new()
         {
             PromptFactory = (_, _) => prompt,
-            Tokens = [new(envelope[..30]), new(envelope[30..]), new("", true)]
+            Tokens = [new ScriptedToken(envelope[..30]), new ScriptedToken(envelope[30..]), new ScriptedToken("", true)]
         };
         List<string> deltas = [];
         LlamaGenerationResult result = LlamaGeneration.Run(backend, LlamaTestSupport.Request(), 4096, null, [], default,

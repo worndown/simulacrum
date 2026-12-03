@@ -4,9 +4,9 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.AI;
-using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
+using static Simulacrum.AI.Core.Tests.Providers.Anthropic.AnthropicTestSupport;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class AnthropicStreamTestSupport
 {

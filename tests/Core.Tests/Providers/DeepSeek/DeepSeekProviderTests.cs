@@ -3,12 +3,12 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.OpenAI.Completions;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Extensions;
 using Simulacrum.AI.Providers.DeepSeek;
-using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 
-namespace Simulacrum.AI.Tests.Providers.DeepSeek;
+namespace Simulacrum.AI.Core.Tests.Providers.DeepSeek;
 
 [TestClass]
 [TestCategory("Unit")]

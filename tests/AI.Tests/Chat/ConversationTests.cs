@@ -2,7 +2,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
 using Simulacrum.AI.Chat;
 
-namespace AI.Tests.Chat
+namespace Simulacrum.AI.Tests.Chat
 {
     [TestClass]
     public sealed class ConversationTests

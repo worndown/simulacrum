@@ -1,7 +1,7 @@
 using System.Runtime.ExceptionServices;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 /// <summary>
 /// Models media ownership and deliberately independent usage, KV consumption, and positions.

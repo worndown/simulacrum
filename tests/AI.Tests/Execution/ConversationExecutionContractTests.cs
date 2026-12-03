@@ -2,14 +2,13 @@ using System.Reflection;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Simulacrum.AI.Chat.Context;
-using Simulacrum.AI.Services;
 using Moq;
-using Simulacrum.AI;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Chat.Context;
 using Simulacrum.AI.Execution;
+using Simulacrum.AI.Services;
 
-namespace AI.Tests.Execution
+namespace Simulacrum.AI.Tests.Execution
 {
     [TestClass]
     public sealed class ConversationExecutionContractTests

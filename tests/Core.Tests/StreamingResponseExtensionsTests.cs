@@ -1,6 +1,6 @@
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Tests;
+namespace Simulacrum.AI.Core.Tests;
 
 [TestClass]
 public sealed class StreamingResponseExtensionsTests

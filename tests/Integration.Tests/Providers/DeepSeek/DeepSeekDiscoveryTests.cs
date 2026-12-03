@@ -1,6 +1,6 @@
 using System.Text.Json;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Providers.DeepSeek;
-using Simulacrum.AI.Tests.Utilities;
 using static Simulacrum.AI.Integration.Tests.Providers.DiscoveryTestSupport;
 
 namespace Simulacrum.AI.Integration.Tests.Providers.DeepSeek;

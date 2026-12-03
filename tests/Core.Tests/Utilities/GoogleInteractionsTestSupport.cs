@@ -6,9 +6,9 @@ using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Google.Interactions;
-using Simulacrum.AI.Tests.Providers;
+using Simulacrum.AI.Core.Tests.Providers.Google;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class GoogleInteractionsTestSupport
 {

@@ -1,8 +1,8 @@
 using System.Text.Json;
 using Anthropic;
 using Anthropic.Models.Models;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Providers.Anthropic;
-using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 using AnthropicModelInfo = Anthropic.Models.Models.ModelInfo;
 using static Simulacrum.AI.Integration.Tests.Providers.DiscoveryTestSupport;

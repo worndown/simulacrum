@@ -1,10 +1,9 @@
 using System.Text.Json;
 using Json.Schema;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]

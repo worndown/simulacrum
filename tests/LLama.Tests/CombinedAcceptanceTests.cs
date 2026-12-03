@@ -1,13 +1,12 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Context;
 using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Storage.Sqlite;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]

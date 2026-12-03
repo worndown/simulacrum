@@ -1,6 +1,6 @@
 using Simulacrum.AI.Chat;
 
-namespace AI.Tests.Chat
+namespace Simulacrum.AI.Tests.Chat
 {
     [TestClass]
     public sealed class ConversationStoreExtensionsTests

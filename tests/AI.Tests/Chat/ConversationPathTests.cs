@@ -1,7 +1,7 @@
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Querying;
 
-namespace AI.Tests.Chat
+namespace Simulacrum.AI.Tests.Chat
 {
     [TestClass]
     public sealed class ConversationPathTests

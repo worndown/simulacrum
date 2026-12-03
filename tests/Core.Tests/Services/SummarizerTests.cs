@@ -1,7 +1,7 @@
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Services;
 
-namespace Simulacrum.AI.Tests.Services
+namespace Simulacrum.AI.Core.Tests.Services
 {
     [TestClass]
     public sealed class SummarizerTests

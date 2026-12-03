@@ -1,7 +1,7 @@
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Services;
 
-namespace AI.Tests.Chat
+namespace Simulacrum.AI.Tests.Chat
 {
     /// <summary>
     /// A controllable <see cref="ISummarizer"/> for service auto-naming tests.

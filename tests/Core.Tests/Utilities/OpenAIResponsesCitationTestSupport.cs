@@ -1,7 +1,7 @@
 using System.Text.Json;
-using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesTestSupport;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class OpenAIResponsesCitationTestSupport
 {

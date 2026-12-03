@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Simulacrum.AI.Utilities;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal sealed class ModelCacheTestDirectory : IDisposable
 {

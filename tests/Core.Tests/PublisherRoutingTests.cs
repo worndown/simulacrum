@@ -2,11 +2,11 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Clients.OpenAI.Responses;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Providers;
 using Simulacrum.AI.Providers.Azure;
-using Simulacrum.AI.Tests.Utilities;
 
-namespace Simulacrum.AI.Tests;
+namespace Simulacrum.AI.Core.Tests;
 
 [TestClass]
 [TestCategory("Unit")]

@@ -1,11 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Providers.Anthropic;
-using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
-using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
+using static Simulacrum.AI.Core.Tests.Providers.Anthropic.AnthropicTestSupport;
 
-namespace Simulacrum.AI.Tests.Providers.Anthropic;
+namespace Simulacrum.AI.Core.Tests.Providers.Anthropic;
 
 [TestClass]
 [TestCategory("Unit")]

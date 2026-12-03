@@ -1,6 +1,6 @@
 using Simulacrum.AI.Execution;
 
-namespace AI.Tests.Execution
+namespace Simulacrum.AI.Tests.Execution
 {
     /// <summary>
     /// Contract state model only: applies production invariants before publishing a replacement record.

@@ -1,11 +1,11 @@
 using System.Net;
 using System.Runtime.CompilerServices;
+using Chat;
 using LLama.Abstractions;
 using LLama.Native;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 
-namespace Chat.Tests;
+namespace Simulacrum.AI.Chat.Tests;
 
 [TestClass]
 public sealed class OfflineGuard

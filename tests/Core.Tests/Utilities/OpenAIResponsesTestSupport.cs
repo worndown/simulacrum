@@ -7,9 +7,7 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using Simulacrum.AI.Clients.OpenAI.Responses;
 
-#pragma warning disable OPENAI001
-
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class OpenAIResponsesTestSupport
 {

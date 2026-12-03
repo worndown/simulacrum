@@ -3,13 +3,13 @@ using System.Net;
 using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Providers.Google;
-using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
-using static Simulacrum.AI.Tests.Providers.GoogleTestSupport;
+using static Simulacrum.AI.Core.Tests.Providers.Google.GoogleTestSupport;
 using File = System.IO.File;
 
-namespace Simulacrum.AI.Tests.Providers.Google;
+namespace Simulacrum.AI.Core.Tests.Providers.Google;
 
 [TestClass]
 [TestCategory("Unit")]

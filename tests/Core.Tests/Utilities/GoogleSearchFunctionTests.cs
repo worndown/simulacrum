@@ -3,11 +3,11 @@ using Google.Apis.CustomSearchAPI.v1;
 using Google.Apis.Http;
 using Google.Apis.Services;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Tests.Providers;
+using Simulacrum.AI.Core.Tests.Providers.Google;
 using Simulacrum.AI.Web;
 using Simulacrum.AI.Web.Search;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 [TestClass]
 [TestCategory("Unit")]

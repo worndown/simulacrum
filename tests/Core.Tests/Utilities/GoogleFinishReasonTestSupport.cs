@@ -1,8 +1,8 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class GoogleFinishReasonTestSupport
 {

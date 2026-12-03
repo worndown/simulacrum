@@ -2,7 +2,7 @@
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Querying;
 
-namespace AI.Tests.Chat
+namespace Simulacrum.AI.Tests.Chat
 {
     /// <summary>
     /// Minimal in-memory <see cref="IConversationStore"/> exercising only the members the convenience

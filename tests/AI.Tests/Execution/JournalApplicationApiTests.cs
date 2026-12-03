@@ -3,7 +3,7 @@ using Moq;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Execution;
 
-namespace AI.Tests.Execution
+namespace Simulacrum.AI.Tests.Execution
 {
     [TestClass]
     public sealed class JournalApplicationApiTests

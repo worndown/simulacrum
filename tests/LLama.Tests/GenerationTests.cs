@@ -3,7 +3,7 @@ using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]

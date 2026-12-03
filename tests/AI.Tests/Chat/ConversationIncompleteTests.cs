@@ -3,14 +3,11 @@ using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
 using OpenAI.Responses;
-using Simulacrum.AI;
 using Simulacrum.AI.Chat;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesTestSupport;
 
-#pragma warning disable OPENAI001
-
-namespace AI.Tests.Chat;
+namespace Simulacrum.AI.Tests.Chat;
 
 [TestClass]
 public sealed class ConversationIncompleteTests

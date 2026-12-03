@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 internal sealed record GgufEntry(string Key, uint Type, Action<BinaryWriter> WriteValue);
 

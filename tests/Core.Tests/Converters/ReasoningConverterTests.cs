@@ -11,9 +11,7 @@ using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Extensions;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
-#pragma warning disable OPENAI001
-
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 [TestCategory("Unit")]

@@ -173,7 +173,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
+    [DataRow(Provider.OpenRouter, "openai/gpt-6.1-terra", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_Single_WithArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         IChatClient client = this.CreateChatClient(provider, modelId);

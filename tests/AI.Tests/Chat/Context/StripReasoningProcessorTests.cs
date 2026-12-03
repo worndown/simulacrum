@@ -1,7 +1,7 @@
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat.Context;
 
-namespace AI.Tests.Chat.Context
+namespace Simulacrum.AI.Tests.Chat.Context
 {
     [TestClass]
     public sealed class StripReasoningProcessorTests

@@ -6,17 +6,15 @@ using System.Text.Json;
 using Anthropic.Models.Messages;
 using Microsoft.Extensions.AI;
 using OpenAI;
-using Simulacrum.AI.Clients.OpenAI.Completions;
-using Simulacrum.AI.Clients.OpenAI.Responses;
+using Simulacrum.AI.Chat;
 using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Clients.Google.Interactions;
-using Simulacrum.AI.Chat;
-using Simulacrum.AI.Tests.Providers;
-using Simulacrum.AI.Tests.Utilities;
+using Simulacrum.AI.Clients.OpenAI.Completions;
+using Simulacrum.AI.Clients.OpenAI.Responses;
+using Simulacrum.AI.Core.Tests.Providers.Google;
+using Simulacrum.AI.Core.Tests.Utilities;
 
-#pragma warning disable OPENAI001
-
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 [TestCategory("Unit")]

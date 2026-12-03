@@ -1,8 +1,7 @@
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Chat;
 
-namespace AI.Tests.Chat
+namespace Simulacrum.AI.Tests.Chat
 {
     /// <summary>
     /// Auto-naming behaviour of <see cref="ConversationService"/>. Naming is fire-and-forget, so each

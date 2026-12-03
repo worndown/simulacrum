@@ -1,7 +1,7 @@
-﻿namespace Llama.Tests
-{
-    using Microsoft.Extensions.AI;
+﻿using Microsoft.Extensions.AI;
 
+namespace Simulacrum.AI.LLama.Tests
+{
     [TestClass]
     [TestCategory("NativeIntegration")]
     public sealed class Llama31GetStreamingResponseTests : GetStreamingResponseTests

@@ -1,11 +1,9 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using OpenAI.Responses;
-using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesTestSupport;
 
-#pragma warning disable OPENAI001
-
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class OpenAIResponsesHostedSearchTestSupport
 {

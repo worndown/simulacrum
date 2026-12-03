@@ -1,10 +1,10 @@
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
 
-namespace AI.Tests.Chat;
+namespace Simulacrum.AI.Tests.Chat;
 
 [TestClass]
 public sealed class ConversationGoogleTextPreservationTests
@@ -34,7 +34,7 @@ public sealed class ConversationGoogleTextPreservationTests
         ])));
         using var client = ChatClient(handler);
         Conversation conversation = new(client) { AutoInvokeTools = autoInvoke };
-        ChatMessage user = Chat.User("question");
+        ChatMessage user = global::Simulacrum.AI.Tests.Chat.Chat.User("question");
         List<ChatResponseUpdate> updates = [];
         await Complete(conversation, user, streaming, updates);
 
@@ -69,7 +69,7 @@ public sealed class ConversationGoogleTextPreservationTests
             Envelope(PartsCandidate("STOP", [TextPart("\t indented\r\n"), TextPart("\u00a0", true)])));
         using var client = ChatClient(handler);
         Conversation conversation = new(client) { AutoInvokeTools = autoInvoke };
-        ChatMessage user = Chat.User("question");
+        ChatMessage user = global::Simulacrum.AI.Tests.Chat.Chat.User("question");
         List<ChatResponseUpdate> updates = [];
         List<string?[]> delivered = [];
         await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(user))
@@ -109,7 +109,7 @@ public sealed class ConversationGoogleTextPreservationTests
             [TextPart(padded), TextPart(reasoning, true)], citation)));
         using var client = ChatClient(handler);
         Conversation conversation = new(client) { AutoInvokeTools = autoInvoke };
-        ChatMessage user = Chat.User("question");
+        ChatMessage user = global::Simulacrum.AI.Tests.Chat.Chat.User("question");
         List<ChatResponseUpdate> updates = [];
         await Complete(conversation, user, streaming, updates);
 

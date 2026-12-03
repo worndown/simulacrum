@@ -1,6 +1,6 @@
-using System.Collections;
 using System.ClientModel;
 using System.ClientModel.Primitives;
+using System.Collections;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -9,11 +9,9 @@ using OpenAI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Clients.OpenAI.Completions;
-using Simulacrum.AI.Tests.Utilities;
+using Simulacrum.AI.Core.Tests.Utilities;
 
-#pragma warning disable OPENAI001
-
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 [TestCategory("Unit")]

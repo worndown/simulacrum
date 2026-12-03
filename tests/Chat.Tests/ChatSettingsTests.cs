@@ -1,6 +1,6 @@
-using Simulacrum.AI;
+using Chat;
 
-namespace Chat.Tests;
+namespace Simulacrum.AI.Chat.Tests;
 
 [TestClass]
 public sealed class ChatSettingsTests

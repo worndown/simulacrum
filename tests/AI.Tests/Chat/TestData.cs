@@ -1,6 +1,6 @@
 using Microsoft.Extensions.AI;
 
-namespace AI.Tests.Chat
+namespace Simulacrum.AI.Tests.Chat
 {
     /// <summary>
     /// Builders for chat messages, responses, and tools used across domain unit tests.

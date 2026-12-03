@@ -1,8 +1,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 
-namespace AI.Tests.Chat
+namespace Simulacrum.AI.Tests.Chat
 {
     /// <summary>
     /// In-memory <see cref="IChatClient"/> that returns canned responses / streaming updates

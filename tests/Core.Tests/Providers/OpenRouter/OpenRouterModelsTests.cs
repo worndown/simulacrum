@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Simulacrum.AI.Providers;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Core.Tests.Providers.OpenRouter;
 
 [TestClass]
 [TestCategory("Unit")]

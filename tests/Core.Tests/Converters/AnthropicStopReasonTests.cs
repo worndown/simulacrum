@@ -2,10 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Providers.Anthropic.AnthropicTestSupport;
 
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 [TestCategory("Unit")]

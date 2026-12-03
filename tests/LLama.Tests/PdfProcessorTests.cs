@@ -1,7 +1,7 @@
 using Simulacrum.AI.Clients.LLama;
 using UglyToad.PdfPig.Core;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]

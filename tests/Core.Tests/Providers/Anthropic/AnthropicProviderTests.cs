@@ -4,15 +4,15 @@ using System.Text.Json.Nodes;
 using Anthropic.Exceptions;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Extensions;
 using Simulacrum.AI.Providers.Anthropic;
-using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 using AnthropicModelInfo = Anthropic.Models.Models.ModelInfo;
 using Effort = Anthropic.Models.Messages.Effort;
-using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
+using static Simulacrum.AI.Core.Tests.Providers.Anthropic.AnthropicTestSupport;
 
-namespace Simulacrum.AI.Tests.Providers.Anthropic;
+namespace Simulacrum.AI.Core.Tests.Providers.Anthropic;
 
 [TestClass]
 [TestCategory("Unit")]

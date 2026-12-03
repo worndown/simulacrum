@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Google.GenAI;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Providers.Google;
-using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 using GoogleModel = Google.GenAI.Types.Model;
 using static Simulacrum.AI.Integration.Tests.Providers.DiscoveryTestSupport;

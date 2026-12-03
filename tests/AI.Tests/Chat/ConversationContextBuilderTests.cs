@@ -2,7 +2,7 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Context;
 
-namespace AI.Tests.Chat
+namespace Simulacrum.AI.Tests.Chat
 {
     /// <summary>
     /// Verifies the context builder shapes only the outbound request: completed-turn history is

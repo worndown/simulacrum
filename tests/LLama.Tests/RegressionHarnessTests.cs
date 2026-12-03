@@ -1,9 +1,9 @@
-using System.Reflection;
 using System.Net;
+using System.Reflection;
 using LLama.Abstractions;
 using LLama.Native;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]

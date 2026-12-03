@@ -1,12 +1,11 @@
-using Microsoft.Extensions.AI;
 using System.Text.Json.Nodes;
-using Simulacrum.AI;
+using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Providers;
 using Simulacrum.AI.Providers.LLama;
-using static Llama.Tests.GgufTestFiles;
+using static Simulacrum.AI.LLama.Tests.GgufTestFiles;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]

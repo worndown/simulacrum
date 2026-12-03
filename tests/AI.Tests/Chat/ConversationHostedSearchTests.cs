@@ -1,12 +1,11 @@
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
-using Simulacrum.AI;
 using Simulacrum.AI.Chat;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
-using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesHostedSearchTestSupport;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesHostedSearchTestSupport;
 
-namespace AI.Tests.Chat;
+namespace Simulacrum.AI.Tests.Chat;
 
 [TestClass]
 public sealed class ConversationHostedSearchTests

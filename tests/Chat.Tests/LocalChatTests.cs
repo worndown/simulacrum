@@ -1,9 +1,8 @@
+using Chat;
 using LLama.Native;
-using Llama.Tests;
-using Microsoft.Extensions.AI;
-using Simulacrum.AI;
+using Simulacrum.AI.LLama.Tests;
 
-namespace Chat.Tests;
+namespace Simulacrum.AI.Chat.Tests;
 
 [TestClass]
 [DoNotParallelize]

@@ -1,6 +1,4 @@
-using Simulacrum.AI;
-
-namespace AI.Tests.Chat
+namespace Simulacrum.AI.Tests.Chat
 {
     /// <summary>
     /// Minimal <see cref="IModelInfo"/> for summarization tests.

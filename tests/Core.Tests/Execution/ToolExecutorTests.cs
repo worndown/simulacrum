@@ -7,7 +7,7 @@ using Moq;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Execution;
 
-namespace Simulacrum.AI.Tests.Execution;
+namespace Simulacrum.AI.Core.Tests.Execution;
 
 [TestClass]
 [TestCategory("Unit")]

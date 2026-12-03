@@ -1,12 +1,11 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Chat;
-using Simulacrum.AI.Tests.Providers;
-using Simulacrum.AI.Tests.Utilities;
+using Simulacrum.AI.Core.Tests.Providers.Google;
+using Simulacrum.AI.Core.Tests.Utilities;
 
-namespace AI.Tests.Chat
+namespace Simulacrum.AI.Tests.Chat
 {
     [TestClass]
     public sealed class ConversationToolLoopTests
@@ -53,7 +52,7 @@ namespace AI.Tests.Chat
             using IChatClient client = streaming ? adapter = new(google) : google;
             Conversation conversation = new(client);
 
-            IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(Chat.User("Search for weather."), Tools.With(search));
+            IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("Search for weather."), Tools.With(search));
 
             Assert.AreEqual(1, invoked);
             Assert.HasCount(2, responses);
@@ -89,17 +88,17 @@ namespace AI.Tests.Chat
                 return "echoed:" + value;
             }, "echo");
             FakeChatClient client = new FakeChatClient()
-                .RespondWith(Chat.AssistantCalls(Chat.CallTool("echo", "c1", EchoArgs)))
+                .RespondWith(global::Simulacrum.AI.Tests.Chat.Chat.AssistantCalls(global::Simulacrum.AI.Tests.Chat.Chat.CallTool("echo", "c1", EchoArgs)))
                 .RespondWith(history =>
                 {
                     FunctionResultContent result = history[^1].Contents.OfType<FunctionResultContent>().Single();
                     Assert.AreEqual("c1", result.CallId);
                     Assert.AreEqual("\"echoed:x\"", JsonSerializer.Serialize(result.Result));
-                    return Chat.AssistantText("done");
+                    return global::Simulacrum.AI.Tests.Chat.Chat.AssistantText("done");
                 });
             Conversation conversation = new(client);
 
-            IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(Chat.User("hi"), Tools.With(echo));
+            IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("hi"), Tools.With(echo));
 
             CollectionAssert.AreEqual(new[] { "x" }, invoked);
             Assert.HasCount(2, responses);
@@ -116,11 +115,11 @@ namespace AI.Tests.Chat
         public async Task CompleteAsync_ToolThrows_CapturesErrorAndContinuesLoop()
         {
             var client = new FakeChatClient()
-                .RespondWith(Chat.AssistantCalls(Chat.CallTool("boom", "c1")))
-                .RespondWith(Chat.AssistantText("recovered"));
+                .RespondWith(global::Simulacrum.AI.Tests.Chat.Chat.AssistantCalls(global::Simulacrum.AI.Tests.Chat.Chat.CallTool("boom", "c1")))
+                .RespondWith(global::Simulacrum.AI.Tests.Chat.Chat.AssistantText("recovered"));
             var conversation = new Conversation(client);
 
-            var responses = await conversation.CompleteAsync(Chat.User("hi"), Tools.With(Tools.Throwing("boom", "kaboom")));
+            var responses = await conversation.CompleteAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("hi"), Tools.With(Tools.Throwing("boom", "kaboom")));
 
             Assert.HasCount(2, responses);
             var result = conversation.Messages[2].Contents.OfType<FunctionResultContent>().Single();
@@ -132,11 +131,11 @@ namespace AI.Tests.Chat
         public async Task CompleteAsync_UnknownTool_AppendsToolNotFoundAndContinues()
         {
             var client = new FakeChatClient()
-                .RespondWith(Chat.AssistantCalls(Chat.CallTool("ghost", "c1")))
-                .RespondWith(Chat.AssistantText("ok"));
+                .RespondWith(global::Simulacrum.AI.Tests.Chat.Chat.AssistantCalls(global::Simulacrum.AI.Tests.Chat.Chat.CallTool("ghost", "c1")))
+                .RespondWith(global::Simulacrum.AI.Tests.Chat.Chat.AssistantText("ok"));
             var conversation = new Conversation(client);
 
-            await conversation.CompleteAsync(Chat.User("hi"), Tools.With(Tools.Echo()));
+            await conversation.CompleteAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("hi"), Tools.With(Tools.Echo()));
 
             var result = conversation.Messages[2].Contents.OfType<FunctionResultContent>().Single();
             Assert.AreEqual("Tool not found: ghost", result.Result);
@@ -149,12 +148,12 @@ namespace AI.Tests.Chat
             List<string> invoked = [];
             AIFunction echo = AIFunctionFactory.Create((string value) => { invoked.Add(value); return value; }, "echo");
             FakeChatClient client = new FakeChatClient()
-                .RespondWith(Chat.AssistantCalls(Chat.CallTool("echo", "c1", new Dictionary<string, object?> { ["value"] = "one" })))
-                .RespondWith(Chat.AssistantCalls(Chat.CallTool("echo", "c2", new Dictionary<string, object?> { ["value"] = "two" })))
-                .RespondWith(Chat.AssistantCalls(Chat.CallTool("echo", "c3", new Dictionary<string, object?> { ["value"] = "three" })));
+                .RespondWith(global::Simulacrum.AI.Tests.Chat.Chat.AssistantCalls(global::Simulacrum.AI.Tests.Chat.Chat.CallTool("echo", "c1", new Dictionary<string, object?> { ["value"] = "one" })))
+                .RespondWith(global::Simulacrum.AI.Tests.Chat.Chat.AssistantCalls(global::Simulacrum.AI.Tests.Chat.Chat.CallTool("echo", "c2", new Dictionary<string, object?> { ["value"] = "two" })))
+                .RespondWith(global::Simulacrum.AI.Tests.Chat.Chat.AssistantCalls(global::Simulacrum.AI.Tests.Chat.Chat.CallTool("echo", "c3", new Dictionary<string, object?> { ["value"] = "three" })));
             Conversation conversation = new(client) { MaxToolRoundtrips = 2 };
 
-            IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(Chat.User("hi"), Tools.With(echo));
+            IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("hi"), Tools.With(echo));
 
             CollectionAssert.AreEqual(new[] { "one", "two" }, invoked);
             Assert.HasCount(3, responses);
@@ -190,13 +189,13 @@ namespace AI.Tests.Chat
                 return value;
             }, "echo");
             FakeChatClient client = new FakeChatClient()
-                .RespondWith(Chat.AssistantCalls(
-                    Chat.CallTool("echo", "c1", new Dictionary<string, object?> { ["value"] = "first" }),
-                    Chat.CallTool("echo", "c2", new Dictionary<string, object?> { ["value"] = "second" })))
-                .RespondWith(Chat.AssistantText("done"));
+                .RespondWith(global::Simulacrum.AI.Tests.Chat.Chat.AssistantCalls(
+                    global::Simulacrum.AI.Tests.Chat.Chat.CallTool("echo", "c1", new Dictionary<string, object?> { ["value"] = "first" }),
+                    global::Simulacrum.AI.Tests.Chat.Chat.CallTool("echo", "c2", new Dictionary<string, object?> { ["value"] = "second" })))
+                .RespondWith(global::Simulacrum.AI.Tests.Chat.Chat.AssistantText("done"));
             Conversation conversation = new(client);
 
-            Task<IReadOnlyList<ChatResponse>> pending = conversation.CompleteAsync(Chat.User("hi"), Tools.With(echo));
+            Task<IReadOnlyList<ChatResponse>> pending = conversation.CompleteAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("hi"), Tools.With(echo));
             try
             {
                 await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));

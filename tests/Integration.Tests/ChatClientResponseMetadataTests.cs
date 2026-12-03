@@ -2,7 +2,7 @@ using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Google.Interactions;
-using Simulacrum.AI.Tests.Utilities;
+using Simulacrum.AI.Core.Tests.Utilities;
 
 namespace Simulacrum.AI.Integration.Tests;
 

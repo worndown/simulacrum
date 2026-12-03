@@ -1,11 +1,10 @@
-﻿namespace Llama.Tests
-{
-    using Microsoft.Extensions.AI;
-    using Simulacrum.AI;
-    using LLama;
-    using LLama.Common;
-    using LLama.Native;
+﻿using LLama;
+using LLama.Common;
+using LLama.Native;
+using Microsoft.Extensions.AI;
 
+namespace Simulacrum.AI.LLama.Tests
+{
     internal static class Util
     {
         public static IChatClient LoadModel(string modelId, int contextSize)

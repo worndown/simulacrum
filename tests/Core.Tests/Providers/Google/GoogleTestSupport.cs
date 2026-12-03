@@ -3,10 +3,10 @@ using System.Text.Json.Nodes;
 using Google.GenAI;
 using Google.GenAI.Types;
 using Simulacrum.AI.Clients.Google.Interactions;
-using Simulacrum.AI.Tests.Utilities;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Core.Tests.Providers.Google;
 
 internal static class GoogleTestSupport
 {

@@ -2,7 +2,7 @@ using Microsoft.Extensions.AI;
 using Moq;
 using Simulacrum.AI.Execution;
 
-namespace Simulacrum.AI.Tests.Execution;
+namespace Simulacrum.AI.Core.Tests.Execution;
 
 [TestClass]
 [TestCategory("Unit")]

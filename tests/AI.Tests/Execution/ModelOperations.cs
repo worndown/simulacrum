@@ -1,6 +1,6 @@
 using Simulacrum.AI.Execution;
 
-namespace AI.Tests.Execution
+namespace Simulacrum.AI.Tests.Execution
 {
     // Test-only operation notation lets the state model compare failed and successful transitions.
     // The production protocol uses one ExecutionWrite token and operation-specific method parameters.

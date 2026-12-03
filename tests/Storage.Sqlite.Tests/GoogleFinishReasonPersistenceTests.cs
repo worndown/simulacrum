@@ -1,9 +1,8 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Execution;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.GoogleFinishReasonTestSupport;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleFinishReasonTestSupport;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
 

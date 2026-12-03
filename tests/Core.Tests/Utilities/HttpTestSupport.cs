@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal sealed record RecordedRequest(
     HttpMethod Method, Uri? Uri, string? Authorization, string? Accept, string? ContentType, string? Body);

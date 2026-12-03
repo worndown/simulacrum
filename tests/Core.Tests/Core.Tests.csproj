@@ -11,11 +11,11 @@
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-    <NoWarn>MSTEST0037</NoWarn>
+    <NoWarn>MSTEST0037;OPENAI001</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
-    <NoWarn>MSTEST0037</NoWarn>
+    <NoWarn>MSTEST0037;OPENAI001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

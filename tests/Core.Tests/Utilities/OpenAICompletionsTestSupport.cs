@@ -8,7 +8,7 @@ using OpenAI;
 using OpenAI.Chat;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class OpenAICompletionsTestSupport
 {

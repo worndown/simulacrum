@@ -2,7 +2,7 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Querying;
 
-namespace AI.Tests.Chat
+namespace Simulacrum.AI.Tests.Chat
 {
     /// <summary>
     /// Thread-safe in-memory <see cref="IConversationStore"/> for <see cref="ConversationService"/>

@@ -1,4 +1,6 @@
-namespace Chat.Tests;
+using Chat;
+
+namespace Simulacrum.AI.Chat.Tests;
 
 [TestClass]
 public sealed class ChatCommandLineParserTests

@@ -1,9 +1,9 @@
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Execution;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.GoogleCodeExecutionTestSupport;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
-using static Simulacrum.AI.Tests.Converters.GoogleInteractionsCodeExecutionTests;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleCodeExecutionTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
+using static Simulacrum.AI.Core.Tests.Converters.GoogleInteractionsCodeExecutionTests;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
 

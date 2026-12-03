@@ -1,14 +1,13 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
-using Simulacrum.AI;
 using Simulacrum.AI.Chat;
-using Simulacrum.AI.Tests.Providers;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Converters.GoogleInteractionsStreamTerminationTests;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
+using Simulacrum.AI.Core.Tests.Providers.Google;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Converters.GoogleInteractionsStreamTerminationTests;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
 
-namespace AI.Tests.Chat;
+namespace Simulacrum.AI.Tests.Chat;
 
 [TestClass]
 public sealed class ConversationGoogleStreamTerminationTests
@@ -34,7 +33,7 @@ public sealed class ConversationGoogleStreamTerminationTests
         using var client = GoogleTestSupport.ChatClient(handler);
         FakeTimeProvider time = new(new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero));
         Conversation conversation = new(client, time) { AutoInvokeTools = autoInvokeTools };
-        if (populated) await conversation.CompleteAsync(Chat.User("baseline question"));
+        if (populated) await conversation.CompleteAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("baseline question"));
         ChatMessage[] priorMessages = conversation.Messages.ToArray();
         IReadOnlyList<ChatResponse> priorResponses = conversation.LastTurnResponses;
         UsageDetails? priorUsage = priorResponses.SingleOrDefault()?.Usage;
@@ -43,7 +42,7 @@ public sealed class ConversationGoogleStreamTerminationTests
         List<ChatResponseUpdate> updates = [];
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(
-            () => Collect(conversation.CompleteStreamingAsync(Chat.User("failed question")), updates));
+            () => Collect(conversation.CompleteStreamingAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("failed question")), updates));
 
         AssertPrematureEof(failure, client.ModelInfo);
         CollectionAssert.AreEqual(priorMessages, conversation.Messages.ToArray());
@@ -56,8 +55,8 @@ public sealed class ConversationGoogleStreamTerminationTests
         Assert.HasCount(populated ? 2 : 1, handler.Requests);
         time.Advance(TimeSpan.FromMinutes(1));
 
-        if (streamingRecovery) await Collect(conversation.CompleteStreamingAsync(Chat.User("recovery question")), []);
-        else await conversation.CompleteAsync(Chat.User("recovery question"));
+        if (streamingRecovery) await Collect(conversation.CompleteStreamingAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("recovery question")), []);
+        else await conversation.CompleteAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("recovery question"));
 
         Assert.HasCount(priorMessages.Length + 2, conversation.Messages);
         for (int i = 0; i < priorMessages.Length; i++) Assert.AreSame(priorMessages[i], conversation.Messages[i]);

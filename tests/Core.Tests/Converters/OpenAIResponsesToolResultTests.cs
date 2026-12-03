@@ -1,6 +1,6 @@
-using System.Collections;
 using System.ClientModel;
 using System.ClientModel.Primitives;
+using System.Collections;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -8,11 +8,9 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using OpenAI.Responses;
 using Simulacrum.AI.Clients.OpenAI.Responses;
-using Simulacrum.AI.Tests.Utilities;
+using Simulacrum.AI.Core.Tests.Utilities;
 
-#pragma warning disable OPENAI001
-
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 [TestCategory("Unit")]

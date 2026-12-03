@@ -1,13 +1,11 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Chat;
-using Simulacrum.AI.Tests.Providers;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.GoogleFinishReasonTestSupport;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleFinishReasonTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
 
-namespace AI.Tests.Chat;
+namespace Simulacrum.AI.Tests.Chat;
 
 [TestClass]
 public sealed class ConversationGoogleFinishReasonTests
@@ -32,7 +30,7 @@ public sealed class ConversationGoogleFinishReasonTests
             Envelope(WithContent(native, "empty"), Feedback("SAFETY"), Usage()));
         using var client = ChatClient(handler, vertex);
         Conversation conversation = new(client) { AutoInvokeTools = true };
-        ChatMessage user = Chat.User("question");
+        ChatMessage user = global::Simulacrum.AI.Tests.Chat.Chat.User("question");
         List<ChatResponseUpdate> updates = [];
         await Complete(conversation, user, streaming, options, updates);
 
@@ -76,7 +74,7 @@ public sealed class ConversationGoogleFinishReasonTests
         using IChatClient client = new RestoringClient(google, restore);
         Conversation conversation = new(client) { AutoInvokeTools = true };
         List<ChatResponseUpdate> updates = [];
-        await Complete(conversation, Chat.User("echo"), streaming, options, updates);
+        await Complete(conversation, global::Simulacrum.AI.Tests.Chat.Chat.User("echo"), streaming, options, updates);
         List<ChatResponse> responses = conversation.LastTurnResponses.ToList();
         if (streaming)
         {
@@ -127,7 +125,7 @@ public sealed class ConversationGoogleFinishReasonTests
         using var client = ChatClient(handler, vertexAI: true);
         Conversation conversation = new(client) { AutoInvokeTools = false };
         List<ChatResponseUpdate> updates = [];
-        await Complete(conversation, Chat.User("question"), true, new(), updates);
+        await Complete(conversation, global::Simulacrum.AI.Tests.Chat.Chat.User("question"), true, new(), updates);
         ChatResponse response = conversation.LastTurnResponses.Single();
         AssertReason(response.FinishReason, new(expected));
         AssertTerminal(new([response], updates), new(expected));

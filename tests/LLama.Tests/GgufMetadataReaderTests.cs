@@ -1,7 +1,7 @@
 using Simulacrum.AI.Providers;
-using static Llama.Tests.GgufTestFiles;
+using static Simulacrum.AI.LLama.Tests.GgufTestFiles;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]

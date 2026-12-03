@@ -1,10 +1,10 @@
 using System.Text.Json;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Providers.Google;
 using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 using static Simulacrum.AI.Tests.Providers.GoogleTestSupport;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Tests.Providers.Google;
 
 [TestClass]
 [TestCategory("Unit")]

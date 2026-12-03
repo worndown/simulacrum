@@ -38,7 +38,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         this.Journal = new ToolExecutionJournal(this, timeProvider);
     }
 
-    /// <summary>Review and explicitly maintain invocation evidence in this store's database.</summary>
+    /// <summary>
+    /// Review and explicitly maintain invocation evidence in this store's database.
+    /// </summary>
     public ToolExecutionJournal Journal { get; }
 
     /// <inheritdoc />

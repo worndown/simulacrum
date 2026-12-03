@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Providers.Azure;
 using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 

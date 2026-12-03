@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Providers.LLama;
 using Simulacrum.AI.Utilities;
 
 namespace Simulacrum.AI.Providers;

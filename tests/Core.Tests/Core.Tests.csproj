@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <UseVSTest>true</UseVSTest>
     <AssemblyName>Simulacrum.AI.Core.Tests</AssemblyName>
-    <RootNamespace>Simulacrum.AI.Tests</RootNamespace>
+    <RootNamespace>Simulacrum.AI.Core.Tests</RootNamespace>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
@@ -26,8 +26,8 @@
   <ItemGroup>
     <PackageReference Include="Moq" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
-    <InternalsVisibleTo Include="AI.Tests" />
-    <InternalsVisibleTo Include="Storage.Sqlite.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Storage.Sqlite.Tests" />
     <None Update="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

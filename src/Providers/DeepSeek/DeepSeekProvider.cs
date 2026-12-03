@@ -3,7 +3,7 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.DeepSeek;
 
 /// <summary>
 /// DeepSeek provider with cloud model discovery and OpenAI-compatible completions.

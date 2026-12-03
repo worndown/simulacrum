@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.DeepSeek;
 
 /// <summary>
 /// The model list returned by DeepSeek.

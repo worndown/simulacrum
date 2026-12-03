@@ -1,9 +1,9 @@
 using System.Text.Json;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Providers.DeepSeek;
 using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Tests.Providers.DeepSeek;
 
 [TestClass]
 [TestCategory("Unit")]

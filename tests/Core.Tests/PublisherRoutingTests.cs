@@ -3,6 +3,7 @@ using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Providers;
+using Simulacrum.AI.Providers.Azure;
 using Simulacrum.AI.Tests.Utilities;
 
 namespace Simulacrum.AI.Tests;

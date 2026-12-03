@@ -2,8 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <AssemblyName>Chat.Tests</AssemblyName>
-    <RootNamespace>Chat.Tests</RootNamespace>
+    <AssemblyName>Simulacrum.AI.Chat.Tests</AssemblyName>
+    <RootNamespace>Simulacrum.AI.Chat.Tests</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UseVSTest>true</UseVSTest>

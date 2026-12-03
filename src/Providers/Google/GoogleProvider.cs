@@ -6,7 +6,7 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.Google;
 
 /// <summary>
 /// Google AI provider.

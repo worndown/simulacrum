@@ -68,7 +68,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Storage.Sqlite.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Storage.Sqlite.Tests" />
     <InternalsVisibleTo Include="JournalCrashHarness" />
   </ItemGroup>
 

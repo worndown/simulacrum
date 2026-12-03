@@ -14,7 +14,9 @@ namespace Simulacrum.AI.Storage.Sqlite;
 /// </summary>
 internal sealed class ConversationDbContext : DbContext
 {
-    /// <summary>Name of the FTS5 virtual table maintained outside the EF model.</summary>
+    /// <summary>
+    /// Name of the FTS5 virtual table maintained outside the EF model.
+    /// </summary>
     public const string FtsTableName = "ConversationFts";
 
     public ConversationDbContext(DbContextOptions<ConversationDbContext> options)

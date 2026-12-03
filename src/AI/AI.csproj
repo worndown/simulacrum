@@ -32,9 +32,9 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Simulacrum.AI.Storage.Sqlite" />
-    <InternalsVisibleTo Include="AI.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Tests" />
     <InternalsVisibleTo Include="Simulacrum.AI.Core.Tests" />
-    <InternalsVisibleTo Include="Storage.Sqlite.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Storage.Sqlite.Tests" />
     <InternalsVisibleTo Include="JournalCrashHarness" />
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>

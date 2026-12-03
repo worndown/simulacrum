@@ -1,12 +1,12 @@
 using System.Text.Json;
 using Google.GenAI;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Providers.Google;
 using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 using GoogleModel = Google.GenAI.Types.Model;
 using static Simulacrum.AI.Integration.Tests.Providers.DiscoveryTestSupport;
 
-namespace Simulacrum.AI.Integration.Tests.Providers;
+namespace Simulacrum.AI.Integration.Tests.Providers.Google;
 
 [TestClass]
 [TestCategory("Integration")]

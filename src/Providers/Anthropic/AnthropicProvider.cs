@@ -7,7 +7,7 @@ using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Utilities;
 using AnthropicModelInfo = Anthropic.Models.Models.ModelInfo;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.Anthropic;
 
 /// <summary>
 /// Anthropic provider.

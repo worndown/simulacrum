@@ -1,19 +1,18 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Anthropic;
 using Anthropic.Exceptions;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Extensions;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Providers.Anthropic;
 using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
 using AnthropicModelInfo = Anthropic.Models.Models.ModelInfo;
 using Effort = Anthropic.Models.Messages.Effort;
 using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Tests.Providers.Anthropic;
 
 [TestClass]
 [TestCategory("Unit")]

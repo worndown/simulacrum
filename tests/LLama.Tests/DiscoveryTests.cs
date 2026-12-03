@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 using Simulacrum.AI;
 using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Providers;
-
+using Simulacrum.AI.Providers.LLama;
 using static Llama.Tests.GgufTestFiles;
 
 namespace Llama.Tests;

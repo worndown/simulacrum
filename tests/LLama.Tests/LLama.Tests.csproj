@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
     <UseVSTest>true</UseVSTest>
     <AssemblyName>Simulacrum.AI.LLama.Tests</AssemblyName>
+    <RootNamespace>Simulacrum.AI.LLama.Tests</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>

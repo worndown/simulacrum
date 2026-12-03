@@ -2,7 +2,7 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.LLama;
 
 /// <summary>
 /// Local GGUF provider with managed, metadata-only discovery.

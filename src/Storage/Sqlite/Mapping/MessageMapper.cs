@@ -81,7 +81,9 @@ internal static class MessageMapper
         return message;
     }
 
-    /// <summary>Plain text of a text-bearing part (drives full-text search), or <c>null</c>.</summary>
+    /// <summary>
+    /// Plain text of a text-bearing part (drives full-text search), or <c>null</c>.
+    /// </summary>
     private static string? ExtractText(AIContent part)
         => part is TextContent { Text.Length: > 0 } text ? text.Text : null;
 

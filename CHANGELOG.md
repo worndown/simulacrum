@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.5.5] - 2026-12-02
+
+- Added Claude Fable 5.2 and GPT-6.2 Sol/Astra model definitions; replaced deprecated `Gemini4Argon` with Gemini 4 Hydrogen, Neon, and Carbon. Updated Anthropic to 13.15.0.
+- Preserved response text, whitespace, signed thinking, and initial Anthropic streaming block content. Improved streamed aggregation to retain native text blocks, reasoning, ordering, and replay data.
+- Fixed Anthropic and OpenAI citation metadata, coordinates, and replay. Added Google Search grounding, queries, sources, entry points, and citation attribution, including streaming and persisted-history coverage.
+- Fixed streaming refusals, content filtering, blocked prompts, content-free completions, and finish-reason mapping. Preserved native diagnostics, including Anthropic context-window exhaustion and `pause_turn`, and Google error outcomes.
+- Surfaced OpenAI Responses provider failures as `SimulacrumChatException`. Changed Anthropic and OpenAI hosted-search failures to return nonfatal diagnostics alongside usable content and completion metadata.
+- Fixed Anthropic and OpenAI tool-call finalization: retain unusable or unfinished calls as non-executable diagnostics and preserve valid Chat Completions calls ending with `Stop`. Fixed Google function-result correlation for missing provider IDs, with validation before dispatch and replay after persistence.
+- Fixed Google hosted code-execution call/result identities and matching; retained results without output, error outcomes, and replay metadata across JSON and SQLite history.
+- Corrected streaming usage retention, Anthropic cached-input and reasoning counts, Google output counts including reasoning, and OpenAI Responses handling of absent usage and usage details.
+- Added premature stream termination checks across Anthropic, OpenAI Responses/Chat Completions, and Google, preserving conversation rollback. Expanded response, metadata, conversation, persistence, and lifecycle regressions; added provider review documentation and standardized provider source formatting.
+
 ## [1.5.4] - 2026-11-29
 
 - Added Phi-family `<think>` block parsing to the LLama client in streaming and non-streaming responses, separating reasoning from answer text while preserving raw framing for replay. Added regression coverage for template-supplied opening tags, split markers, and output limits.

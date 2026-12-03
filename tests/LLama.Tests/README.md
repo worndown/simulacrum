@@ -26,7 +26,7 @@ dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "TestCatego
 ```
 
 The full suite expects `Llama-3.1-8B-Instruct-BF16.gguf`, `Llama-3.2-3B-Instruct-BF16.gguf`,
-`Mistral-Small-24B-Instruct-2501-BF16.gguf`, `gpt-oss-20b-BF16.gguf`, `Qwen3.8-27B-Q8_0.gguf`,
+`Mistral-Small-24B-Instruct-2501-BF16.gguf`, `gpt-oss-20b-BF16.gguf`, `Qwen3.8-27B-BF16.gguf`,
 `Qwen3-1.7B-Q8_0.gguf`, `Qwen3.5-4B-Q4_K_M.gguf`, and `Phi-4-reasoning-BF16.gguf` files.
 Model ID lookup in this suite is case-sensitive, including on Windows. It requests full GPU offloading
 and sufficient memory; vocabulary-only checks use zero GPU layers. Models are not downloaded
@@ -87,7 +87,7 @@ reviewing the renderer/parser contract and regenerating independent prompt expec
 |---|---|
 | `qwen-json.jinja` | `Qwen/Qwen3-1.7B-GGUF`, revision `90862c4b9d2787eaed51d12237eafdfe7c5f6077`, Q8_0 GGUF |
 | `qwen-xml.jinja` | `unsloth/Qwen3.5-4B-GGUF`, revision `e87f176479d0855a907a41277aca2f8ee7a09523`, Q4_K_M GGUF |
-| `qwen38-xml.jinja` | Local `Qwen3.8-27B-Q8_0` GGUF; conversion revision unavailable |
+| `qwen38-xml.jinja` | Local `Qwen3.8-27B-bf16` GGUF; conversion revision unavailable |
 | `llama3-json.jinja` | Local `Llama-3.2-3B-Instruct-bf16` GGUF; conversion revision unavailable |
 | `llama31-json.jinja` | Local `Llama-3.1-8B-Instruct-bf16` GGUF; conversion revision unavailable |
 | `gpt-oss-harmony.jinja` | Local `gpt-oss-20b-bf16` GGUF; matches OpenAI's template at revision `6cee5e81ee83917806bbde320786a8fb61efebee` |

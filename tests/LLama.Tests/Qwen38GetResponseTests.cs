@@ -14,7 +14,7 @@ public sealed class Qwen38GetResponseTests : GetResponseTests
     [ClassInitialize]
     public static void Startup(TestContext _)
     {
-        client = Util.LoadModel("Qwen3.8-27B-Q8_0", 4096);
+        client = Util.LoadModel("Qwen3.8-27B-BF16", 4096);
     }
 
     [ClassCleanup]

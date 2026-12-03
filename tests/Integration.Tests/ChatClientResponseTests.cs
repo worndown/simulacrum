@@ -535,7 +535,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.Google, "gemini-4-hydrogen", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task HostedWebSearch_Annotations(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
@@ -731,7 +731,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
             reasoningEffort,
             reasoningOutput,
             [this.Resources.PdfDataContent],
-            "Summarize this document",
+            "What is the origin of the text in the document?",
             ["Declaration of Independence"]).ConfigureAwait(false);
     }
 
@@ -752,7 +752,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
             reasoningEffort,
             reasoningOutput,
             [this.Resources.DocxDataContent],
-            "Summarize this document",
+            "What is the origin of the text in the document?",
             ["Declaration of Independence"]).ConfigureAwait(false);
     }
 

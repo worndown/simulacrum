@@ -186,15 +186,12 @@ Publish workflows validate packaged DLL versions and the checkout commit. Both p
 From the repository root:
 
 ```bash
-dotnet restore Simulacrum.slnx
-dotnet build Simulacrum.slnx -c Release
-dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build
-dotnet test tests/AI.Tests/AI.Tests.csproj -c Release --no-build
-dotnet test tests/Chat.Tests/Chat.Tests.csproj -c Release --no-build
-dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj -c Release --no-build
+dotnet restore Simulacrum.Tests.slnx
+dotnet build Simulacrum.Tests.slnx -c Release --no-restore
+dotnet test Simulacrum.Tests.slnx -c Release --no-build --no-restore
 ```
 
-These suites run offline after restore. [LLama tests](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md) document model-free tests, native fixtures, and package acceptance. [Live integration tests](https://github.com/worndown/simulacrum/blob/master/tests/Integration.Tests/README.md) document cloud/native prerequisites and filters.
+The **Verify** pull-request workflow runs the Core, AI, Chat, and SQLite suites with NuGet caching. These suites run offline after restore, including journal crash/restart checks. `Simulacrum.Tests.slnx` builds only these suites and their dependencies; `Simulacrum.slnx` also includes LLama and integration tests. [LLama tests](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md) document model-free tests, native fixtures, and package acceptance. [Live integration tests](https://github.com/worndown/simulacrum/blob/master/tests/Integration.Tests/README.md) document cloud/native prerequisites and filters.
 
 Tests load the nearest `.env` above their output directory, or an existing file selected by `SIMULACRUM_TEST_ENV_FILE`. File entries overwrite process environment values, including empty values; omit entries that should retain existing values.
 
@@ -203,4 +200,4 @@ Package verification scripts, run from the repository root:
 - [Test-Package.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-Package.ps1): main package assemblies, symbols, documentation, and dependencies
 - [Test-StorageSqlitePackage.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-StorageSqlitePackage.ps1): SQLite layout, documentation, and dependency boundary
 - [Test-OpenAIResponsesPackage.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-OpenAIResponsesPackage.ps1): cloud tool-result payload regressions in a fresh NuGet consumer
-- [Test-ToolExecutionJournal.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-ToolExecutionJournal.ps1): offline journal matrix, process restart checks, and fresh package consumer
+- [Test-JournalPackageConsumer.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-JournalPackageConsumer.ps1): journal APIs in a fresh NuGet consumer, run by both publish workflows and the manual **Verify journal packages** workflow; creates unique local `acceptance` versions without publishing

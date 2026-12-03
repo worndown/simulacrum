@@ -7,7 +7,7 @@
     <IsPackable>false</IsPackable>
     <DefineConstants>$(DefineConstants);JOURNAL_PACKAGE_CONSUMER</DefineConstants>
   </PropertyGroup>
-  <!-- Built by Test-ToolExecutionJournal.ps1 against freshly packed files, never source projects. -->
+  <!-- Built by Test-JournalPackageConsumer.ps1 against freshly packed files, never source projects. -->
   <ItemGroup>
     <PackageReference Include="Simulacrum.AI" VersionOverride="$(JournalAiVersion)" />
     <PackageReference Include="Simulacrum.AI.Storage.Sqlite" VersionOverride="$(JournalStorageVersion)" />

@@ -102,7 +102,7 @@ From the repository root:
 
 ```bash
 dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj -c Release
-./scripts/Test-ToolExecutionJournal.ps1
+./scripts/Test-JournalPackageConsumer.ps1
 ```
 
-The offline suite covers CRUD/content replay, search, folders, concurrency/cancellation, migrations, and service/journal durability. The journal script also tests forced process exit/restart and fresh NuGet consumers. [Live integration tests](https://github.com/worndown/simulacrum/blob/master/tests/Integration.Tests/README.md) require their documented cloud credentials or native models.
+The offline suite covers CRUD/content replay, search, folders, concurrency/cancellation, migrations, and service/journal durability, including forced process exit/restart. The package-consumer script verifies journal APIs against freshly packed NuGet packages and runs during publishing or through the manual **Verify journal packages** workflow. [Live integration tests](https://github.com/worndown/simulacrum/blob/master/tests/Integration.Tests/README.md) require their documented cloud credentials or native models.

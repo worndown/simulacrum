@@ -76,4 +76,4 @@ dotnet build Simulacrum.slnx -c Release
 
 ## License
 
-See `LICENSE`.
+See [LICENSE](LICENSE).

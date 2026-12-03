@@ -5,6 +5,7 @@
 - Refactored code and namespaces.
 - Cleanup up, updated and streamlined documentation.
 - Minor bug fixes and improvements.
+- Reworked journal package consumer verification workflow.
 
 ## [1.5.5] - 2026-12-02
 

@@ -1,16 +1,13 @@
 ﻿using System.Diagnostics;
 using System.Net;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Providers;
 using Simulacrum.AI.Tests.Utilities;
 using Simulacrum.AI.Utilities;
-using File = System.IO.File;
-
 using static Simulacrum.AI.Tests.Providers.GoogleTestSupport;
+using File = System.IO.File;
 
 namespace Simulacrum.AI.Tests.Providers;
 
@@ -20,7 +17,7 @@ public sealed class GoogleProviderTests
 {
     [TestMethod]
     [DataRow("gemini-3.8-flash")]
-    [DataRow("gemini-4-argon")]
+    [DataRow("gemini-4-hydrogen")]
     public void Conversion_UsesApiMetadataAndRegistryCapabilities(string id)
     {
         IModelInfo registered = ModelRegistry.Google.AllModels.Single(model => model.Id == id);

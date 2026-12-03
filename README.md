@@ -5,13 +5,9 @@
 [![License](https://img.shields.io/badge/license-GNU%20GPLv3-brightgreen)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-net10.0-512BD4)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 
-Simulacrum.AI gives .NET applications one `Microsoft.Extensions.AI.IChatClient` API for OpenAI, Azure-hosted models, Anthropic, Google Gemini, DeepSeek, OpenRouter, and local GGUF models through LLamaSharp.
+Simulacrum.AI gives .NET applications one `Microsoft.Extensions.AI.IChatClient` API for OpenAI, Azure-hosted models, Anthropic, Google Gemini, DeepSeek, OpenRouter, and local GGUF models through LLamaSharp. It also provides model discovery, attachment helpers, tools, and conversations with optional SQLite persistence.
 
-- Reuse messages, options, responses, streaming, and function-calling contracts across providers.
-- Switch providers or compare cloud and local models while keeping your application’s chat flow.
-- Discover models and their capabilities, build prompts with attachments, and manage conversations with optional SQLite persistence.
-
-Capabilities vary by model and provider; the unified API keeps those choices in configuration and model selection.
+Messages, streaming, and function-calling contracts are shared; supported capabilities vary by model and provider.
 
 ## Quick Start
 
@@ -46,34 +42,30 @@ await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(mes
 }
 ```
 
-Choose models from `provider.SupportedModels`, use a known `ModelRegistry` definition, or supply a hand-written `ModelInfo`. Models are identified by publisher and request ID, independently of the hosting `Provider`. OpenAI and Azure share `ModelRegistry.OpenAI` definitions. Provider creation initializes the catalog from a disk cache or discovery; the first cloud initialization can make network calls. Call `await provider.RefreshModelsAsync()` to update it. Azure uses the bundled registry because API-key credentials cannot discover models or deployments through a `/models` endpoint. See [provider setup, discovery, and caching](docs/packages.md#supported-providers).
+Choose models from `provider.SupportedModels`, use a `ModelRegistry` definition, or supply a `ModelInfo`. Provider creation loads a cached catalog or waits for discovery, which can make network calls. Call `await provider.RefreshModelsAsync()` to refresh it. See [provider setup, discovery, and caching](docs/packages.md#supported-providers), including Azure deployment configuration.
 
 ## Providers And Clients
 
-Providers discover supported models using the provider SDK or the internal `RestClient` at the provider's default base URI. Azure uses the bundled registry and a configured resource endpoint; local LLama discovers GGUF files. A client created through `IAIProvider.GetChatClient` is configured to use a model hosted by that provider.
-
-Clients implement chat protocols behind `IChatClient`: OpenAI Responses, OpenAI Chat Completions, Anthropic Messages, and Google Gemini. Protocols can be shared across hosts: DeepSeek uses `OpenAICompletionsChatClient`, while OpenRouter uses `AnthropicMessagesChatClient`. The first three clients accept an explicit base URI, so applications can call another compatible host directly. Google currently uses `generateContent` through the GenAI SDK and has no custom-URI constructor; local LLama uses a separate inference client.
-
-See [providers and clients](docs/packages.md#providers-and-clients) for protocol details and direct client construction.
+Providers discover models and create configured clients. `Provider` identifies the host; `IModelInfo.Publisher` identifies the model developer. Clients implement OpenAI Responses, Chat Completions, Anthropic Messages, Gemini `generateContent`, or local LLama inference. Compatible hosts can reuse the cloud protocol clients; see [providers and clients](docs/packages.md#providers-and-clients) for endpoints and direct construction.
 
 ## Packages
 
 | Package | What it gives you |
 | --- | --- |
-| `Simulacrum.AI` | Provider adapters, model registry, message-building helpers, tools, conversation APIs, and execution-journal scopes and review contracts |
+| `Simulacrum.AI` | Providers, clients, model registry, message helpers, tools, conversations, and execution-journal APIs |
 | `Simulacrum.AI.Storage.Sqlite` | Optional SQLite + EF Core persistence for conversations and execution evidence, plus `AddSqliteConversations(...)` |
 
 For persistence, install `Simulacrum.AI.Storage.Sqlite` and register `services.AddSqliteConversations("chats.db")`. See the [conversation guide](docs/conversations.md) for setup and usage.
 
 ## Documentation
 
-- [Packages, providers and clients, credentials, model discovery, caching, and Azure](docs/packages.md)
-- [Conversation APIs and usage patterns](docs/conversations.md)
-- [SQLite storage package reference](docs/storage-sqlite.md)
-- [Opt-in tool-execution journaling, manual/raw scopes, review, and explicit cleanup](docs/tool-execution-journal.md)
-- [Local LLama configuration, images, PDFs, and function calling](docs/llama.md)
-- [LLama tests, fixtures, and package acceptance](tests/LLama.Tests/README.md)
-- [Live cloud and native conversation integration tests](tests/Integration.Tests/README.md)
+- [Packages, provider setup, model discovery, and Azure](docs/packages.md)
+- [Conversations, tools, paths, and queries](docs/conversations.md)
+- [SQLite storage and migrations](docs/storage-sqlite.md)
+- [Tool-execution journaling and review](docs/tool-execution-journal.md)
+- [Local LLama configuration and capabilities](docs/llama.md)
+- [LLama tests and fixtures](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md)
+- [Live integration tests](https://github.com/worndown/simulacrum/blob/master/tests/Integration.Tests/README.md)
 
 ## Build From Source
 

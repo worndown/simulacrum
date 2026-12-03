@@ -2,7 +2,7 @@
 
 A tool can change external state and return successfully before a later model request fails or the application exits. The execution journal keeps invocation evidence separate from conversation history so an application can inspect that unfinished exchange before requesting another execution. It never retries or replays stored calls.
 
-SQLite is the supported journal backend. The public surface is `ToolExecutionJournal`, `JournaledTurnScope`, `ModelRequestCapture`, and the conversation service's `IConversationTurn`. Review returns typed, detached evidence; the package supplies no review UI or background recovery worker.
+SQLite is the supported backend. Use `ToolExecutionJournal` for review/cleanup, `IConversationTurn` for service-backed turns, and `JournaledTurnScope` with `ModelRequestCapture` for raw workflows. Evidence is typed and detached; applications supply their own review UI.
 
 ## What the evidence means
 
@@ -16,15 +16,15 @@ Every explicit invocation gets a fresh attempt ID. Provider call IDs are retaine
 | `Threw` | The function threw; the flattened diagnostic is available. External effects may still have occurred. |
 | `Cancelled` | Cancellation was observed after entry. External effects may still have occurred. |
 
-The exact unknown-outcome advisory is:
+An unknown outcome carries this advisory:
 
 > A tool may already have run; check its outcome before requesting another execution.
 
-An observed outcome can coexist with an interrupted response or logical turn. Its advisory explains that distinction. Exactly-once effects require tool-side idempotency or transactions; the journal does not supply deduplication, effects rollback, or permission to execute again.
+An observed tool outcome can coexist with an interrupted turn. Exactly-once effects require tool-side idempotency or transactions; the journal cannot deduplicate or roll back effects.
 
 ## Configure automatic journaling
 
-Install `Simulacrum.AI.Storage.Sqlite` alongside `Simulacrum.AI`. `AddConversations()` and `AddSqliteConversations(...)` leave automatic journaling disabled. Add `AddToolExecutionJournaling(...)` to enable existing automatic **non-streaming** completion and initial creation methods. You can register it before or after the SQLite registration.
+Install `Simulacrum.AI.Storage.Sqlite`. Automatic journaling is disabled by default; `AddToolExecutionJournaling(...)` enables **non-streaming** completion and initial creation. It can precede or follow SQLite registration.
 
 The examples below are methods placed in your application class, with these imports:
 
@@ -51,7 +51,7 @@ static ServiceProvider ConfigureJournal(string databasePath)
 }
 ```
 
-Dispose the returned provider when your application shuts down, for example with `await using`. The store and its cached `.Journal` facade are shared across scopes. Registration and service construction do not migrate the database; normal first use initializes it.
+Dispose the returned provider on shutdown. The store and `.Journal` facade are shared across scopes; first use initializes the database.
 
 | Option | Default and behavior |
 | --- | --- |
@@ -59,14 +59,14 @@ Dispose the returned provider when your application shuts down, for example with
 | `CleanupTimeout` | Five seconds; must be positive and within the finite timer range. Observation persistence and interruption cleanup after entry use an independent bounded token even when the request token is cancelled. |
 | `OwnerId` | Null resolves to one process-instance ID. An explicit ID must not be whitespace. It identifies the execution instance, not authentication, a lease, or an idempotency key. |
 
-Configuration is copied and validated for a scope. Changing a configuration object does not change owner or cleanup semantics inside an existing turn. A tool that ignores request cancellation is awaited until it actually finishes; the cleanup timeout is not a tool-execution timeout.
+Configuration is copied and validated per scope. Cleanup timeout bounds persistence, not tool execution; a tool ignoring cancellation is awaited until it finishes.
 
 The registration options configure conversation-service turns. Raw scopes use the cached
 `store.Journal` defaults unless you pass `journalOptions` to `JournaledTurnScope.BeginAsync`;
 they do not inherit the `AddToolExecutionJournaling` callback. Explicit raw and manual scopes
 journal regardless of the automatic `Enabled` switch.
 
-Store-backed journaled execution requires SQLite's atomic history/journal completion on the same backend as the configured facade. An existing custom store or separately registered facade is preserved, and an incompatible or mixed-backend configuration is rejected before model/tool work. Custom `IConversationStore` implementations remain supported with automatic journaling disabled. V1 does not expose third-party journal backend interfaces.
+Service-backed journaling requires SQLite's atomic history/journal capability on the same backend as the facade. Registrations preserve custom stores/facades; incompatible configurations fail before model/tool work. Custom stores remain supported with automatic journaling disabled.
 
 ## Automatic conversations
 
@@ -85,9 +85,9 @@ static async Task<Guid> RunAutomaticAsync(
 }
 ```
 
-An enabled exchange checkpoints each tool and atomically appends/creates ordinary history with journal completion. An unsuccessful logical turn contributes no ordinary messages, including its user message and intermediate calls/results. A failed initial creation retains its allocated conversation ID in the journal without creating a conversation or folders.
+Successful exchanges commit history and journal completion atomically. Unsuccessful turns append no messages; failed creation retains its allocated ID in evidence without creating a conversation or folders.
 
-Automatic execution must receive a final model response after resolving calls. An outstanding call or exhausted tool-roundtrip limit raises `JournaledTurnIncompleteException` and retains interrupted evidence. Disabled mode retains the existing roundtrip behavior.
+Automatic execution requires a final response after resolving calls. Outstanding calls or roundtrip exhaustion raise `JournaledTurnIncompleteException` and retain evidence. Without journaling, reaching the limit returns the collected responses, potentially with unresolved calls.
 
 Usage recording happens after the atomic commit. `JournaledConversationPostCommitException` carries the confirmed turn/conversation IDs, responses, and underlying ancillary error if usage recording fails or a lost commit acknowledgement is reconciled to confirmed completion; history and journal remain complete. `JournaledConversationCommitException.CommitMayHaveSucceeded` identifies uncertain durability when read-only reconciliation cannot confirm the commit. Inspect the journal and history before taking another application action. Neither exception initiates another execution.
 
@@ -120,19 +120,19 @@ static async Task<ConversationTurnCommitResult> RunManualAsync(
 }
 ```
 
-Generation does not invoke tools. Full successful stream exhaustion, provider disposal, and assembly make its collected calls eligible. A failed, cancelled, or early-disposed stream retains incomplete output and releases no calls for execution. A failed continuation preserves earlier tool outcomes while excluding the entire grouped turn from ordinary history.
+Generation never invokes tools. Successful stream exhaustion, disposal, and assembly make calls eligible. Failed/cancelled/abandoned streams release no calls for execution. Failed continuation retains earlier tool outcomes without committing grouped history.
 
-`GenerateResponseAsync` can replace a streamed request within the same turn. `InvokeToolAsync` uses the originating request's snapshotted tool registrations unless you supply an explicit override. Invocations are serial, and results are buffered once for continuation. Deliberately submitting a reference from the current completed response again, before continuing the model, creates another attempt. References from older responses or other turns are rejected.
+`GenerateResponseAsync` also works within the turn. Invocation uses the originating request's snapshotted tools unless overridden, runs serially, and buffers results for continuation. Reinvoking a current-response reference creates a new attempt; older-response or other-turn references are rejected.
 
 Commit requires a final response, no outstanding calls, and no open stream. A rejected incomplete commit leaves an active turn available for resolving its outstanding calls. Use `AbortAsync` to explicitly interrupt; disposal of an uncommitted turn records abandonment. Interrupted turns cannot resume. A successful repeated commit returns the cached result. `ConversationTurnCommitResult.Diagnostics` reports ancillary failures after confirmed completion. Keep `turn.TurnId` if the application needs to inspect a failed exchange later. Manual workflows own their request limit and cancellation policy.
 
 ## Raw and in-memory scopes
 
-Without DI, obtain a ready store with `await SqliteConversationStoreFactory.CreateAsync(databasePath)` and pass `store.Journal` to the raw workflow. Keep the store alive until scope operations finish, then dispose it. Its factory signature is unchanged.
+Without DI, use `await SqliteConversationStoreFactory.CreateAsync(databasePath)` and pass `store.Journal` to the workflow. Keep the store alive until scope operations finish.
 
-Raw scopes do not require a conversation-history commit and write no ordinary history. The default mode is `Raw`; `ExecutionPersistenceMode.InMemory` identifies an application-owned transcript while evidence still uses the SQLite journal backend. Supply completed baseline messages via `history` when needed; review snapshots contain the current turn, excluding that baseline. A raw scope cannot use `ConversationStore` mode; use the service for atomic persisted history. A supplied `turnId` must identify a fresh exchange, not an interrupted turn to resume.
+Raw scopes write evidence without ordinary history. The default mode is `Raw`; `ExecutionPersistenceMode.InMemory` identifies an application-owned transcript while evidence still uses SQLite. Optional `history` supplies baseline messages excluded from current-turn review snapshots. Use the service for `ConversationStore` mode, and a fresh turn ID for each exchange.
 
-`GenerateResponseAsync(client, options)` and `GenerateStreamingResponseAsync(client, options)` wrap model capture for you. For direct client calls, the application owns capture and must supply the scope's `RequestMessages`, accept each complete response, and record failures:
+Scope generation methods handle capture automatically:
 
 ```csharp
 static async Task<Guid> RunRawAsync(
@@ -143,21 +143,7 @@ static async Task<Guid> RunRawAsync(
         cancellationToken: cancellationToken);
     while (true)
     {
-        await using (ModelRequestCapture capture = turn.BeginModelRequest(options))
-        {
-            try
-            {
-                ChatResponse response = await client.GetResponseAsync(capture.RequestMessages, options, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                capture.AcceptResponse(response);
-            }
-            catch (Exception error)
-            {
-                await capture.AbortAsync(error, error is OperationCanceledException
-                    ? TurnInterruptionReason.RequestCancellation : TurnInterruptionReason.ModelFailure);
-                throw;
-            }
-        }
+        await turn.GenerateResponseAsync(client, options, cancellationToken);
         if (turn.PendingToolCalls.Count == 0) break;
         foreach (ToolCallReference call in turn.PendingToolCalls)
             await turn.InvokeToolAsync(call, cancellationToken: cancellationToken);
@@ -167,7 +153,7 @@ static async Task<Guid> RunRawAsync(
 }
 ```
 
-For direct raw streams, collect every update and assert success only after full enumeration **and enumerator disposal**. `CompleteStream()` is the caller's success assertion; it cannot determine whether your application skipped output or swallowed a provider error. Never call it after `break`, early disposal, cancellation, or failure.
+When calling the client directly, use `BeginModelRequest` and its `RequestMessages`. Accept non-streaming responses with `AcceptResponse` and record failures with `AbortAsync`. For streams, collect every update and call `CompleteStream()` only after full enumeration **and disposal**. It is the caller's success assertion; never call it after `break`, cancellation, or failure.
 
 ```csharp
 static async Task<ChatResponse> CaptureRawStreamAsync(
@@ -231,9 +217,9 @@ static async Task ShowReviewsAsync(ToolExecutionJournal journal, CancellationTok
 }
 ```
 
-Pages sort ascending by `(UpdatedAt, TurnId)` and allow 1–500 records (default 50). A cursor must use the same conversation, owner, status, and reviewed filters; page size can change. Inputs are parameterized. Paging does not reserve evidence or freeze concurrent activity. Refresh a detail record before acknowledging or purging it.
+Pages sort ascending by `(UpdatedAt, TurnId)` and allow 1–500 records (default 50). Cursor filters must remain unchanged; page size can change. Paging does not freeze concurrent activity. Refresh detail records before acknowledgement or purge.
 
-An old `Active` record can belong to another live owner. Querying, reopening, or starting the application never changes its owner/status or interprets age as cancellation. Reads, queries, acknowledgement, and purge invoke no tools and append no model history.
+Old `Active` records may belong to live owners. Reading or reopening never changes ownership/status or treats age as cancellation.
 
 The application invokes acknowledgement only after its explicit review action:
 
@@ -248,7 +234,7 @@ static async Task<ExecutionReviewRecord> AcknowledgeAsync(
 }
 ```
 
-Acknowledgement records reviewer/time/note for exactly that execution revision. It increments a separate review revision, leaving execution version, status, execution timestamps, and evidence unchanged. Execution can advance independently; new evidence makes `IsAcknowledgementCurrent` false. Concurrent reviewers or stale acknowledgement/purge records receive `JournalConcurrencyConflictException`. Use records issued by the same backing store instance; a different backend's record is rejected before writes, even if it opens the same database file.
+Acknowledgement records reviewer/time/note for that execution revision and increments only the review revision. New execution evidence makes `IsAcknowledgementCurrent` false. Stale acknowledgement/purge records or competing reviewers receive `JournalConcurrencyConflictException`. Records must come from the same backing store instance, even when two stores open the same database file.
 
 Acknowledgement does not certify effects, remove evidence, or grant execution permission.
 
@@ -284,7 +270,7 @@ After quiescing execution, explicitly pass `allowActiveTurns: true` to include c
 
 ## Durability limits
 
-The journal stores ordered, versioned boundary snapshots, not every token or a full event stream. A process exit can lose output since the last durable boundary. A checkpoint with no outcome remains unknown even if a tool had returned before the process exited. Restart discovery only reads evidence; there is no automatic retry, recovery replay, rollback, deduplication, or ownership takeover.
+The journal stores boundary snapshots, not every token. Process exit can lose output since the last durable boundary; a checkpoint without an outcome remains unknown even if the tool returned before exit. Restart only reads evidence and never retries calls or takes ownership.
 
 Snapshots capture complete current-turn payloads without truncating transcript, arguments,
 or results. Flattened diagnostic fields are capped at 4,096 characters with a truncation
@@ -292,4 +278,4 @@ marker. Live SDK `RawRepresentation` objects and exception graphs are excluded; 
 materialized string or JSON replay data can be retained under
 `AdditionalProperties["journal.raw_representation"]` as detached evidence.
 
-The examples compile and run offline in [JournalGuideExamples.cs](../tests/Storage.Sqlite.Tests/JournalGuideExamples.cs) and against freshly packed NuGet files in [JournalPackageConsumer](../tests/JournalPackageConsumer/JournalPackageConsumer.csproj). Run [Test-ToolExecutionJournal.ps1](../scripts/Test-ToolExecutionJournal.ps1) for the full failure/restart/package gate; its test execution needs no provider credentials, models, or network tools (NuGet restore may fetch dependencies). See [conversations](conversations.md) for broader API usage and [SQLite storage](storage-sqlite.md) for schema, supported additive upgrades, and historical migration guidance.
+Offline guide/API coverage lives in [JournalGuideExamples.cs](https://github.com/worndown/simulacrum/blob/master/tests/Storage.Sqlite.Tests/JournalGuideExamples.cs) and the [fresh package consumer](https://github.com/worndown/simulacrum/blob/master/tests/JournalPackageConsumer/JournalPackageConsumer.csproj). Run [Test-ToolExecutionJournal.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-ToolExecutionJournal.ps1) for failure/restart/package checks. See [conversations](conversations.md) and [SQLite storage](storage-sqlite.md) for general usage and migrations.

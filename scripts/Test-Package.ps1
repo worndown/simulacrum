@@ -12,7 +12,8 @@ $assemblies = @('Simulacrum.AI', 'Simulacrum.AI.Abstractions', 'Simulacrum.AI.Co
 $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $PackagePath))
 try {
     $entries = @($zip.Entries.FullName)
-    foreach ($entry in @('LICENSE', 'README.md', 'docs/packages.md', 'docs/llama.md') + $assemblies.ForEach({ "lib/net10.0/$_.dll" })) {
+    foreach ($entry in @('LICENSE', 'README.md', 'docs/packages.md', 'docs/conversations.md',
+        'docs/storage-sqlite.md', 'docs/tool-execution-journal.md', 'docs/llama.md') + $assemblies.ForEach({ "lib/net10.0/$_.dll" })) {
         if ($entry -notin $entries) { throw "Missing package entry: $entry" }
     }
     if (@($entries | Where-Object { $_ -match '^(content/|contentFiles/|runtimes/)' }).Count) {

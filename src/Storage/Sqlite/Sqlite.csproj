@@ -12,6 +12,7 @@
     <RepositoryUrl>https://github.com/worndown/simulacrum</RepositoryUrl>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageReadmeFile>docs/storage-sqlite.md</PackageReadmeFile>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
@@ -34,7 +35,7 @@
       via the workflow (or pass both /p:StoragePackageVersion=x.y.z and /p:SimulacrumAiVersion=a.b.c
       during build and pack). Packing without a rebuild must use the same versions as the preceding build.
     -->
-    <SimulacrumAiVersion Condition="'$(SimulacrumAiVersion)' == ''">1.5.4</SimulacrumAiVersion>
+    <SimulacrumAiVersion Condition="'$(SimulacrumAiVersion)' == ''">1.5.6</SimulacrumAiVersion>
 
     <!--
       The EF Core Design package turns GenerateRuntimeConfigurationFiles on so 'dotnet ef' can run this
@@ -65,6 +66,11 @@
 
   <ItemGroup>
     <None Include="..\..\..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\..\..\docs\packages.md" Pack="true" PackagePath="docs/" Visible="false" />
+    <None Include="..\..\..\docs\conversations.md" Pack="true" PackagePath="docs/" Visible="false" />
+    <None Include="..\..\..\docs\storage-sqlite.md" Pack="true" PackagePath="docs/" Visible="false" />
+    <None Include="..\..\..\docs\tool-execution-journal.md" Pack="true" PackagePath="docs/" Visible="false" />
+    <None Include="..\..\..\docs\llama.md" Pack="true" PackagePath="docs/" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

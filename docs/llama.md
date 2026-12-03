@@ -31,10 +31,10 @@ ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "Hello
 Console.WriteLine(response.Text);
 ```
 
-A null `ModelsDirectoryPath` uses `LLAMA_MODELS_PATH`. The existing
-`CreateProvider(Provider.LLama)` and directory overloads are also supported.
+A null `ModelsDirectoryPath` uses `LLAMA_MODELS_PATH`.
+`CreateProvider(Provider.LLama)` and `CreateProvider(Provider.LLama, modelsDirectoryPath)` are also supported.
 `gpuLayerCount` selects full offloading (`-1`, the default), CPU loading (`0`), or
-a positive number of layers. Context size and offloading must fit the selected hardware.
+a positive number of layers. Without an explicit context size, the client uses the model's reported capacity; choose a size that fits your hardware.
 
 ## Chat console sample
 
@@ -68,22 +68,11 @@ or a recursive scan of the configured directory. Discovery reads GGUF metadata w
 loading native libraries or weights and excludes projectors from the chat-model catalog.
 IDs are filenames without `.gguf`; names and quantization labels come from metadata.
 Publisher comes from `general.author` when present, otherwise `ModelPublishers.Unknown`.
-Capability verification preserves publisher and ID. Older snapshots that discarded author
-metadata are rediscovered after upgrading.
 Malformed or unsupported files are skipped. Use `Properties["path"]` to distinguish
 models with duplicate IDs. The configured directory must exist even when using a cache;
 a scan with no GGUF files throws.
 
-Snapshots use the [shared catalog cache](packages.md#catalog-caching), scoped to the
-canonical model directory, model overrides, and input options. On provider creation,
-the cache checks exact path casing, file presence, lengths, and modification timestamps for GGUFs, sidecars,
-and configured projectors, including projectors outside the model directory. Changes
-trigger rediscovery, including case-only model filename changes on case-insensitive filesystems.
-IDs preserve filename casing. This is a metadata cache; it does not contain weights or persist
-runtime-verified capabilities, and it does not watch for file changes during use.
-Call `await provider.RefreshModelsAsync()` to rescan an existing provider. A failed or
-cancelled refresh preserves the prior catalog; cache-write failures do not block a
-successful scan. Client creation loads weights and verifies capabilities separately.
+Snapshots use the [shared catalog cache](packages.md#catalog-caching), scoped to the model directory, overrides, and input options. File presence, casing, size, or timestamp changes in models, sidecars, and configured projectors trigger rediscovery at provider creation. IDs preserve filename casing. The cache contains metadata, not weights or runtime-verified capabilities, and does not watch files during use. Call `await provider.RefreshModelsAsync()` to rescan; client creation separately loads weights and verifies capabilities.
 
 ## Model configuration and capabilities
 
@@ -206,9 +195,7 @@ await conversation.CompleteAsync(new(ChatRole.Tool, [new FunctionResultContent(c
 await conversation.CompleteAsync(new(ChatRole.User, "What shape did you record?"));
 ```
 
-For streaming, collect the updates from `CompleteStreamingAsync(...)`, aggregate them
-with `updates.ToChatResponseWithRawRepresentation()`, and invoke returned calls manually
-after successful exhaustion and disposal. For grouped journaled streaming, use
+For streaming, use the [streaming tool pattern](conversations.md#handling-streaming-tools) and invoke calls after successful exhaustion and disposal. For grouped journaled streaming, use
 [`IConversationService.BeginTurnAsync`](conversations.md#grouped-journaled-manual-turns).
 For automatic non-streaming invocation, use `AutoInvokeTools = true` with `Auto` mode.
 A required mode also applies to subsequent calls in the automatic loop; manual
@@ -219,12 +206,11 @@ Results must match outstanding call IDs. Structured JSON-serializable values and
 attachments survive replay without raw framing. Completed tool history can be continued
 without resupplying declarations, including after SQLite reopen.
 
-Calls are validated against declared names and their original schemas before publication.
-Grammar constrains structure, names, and supported argument shapes; constraints enforced
-only after generation appear in `AdditionalProperties["llama.tool_validation_only_constraints"]`.
+Calls are validated against declared names and schemas before publication.
+Constraints enforced only after generation appear in `AdditionalProperties["llama.tool_validation_only_constraints"]`.
 Local schema references are supported; external references and nested `$id` resources are
 rejected. Malformed, incomplete, unknown, or schema-invalid calls throw `SimulacrumChatException`.
-Grammar ensures structure; model quality determines usefulness.
+Protocol validation does not guarantee useful model output.
 
 ## Streaming, usage, and lifetime
 
@@ -252,5 +238,5 @@ before releasing resources. The client supports temperature, top-p/top-k, penalt
 seed, stop sequences, output budgets, and enabled function profiles. Structured responses,
 reasoning controls, background responses, model switching, and raw request options are rejected.
 
-See the [test and fixture guide](../tests/LLama.Tests/README.md) for regression commands
+See the [test and fixture guide](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md) for regression commands
 and the fresh packaged acceptance sample.

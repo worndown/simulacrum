@@ -1,8 +1,9 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Extensions;
 using Simulacrum.AI.Integration.Tests.Tools;
 using Simulacrum.AI.Utilities;
+using GoogleGroundingMetadata = Google.GenAI.Types.GroundingMetadata;
 
 namespace Simulacrum.AI.Integration.Tests;
 
@@ -974,7 +975,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         ChatResponse response = await client.GetResponseAsync(input, options, cancellation).ConfigureAwait(false);
         PrintResponseText(response);
 
-        AssertBasicResponseMetadata(response);
+        AssertBasicResponseMetadata(response, (client.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata)?.ProviderName);
 
         return response;
     }
@@ -983,7 +984,8 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// Verifies that a response includes the expected non-content metadata fields.
     /// </summary>
     /// <param name="response">The response to inspect.</param>
-    private static void AssertBasicResponseMetadata(ChatResponse response)
+    /// <param name="providerName">The hosting provider reported by the client.</param>
+    internal static void AssertBasicResponseMetadata(ChatResponse response, string? providerName)
     {
         Assert.IsNotNull(response.CreatedAt);
         Assert.IsNotNull(response.FinishReason);
@@ -994,9 +996,70 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         Assert.AreEqual(1, response.Messages.Count);
         Assert.AreEqual(ChatRole.Assistant, response.Messages[0].Role);
 
+        bool isGoogle = providerName == nameof(Provider.Google);
+        if (isGoogle && response.Messages[0].Contents.Any(content => content is WebSearchToolCallContent or WebSearchToolResultContent))
+        {
+            AssertGoogleSearchMetadata(response);
+        }
+
         foreach (AIContent content in response.Messages[0].Contents.Where(x => x is not TextContent && x is not TextReasoningContent))
         {
-            Assert.IsNotNull(content.RawRepresentation);
+            // Google synthesizes informational search entries from grounding metadata;
+            // they have no native content part. Other non-text content remains native-backed.
+            if (isGoogle && (content is WebSearchToolCallContent or WebSearchToolResultContent))
+            {
+                continue;
+            }
+
+            Assert.IsNotNull(content.RawRepresentation, $"Expected native representation for {content.GetType().Name}.");
+        }
+    }
+
+    private static void AssertGoogleSearchMetadata(ChatResponse response)
+    {
+        WebSearchToolCallContent[] calls = response.Messages[0].Contents.OfType<WebSearchToolCallContent>().ToArray();
+        WebSearchToolResultContent[] results = response.Messages[0].Contents.OfType<WebSearchToolResultContent>().ToArray();
+        Assert.HasCount(1, calls);
+        Assert.HasCount(1, results);
+        WebSearchToolCallContent call = calls[0];
+        WebSearchToolResultContent result = results[0];
+        Assert.IsFalse(string.IsNullOrWhiteSpace(call.CallId));
+        Assert.AreEqual(call.CallId, result.CallId);
+
+        Assert.IsNotNull(response.AdditionalProperties);
+        Assert.IsTrue(response.AdditionalProperties.TryGetValue("google.grounding_metadata", out object? value));
+        Assert.IsInstanceOfType<List<GoogleGroundingMetadata>>(value);
+        List<GoogleGroundingMetadata> grounding = (List<GoogleGroundingMetadata>)value;
+        Assert.IsNotEmpty(grounding);
+
+        Assert.IsNotNull(call.Queries);
+        CollectionAssert.AreEqual(
+            grounding.SelectMany(metadata => metadata.WebSearchQueries ?? []).Where(query => query is not null)
+                .Distinct(StringComparer.Ordinal).ToArray(),
+            call.Queries.ToArray(), "Search queries must match retained grounding metadata.");
+
+        var sources = grounding.SelectMany(metadata => metadata.GroundingChunks ?? [])
+            .Where(chunk => chunk?.Web is not null)
+            .DistinctBy(chunk => (chunk.Web!.Uri, chunk.Web.Title))
+            .Where(chunk => Uri.TryCreate(chunk.Web!.Uri, UriKind.Absolute, out _)).ToArray();
+        Assert.IsNotNull(result.Outputs);
+        Assert.HasCount(sources.Length, result.Outputs);
+        UriContent[] outputs = result.Outputs.OfType<UriContent>().ToArray();
+        Assert.HasCount(sources.Length, outputs);
+        for (int index = 0; index < sources.Length; index++)
+        {
+            Assert.AreEqual(new Uri(sources[index].Web!.Uri!), outputs[index].Uri);
+            Assert.IsNotNull(outputs[index].AdditionalProperties);
+            Assert.IsTrue(outputs[index].AdditionalProperties!.TryGetValue("title", out object? title));
+            Assert.AreEqual(sources[index].Web!.Title, title);
+        }
+
+        var entryPoint = grounding.Select(metadata => metadata.SearchEntryPoint).LastOrDefault(entry => entry is not null);
+        if (entryPoint is not null)
+        {
+            Assert.IsNotNull(result.AdditionalProperties);
+            Assert.IsTrue(result.AdditionalProperties.TryGetValue("google.search_entry_point", out object? entry));
+            Assert.AreSame(entryPoint, entry);
         }
     }
 

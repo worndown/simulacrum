@@ -96,7 +96,7 @@ public sealed class ConversationMarkdownCodecTests
         StringAssert.Contains(visible, "## Developer\n\nDeveloper instruction");
         StringAssert.Contains(visible, "> Question\n>\n> - One\n> - Two\n>\n> ```text\n> quoted code\n> ```");
         StringAssert.Contains(visible, rich);
-        StringAssert.Contains(visible, "## Assistant\n\n**Reasoning**\n\nReason first\n\n" + rich);
+        StringAssert.Contains(visible, "## Assistant\n\n**Reasoning**\n\nReason first\n\n**Response**\n\n" + rich);
         StringAssert.Contains(visible, "## Tool\n\n**Tool result**\n\nTool output\n\n- Result");
         StringAssert.Contains(visible, "## critic\\*\n\nCustom role text");
         StringAssert.Contains(visible, "## Assistant\n\n_Empty message._");
@@ -108,16 +108,61 @@ public sealed class ConversationMarkdownCodecTests
     }
 
     [TestMethod]
+    public void Encode_LabelsAssistantTextRunsAroundReasoningAndTools()
+    {
+        ConversationData data = Data(new ChatMessage(ChatRole.Assistant,
+        [
+            new TextContent("Before "), new TextContent("reasoning."),
+            new TextReasoningContent("First reason"),
+            new TextContent("```csharp\nvar "), new TextContent("x = 1;\n```"),
+            new FunctionCallContent("call", "lookup"),
+            new FunctionResultContent("call", new AIContent[] { new TextContent("Tool output") }),
+            new TextContent("After tool"),
+            new TextReasoningContent("Second reason"),
+            new TextContent("Final answer")
+        ]));
+
+        string markdown = ConversationMarkdownCodec.Encode(data);
+
+        Assert.AreEqual("# Title\n\n## Assistant\n\n**Response**\n\nBefore reasoning.\n\n" +
+                        "**Reasoning**\n\nFirst reason\n\n**Response**\n\n```csharp\nvar x = 1;\n```\n\n" +
+                        "**Tool call: lookup**\n\n_Tool arguments are encoded._\n\n" +
+                        "**Tool result: lookup**\n\nTool output\n\n**Response**\n\nAfter tool\n\n" +
+                        "**Reasoning**\n\nSecond reason\n\n**Response**\n\nFinal answer\n\n", Visible(markdown));
+        Assert.AreEqual(Json(data), Json(ConversationMarkdownCodec.Decode(markdown)));
+    }
+
+    [TestMethod]
+    public void Encode_DoesNotLabelOrdinaryRepliesOtherRolesOrEmptyText()
+    {
+        ConversationData data = Data(
+            new ChatMessage(ChatRole.User, [new TextReasoningContent("User reasoning"), new TextContent("Question")]),
+            new ChatMessage(ChatRole.Assistant, "Ordinary reply"),
+            new ChatMessage(ChatRole.Assistant, [new TextReasoningContent(null)]),
+            new ChatMessage(ChatRole.Assistant, [new TextContent(""), new TextReasoningContent("Reason"), new TextContent("")]),
+            new ChatMessage(ChatRole.Assistant, (string?)null));
+
+        string visible = Visible(ConversationMarkdownCodec.Encode(data));
+
+        Assert.IsFalse(visible.Contains("**Response**", StringComparison.Ordinal));
+        StringAssert.Contains(visible, "## Assistant\n\nOrdinary reply");
+        StringAssert.Contains(visible, "**Reasoning**\n\n_Reasoning is unavailable._");
+        StringAssert.Contains(visible, "## Assistant\n\n_Empty message._");
+    }
+
+    [TestMethod]
     public void Encode_RendersHostedToolsWithoutExposingIdsOrInputs()
     {
         ConversationData data = Data(new ChatMessage(ChatRole.Assistant,
         [
+            new TextReasoningContent("Check tool outputs"),
             new CodeInterpreterToolCallContent("private-code") { Inputs = [new DataContent(Encoding.UTF8.GetBytes("secret code"), "text/x-python")] },
             new CodeInterpreterToolResultContent("private-code") { Outputs = [new TextContent("Readable output"), new HostedFileContent("secret-file")] },
             new WebSearchToolCallContent("private-search"), new WebSearchToolResultContent("private-search") { Outputs = [new TextContent("Search result")] },
             new McpServerToolCallContent("private-mcp", "remote_lookup", "secret-server"),
             new McpServerToolResultContent("private-mcp") { Outputs = [new TextContent("MCP output")] },
-            new ImageGenerationToolCallContent("private-image"), new ImageGenerationToolResultContent("private-image")
+            new ImageGenerationToolCallContent("private-image"), new ImageGenerationToolResultContent("private-image"),
+            new TextContent("Answer")
         ]));
 
         string visible = Visible(ConversationMarkdownCodec.Encode(data));
@@ -133,6 +178,8 @@ public sealed class ConversationMarkdownCodecTests
         }
         Assert.IsFalse(visible.Contains("private-", StringComparison.Ordinal));
         Assert.IsFalse(visible.Contains("secret", StringComparison.Ordinal));
+        Assert.AreEqual(1, visible.Split("**Response**", StringSplitOptions.None).Length - 1);
+        StringAssert.Contains(visible, "**Response**\n\nAnswer");
         Assert.AreEqual(Json(data), Json(ConversationMarkdownCodec.Decode(ConversationMarkdownCodec.Encode(data))));
     }
 
@@ -167,14 +214,16 @@ public sealed class ConversationMarkdownCodecTests
     public void Encode_ClosesUnmatchedFencesBeforeGeneratedSections(string original, string closing)
     {
         ConversationData data = Data(
-            new ChatMessage(ChatRole.Assistant, [new TextContent(original), new TextReasoningContent(original), new DataContent(new byte[] { 1 }, "image/png")]),
+            new ChatMessage(ChatRole.Assistant, [new TextContent(original), new TextReasoningContent(original),
+                new TextContent("Response after unfinished reasoning."), new DataContent(new byte[] { 1 }, "image/png")]),
             new ChatMessage(ChatRole.User, original));
 
         string markdown = ConversationMarkdownCodec.Encode(data);
         string visible = Visible(markdown);
 
         StringAssert.Contains(visible, original + "\n" + closing + "\n\n**Reasoning**");
-        StringAssert.Contains(visible, original + "\n" + closing + "\n\nAttachment:");
+        StringAssert.Contains(visible, original + "\n" + closing +
+                                       "\n\n**Response**\n\nResponse after unfinished reasoning.\n\nAttachment:");
         Assert.IsTrue(visible.TrimEnd().EndsWith("> " + closing, StringComparison.Ordinal));
         Assert.AreEqual(Json(data), Json(ConversationMarkdownCodec.Decode(markdown)));
     }
@@ -196,7 +245,7 @@ public sealed class ConversationMarkdownCodecTests
         ConversationData data = Data(new ChatMessage(ChatRole.Assistant, [new TextContent(original), new TextReasoningContent("Reason")]));
         string markdown = ConversationMarkdownCodec.Encode(data);
 
-        Assert.AreEqual("# Title\n\n## Assistant\n\n```\ncode\n```\n\n**Reasoning**\n\nReason\n\n", Visible(markdown));
+        Assert.AreEqual("# Title\n\n## Assistant\n\n**Response**\n\n```\ncode\n```\n\n**Reasoning**\n\nReason\n\n", Visible(markdown));
         Assert.AreEqual(original, ((TextContent)ConversationMarkdownCodec.Decode(markdown).Messages[0].Contents[0]).Text);
     }
 

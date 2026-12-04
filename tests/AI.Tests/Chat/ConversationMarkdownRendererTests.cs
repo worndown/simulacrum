@@ -52,7 +52,7 @@ public sealed class ConversationMarkdownRendererTests
 
         string html = Markdown.ToHtml(markdown, Pipeline);
         foreach (string rendered in new[] { "<blockquote>", "<table>", "<td>42</td>", "<a href=\"https://example.com\">a link</a>",
-                     "<strong>Reasoning</strong>", "<strong>Tool result: lookup</strong>", "<em>Empty message.</em>",
+                     "<strong>Reasoning</strong>", "<p><strong>Response</strong></p>", "<strong>Tool result: lookup</strong>", "<em>Empty message.</em>",
                      "<em>Content has no readable representation.</em>", "<p>Reasoning after unfinished code.</p>",
                      "<p>Attachment: data.bin (application/octet-stream).</p>" })
         {
@@ -66,6 +66,19 @@ public sealed class ConversationMarkdownRendererTests
             <style>body{max-width:850px;margin:40px auto;font:16px/1.5 system-ui}blockquote{border-left:4px solid #ccc;padding-left:20px;color:#444}pre{background:#eee;padding:16px;overflow:auto}table{border-collapse:collapse}th,td{border:1px solid #ccc;padding:8px 16px}h2{margin-top:32px}</style>
             <body>
             """ + html + "</body></html>");
+    }
+
+    [TestMethod]
+    public void Encode_RendersResponseLabelOutsideUnfinishedReasoningFence()
+    {
+        DateTimeOffset created = new(2026, 12, 1, 10, 30, 15, TimeSpan.FromHours(-8));
+        ConversationData data = new(Guid.NewGuid(), "Title", "/", created, created, false, false,
+            [new ChatMessage(ChatRole.Assistant,
+                [new TextReasoningContent("```text\nUnfinished reasoning"), new TextContent("Response text.")])]);
+
+        string html = Markdown.ToHtml(ConversationMarkdownCodec.Encode(data), Pipeline);
+
+        StringAssert.Contains(html, "</code></pre>\n<p><strong>Response</strong></p>\n<p>Response text.</p>");
     }
 
     private static string Json(ConversationData data) => JsonSerializer.Serialize(data, AIJsonUtilities.DefaultOptions);

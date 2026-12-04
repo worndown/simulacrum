@@ -46,7 +46,9 @@ internal static class ConversationMarkdownCodec
         {
             document.Append("## ").Append(RoleLabel(message.Role)).Append("\n\n");
             StringBuilder body = new();
-            AppendContents(body, message.Contents, toolNames);
+            bool labelResponses = message.Role == ChatRole.Assistant &&
+                                  message.Contents.Any(content => content is TextReasoningContent);
+            AppendContents(body, message.Contents, toolNames, labelResponses);
             if (body.Length == 0)
             {
                 body.Append("_Empty message._\n");
@@ -158,7 +160,8 @@ internal static class ConversationMarkdownCodec
         _ => EscapeInline(role.Value, "Message")
     };
 
-    private static void AppendContents(StringBuilder body, IEnumerable<AIContent> contents, Dictionary<string, string> toolNames)
+    private static void AppendContents(StringBuilder body, IEnumerable<AIContent> contents,
+        Dictionary<string, string> toolNames, bool labelResponses = false)
     {
         // Consecutive text parts form one Markdown run, including fences spanning part boundaries.
         StringBuilder text = new();
@@ -181,6 +184,11 @@ internal static class ConversationMarkdownCodec
         {
             if (text.Length > 0)
             {
+                if (labelResponses)
+                {
+                    Label(body, "Response");
+                }
+
                 AppendText(body, text.ToString());
                 text.Clear();
             }

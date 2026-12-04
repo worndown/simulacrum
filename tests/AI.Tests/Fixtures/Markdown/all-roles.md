@@ -39,6 +39,8 @@ Check the source.
 1. Read it.
 2. Compare the values.
 
+**Response**
+
 Paragraph one.
 
 Paragraph two with [a link](https://example.com).
@@ -97,6 +99,8 @@ _Empty message._
 > _Empty message._
 
 ## Assistant
+
+**Response**
 
 ```text
 An unfinished assistant fence

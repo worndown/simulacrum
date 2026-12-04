@@ -61,6 +61,21 @@ There is no automatic purge on acknowledgement or conversation deletion. `Journa
 
 Review and cleanup never invoke tools. Applications own access and retention policy for tool payloads. See the [journal guide](tool-execution-journal.md) for observed outcomes, manual/raw workflows, review concurrency, and cleanup examples.
 
+## Compaction
+
+Call `await store.CompactAsync(cancellationToken)` as explicit maintenance after substantial deletion
+or journal purging. It runs SQLite `VACUUM` outside a transaction to reclaim unused pages in the
+entire database, preserving conversations, folders, usage, execution evidence, and search data.
+
+Schedule compaction during a quiet period. It blocks other writers, can fail on lock contention,
+and may need up to twice the database size in free disk space. The store uses WAL, so the main
+database file may shrink only after a checkpoint; reclaiming the WAL file itself requires a
+separate checkpoint such as `PRAGMA wal_checkpoint(TRUNCATE)` when readers and writers allow it.
+Microsoft.Data.Sqlite executes commands synchronously even through async APIs: cancellation is
+checked before execution and cannot interrupt a running `VACUUM`.
+
+Custom `IConversationStore` implementations must also implement `CompactAsync`.
+
 ## Packaging and versioning
 
 The two packages publish and version independently. `StoragePackageVersion` controls the SQLite package/DLL version; `SimulacrumAiVersion` controls the AI build and minimum emitted dependency. The project's default AI dependency is **1.5.4**.

@@ -254,6 +254,15 @@ public interface IConversationStore
     Task DeleteMultipleAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Reclaims unused storage without changing the store's persisted data.
+    /// </summary>
+    /// <remarks>
+    /// This is an explicit maintenance operation; its cost and concurrency requirements depend
+    /// on the implementation.
+    /// </remarks>
+    Task CompactAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Saves a per-call usage record (append-only).
     /// </summary>
     Task RecordUsageAsync(UsageRecord usage, CancellationToken cancellationToken = default);

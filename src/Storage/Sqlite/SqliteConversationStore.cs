@@ -442,6 +442,26 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
     }
 
     /// <summary>
+    /// Rebuilds the database with <c>VACUUM</c> to reclaim unused pages without changing persisted data.
+    /// </summary>
+    /// <remarks>
+    /// Runs outside a transaction on a fresh context. Schedule during a quiet period: compaction
+    /// blocks other writers and may require free disk space up to twice the database size.
+    /// WAL space is reclaimed separately by checkpointing. Microsoft.Data.Sqlite executes commands
+    /// synchronously, so cancellation cannot interrupt a <c>VACUUM</c> already in progress.
+    /// </remarks>
+    public async Task CompactAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
+        await db.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+        using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText = "VACUUM;";
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Appends a model-call usage record, supplying an identifier and timestamp when omitted.
     /// </summary>
     public async Task RecordUsageAsync(UsageRecord usage, CancellationToken cancellationToken = default)

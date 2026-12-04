@@ -117,6 +117,9 @@ internal sealed class FakeStore : IConversationStore
     public Task DeleteMultipleAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken = default)
         => throw new NotImplementedException();
 
+    public Task CompactAsync(CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
     public Task RecordUsageAsync(UsageRecord usage, CancellationToken cancellationToken = default)
         => throw new NotImplementedException();
 

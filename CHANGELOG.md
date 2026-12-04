@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Added `IConversationStore.CompactAsync` and SQLite `VACUUM` support to reclaim unused storage without changing persisted data.
+
 ## [1.5.6] - 2026-12-06
 
 - Refactored code and namespaces.

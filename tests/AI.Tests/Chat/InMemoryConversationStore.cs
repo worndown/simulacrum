@@ -181,6 +181,9 @@ internal sealed class InMemoryConversationStore : IConversationStore
     public Task DeleteMultipleAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken = default)
         => throw new NotImplementedException();
 
+    public Task CompactAsync(CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
     public Task<IReadOnlyList<UsageRecord>> GetUsageAsync(UsageQuery filter, CancellationToken cancellationToken = default)
         => throw new NotImplementedException();
 

@@ -24,5 +24,6 @@ internal sealed class PublicHistoryStore(IConversationStore inner) : IConversati
     public Task UpdateFlagsAsync(Guid id, bool? favorite, bool? archived, DateTimeOffset expected, CancellationToken cancellationToken = default) => inner.UpdateFlagsAsync(id, favorite, archived, expected, cancellationToken);
     public Task DeleteAsync(Guid id, DateTimeOffset expected, CancellationToken cancellationToken = default) => inner.DeleteAsync(id, expected, cancellationToken);
     public Task DeleteMultipleAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken = default) => inner.DeleteMultipleAsync(ids, cancellationToken);
+    public Task CompactAsync(CancellationToken cancellationToken = default) => inner.CompactAsync(cancellationToken);
     public Task<IReadOnlyList<UsageRecord>> GetUsageAsync(UsageQuery query, CancellationToken cancellationToken = default) => inner.GetUsageAsync(query, cancellationToken);
 }

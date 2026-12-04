@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.6.0] - 2026-12-04
 
 - Added required `IConversationStore.ExportStoreAsync`, `ImportStoreAsync`, `ExportConversationAsync`, and `ImportConversationAsync` members. Custom store implementations and forwarding wrappers must implement these APIs.
 - Added readable Markdown backups with an authoritative encoded payload preserving conversation metadata, original IDs and paths, ordered messages, attachments, reasoning, tool content, and opaque application properties and replay data. Assistant messages containing reasoning label text sections with **Response** to separate them from reasoning. Editing the visible Markdown does not change restored data; usage history and execution journals are excluded.
@@ -10,7 +10,7 @@
 - Raised the SQLite package's default minimum `Simulacrum.AI` dependency to **1.6.0** for the Markdown APIs and codec, and documented coordinated package delivery and backup boundaries.
 - Added `IConversationStore.CompactAsync` and SQLite `VACUUM` support to reclaim unused storage without changing persisted data.
 
-## [1.5.6] - 2026-12-06
+## [1.5.6] - 2026-12-03
 
 - Refactored code and namespaces.
 - Cleanup up, updated and streamlined documentation.

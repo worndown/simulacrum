@@ -38,11 +38,22 @@ Each `AIContent` part has a type discriminator and JSON payload; plain text is a
 
 Deleting a conversation cascades to messages, content, and search entries. Usage records and execution evidence have no conversation foreign key and survive conversation/folder deletion until explicitly removed.
 
-## Markdown backup contract (Phase 1)
+## Markdown backup export
 
 `IConversationStore` now requires `ExportStoreAsync(destinationPath, includeArchived, overwrite, cancellationToken)` and `ImportStoreAsync(path, cancellationToken)` for directories, plus `ExportConversationAsync(id, filename, overwrite = false, cancellationToken)` and `ImportConversationAsync(filename, cancellationToken)` for individual files. Single-file import returns the restored conversation ID; directory import returns completion only. Custom store implementations must add these four members.
 
-Phase 1 defines the API and an internal provider-independent conversation codec. **SQLite's four entry points currently throw `NotSupportedException`**; filesystem export and atomic import follow in Phases 2 and 3. These APIs require no database migration.
+SQLite implements directory and single-file export. **The two import entry points currently throw `NotSupportedException`**; atomic import follows in Phase 3. These APIs require no database migration.
+
+```csharp
+await store.ExportStoreAsync("backup", includeArchived: false, overwrite: false);
+await store.ExportConversationAsync(conversationId, "exports/my-conversation.md");
+```
+
+Directory export reads all folders and selected conversations in bounded batches from one SQLite read transaction. It preserves empty folders and the hierarchy even when archived conversations are excluded. Root conversations are written directly in the destination. Generated filenames use `<normalized-title>--<guid>.md`, with `conversation` for empty titles and a 100-character title limit. Folder segments have a 120-character limit. Both use portable Windows-compatible names; colliding sibling folders, including case-only collisions, receive deterministic 12-character SHA-256 suffixes derived from their original paths. Encoded conversation metadata keeps those paths exactly.
+
+`_simulacrum-store.md` contains a brief description and a trailing `<!-- simulacrum-store:<base64> -->` comment. Its version-1 JSON inventory contains `version`, the original `folders` (including `/`), and `conversations` with each `id`, forward-slash relative `filename`, and lowercase SHA-256 `checksum` of the complete UTF-8 file bytes.
+
+Exports create missing directories, stage complete files on the destination volume, then move files into place and publish the index last. Existing targets, including the index, throw `IOException` when `overwrite` is false; publication also prevents overwriting files created after preflight. With `overwrite: true`, matching files are silently replaced. Stale files from earlier exports remain unlisted in the new inventory. An interrupted replacement may leave mixed files; inventory checksums allow import to detect that inconsistency. Single-file export uses the exact supplied filename and creates its parent directory; a missing conversation ID throws `KeyNotFoundException`.
 
 The conversation format contains an escaped single-line title, role headings, quoted user messages, Markdown responses, labelled reasoning, readable tool calls/results, and attachment descriptions. Its one generated trailing comment has the form `<!-- simulacrum-conversation:<base64> -->`. The Base64 decodes to UTF-8 JSON with `version: 1` and a `conversation` containing every `ConversationData` field and the complete ordered `ChatMessage` graph, serialized with `AIJsonUtilities.DefaultOptions`.
 

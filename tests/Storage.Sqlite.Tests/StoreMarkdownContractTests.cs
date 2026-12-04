@@ -33,16 +33,14 @@ public sealed class StoreMarkdownContractTests : SqliteStoreTestBase
     }
 
     [TestMethod]
-    public async Task PhaseOne_RequiredEntryPointsFailExplicitlyWithoutMutatingTheStore()
+    public async Task PhaseThree_ImportEntryPointsFailExplicitlyWithoutMutatingTheStore()
     {
         using SqliteConversationStore store = await this.CreateStoreAsync();
         IConversationStore contract = store;
         Conversation conversation = this.NewConversation(messages: [Build.User("Keep me")]);
         await store.CreateAsync(conversation);
 
-        await Assert.ThrowsExactlyAsync<NotSupportedException>(() => contract.ExportStoreAsync("unused", true, false));
         await Assert.ThrowsExactlyAsync<NotSupportedException>(() => contract.ImportStoreAsync("unused"));
-        await Assert.ThrowsExactlyAsync<NotSupportedException>(() => contract.ExportConversationAsync(conversation.Id, "unused.md"));
         await Assert.ThrowsExactlyAsync<NotSupportedException>(() => contract.ImportConversationAsync("unused.md"));
         Assert.AreEqual("Keep me", (await store.GetConversationAsync(conversation.Id))!.Messages.Single().Text);
     }

@@ -2,7 +2,8 @@
 
 ## [Unreleased]
 
-- Added the required store and single-conversation Markdown import/export API contracts and an internal version-1 lossless conversation codec. SQLite entry points explicitly throw `NotSupportedException` until the export/import implementation phases.
+- Added the required store and single-conversation Markdown import/export API contracts and an internal version-1 lossless conversation codec.
+- Implemented SQLite directory and single-conversation Markdown export with consistent batched snapshots, portable filenames, empty folder preservation, archive filtering, staged overwrite-safe publication, and a checksum inventory published last. Import entry points remain planned for Phase 3.
 - Added `IConversationStore.CompactAsync` and SQLite `VACUUM` support to reclaim unused storage without changing persisted data.
 
 ## [1.5.6] - 2026-12-06

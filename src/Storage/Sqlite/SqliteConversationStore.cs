@@ -12,10 +12,10 @@ using Simulacrum.AI.Storage.Sqlite.Mapping;
 namespace Simulacrum.AI.Storage.Sqlite;
 
 /// <summary>
-/// SQLite + EF Core implementation of <see cref="IConversationStore"/>. A fresh, short-lived
-/// <see cref="ConversationDbContext"/> is created per operation from the injected pooled factory, so the
-/// store is safe to use both per-request and from background scopes (e.g. auto-naming). The schema is
-/// migrated lazily on first use.
+/// SQLite + EF Core implementation of <see cref="IConversationStore"/>.
+/// A fresh, short-lived <see cref="ConversationDbContext"/> is created per operation from the injected
+/// pooled factory, so the store is safe to use both per-request and from background scopes (e.g. auto-naming).
+/// The schema is migrated lazily on first use.
 /// </summary>
 public sealed partial class SqliteConversationStore : IConversationStore, IDisposable, IToolExecutionJournalStore, IJournalOrphanMaintenanceStore
 {
@@ -139,10 +139,21 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
     public async Task CreateAsync(Conversation conversation, CancellationToken cancellationToken = default)
     {
         ConversationPath.Validate(conversation.Path);
+        ConversationEntity entity = CreateConversationEntity(new ConversationData(conversation.Id, conversation.Name,
+            conversation.Path, conversation.CreatedAt, conversation.UpdatedAt, conversation.IsFavorite,
+            conversation.IsArchived, conversation.Messages), this.timeProvider.GetUtcNow());
         await using ConversationDbContext db = await this.CreateContextAsync(cancellationToken).ConfigureAwait(false);
         await using SqliteTransaction tx = await BeginWriteTransactionAsync(db, cancellationToken).ConfigureAwait(false);
-        await EnsureFoldersAsync(db, conversation.Path, cancellationToken).ConfigureAwait(false);
+        await InsertConversationAsync(db, entity, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// Creates a conversation entity from conversation data.
+    /// </summary>
+    private static ConversationEntity CreateConversationEntity(ConversationData conversation, DateTimeOffset messageCreatedAt)
+    {
         ConversationEntity entity = new()
         {
             Id = conversation.Id,
@@ -157,12 +168,21 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
         int index = 0;
         foreach (ChatMessage message in conversation.Messages)
         {
-            entity.Messages.Add(MessageMapper.ToEntity(message, conversation.Id, index++, this.timeProvider.GetUtcNow()));
+            entity.Messages.Add(MessageMapper.ToEntity(message, conversation.Id, index++, messageCreatedAt));
         }
 
+        return entity;
+    }
+
+    /// <summary>
+    /// The caller owns the write transaction. Folders and the content/FTS trigger writes
+    /// participate in it, whether inserting one conversation or restoring a complete backup.
+    /// </summary>
+    private static async Task InsertConversationAsync(ConversationDbContext db, ConversationEntity entity, CancellationToken cancellationToken)
+    {
+        await EnsureFoldersAsync(db, entity.Path, cancellationToken).ConfigureAwait(false);
         db.Conversations.Add(entity);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -684,7 +704,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
             : q.Where(c => c.Path == path);
     }
 
-    /// <summary>Applies the flag-based <see cref="ConversationFilter"/>.</summary>
+    /// <summary>
+    /// Applies the flag-based <see cref="ConversationFilter"/>.
+    /// </summary>
     private static IQueryable<ConversationEntity> ApplyFilter(IQueryable<ConversationEntity> q, ConversationFilter filter)
         => filter switch
         {
@@ -694,7 +716,9 @@ public sealed partial class SqliteConversationStore : IConversationStore, IDispo
             _ => q
         };
 
-    /// <summary>Orders by the requested field/direction with a stable <c>Id</c> tiebreaker.</summary>
+    /// <summary>
+    /// Orders by the requested field/direction with a stable <c>Id</c> tiebreaker.
+    /// </summary>
     private static IQueryable<ConversationEntity> ApplySort(
         IQueryable<ConversationEntity> q,
         ConversationSortField sortBy,

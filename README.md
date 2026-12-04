@@ -57,6 +57,8 @@ Providers discover models and create configured clients. `Provider` identifies t
 
 For persistence, install `Simulacrum.AI.Storage.Sqlite` and register `services.AddSqliteConversations("chats.db")`. See the [conversation guide](docs/conversations.md) for setup and usage.
 
+SQLite supports directory and single-conversation Markdown [backup and restore](docs/storage-sqlite.md#markdown-backup-and-restore), preserving conversation identities, ordered messages, attachments, and folder paths. Usage history and execution journals require separate backups.
+
 ## Documentation
 
 - [Packages, provider setup, model discovery, and Azure](docs/packages.md)

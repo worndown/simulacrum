@@ -181,6 +181,8 @@ Pass the same properties to separate restore/build/test/pack commands, especiall
 
 Publish workflows validate packaged DLL versions and the checkout commit. Both packages include the five guides in `docs/`; the main package uses the root README, and SQLite uses `docs/storage-sqlite.md` as its NuGet README.
 
+The Markdown backup release requires both packages built from the same source: AI **1.6.0** contains the four required `IConversationStore` members and codec, and SQLite **1.4.0** targets that AI release as its minimum dependency. Publish AI first, then SQLite with `/p:SimulacrumAiVersion=1.6.0` (the SQLite project default). Custom stores must implement `ExportStoreAsync`, `ImportStoreAsync`, `ExportConversationAsync`, and `ImportConversationAsync`; forwarding wrappers must delegate them. No database migration is required. Chatterbox adoption follows publication. See [backup APIs and boundaries](storage-sqlite.md#markdown-backup-and-restore).
+
 ## Building and testing
 
 From the repository root:
@@ -204,4 +206,4 @@ pwsh -NoProfile -File ./scripts/Test-OpenAIResponsesPackage.ps1 -PackagePath "ar
 - [Test-Package.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-Package.ps1): main package assemblies, symbols, documentation, and dependencies
 - [Test-StorageSqlitePackage.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-StorageSqlitePackage.ps1): SQLite layout, documentation, and dependency boundary
 - [Test-OpenAIResponsesPackage.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-OpenAIResponsesPackage.ps1): cloud tool-result payload regressions in a fresh NuGet consumer
-- [Test-JournalPackageConsumer.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-JournalPackageConsumer.ps1): journal APIs in a fresh NuGet consumer, run by both publish workflows and the manual **Verify journal packages** workflow; creates unique local `acceptance` versions without publishing
+- [Test-JournalPackageConsumer.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-JournalPackageConsumer.ps1): journal APIs and Markdown directory/single-file export/import/reopen round trips in a fresh NuGet consumer, run in pull-request verification, both publish workflows, and the manual **Verify journal packages** workflow; creates unique local `acceptance` versions without publishing

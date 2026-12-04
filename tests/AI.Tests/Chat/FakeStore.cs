@@ -84,6 +84,18 @@ internal sealed class FakeStore : IConversationStore
     }
 
     // Members the convenience helpers never touch.
+    public Task ExportStoreAsync(string destinationPath, bool includeArchived, bool overwrite, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public Task ImportStoreAsync(string path, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public Task ExportConversationAsync(Guid id, string filename, bool overwrite = false, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public Task<Guid> ImportConversationAsync(string filename, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
     public Task<IReadOnlyList<string>> GetFoldersAsync(string path = ConversationPath.Root, bool recursive = false, CancellationToken cancellationToken = default)
         => throw new NotImplementedException();
 

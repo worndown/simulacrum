@@ -20,9 +20,23 @@ internal sealed class InMemoryConversationStore : IConversationStore
 
     public InMemoryConversationStore(TimeProvider time) => this.time = time;
 
+    public Task ExportStoreAsync(string destinationPath, bool includeArchived, bool overwrite, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public Task ImportStoreAsync(string path, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public Task ExportConversationAsync(Guid id, string filename, bool overwrite = false, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
+    public Task<Guid> ImportConversationAsync(string filename, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+
     public int CreateCalls { get; private set; }
 
-    /// <summary>All usage rows recorded so far (turn usage and auto-naming usage), in write order.</summary>
+    /// <summary>
+    /// All usage rows recorded so far (turn usage and auto-naming usage), in write order.
+    /// </summary>
     public IReadOnlyList<UsageRecord> UsageRecords
     {
         get

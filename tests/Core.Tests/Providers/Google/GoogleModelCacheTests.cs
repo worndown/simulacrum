@@ -1,10 +1,10 @@
 using System.Text.Json;
-using Simulacrum.AI.Providers;
-using Simulacrum.AI.Tests.Utilities;
-using Simulacrum.AI.Utilities;
-using static Simulacrum.AI.Tests.Providers.GoogleTestSupport;
+using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Core.Utilities;
+using Simulacrum.AI.Providers.Google;
+using static Simulacrum.AI.Core.Tests.Providers.Google.GoogleTestSupport;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Core.Tests.Providers.Google;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -41,9 +41,16 @@ public sealed class GoogleModelCacheTests
             Assert.AreEqual(original.InputModality, model.InputModality);
             Assert.AreEqual(original.OutputModality, model.OutputModality);
             Assert.AreEqual(original.Reasoning.IsSupported, model.Reasoning.IsSupported);
-            if (original.Reasoning.SupportedEfforts is null) Assert.IsNull(model.Reasoning.SupportedEfforts);
-            else CollectionAssert.AreEqual(original.Reasoning.SupportedEfforts, model.Reasoning.SupportedEfforts);
+            if (original.Reasoning.SupportedEfforts is null)
+            {
+                Assert.IsNull(model.Reasoning.SupportedEfforts);
+            }
+            else
+            {
+                CollectionAssert.AreEqual(original.Reasoning.SupportedEfforts, model.Reasoning.SupportedEfforts);
+            }
         }
+
         Assert.AreEqual(marker, File.GetLastWriteTimeUtc(file));
     }
 
@@ -88,6 +95,7 @@ public sealed class GoogleModelCacheTests
                 cache.Store(JsonSerializer.SerializeToElement(new[] { new { inputTokenLimit = "invalid" } }));
                 break;
         }
+
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(Source("refreshed")));
         using GoogleProvider provider = new("test-key", directory.Path, Factory(handler));
         Assert.HasCount(1, handler.Requests);

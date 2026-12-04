@@ -1,7 +1,7 @@
 using System.Text.Json;
-using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesTestSupport;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class OpenAIResponsesCitationTestSupport
 {
@@ -42,14 +42,20 @@ internal static class OpenAIResponsesCitationTestSupport
             events.Add(TextDelta("source.  ", 1, 0, "msg2"));
             events.Add(TextDelta("Plain.  ", contentIndex: 5));
         }
+
         if (redundant)
         {
             events.Add($$"""{"type":"response.output_text.annotation.added","sequence_number":3,"item_id":"msg1","output_index":0,"content_index":0,"annotation_index":0,"annotation":{{UrlCitation}}}""");
             events.Add($$"""{"type":"response.output_text.done","sequence_number":4,"item_id":"msg1","output_index":0,"content_index":0,"text":{{JsonSerializer.Serialize(CitedText)}}}""");
             events.Add($$"""{"type":"response.content_part.done","sequence_number":5,"item_id":"msg1","output_index":0,"content_index":0,"part":{{TextPart(CitedText, UrlCitation)}}}""");
         }
+
         events.Add(ItemDone(items[0]));
-        if (redundant) events.Add(ItemDone(items[0]));
+        if (redundant)
+        {
+            events.Add(ItemDone(items[0]));
+        }
+
         events.Add(ItemDone(items[1], 1));
         events.Add(ResponseEvent("response.completed", CitationEnvelope()));
         return Sse(events.ToArray());
@@ -63,7 +69,7 @@ internal static class OpenAIResponsesCitationTestSupport
             .SelectMany(item => item.GetProperty("content").EnumerateArray()).ToArray();
         JsonElement[] expected = Items().SelectMany(item => JsonElement.Parse(item).GetProperty("content").EnumerateArray())
             .Where(part => includeEmpty || part.GetProperty("type").GetString() != "output_text" ||
-                !string.IsNullOrWhiteSpace(part.GetProperty("text").GetString())).ToArray();
+                           !string.IsNullOrWhiteSpace(part.GetProperty("text").GetString())).ToArray();
         Assert.HasCount(expected.Length, actual);
         for (int i = 0; i < expected.Length; i++)
         {
@@ -73,6 +79,7 @@ internal static class OpenAIResponsesCitationTestSupport
             {
                 expectedPart = JsonElement.Parse(TextPart(expectedPart.GetProperty("text").GetString()!.TrimEnd()));
             }
+
             Assert.IsTrue(JsonElement.DeepEquals(expectedPart, actual[i]), $"Part {i}: expected {expectedPart}, actual {actual[i]}");
         }
     }

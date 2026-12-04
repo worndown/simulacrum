@@ -2,16 +2,33 @@ using System.ClientModel;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
+using Simulacrum.AI.Clients.OpenAI.Responses;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesTestSupport;
 
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 [TestCategory("Unit")]
 public sealed class OpenAIResponsesFailureTests
 {
     private static readonly ChatMessage[] Messages = [new(ChatRole.User, "hi")];
+
+    public static IEnumerable<object?[]> FailureDetails
+    {
+        get
+        {
+            foreach (string path in new[] { "response", "failed-event", "error-event" })
+            {
+                yield return [path, null, null];
+                yield return [path, "Unexpected_Future_Code", null];
+                yield return [path, null, "  Ошибка 🧪\t\r\n provider failure  "];
+                yield return [path, " Unexpected_Future_Code\t ", "  Ошибка 🧪\t\r\n provider failure  "];
+                yield return [path, "", ""];
+                yield return [path, " \t ", " \r\n "];
+            }
+        }
+    }
 
     [TestMethod]
     [DataRow(false, "empty")]
@@ -34,7 +51,7 @@ public sealed class OpenAIResponsesFailureTests
         };
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Envelope("failed", Error(), output, nullUsage));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => client.GetResponseAsync(Messages));
 
@@ -51,7 +68,7 @@ public sealed class OpenAIResponsesFailureTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Envelope(status, Error(), nullUsage: true));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => client.GetResponseAsync(Messages));
 
@@ -65,27 +82,11 @@ public sealed class OpenAIResponsesFailureTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Envelope("failed", nullUsage: nullUsage));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => client.GetResponseAsync(Messages));
 
         AssertFailure(failure, client.ModelInfo, null, null);
-    }
-
-    public static IEnumerable<object?[]> FailureDetails
-    {
-        get
-        {
-            foreach (string path in new[] { "response", "failed-event", "error-event" })
-            {
-                yield return [path, null, null];
-                yield return [path, "Unexpected_Future_Code", null];
-                yield return [path, null, "  Ошибка 🧪\t\r\n provider failure  "];
-                yield return [path, " Unexpected_Future_Code\t ", "  Ошибка 🧪\t\r\n provider failure  "];
-                yield return [path, "", ""];
-                yield return [path, " \t ", " \r\n "];
-            }
-        }
     }
 
     [TestMethod]
@@ -97,12 +98,18 @@ public sealed class OpenAIResponsesFailureTests
             ? ScriptedHttpHandler.JsonResponse(envelope)
             : SseResponse(Sse(path == "failed-event" ? ResponseEvent("response.failed", envelope) : ErrorEvent(code, message)))));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(async () =>
         {
-            if (path == "response") await client.GetResponseAsync(Messages);
-            else await Collect(client.GetStreamingResponseAsync(Messages), []);
+            if (path == "response")
+            {
+                await client.GetResponseAsync(Messages);
+            }
+            else
+            {
+                await Collect(client.GetStreamingResponseAsync(Messages), []);
+            }
         });
 
         AssertFailure(failure, client.ModelInfo, code, message);
@@ -135,7 +142,7 @@ public sealed class OpenAIResponsesFailureTests
         Stream body = await reply.Content.ReadAsStreamAsync();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(reply));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
@@ -159,7 +166,7 @@ public sealed class OpenAIResponsesFailureTests
         string sse = Prefix() + Sse(ItemDone(FunctionCall), ResponseEvent(eventType, Envelope(status, hasError ? Error() : null, nullUsage: true)));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
@@ -175,10 +182,10 @@ public sealed class OpenAIResponsesFailureTests
     {
         string failureEvent = eventType == "error" ? ErrorEvent() : ResponseEvent(eventType, Envelope("failed", Error()));
         string sse = Prefix() + Sse(ItemDone(FunctionCall), failureEvent, ResponseEvent("response.completed", Envelope()))
-            + "event: response.output_text.delta\ndata: {invalid\n\n";
+                              + "event: response.output_text.delta\ndata: {invalid\n\n";
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
@@ -196,7 +203,7 @@ public sealed class OpenAIResponsesFailureTests
         string failureEvent = eventType == "error" ? ErrorEvent() : ResponseEvent(eventType, Envelope("failed", Error()));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(CompleteStream() + Sse(failureEvent))));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
@@ -216,12 +223,18 @@ public sealed class OpenAIResponsesFailureTests
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(ScriptedHttpHandler.JsonResponse(
             """{"error":{"code":"bad_request","message":"HTTP failure","type":"invalid_request_error"}}""", HttpStatusCode.BadRequest)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
 
         ClientResultException failure = await Assert.ThrowsExactlyAsync<ClientResultException>(async () =>
         {
-            if (streaming) await Collect(client.GetStreamingResponseAsync(Messages), []);
-            else await client.GetResponseAsync(Messages);
+            if (streaming)
+            {
+                await Collect(client.GetStreamingResponseAsync(Messages), []);
+            }
+            else
+            {
+                await client.GetResponseAsync(Messages);
+            }
         });
 
         Assert.AreEqual(400, failure.Status);
@@ -235,7 +248,7 @@ public sealed class OpenAIResponsesFailureTests
         Stream body = await reply.Content.ReadAsStreamAsync();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(reply));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         await Assert.ThrowsAsync<JsonException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
@@ -253,7 +266,7 @@ public sealed class OpenAIResponsesFailureTests
         body.Fail(expected);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         IOException failure = await Assert.ThrowsExactlyAsync<IOException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
@@ -270,7 +283,7 @@ public sealed class OpenAIResponsesFailureTests
         body.Append(Prefix());
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         using CancellationTokenSource cancellation = new();
         List<ChatResponseUpdate> updates = [];
         Task collection = Collect(client.GetStreamingResponseAsync(Messages, cancellationToken: cancellation.Token), updates);
@@ -291,7 +304,7 @@ public sealed class OpenAIResponsesFailureTests
         Stream body = await reply.Content.ReadAsStreamAsync();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(reply));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         IAsyncEnumerator<ChatResponseUpdate> enumerator = client.GetStreamingResponseAsync(Messages).GetAsyncEnumerator();
         try
         {

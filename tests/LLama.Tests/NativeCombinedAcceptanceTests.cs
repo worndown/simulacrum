@@ -1,6 +1,6 @@
 using Simulacrum.Samples.LLamaAcceptance;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("NativeIntegration")]

@@ -4,9 +4,10 @@ using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Google.Interactions;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.Google;
 
 /// <summary>
 /// Google AI provider.
@@ -50,17 +51,6 @@ internal class GoogleProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Creates a credential-scoped cache that restores SDK model metadata.
-    /// </summary>
-    internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
-        => ModelCatalogCache.Cloud(Provider.Google, BaseUri, apiKey, payload =>
-        {
-            Model[] models = payload.Deserialize<Model[]>(ModelCatalogCache.JsonOptions)
-                ?? throw new JsonException("Missing cached Google models.");
-            return ConvertModels(models, CancellationToken.None);
-        }, cacheDirectory);
-
-    /// <summary>
     /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
     /// </summary>
     public void Dispose()
@@ -87,51 +77,15 @@ internal class GoogleProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Enumerates the available cloud models and creates a model catalog.
+    /// Creates a credential-scoped cache that restores SDK model metadata.
     /// </summary>
-    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
-    {
-        List<Model> models = await this.GetModelListAsync(cancellationToken).ConfigureAwait(false);
-        return new ModelCatalog(
-            ConvertModels(models, cancellationToken),
-            JsonSerializer.SerializeToElement(models, ModelCatalogCache.JsonOptions));
-    }
-
-    /// <summary>
-    /// Retrieves every page of SDK model metadata in API response order.
-    /// </summary>
-    private async Task<List<Model>> GetModelListAsync(CancellationToken cancellationToken)
-    {
-        List<Model> models = [];
-        await using Client client = this.clientFactory();
-
-        ListModelsConfig config = new() { PageSize = 50 };
-        Pager<Model, ListModelsConfig, ListModelsResponse> result = await client.Models.ListAsync(config, cancellationToken).ConfigureAwait(false);
-        do
+    internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
+        => ModelCatalogCache.Cloud(Provider.Google, BaseUri, apiKey, payload =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            models.AddRange(result.CurrentPage);
-            // The SDK captures ListAsync's cancellation token for subsequent requests.
-        } while (await result.NextPageAsync().ConfigureAwait(false));
-
-        return models;
-    }
-
-    /// <summary>
-    /// Converts SDK models metadata into simulacrum model information.
-    /// </summary>
-    private static IReadOnlyList<IModelInfo> ConvertModels(IEnumerable<Model> sources, CancellationToken cancellationToken)
-    {
-        List<IModelInfo> models = [];
-        foreach (Model source in sources)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (ConvertModelInfo(source) is { } model) models.Add(model);
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        return models.AsReadOnly();
-    }
+            Model[] models = payload.Deserialize<Model[]>(ModelCatalogCache.JsonOptions)
+                             ?? throw new JsonException("Missing cached Google models.");
+            return ConvertModels(models, CancellationToken.None);
+        }, cacheDirectory);
 
     /// <summary>
     /// Converts supported SDK metadata, filling missing capabilities from an exact registry match.
@@ -168,7 +122,7 @@ internal class GoogleProvider : AIProvider, IAIProvider
             ReasoningCapabilities reasoning = source.Thinking switch
             {
                 false => ReasoningCapabilities.None,
-                true => registered?.Reasoning.IsSupported == true ? registered.Reasoning : new() { IsSupported = true },
+                true => registered?.Reasoning.IsSupported == true ? registered.Reasoning : new ReasoningCapabilities { IsSupported = true },
                 null => registered?.Reasoning ?? ReasoningCapabilities.None
             };
 
@@ -188,5 +142,56 @@ internal class GoogleProvider : AIProvider, IAIProvider
             Trace.TraceWarning("Skipping Google model '{0}': {1}", source?.Name ?? "<missing>", ex.Message);
             return null;
         }
+    }
+
+    /// <summary>
+    /// Converts SDK models metadata into simulacrum model information.
+    /// </summary>
+    private static IReadOnlyList<IModelInfo> ConvertModels(IEnumerable<Model> sources, CancellationToken cancellationToken)
+    {
+        List<IModelInfo> models = [];
+        foreach (Model source in sources)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ConvertModelInfo(source) is { } model)
+            {
+                models.Add(model);
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return models.AsReadOnly();
+    }
+
+    /// <summary>
+    /// Enumerates the available cloud models and creates a model catalog.
+    /// </summary>
+    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
+    {
+        List<Model> models = await this.GetModelListAsync(cancellationToken).ConfigureAwait(false);
+        return new ModelCatalog(
+            ConvertModels(models, cancellationToken),
+            JsonSerializer.SerializeToElement(models, ModelCatalogCache.JsonOptions));
+    }
+
+    /// <summary>
+    /// Retrieves every page of SDK model metadata in API response order.
+    /// </summary>
+    private async Task<List<Model>> GetModelListAsync(CancellationToken cancellationToken)
+    {
+        List<Model> models = [];
+        await using Client client = this.clientFactory();
+
+        ListModelsConfig config = new() { PageSize = 50 };
+        Pager<Model, ListModelsConfig, ListModelsResponse> result = await client.Models.ListAsync(config, cancellationToken).ConfigureAwait(false);
+        do
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            models.AddRange(result.CurrentPage);
+
+            // The SDK captures ListAsync's cancellation token for subsequent requests.
+        } while (await result.NextPageAsync().ConfigureAwait(false));
+
+        return models;
     }
 }

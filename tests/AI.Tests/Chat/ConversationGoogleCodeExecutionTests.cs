@@ -3,13 +3,12 @@ using System.Text.Json;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
-using Simulacrum.AI;
 using Simulacrum.AI.Chat;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.GoogleCodeExecutionTestSupport;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleCodeExecutionTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
 
-namespace AI.Tests.Chat;
+namespace Simulacrum.AI.Tests.Chat;
 
 [TestClass]
 public sealed class ConversationGoogleCodeExecutionTests
@@ -32,8 +31,8 @@ public sealed class ConversationGoogleCodeExecutionTests
         ChatOptions options = new() { Tools = [new HostedCodeInterpreterTool(), function] };
         List<ChatResponseUpdate> updates = [];
         if (streaming)
-            await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(Chat.User("question"), options)) updates.Add(update);
-        else await conversation.CompleteAsync(Chat.User("question"), options);
+            await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("question"), options)) updates.Add(update);
+        else await conversation.CompleteAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("question"), options);
         ChatResponse response = conversation.LastTurnResponses.Single();
         Assert.HasCount(2, conversation.Messages);
         Assert.AreSame(response.Messages.Single(), conversation.Messages[1]);
@@ -58,7 +57,7 @@ public sealed class ConversationGoogleCodeExecutionTests
             AIContent[] emitted = updates.SelectMany(u => u.Contents).Where(c => c is CodeInterpreterToolCallContent or CodeInterpreterToolResultContent).ToArray();
             for (int i = 0; i < hosted.Length; i++) Assert.AreSame(emitted[i], hosted[i]);
         }
-        await conversation.CompleteAsync(Chat.User("follow up"));
+        await conversation.CompleteAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("follow up"));
         JsonElement[] parts = ModelParts(handler.Requests[1].Body!);
         Assert.HasCount(Transcript.Length, parts);
         for (int i = 0; i < parts.Length; i++)
@@ -92,13 +91,13 @@ public sealed class ConversationGoogleCodeExecutionTests
         using var client = ChatClient(handler);
         FakeTimeProvider time = new(new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero));
         Conversation conversation = new(client, time) { AutoInvokeTools = autoInvoke };
-        await conversation.CompleteAsync(Chat.User("baseline"));
+        await conversation.CompleteAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("baseline"));
         ChatMessage[] priorMessages = conversation.Messages.ToArray();
         IReadOnlyList<ChatResponse> priorResponses = conversation.LastTurnResponses;
         DateTimeOffset priorTime = conversation.UpdatedAt;
         time.Advance(TimeSpan.FromMinutes(1));
         using CancellationTokenSource cancellation = new();
-        await using var iterator = conversation.CompleteStreamingAsync(Chat.User("uncommitted"), cancellationToken: cancellation.Token).GetAsyncEnumerator();
+        await using var iterator = conversation.CompleteStreamingAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("uncommitted"), cancellationToken: cancellation.Token).GetAsyncEnumerator();
         Assert.IsTrue(await iterator.MoveNextAsync());
         AIContent[] delivered = iterator.Current.Contents.ToArray();
         Assert.HasCount(3, delivered);
@@ -120,7 +119,7 @@ public sealed class ConversationGoogleCodeExecutionTests
         Assert.AreSame(priorResponses, conversation.LastTurnResponses);
         Assert.AreEqual(priorTime, conversation.UpdatedAt);
         Assert.AreEqual(snapshot, JsonSerializer.Serialize(deliveredUpdate));
-        await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(Chat.User("recovery"))) { }
+        await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(global::Simulacrum.AI.Tests.Chat.Chat.User("recovery"))) { }
         AIContent[] recovered = Hosted(conversation.LastTurnResponses.Single());
         Assert.HasCount(3, recovered);
         Assert.AreNotEqual(Id(delivered[2]), Id(recovered[0]));

@@ -1,8 +1,8 @@
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Core;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -17,19 +17,22 @@ public sealed class PhiReasoningTests
     {
         const string reasoning = "Reasoning text goes here";
         const string answer = "The final response is here.";
-        ScriptedToken[] opening = promptSuppliesOpeningTag ? [] : [new("<th"), new("ink>")];
+        ScriptedToken[] opening = promptSuppliesOpeningTag ? [] : [new ScriptedToken("<th"), new ScriptedToken("ink>")];
         ScriptedBackend backend = new()
         {
             AssistantPrefix = promptSuppliesOpeningTag ? "<|assistant|>\n<think>\n" : "<|assistant|>\n",
-            Tokens = [.. opening, new("Reasoning text"), new(" goes here"), new("</th"), new("ink>The final "), new("response is here."), new("", true)]
+            Tokens = [.. opening, new ScriptedToken("Reasoning text"), new ScriptedToken(" goes here"), new ScriptedToken("</th"), new ScriptedToken("ink>The final "), new ScriptedToken("response is here."), new ScriptedToken("", true)]
         };
         using LLamaChatClient client = new(LlamaTestSupport.Model("phi3"), 4096, _ => backend);
         ChatResponse response;
         if (streaming)
         {
             List<ChatResponseUpdate> updates = [];
-            await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new(ChatRole.User, "question")]))
+            await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]))
+            {
                 updates.Add(update);
+            }
+
             AIContent[] deltas = updates.SelectMany(update => update.Contents).Where(content => content is not UsageContent).ToArray();
             int firstAnswer = Array.FindIndex(deltas, content => content is TextContent);
             Assert.IsGreaterThan(0, firstAnswer);
@@ -41,7 +44,10 @@ public sealed class PhiReasoningTests
             Assert.AreEqual(response.Messages[0].RawRepresentation, updates[^1].RawRepresentation);
             Assert.AreEqual(response.Messages[0].RawRepresentation, updates[^1].AdditionalProperties![LlamaConverter.RawResponseProperty]);
         }
-        else response = await LlamaTestSupport.GetResponseAsync(client, streaming: false);
+        else
+        {
+            response = await LlamaTestSupport.GetResponseAsync(client, streaming: false);
+        }
 
         Assert.HasCount(1, response.Messages);
         ChatMessage message = response.Messages[0];
@@ -61,7 +67,7 @@ public sealed class PhiReasoningTests
     {
         ScriptedBackend backend = new()
         {
-            Tokens = [new("<th"), new("ink>"), new("still thinking"), new("</thi"), new("nk>answer")]
+            Tokens = [new ScriptedToken("<th"), new ScriptedToken("ink>"), new ScriptedToken("still thinking"), new ScriptedToken("</thi"), new ScriptedToken("nk>answer")]
         };
         using LLamaChatClient client = new(LlamaTestSupport.Model("phi3"), 4096, _ => backend);
         ChatMessage[] messages = [new(ChatRole.User, "question")];
@@ -70,10 +76,17 @@ public sealed class PhiReasoningTests
         if (streaming)
         {
             List<ChatResponseUpdate> updates = [];
-            await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, options)) updates.Add(update);
+            await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, options))
+            {
+                updates.Add(update);
+            }
+
             response = updates.ToChatResponseWithRawRepresentation();
         }
-        else response = await client.GetResponseAsync(messages, options);
+        else
+        {
+            response = await client.GetResponseAsync(messages, options);
+        }
 
         Assert.HasCount(1, response.Messages);
         ChatMessage message = response.Messages[0];

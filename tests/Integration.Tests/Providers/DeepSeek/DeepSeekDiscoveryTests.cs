@@ -1,9 +1,9 @@
 using System.Text.Json;
-using Simulacrum.AI.Providers;
-using Simulacrum.AI.Tests.Utilities;
+using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Providers.DeepSeek;
 using static Simulacrum.AI.Integration.Tests.Providers.DiscoveryTestSupport;
 
-namespace Simulacrum.AI.Integration.Tests.Providers;
+namespace Simulacrum.AI.Integration.Tests.Providers.DeepSeek;
 
 [TestClass]
 [TestCategory("Integration")]

@@ -1,6 +1,6 @@
-using Simulacrum.AI;
+using Chat;
 
-namespace Chat.Tests;
+namespace Simulacrum.AI.Chat.Tests;
 
 [TestClass]
 public sealed class ChatSettingsTests
@@ -20,7 +20,10 @@ public sealed class ChatSettingsTests
             Assert.IsNull(settings.ContextSize);
             Assert.IsNull(settings.GpuLayerCount);
         }
-        finally { Directory.Delete(directory, recursive: true); }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [TestMethod]

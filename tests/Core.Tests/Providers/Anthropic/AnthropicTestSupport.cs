@@ -4,26 +4,26 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Anthropic;
 using Simulacrum.AI.Clients.Anthropic.Messages;
-using Simulacrum.AI.Tests.Utilities;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Core.Utilities;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Core.Tests.Providers.Anthropic;
 
 internal static class AnthropicTestSupport
 {
     internal const string Endpoint = "https://anthropic.invalid/";
 
     internal const string CanonicalUsage = """
-        {"input_tokens":25,"cache_creation_input_tokens":7,"cache_read_input_tokens":3,"output_tokens":99,
-         "cache_creation":{"ephemeral_5m_input_tokens":5,"ephemeral_1h_input_tokens":2},
-         "output_tokens_details":{"thinking_tokens":11}}
-        """;
+                                           {"input_tokens":25,"cache_creation_input_tokens":7,"cache_read_input_tokens":3,"output_tokens":99,
+                                            "cache_creation":{"ephemeral_5m_input_tokens":5,"ephemeral_1h_input_tokens":2},
+                                            "output_tokens_details":{"thinking_tokens":11}}
+                                           """;
 
     internal const string CanonicalStartUsage = """
-        {"input_tokens":25,"cache_creation_input_tokens":7,"cache_read_input_tokens":3,"output_tokens":11,
-         "cache_creation":{"ephemeral_5m_input_tokens":5,"ephemeral_1h_input_tokens":2},
-         "output_tokens_details":{"thinking_tokens":11}}
-        """;
+                                                {"input_tokens":25,"cache_creation_input_tokens":7,"cache_read_input_tokens":3,"output_tokens":11,
+                                                 "cache_creation":{"ephemeral_5m_input_tokens":5,"ephemeral_1h_input_tokens":2},
+                                                 "output_tokens_details":{"thinking_tokens":11}}
+                                                """;
 
     internal static AnthropicClient Client(ScriptedHttpHandler handler, string endpoint = Endpoint) => new()
     {
@@ -37,9 +37,9 @@ internal static class AnthropicTestSupport
         => new(Client(handler), ModelRegistry.Anthropic.ClaudeHaiku55);
 
     internal static string MessageResponse(string usage) => $$"""
-        {"id":"msg1","type":"message","role":"assistant","model":"test-model",
-         "content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{{usage}}}
-        """;
+                                                              {"id":"msg1","type":"message","role":"assistant","model":"test-model",
+                                                               "content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{{usage}}}
+                                                              """;
 
     internal static string MessageStream(string startUsage, params string[] deltaUsages)
     {
@@ -51,8 +51,8 @@ internal static class AnthropicTestSupport
             """{"type":"content_block_stop","index":0}"""
         ];
         events.AddRange(deltaUsages.Select(usage => $$"""
-            {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{{usage}}}
-            """));
+                                                      {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{{usage}}}
+                                                      """));
         events.Add("""{"type":"message_stop"}""");
         return string.Concat(events.Select(json =>
         {
@@ -69,25 +69,28 @@ internal static class AnthropicTestSupport
     internal static JsonObject Source(string id = "new-model")
     {
         JsonObject source = JsonNode.Parse("""
-            {
-              "id":"new-model","display_name":"Cloud model","lifecycle":"active",
-              "max_input_tokens":200000,"max_tokens":65536,
-              "capabilities":{
-                "image_input":{"supported":true},"pdf_input":{"supported":true},
-                "thinking":{"supported":true,"types":{"adaptive":{"supported":true},"disabled":{"supported":true}}},
-                "effort":{"supported":true,"low":{"supported":true},"medium":{"supported":true},
-                  "high":{"supported":true},"xhigh":{"supported":true},"max":{"supported":true}}
-              }
-            }
-            """)!.AsObject();
+                                           {
+                                             "id":"new-model","display_name":"Cloud model","lifecycle":"active",
+                                             "max_input_tokens":200000,"max_tokens":65536,
+                                             "capabilities":{
+                                               "image_input":{"supported":true},"pdf_input":{"supported":true},
+                                               "thinking":{"supported":true,"types":{"adaptive":{"supported":true},"disabled":{"supported":true}}},
+                                               "effort":{"supported":true,"low":{"supported":true},"medium":{"supported":true},
+                                                 "high":{"supported":true},"xhigh":{"supported":true},"max":{"supported":true}}
+                                             }
+                                           }
+                                           """)!.AsObject();
         source["id"] = id;
         return source;
     }
 
     internal static JsonArray Models(JsonObject[] models) => new(models.Select(model => model.DeepClone()).ToArray());
+
     internal static void Seed(ModelCatalogCache cache, params JsonObject[] models)
         => cache.Store(JsonSerializer.SerializeToElement(Models(models)));
+
     internal static string Page(params JsonObject[] models) => Page(false, models);
+
     internal static string Page(bool hasMore, params JsonObject[] models) => new JsonObject
     {
         ["data"] = Models(models),

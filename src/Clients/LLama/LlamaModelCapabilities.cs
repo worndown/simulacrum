@@ -1,26 +1,50 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using Simulacrum.AI.Core;
 
 namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>
 /// Native checks collected after weights are loaded and the template renders successfully.
 /// </summary>
+/// <param name="Metadata">The metadata read from the loaded weights.</param>
+/// <param name="ContextLength">The context capacity reported by the loaded model.</param>
+/// <param name="HasEncoder">Whether the loaded model has an encoder.</param>
+/// <param name="HasDecoder">Whether the loaded model has a decoder.</param>
+/// <param name="IsDiffusion">Whether the loaded model uses diffusion.</param>
+/// <param name="TemplateVerified">Whether the loaded model's chat template rendered successfully.</param>
 internal sealed record LlamaLoadedModelChecks(
-    IReadOnlyDictionary<string, string> Metadata, int ContextLength,
-    bool HasEncoder, bool HasDecoder, bool IsDiffusion, bool TemplateVerified);
+    IReadOnlyDictionary<string, string> Metadata,
+    int ContextLength,
+    bool HasEncoder,
+    bool HasDecoder,
+    bool IsDiffusion,
+    bool TemplateVerified);
 
+/// <summary>
+/// Verifies loaded model capabilities and updates the model information and supporting evidence.
+/// </summary>
 internal static class LlamaModelCapabilities
 {
+    /// <summary>
+    /// Determines whether metadata identifies an architecture with a positive text context length.
+    /// </summary>
     internal static bool IsTextModel(IReadOnlyDictionary<string, string> metadata) =>
         metadata.TryGetValue("general.architecture", out string? arch) && !string.IsNullOrWhiteSpace(arch) &&
         ReadContextLength(metadata, arch) > 0;
 
+    /// <summary>
+    /// Reads an architecture's context length using invariant culture, returning zero when unavailable or invalid.
+    /// </summary>
     internal static int ReadContextLength(IReadOnlyDictionary<string, string> metadata, string arch) =>
         metadata.TryGetValue($"{arch}.context_length", out string? value) &&
-        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int length) ? length : 0;
+        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int length)
+            ? length
+            : 0;
 
-
+    /// <summary>
+    /// Verifies decoder and template support and produces model information with runtime text and tool evidence.
+    /// </summary>
     internal static IModelInfo VerifyText(IModelInfo discovery, LlamaLoadedModelChecks checks)
     {
         if (checks.HasEncoder || !checks.HasDecoder || checks.IsDiffusion)
@@ -40,8 +64,10 @@ internal static class LlamaModelCapabilities
                 true,
                 LLamaSupportState.Supported,
                 LLamaVerificationStatus.Verified,
-                [.. GetReport(discovery).Text.Evidence,
-                    new LLamaCapabilityEvidence(LLamaEvidenceSource.Runtime, "Loaded model has a decoder, no encoder or diffusion; its chat template rendered successfully.")])
+                [
+                    .. GetReport(discovery).Text.Evidence,
+                    new LLamaCapabilityEvidence(LLamaEvidenceSource.Runtime, "Loaded model has a decoder, no encoder or diffusion; its chat template rendered successfully.")
+                ])
         };
 
         Dictionary<string, object> properties = discovery.Properties?.ToDictionary() ?? [];
@@ -50,18 +76,20 @@ internal static class LlamaModelCapabilities
         LlamaToolProfile? toolProfile = LlamaToolProfile.Select(selection, checks.Metadata);
         LLamaCapability functions = report.Functions;
 
-        report = report with 
+        report = report with
         {
             Functions = new LLamaCapability(
                 toolProfile is not null,
                 toolProfile is { IsNative: true } ? LLamaSupportState.Supported : selection == "none" ? LLamaSupportState.Unsupported : LLamaSupportState.Unknown,
                 toolProfile is { IsNative: true } ? LLamaVerificationStatus.Verified : LLamaVerificationStatus.Unverified,
-                [.. functions.Evidence,
+                [
+                    .. functions.Evidence,
                     new LLamaCapabilityEvidence(
                         LLamaEvidenceSource.Runtime,
                         toolProfile is { IsNative: true }
                             ? $"Loaded architecture/chat template matches reviewed {toolProfile.Id} protocol ({toolProfile.TemplateHash}); model tool-training quality remains unverified."
-                            : "Loaded model has no selected native tool protocol; generic opt-in, if selected, does not verify tool-training quality.")])
+                            : "Loaded model has no selected native tool protocol; generic opt-in, if selected, does not verify tool-training quality.")
+                ])
         };
 
         properties["llama.capabilities"] = report;
@@ -82,7 +110,7 @@ internal static class LlamaModelCapabilities
             discovery.Name,
             checks.ContextLength,
             checks.ContextLength,
-            report.Functions.IsSupported 
+            report.Functions.IsSupported
                 ? discovery.Features | Features.Functions
                 : discovery.Features & ~Features.Functions,
             Modalities.Text | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
@@ -91,6 +119,9 @@ internal static class LlamaModelCapabilities
             discovery.Reasoning);
     }
 
+    /// <summary>
+    /// Retrieves the stored capability report or creates a default report when none is available.
+    /// </summary>
     internal static LLamaCapabilityReport GetReport(IModelInfo model) =>
         model.Properties?.GetValueOrDefault("llama.capabilities") as LLamaCapabilityReport ?? new LLamaCapabilityReport(
             Capability(true, LLamaSupportState.Unknown, []),
@@ -99,6 +130,9 @@ internal static class LlamaModelCapabilities
             Capability(false, LLamaSupportState.Unsupported, []),
             Capability(false, LLamaSupportState.Unknown, []));
 
+    /// <summary>
+    /// Updates image, PDF, and audio capabilities from the loaded projector and configured input options.
+    /// </summary>
     internal static IModelInfo VerifyImages(IModelInfo model, ILlamaProjector? projector)
     {
         if (projector is not null && !projector.SupportsVision)
@@ -113,39 +147,49 @@ internal static class LlamaModelCapabilities
                 projector is not null,
                 projector is null ? LLamaSupportState.Unsupported : LLamaSupportState.Supported,
                 LLamaVerificationStatus.Verified,
-                [.. existing.Image.Evidence,
+                [
+                    .. existing.Image.Evidence,
                     new LLamaCapabilityEvidence(
                         LLamaEvidenceSource.Runtime,
                         projector is null
                             ? "No vision projector loaded; this client accepts text input."
-                            : "Matching model/projector pair loaded successfully; MtmdWeights.SupportsVision=true.")]),
+                            : "Matching model/projector pair loaded successfully; MtmdWeights.SupportsVision=true.")
+                ]),
             Pdf = PdfCapability(
                 model.Properties?.GetValueOrDefault("llama.input_options") as LLamaInputOptions ?? new LLamaInputOptions(),
                 projector is not null,
                 LLamaVerificationStatus.Verified),
-            Audio = projector is null 
-                ? existing.Audio 
+            Audio = projector is null
+                ? existing.Audio
                 : new LLamaCapability(
                     false,
                     projector.SupportsAudio ? LLamaSupportState.Supported : LLamaSupportState.Unsupported,
                     LLamaVerificationStatus.Verified,
-                    [.. existing.Audio.Evidence,
+                    [
+                        .. existing.Audio.Evidence,
                         new LLamaCapabilityEvidence(
                             LLamaEvidenceSource.Runtime,
-                            $"MtmdWeights.SupportsAudio={projector.SupportsAudio}; audio preprocessing is unavailable.")])
+                            $"MtmdWeights.SupportsAudio={projector.SupportsAudio}; audio preprocessing is unavailable.")
+                    ])
         };
 
         Dictionary<string, object> properties = model.Properties?.ToDictionary() ?? [];
         properties["llama.capabilities"] = report;
         return new ModelInfo(model.Publisher, model.Id, model.Name, model.ContextLength, model.MaxTokens,
             model.Features, Modalities.Text | (projector is null ? (Modalities)0 : Modalities.Image) |
-                (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
+                            (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
             model.OutputModality, new ReadOnlyDictionary<string, object>(properties), model.Reasoning);
     }
 
+    /// <summary>
+    /// Creates an unverified capability with its availability, support state, and evidence.
+    /// </summary>
     private static LLamaCapability Capability(bool available, LLamaSupportState support, IEnumerable<LLamaCapabilityEvidence> evidence) =>
         new(available, support, LLamaVerificationStatus.Unverified, evidence);
 
+    /// <summary>
+    /// Determines PDF availability from the selected processing mode and vision support.
+    /// </summary>
     private static LLamaCapability PdfCapability(LLamaInputOptions input, bool vision, LLamaVerificationStatus verification)
     {
         PdfMode mode = input.PdfMode == PdfMode.Auto ? (vision ? PdfMode.TextAndImages : PdfMode.TextOnly) : input.PdfMode;
@@ -158,7 +202,7 @@ internal static class LlamaModelCapabilities
                 new LLamaCapabilityEvidence(
                     LLamaEvidenceSource.Provider,
                     $"Provider PDF preprocessing: {mode} (configured mode: {input.PdfMode}). " +
-                    (mode == PdfMode.TextOnly 
+                    (mode == PdfMode.TextOnly
                         ? "Selected pages require extractable text; scanned/blank pages require vision."
                         : "Extracted text and rendered selected pages; a verified vision projector is required.") +
                     " PDFs have no native model capability.")

@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Chat.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Chat.Tests" />
   </ItemGroup>
 
   <ItemGroup>

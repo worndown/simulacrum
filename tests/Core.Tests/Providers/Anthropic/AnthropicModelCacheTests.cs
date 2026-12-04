@@ -1,11 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Simulacrum.AI.Providers;
-using Simulacrum.AI.Tests.Utilities;
-using Simulacrum.AI.Utilities;
-using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
+using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Core.Utilities;
+using Simulacrum.AI.Providers.Anthropic;
+using static Simulacrum.AI.Core.Tests.Providers.Anthropic.AnthropicTestSupport;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Core.Tests.Providers.Anthropic;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -79,6 +79,7 @@ public sealed class AnthropicModelCacheTests
                 cache.Store(JsonSerializer.SerializeToElement(new object?[] { null }));
                 break;
         }
+
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(Source("refreshed")));
         using AnthropicProvider provider = new("test-key", directory.Path, Client(handler));
         Assert.AreEqual("refreshed", provider.SupportedModels.Single().Id);
@@ -116,6 +117,7 @@ public sealed class AnthropicModelCacheTests
             Assert.AreEqual("unchanged", File.ReadAllText(blocked));
             Assert.ThrowsExactly<ArgumentException>(() => provider.GetChatClient(ModelRegistry.OpenAI.Gpt54));
         }
+
         Assert.IsTrue(handler.Disposed);
     }
 }

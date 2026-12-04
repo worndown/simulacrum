@@ -1,9 +1,9 @@
 using System.Text.Json;
-using Simulacrum.AI.Providers;
-using Simulacrum.AI.Tests.Utilities;
+using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Providers.OpenAI;
 using static Simulacrum.AI.Integration.Tests.Providers.DiscoveryTestSupport;
 
-namespace Simulacrum.AI.Integration.Tests.Providers;
+namespace Simulacrum.AI.Integration.Tests.Providers.OpenAI;
 
 [TestClass]
 [TestCategory("Integration")]
@@ -23,14 +23,16 @@ public sealed class OpenAIDiscoveryTests
         JsonElement responses = ReadCachePayload(directory).GetProperty("responses");
         Assert.AreEqual(1, responses.GetArrayLength());
         using JsonDocument raw = JsonDocument.Parse(responses[0].GetString()!);
-        HashSet<string> registeredIds = ModelRegistry.OpenAI.AllModels.Select(model => model.Id)
+        HashSet<string> registeredIds = Core.ModelRegistry.OpenAI.AllModels.Select(model => model.Id)
             .ToHashSet(StringComparer.Ordinal);
         string[] expectedIds = raw.RootElement.GetProperty("data").EnumerateArray()
             .Select(model => model.GetProperty("id").GetString()!)
             .Where(registeredIds.Contains).ToArray();
         CollectionAssert.AreEqual(expectedIds, provider.SupportedModels.Select(model => model.Id).ToArray());
         foreach (IModelInfo model in provider.SupportedModels)
-            Assert.AreSame(ModelRegistry.OpenAI.AllModels.Single(entry => entry.Id == model.Id), model);
+        {
+            Assert.AreSame(Core.ModelRegistry.OpenAI.AllModels.Single(entry => entry.Id == model.Id), model);
+        }
 
         using ScriptedHttpHandler offline = ScriptedHttpHandler.ForJson();
         using HttpClient offlineHttp = new(offline);

@@ -1,6 +1,7 @@
+using Chat;
 using Microsoft.Extensions.AI;
 
-namespace Chat.Tests;
+namespace Simulacrum.AI.Chat.Tests;
 
 [TestClass]
 public sealed class SessionAndStreamingTests

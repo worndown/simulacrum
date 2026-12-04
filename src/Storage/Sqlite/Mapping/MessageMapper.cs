@@ -31,7 +31,7 @@ internal static class MessageMapper
             Role = message.Role.Value,
             AuthorName = message.AuthorName,
             AdditionalPropertiesJson = SerializeAdditionalProperties(message.AdditionalProperties),
-            CreatedAt = createdAt,
+            CreatedAt = createdAt
         };
 
         int partIndex = 0;
@@ -44,7 +44,7 @@ internal static class MessageMapper
                 OrderIndex = partIndex++,
                 ContentType = part.GetType().Name,
                 Json = JsonSerializer.Serialize(part, JsonOptions),
-                Text = ExtractText(part),
+                Text = ExtractText(part)
             });
         }
 
@@ -69,7 +69,7 @@ internal static class MessageMapper
         ChatMessage message = new(new ChatRole(entity.Role), contents)
         {
             MessageId = entity.Id.ToString(),
-            AuthorName = entity.AuthorName,
+            AuthorName = entity.AuthorName
         };
 
         if (entity.AdditionalPropertiesJson is not null)
@@ -81,10 +81,15 @@ internal static class MessageMapper
         return message;
     }
 
-    /// <summary>Plain text of a text-bearing part (drives full-text search), or <c>null</c>.</summary>
+    /// <summary>
+    /// Plain text of a text-bearing part (drives full-text search), or <c>null</c>.
+    /// </summary>
     private static string? ExtractText(AIContent part)
         => part is TextContent { Text.Length: > 0 } text ? text.Text : null;
 
+    /// <summary>
+    /// Serializes nonempty message properties as JSON, or returns <c>null</c> when absent or empty.
+    /// </summary>
     private static string? SerializeAdditionalProperties(AdditionalPropertiesDictionary? properties)
         => properties is { Count: > 0 } ? JsonSerializer.Serialize(properties, JsonOptions) : null;
 }

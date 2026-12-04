@@ -139,8 +139,9 @@ internal sealed record LlamaGenerationResult(
         OutputTokenCount = this.OutputTokens,
         TotalTokenCount = (long)this.InputTokens + this.OutputTokens,
         CachedInputTokenCount = 0,
+
         // Native evaluation counters describe decode work, not input/output usage.
-        AdditionalCounts = new()
+        AdditionalCounts = new AdditionalPropertiesDictionary<long>
         {
             ["llama.prompt_eval_tokens"] = this.Performance.PromptTokensEvaluated,
             ["llama.eval_calls"] = this.Performance.EvaluationCalls
@@ -194,11 +195,16 @@ internal static class LlamaGeneration
         cancellationToken.ThrowIfCancellationRequested();
         int capacity = Math.Min(requestedContextSize, backend.ContextSize);
         if (prompt.InputTokenCount == 0)
+        {
             throw new ArgumentException("The rendered prompt contains no tokens.", nameof(request));
+        }
+
         ArgumentOutOfRangeException.ThrowIfNegative(prompt.InputTokenCount);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(prompt.ContextTokenCount);
         if (prompt.ContextTokenCount > capacity)
+        {
             throw new ContextOverflowException($"The prompt consumes {prompt.ContextTokenCount} context tokens, exceeding the configured context of {capacity} tokens.");
+        }
 
         int budget = Math.Min(maxOutputTokens ?? int.MaxValue, capacity - prompt.ContextTokenCount);
         ArgumentOutOfRangeException.ThrowIfNegative(budget);
@@ -221,7 +227,11 @@ internal static class LlamaGeneration
             {
                 // Native tool protocols need the terminal handoff/EOG piece to validate
                 // framing. Count it once, without decoding it into the KV cache.
-                if (request.Tools is { Profile.IsNative: true }) output.Append(backend.ReadToken(token));
+                if (request.Tools is { Profile.IsNative: true })
+                {
+                    output.Append(backend.ReadToken(token));
+                }
+
                 finishReason = ChatFinishReason.Stop;
                 break;
             }
@@ -254,7 +264,7 @@ internal static class LlamaGeneration
         LlamaPerformance performance = backend.GetPerformance();
         cancellationToken.ThrowIfCancellationRequested();
         EmitThrough(output.Length);
-        return new(output.ToString(), prompt.AssistantPrefix, prompt.InputTokenCount, outputTokens, finishReason, performance);
+        return new LlamaGenerationResult(output.ToString(), prompt.AssistantPrefix, prompt.InputTokenCount, outputTokens, finishReason, performance);
 
         void EmitThrough(int length)
         {
@@ -263,8 +273,15 @@ internal static class LlamaGeneration
                 // Stop lookbehind counts UTF-16 code units. Keep surrogate pairs
                 // together so each individual delta contains valid text.
                 if (length < output.Length && char.IsHighSurrogate(output[length - 1]) && char.IsLowSurrogate(output[length]))
+                {
                     length--;
-                if (length == emittedCharacters) return;
+                }
+
+                if (length == emittedCharacters)
+                {
+                    return;
+                }
+
                 cancellationToken.ThrowIfCancellationRequested();
                 onText(output.ToString(emittedCharacters, length - emittedCharacters), prompt.AssistantPrefix);
                 emittedCharacters = length;
@@ -282,9 +299,15 @@ internal static class LlamaGeneration
     internal static LLamaToken[] NormalizePromptTokens(LLamaToken[] tokens, bool shouldAddBos, LLamaToken? bos)
     {
         if (!shouldAddBos)
+        {
             return tokens;
+        }
+
         if (bos is null)
+        {
             throw new InvalidOperationException("The vocabulary requires BOS but has no BOS token.");
+        }
+
         return tokens.Length > 0 && tokens[0] == bos.Value ? tokens : [bos.Value, .. tokens];
     }
 
@@ -298,15 +321,21 @@ internal static class LlamaGeneration
     private static int FindStop(StringBuilder output, int start, IReadOnlyList<string> stops)
     {
         if (stops.Count == 0)
+        {
             return -1;
+        }
+
         string window = output.ToString(start, output.Length - start);
         int earliest = -1;
         foreach (string stop in stops)
         {
             int index = window.IndexOf(stop, StringComparison.Ordinal);
             if (index >= 0 && (earliest < 0 || index < earliest))
+            {
                 earliest = index;
+            }
         }
+
         return earliest < 0 ? -1 : start + earliest;
     }
 }

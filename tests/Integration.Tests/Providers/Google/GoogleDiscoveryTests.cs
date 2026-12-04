@@ -1,12 +1,13 @@
 using System.Text.Json;
 using Google.GenAI;
-using Simulacrum.AI.Providers;
-using Simulacrum.AI.Tests.Utilities;
-using Simulacrum.AI.Utilities;
-using GoogleModel = Google.GenAI.Types.Model;
+using Google.GenAI.Types;
+using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Core.Utilities;
+using Simulacrum.AI.Providers.Google;
 using static Simulacrum.AI.Integration.Tests.Providers.DiscoveryTestSupport;
+using GoogleModel = Google.GenAI.Types.Model;
 
-namespace Simulacrum.AI.Integration.Tests.Providers;
+namespace Simulacrum.AI.Integration.Tests.Providers.Google;
 
 [TestClass]
 [TestCategory("Integration")]
@@ -20,8 +21,8 @@ public sealed class GoogleDiscoveryTests
         using GoogleProvider provider = new(apiKey, directory.Path, () => new Client(
             vertexAI: false,
             apiKey: apiKey,
-            httpOptions: new() { RetryOptions = new() { Attempts = 1 } },
-            clientOptions: new()
+            httpOptions: new HttpOptions { RetryOptions = new HttpRetryOptions { Attempts = 1 } },
+            clientOptions: new ClientOptions
             {
                 HttpClientFactory = () => new HttpClient { Timeout = TimeSpan.FromSeconds(30) }
             }));
@@ -33,7 +34,7 @@ public sealed class GoogleDiscoveryTests
         foreach (IModelInfo model in provider.SupportedModels)
         {
             GoogleModel source = sources.Single(entry => entry.Name == "models/" + model.Id || entry.Name == model.Id);
-            IModelInfo? registered = ModelRegistry.Google.AllModels.FirstOrDefault(entry => entry.Id == model.Id);
+            IModelInfo? registered = Core.ModelRegistry.Google.AllModels.FirstOrDefault(entry => entry.Id == model.Id);
             Assert.IsTrue(source.SupportedActions!.Contains("generateContent", StringComparer.Ordinal));
             Assert.IsFalse(model.Id.Contains("preview", StringComparison.Ordinal));
             Assert.IsFalse(model.Id.Contains("embedding", StringComparison.Ordinal));

@@ -1,9 +1,9 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Core;
 
-namespace AI.Tests.Chat;
+namespace Simulacrum.AI.Tests.Chat;
 
 [TestClass]
 public sealed class StreamingFunctionCallAccumulatorCallerTests

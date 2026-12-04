@@ -1,9 +1,9 @@
 using System.Text.Json;
-using Simulacrum.AI.Providers;
-using Simulacrum.AI.Tests.Utilities;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Core.Utilities;
+using Simulacrum.AI.Providers.Azure;
 
-namespace Simulacrum.AI.Tests;
+namespace Simulacrum.AI.Core.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -72,13 +72,20 @@ public sealed class ModelCatalogCacheTests
     [TestMethod]
     public void FailedReplacement_PreservesFileAndRemovesTemporaryFile()
     {
-        if (!OperatingSystem.IsWindows()) Assert.Inconclusive("This check requires Windows file-sharing semantics.");
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("This check requires Windows file-sharing semantics.");
+        }
+
         using ModelCacheTestDirectory directory = new();
         ModelCatalogCache cache = RegistryCache(directory.Path);
         cache.Store(ModelCatalogCache.RegistryCatalog([]).Payload);
         string previous = File.ReadAllText(cache.FilePath!);
         using (FileStream locked = new(cache.FilePath!, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
             cache.Store(ModelCatalogCache.RegistryCatalog(ModelRegistry.OpenAI.AllModels).Payload);
+        }
+
         Assert.AreEqual(previous, File.ReadAllText(cache.FilePath!));
         Assert.IsEmpty(Directory.GetFiles(directory.Path, "*.tmp"));
     }

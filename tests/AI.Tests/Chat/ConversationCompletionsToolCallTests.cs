@@ -2,14 +2,14 @@ using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
 using OpenAI.Chat;
-using Simulacrum.AI;
 using Simulacrum.AI.Chat;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.OpenAICompletionsTestSupport;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAICompletionsTestSupport;
 using ChatFinishReason = Microsoft.Extensions.AI.ChatFinishReason;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
-namespace AI.Tests.Chat;
+namespace Simulacrum.AI.Tests.Chat;
 
 [TestClass]
 public sealed class ConversationCompletionsToolCallTests

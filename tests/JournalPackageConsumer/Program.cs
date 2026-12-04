@@ -5,6 +5,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Core.Execution;
 using Simulacrum.AI.Execution;
 using Simulacrum.AI.Storage.Sqlite;
 using Simulacrum.AI.Storage.Sqlite.Tests;

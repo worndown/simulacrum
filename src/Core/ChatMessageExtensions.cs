@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI;
+namespace Simulacrum.AI.Core;
 
 /// <summary>
 /// Provides extension members for AI chat message types.

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI.Tests;
+namespace Simulacrum.AI.Core.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -14,10 +14,10 @@ public sealed class StreamingFunctionCallAccumulatorTests
         Assert.IsEmpty(functions.Calls);
 
         functions.Add(new ChatResponseUpdate());
-        functions.Add(new(ChatRole.Assistant, "text"));
-        functions.Add(new(ChatRole.Assistant, [new TextReasoningContent("reasoning")]));
-        functions.Add(new(ChatRole.Assistant, [new UsageContent(new() { OutputTokenCount = 2 })]));
-        functions.Add(new(ChatRole.Tool, [new FunctionResultContent("call1", "result")]));
+        functions.Add(new ChatResponseUpdate(ChatRole.Assistant, "text"));
+        functions.Add(new ChatResponseUpdate(ChatRole.Assistant, [new TextReasoningContent("reasoning")]));
+        functions.Add(new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(new UsageDetails { OutputTokenCount = 2 })]));
+        functions.Add(new ChatResponseUpdate(ChatRole.Tool, [new FunctionResultContent("call1", "result")]));
 
         Assert.IsEmpty(functions.Calls);
     }
@@ -30,9 +30,9 @@ public sealed class StreamingFunctionCallAccumulatorTests
         FunctionCallContent third = new("call3", "save");
         StreamingFunctionCallAccumulator functions = new();
 
-        functions.Add(new(ChatRole.Assistant,
+        functions.Add(new ChatResponseUpdate(ChatRole.Assistant,
             [new TextContent("text"), first, new TextReasoningContent("reasoning"), second]));
-        functions.Add(new(ChatRole.Assistant, [new UsageContent(new()), third]));
+        functions.Add(new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(new UsageDetails()), third]));
 
         CollectionAssert.AreEqual(new[] { first, second, third }, functions.Calls.ToArray());
     }
@@ -47,7 +47,7 @@ public sealed class StreamingFunctionCallAccumulatorTests
         StreamingFunctionCallAccumulator functions = new();
 
         functions.Add(repeated);
-        functions.Add(new(ChatRole.Assistant, [second, sameId, first]));
+        functions.Add(new ChatResponseUpdate(ChatRole.Assistant, [second, sameId, first]));
         functions.Add(repeated);
 
         CollectionAssert.AreEqual(new[] { first, second, sameId, first, first }, functions.Calls.ToArray());
@@ -64,7 +64,7 @@ public sealed class StreamingFunctionCallAccumulatorTests
         FunctionCallContent emptyArguments = new("call2", "lookup", empty);
         StreamingFunctionCallAccumulator functions = new();
 
-        functions.Add(new(ChatRole.Assistant, [withoutArguments, emptyArguments]));
+        functions.Add(new ChatResponseUpdate(ChatRole.Assistant, [withoutArguments, emptyArguments]));
 
         Assert.IsNull(functions.Calls[0].Arguments);
         Assert.AreSame(empty, functions.Calls[1].Arguments);
@@ -82,7 +82,7 @@ public sealed class StreamingFunctionCallAccumulatorTests
         FunctionCallContent call = new("call1", "lookup", arguments);
         StreamingFunctionCallAccumulator functions = new();
 
-        functions.Add(new(ChatRole.Assistant, [call]));
+        functions.Add(new ChatResponseUpdate(ChatRole.Assistant, [call]));
 
         Assert.AreSame(arguments, functions.Calls[0].Arguments);
         Assert.AreSame(nested, functions.Calls[0].Arguments!["nested"]);
@@ -100,12 +100,12 @@ public sealed class StreamingFunctionCallAccumulatorTests
     {
         object raw = new();
         object metadata = new();
-        InvalidOperationException? error = hasError ? new("mapping failed") : null;
+        InvalidOperationException? error = hasError ? new InvalidOperationException("mapping failed") : null;
         Dictionary<string, object?> arguments = new() { ["query"] = "question" };
         FunctionCallContent call = new("call1", "lookup", arguments)
         {
             RawRepresentation = raw,
-            AdditionalProperties = new() { ["provider.data"] = metadata },
+            AdditionalProperties = new AdditionalPropertiesDictionary { ["provider.data"] = metadata },
             Exception = error,
             InformationalOnly = informationalOnly
         };
@@ -114,7 +114,7 @@ public sealed class StreamingFunctionCallAccumulatorTests
         ChatResponseUpdate update = new(ChatRole.Assistant, contents)
         {
             ResponseId = "response1", MessageId = "message1", FinishReason = ChatFinishReason.ToolCalls,
-            RawRepresentation = new object(), AdditionalProperties = new() { ["update.data"] = metadata }
+            RawRepresentation = new object(), AdditionalProperties = new AdditionalPropertiesDictionary { ["update.data"] = metadata }
         };
         object updateRaw = update.RawRepresentation;
         AdditionalPropertiesDictionary callProperties = call.AdditionalProperties;
@@ -175,7 +175,7 @@ public sealed class StreamingFunctionCallAccumulatorTests
 
         Assert.AreSame(view, functions.Calls);
         Assert.AreSame(first, view.Single());
-        functions.Add(new(ChatRole.Assistant, [second]));
+        functions.Add(new ChatResponseUpdate(ChatRole.Assistant, [second]));
         Assert.AreSame(view, functions.Calls);
         CollectionAssert.AreEqual(new[] { first, second }, view.ToArray());
 
@@ -195,7 +195,7 @@ public sealed class StreamingFunctionCallAccumulatorTests
     {
         StreamingFunctionCallAccumulator functions = new();
         FunctionCallContent call = new("call1", "lookup");
-        functions.Add(new(ChatRole.Assistant, [call]));
+        functions.Add(new ChatResponseUpdate(ChatRole.Assistant, [call]));
 
         ArgumentNullException exception = Assert.ThrowsExactly<ArgumentNullException>(() => functions.Add(null!));
 

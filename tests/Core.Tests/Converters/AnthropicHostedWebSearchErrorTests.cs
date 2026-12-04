@@ -7,15 +7,22 @@ using Anthropic.Exceptions;
 using Anthropic.Models.Messages;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Providers.Anthropic.AnthropicTestSupport;
 
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 [TestCategory("Unit")]
 public sealed class AnthropicHostedWebSearchErrorTests
 {
+    private const string MessageStop = """{"type":"message_stop"}""";
+
+    private static readonly string MessageStart = $$$"""
+                                                     {"type":"message_start","message":{"id":"msg1","type":"message","role":"assistant","model":"test-model",
+                                                      "content":[],"stop_reason":null,"stop_sequence":null,"usage":{{{CanonicalStartUsage}}}}}
+                                                     """;
+
     [TestMethod]
     [DataRow(false, "invalid_tool_input")]
     [DataRow(true, "invalid_tool_input")]
@@ -82,6 +89,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
             Assert.HasCount(2, updates);
             AssertStreamingMetadata(updates, response);
         }
+
         await AssertReplayAsync(client, handler, response, blocks);
     }
 
@@ -120,6 +128,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
             Assert.AreSame(contents[3], updates[5].Contents.Single());
             AssertStreamingMetadata(updates, response);
         }
+
         await AssertReplayAsync(client, handler, response, blocks);
     }
 
@@ -132,7 +141,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
         using ScriptedHttpHandler handler = StreamHandler(body);
         using AnthropicMessagesChatClient client = ChatClient(handler);
         await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync(
-            [new(ChatRole.User, "Search.")], SearchOptions()).GetAsyncEnumerator();
+            [new ChatMessage(ChatRole.User, "Search.")], SearchOptions()).GetAsyncEnumerator();
         Task<bool> firstUpdate = stream.MoveNextAsync().AsTask();
 
         await body.ReadPending.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -148,7 +157,10 @@ public sealed class AnthropicHostedWebSearchErrorTests
             MessageDelta("end_turn"), MessageStop));
         body.Complete();
         List<ChatResponseUpdate> updates = [errorUpdate];
-        while (await stream.MoveNextAsync()) updates.Add(stream.Current);
+        while (await stream.MoveNextAsync())
+        {
+            updates.Add(stream.Current);
+        }
 
         ChatResponse response = updates.ToChatResponseWithRawRepresentation();
         Assert.HasCount(4, updates);
@@ -164,15 +176,15 @@ public sealed class AnthropicHostedWebSearchErrorTests
     public async Task SuccessfulNonStreamingSearch_PreservesResultsAnnotationsAndEncryptedReplay(bool empty)
     {
         const string results = """
-            [{"type":"web_search_result","url":"https://example.com/one","title":"One",
-              "encrypted_content":"encrypted-one","page_age":"2 days"},
-             {"type":"web_search_result","url":"https://example.com/two","title":"Two",
-              "encrypted_content":"encrypted-two","page_age":null}]
-            """;
+                               [{"type":"web_search_result","url":"https://example.com/one","title":"One",
+                                 "encrypted_content":"encrypted-one","page_age":"2 days"},
+                                {"type":"web_search_result","url":"https://example.com/two","title":"Two",
+                                 "encrypted_content":"encrypted-two","page_age":null}]
+                               """;
         string resultContent = empty ? "[]" : results;
         string block = $$"""
-            {"type":"web_search_tool_result","tool_use_id":"srvtoolu_success","caller":{"type":"direct"},"content":{{resultContent}}}
-            """;
+                         {"type":"web_search_tool_result","tool_use_id":"srvtoolu_success","caller":{"type":"direct"},"content":{{resultContent}}}
+                         """;
         string[] blocks = [TextBlock("Before."), block, TextBlock("After.")];
         using ScriptedHttpHandler handler = ResponseHandler(false, blocks);
         using AnthropicMessagesChatClient client = ChatClient(handler);
@@ -194,10 +206,11 @@ public sealed class AnthropicHostedWebSearchErrorTests
             Assert.AreEqual("Two", annotations[1].Title);
             Assert.AreEqual(new Uri("https://example.com/two"), annotations[1].Url);
         }
+
         ContentBlockParam raw = (ContentBlockParam)contents[1].RawRepresentation!;
         Assert.IsTrue(JsonElement.DeepEquals(JsonElement.Parse(resultContent), raw.Json.GetProperty("content")));
 
-        await client.GetResponseAsync([new(ChatRole.User, "Search."), response.Messages.Single(), new(ChatRole.User, "Continue.")]);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Search."), response.Messages.Single(), new ChatMessage(ChatRole.User, "Continue.")]);
         Assert.HasCount(2, handler.Requests);
         JsonElement replayed = ReplayedBlocks(handler)[1];
         Assert.AreEqual("srvtoolu_success", replayed.GetProperty("tool_use_id").GetString());
@@ -232,8 +245,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
 
-        AnthropicSseException failure = await Assert.ThrowsExactlyAsync<AnthropicSseException>(
-            () => GetResponseAsync(client, true, updates));
+        AnthropicSseException failure = await Assert.ThrowsExactlyAsync<AnthropicSseException>(() => GetResponseAsync(client, true, updates));
 
         StringAssert.Contains(failure.Message, "Overloaded");
         Assert.HasCount(3, updates);
@@ -275,7 +287,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         using CancellationTokenSource cancellation = new();
         await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync(
-            [new(ChatRole.User, "Search.")], SearchOptions(), cancellation.Token).GetAsyncEnumerator();
+            [new ChatMessage(ChatRole.User, "Search.")], SearchOptions(), cancellation.Token).GetAsyncEnumerator();
 
         Assert.IsTrue(await stream.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
         AssertError(stream.Current.Contents.Single(), block);
@@ -292,9 +304,17 @@ public sealed class AnthropicHostedWebSearchErrorTests
     private static async Task<ChatResponse> GetResponseAsync(AnthropicMessagesChatClient client, bool streaming,
         List<ChatResponseUpdate> updates, CancellationToken cancellationToken = default)
     {
-        if (!streaming) return await client.GetResponseAsync([new(ChatRole.User, "Search.")], SearchOptions(), cancellationToken);
+        if (!streaming)
+        {
+            return await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Search.")], SearchOptions(), cancellationToken);
+        }
+
         await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(
-            [new(ChatRole.User, "Search.")], SearchOptions(), cancellationToken)) updates.Add(update);
+                           [new ChatMessage(ChatRole.User, "Search.")], SearchOptions(), cancellationToken))
+        {
+            updates.Add(update);
+        }
+
         return updates.ToChatResponseWithRawRepresentation();
     }
 
@@ -339,6 +359,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
             Assert.AreEqual(response.ModelId, update.ModelId);
             Assert.AreEqual(response.CreatedAt, update.CreatedAt);
         }
+
         Assert.IsTrue(updates.Take(updates.Count - 1).All(update => update.FinishReason is null));
         Assert.AreEqual(response.FinishReason, updates[^1].FinishReason);
         Assert.IsInstanceOfType<UsageContent>(updates[^1].Contents.Single());
@@ -351,7 +372,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
     {
         Assert.HasCount(1, handler.Requests, "Search failures must not cause additional requests.");
         ChatResponse replay = await client.GetResponseAsync(
-            [new(ChatRole.User, "Search."), response.Messages.Single(), new(ChatRole.User, "Continue.")], SearchOptions());
+            [new ChatMessage(ChatRole.User, "Search."), response.Messages.Single(), new ChatMessage(ChatRole.User, "Continue.")], SearchOptions());
         Assert.AreEqual("ok", replay.Text);
         Assert.HasCount(2, handler.Requests);
         JsonElement[] replayed = ReplayedBlocks(handler);
@@ -361,7 +382,9 @@ public sealed class AnthropicHostedWebSearchErrorTests
             JsonElement original = JsonElement.Parse(originalBlocks[i]);
             Assert.AreEqual(original.GetProperty("type").GetString(), replayed[i].GetProperty("type").GetString());
             if (original.GetProperty("type").GetString() == "web_search_tool_result")
+            {
                 Assert.IsTrue(JsonElement.DeepEquals(original, replayed[i]), $"Replayed error block {i} must remain unchanged.");
+            }
         }
     }
 
@@ -384,42 +407,40 @@ public sealed class AnthropicHostedWebSearchErrorTests
     private static ScriptedHttpHandler ResponseHandler(bool streaming, string[] blocks, string stopReason = "end_turn")
     {
         int requests = 0;
-        return new((_, _) => Task.FromResult(++requests == 1
-            ? streaming ? SseResponse(MessageStreamForBlocks(blocks, stopReason))
+        return new ScriptedHttpHandler((_, _) => Task.FromResult(++requests == 1
+            ? streaming
+                ? SseResponse(MessageStreamForBlocks(blocks, stopReason))
                 : ScriptedHttpHandler.JsonResponse(Response(blocks, stopReason))
             : ScriptedHttpHandler.JsonResponse(MessageResponse(CanonicalUsage))));
     }
 
     private static string Response(string[] blocks, string stopReason) => $$"""
-        {"id":"msg1","type":"message","role":"assistant","model":"test-model","content":[{{string.Join(",", blocks)}}],
-         "stop_reason":{{JsonSerializer.Serialize(stopReason)}},"stop_sequence":null,"usage":{{CanonicalUsage}}}
-        """;
+                                                                            {"id":"msg1","type":"message","role":"assistant","model":"test-model","content":[{{string.Join(",", blocks)}}],
+                                                                             "stop_reason":{{JsonSerializer.Serialize(stopReason)}},"stop_sequence":null,"usage":{{CanonicalUsage}}}
+                                                                            """;
 
     private static string TextBlock(string text) => $$"""{"type":"text","text":{{JsonSerializer.Serialize(text)}}}""";
 
     private static string ErrorBlock(string id, string code) => $$$"""
-        {"type":"web_search_tool_result","tool_use_id":{{{JsonSerializer.Serialize(id)}}},"caller":{"type":"direct"},
-         "content":{"type":"web_search_tool_result_error","error_code":{{{JsonSerializer.Serialize(code)}}},
-                    "provider_details":{"retryable":true,"attempt":3}},
-         "provider_context":{"region":"local","opaque":"native-data"}}
-        """;
-
-    private static readonly string MessageStart = $$$"""
-        {"type":"message_start","message":{"id":"msg1","type":"message","role":"assistant","model":"test-model",
-         "content":[],"stop_reason":null,"stop_sequence":null,"usage":{{{CanonicalStartUsage}}}}}
-        """;
-    private const string MessageStop = """{"type":"message_stop"}""";
+                                                                   {"type":"web_search_tool_result","tool_use_id":{{{JsonSerializer.Serialize(id)}}},"caller":{"type":"direct"},
+                                                                    "content":{"type":"web_search_tool_result_error","error_code":{{{JsonSerializer.Serialize(code)}}},
+                                                                               "provider_details":{"retryable":true,"attempt":3}},
+                                                                    "provider_context":{"region":"local","opaque":"native-data"}}
+                                                                   """;
 
     private static string MessageDelta(string stopReason) => $$$"""
-        {"type":"message_delta","delta":{"stop_reason":{{{JsonSerializer.Serialize(stopReason)}}},"stop_sequence":null},"usage":{"output_tokens":99}}
-        """;
+                                                                {"type":"message_delta","delta":{"stop_reason":{{{JsonSerializer.Serialize(stopReason)}}},"stop_sequence":null},"usage":{"output_tokens":99}}
+                                                                """;
+
     private static string BlockStart(int index, string block) => $$$"""
-        {"type":"content_block_start","index":{{{index}}},"content_block":{{{block}}}}
-        """;
+                                                                    {"type":"content_block_start","index":{{{index}}},"content_block":{{{block}}}}
+                                                                    """;
+
     private static string BlockStop(int index) => $$"""{"type":"content_block_stop","index":{{index}}}""";
+
     private static string TextDelta(int index, string text) => $$$"""
-        {"type":"content_block_delta","index":{{{index}}},"delta":{"type":"text_delta","text":{{{JsonSerializer.Serialize(text)}}}}}
-        """;
+                                                                  {"type":"content_block_delta","index":{{{index}}},"delta":{"type":"text_delta","text":{{{JsonSerializer.Serialize(text)}}}}}
+                                                                  """;
 
     private static string MessageStreamForBlocks(string[] blocks, string stopReason)
     {
@@ -432,9 +453,14 @@ public sealed class AnthropicHostedWebSearchErrorTests
                 events.Add(BlockStart(i, TextBlock(string.Empty)));
                 events.Add(TextDelta(i, block.GetProperty("text").GetString()!));
             }
-            else events.Add(BlockStart(i, blocks[i]));
+            else
+            {
+                events.Add(BlockStart(i, blocks[i]));
+            }
+
             events.Add(BlockStop(i));
         }
+
         events.AddRange([MessageDelta(stopReason), MessageStop]);
         return Sse(events.ToArray());
     }
@@ -460,13 +486,19 @@ public sealed class AnthropicHostedWebSearchErrorTests
         private readonly Channel<byte[]> chunks = Channel.CreateUnbounded<byte[]>();
         private ReadOnlyMemory<byte> remaining;
         public TaskCompletionSource ReadPending { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public void Append(string sse) => this.chunks.Writer.TryWrite(Encoding.UTF8.GetBytes(sse));
-        public void Complete() => this.chunks.Writer.TryComplete();
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
         public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public void Append(string sse) => this.chunks.Writer.TryWrite(Encoding.UTF8.GetBytes(sse));
+        public void Complete() => this.chunks.Writer.TryComplete();
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
@@ -476,10 +508,15 @@ public sealed class AnthropicHostedWebSearchErrorTests
                 while (!this.chunks.Reader.TryRead(out chunk))
                 {
                     this.ReadPending.TrySetResult();
-                    if (!await this.chunks.Reader.WaitToReadAsync(cancellationToken)) return 0;
+                    if (!await this.chunks.Reader.WaitToReadAsync(cancellationToken))
+                    {
+                        return 0;
+                    }
                 }
+
                 this.remaining = chunk;
             }
+
             int count = Math.Min(buffer.Length, this.remaining.Length);
             this.remaining[..count].CopyTo(buffer);
             this.remaining = this.remaining[count..];
@@ -488,6 +525,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
             => this.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
         public override void Flush() => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
@@ -496,7 +534,11 @@ public sealed class AnthropicHostedWebSearchErrorTests
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) this.Complete();
+            if (disposing)
+            {
+                this.Complete();
+            }
+
             base.Dispose(disposing);
         }
     }

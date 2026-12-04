@@ -2,13 +2,12 @@ using System.ClientModel;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using OpenAI.Responses;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
-using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesCitationTestSupport;
+using Simulacrum.AI.Clients.OpenAI.Responses;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesCitationTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesTestSupport;
 
-#pragma warning disable OPENAI001
-
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -22,9 +21,10 @@ public sealed class OpenAIResponsesCitationTests
     public async Task ReturnedCitations_PreserveNativePartsAnnotationsAndUsableMetadata(bool streaming)
     {
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(streaming
-            ? SseResponse(CitationStream()) : ScriptedHttpHandler.JsonResponse(CitationEnvelope())));
+            ? SseResponse(CitationStream())
+            : ScriptedHttpHandler.JsonResponse(CitationEnvelope())));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         ChatResponse response;
         if (streaming)
@@ -32,7 +32,10 @@ public sealed class OpenAIResponsesCitationTests
             await Collect(client.GetStreamingResponseAsync(Messages), updates);
             response = updates.ToChatResponseWithRawRepresentation();
         }
-        else response = await client.GetResponseAsync(Messages);
+        else
+        {
+            response = await client.GetResponseAsync(Messages);
+        }
 
         TextContent[] texts = response.Messages.Single().Contents.OfType<TextContent>().ToArray();
         CollectionAssert.AreEqual(new[] { CitedText, FileText, "", " \t\r\n ", "Plain.  ", "Second source.  " }, texts.Select(text => text.Text).ToArray());
@@ -44,7 +47,10 @@ public sealed class OpenAIResponsesCitationTests
             Assert.AreEqual(texts[i].Text, native.Text);
             Assert.HasCount(native.OutputTextAnnotations.Count, texts[i].Annotations!);
             for (int j = 0; j < native.OutputTextAnnotations.Count; j++)
+            {
                 Assert.AreSame(native.OutputTextAnnotations[j], texts[i].Annotations![j].RawRepresentation);
+            }
+
             if (streaming)
             {
                 TextContent carrier = updates.SelectMany(update => update.Contents).OfType<TextContent>()
@@ -55,10 +61,11 @@ public sealed class OpenAIResponsesCitationTests
             }
             else
             {
-                var raw = (ClientResult<ResponseResult>)response.Messages.Single().RawRepresentation!;
+                ClientResult<ResponseResult> raw = (ClientResult<ResponseResult>)response.Messages.Single().RawRepresentation!;
                 Assert.AreSame(((MessageResponseItem)raw.Value.OutputItems[i == 5 ? 1 : 0]).Content[i == 5 ? 0 : i == 0 ? 0 : i + 1], native);
             }
         }
+
         CitationAnnotation url = (CitationAnnotation)texts[0].Annotations![0];
         Assert.AreEqual(new Uri("https://example.com/source"), url.Url);
         Assert.AreEqual("Source", url.Title);
@@ -96,10 +103,11 @@ public sealed class OpenAIResponsesCitationTests
     {
         Queue<HttpResponseMessage> replies = new([
             streaming ? SseResponse(CitationStream()) : ScriptedHttpHandler.JsonResponse(CitationEnvelope()),
-            followUpStreaming ? SseResponse(CompleteStream()) : ScriptedHttpHandler.JsonResponse(Envelope(output: $"[{TextItem("ok")}]"))]);
+            followUpStreaming ? SseResponse(CompleteStream()) : ScriptedHttpHandler.JsonResponse(Envelope(output: $"[{TextItem("ok")}]"))
+        ]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(replies.Dequeue()));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         ChatResponse response;
         if (streaming)
@@ -107,18 +115,36 @@ public sealed class OpenAIResponsesCitationTests
             await Collect(client.GetStreamingResponseAsync(Messages), updates);
             response = updates.ToChatResponseWithRawRepresentation();
         }
-        else response = await client.GetResponseAsync(Messages);
+        else
+        {
+            response = await client.GetResponseAsync(Messages);
+        }
+
         if (discardedNativeLayers > 0)
+        {
             foreach (TextContent text in response.Messages.SelectMany(message => message.Contents).OfType<TextContent>())
             {
                 text.RawRepresentation = null;
                 if (discardedNativeLayers > 1)
-                    foreach (AIAnnotation annotation in text.Annotations ?? []) annotation.RawRepresentation = null;
+                {
+                    foreach (AIAnnotation annotation in text.Annotations ?? [])
+                    {
+                        annotation.RawRepresentation = null;
+                    }
+                }
             }
+        }
+
         ChatMessage[] history = [.. Messages, .. response.Messages, new(ChatRole.User, "follow up")];
 
-        if (followUpStreaming) await Collect(client.GetStreamingResponseAsync(history), []);
-        else await client.GetResponseAsync(history);
+        if (followUpStreaming)
+        {
+            await Collect(client.GetStreamingResponseAsync(history), []);
+        }
+        else
+        {
+            await client.GetResponseAsync(history);
+        }
 
         Assert.HasCount(2, handler.Requests);
         AssertCitationReplay(handler.Requests[1].Body!, includeEmpty: discardedNativeLayers == 0);
@@ -130,7 +156,7 @@ public sealed class OpenAIResponsesCitationTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(CitationEnvelope(), Envelope(), Envelope());
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         ChatResponse response = await client.GetResponseAsync(Messages);
         TextContent text = response.Messages.Single().Contents.OfType<TextContent>().First();
         ResponseContentPart native = (ResponseContentPart)text.RawRepresentation!;
@@ -152,6 +178,7 @@ public sealed class OpenAIResponsesCitationTests
             annotation.AnnotatedRegions = null;
             annotation.AdditionalProperties = null;
         }
+
         await client.GetResponseAsync(response.Messages);
         JsonElement second = ReplayTextParts(handler.Requests[2].Body!).First();
         Assert.AreEqual("edited text", second.GetProperty("text").GetString());
@@ -180,7 +207,7 @@ public sealed class OpenAIResponsesCitationTests
     {
         CitationAnnotation citation = new()
         {
-            Url = new("https://example.com/source"), Title = "Source",
+            Url = new Uri("https://example.com/source"), Title = "Source",
             AnnotatedRegions = [new TextSpanAnnotatedRegion { StartIndex = 0, EndIndex = 7 }, new TextSpanAnnotatedRegion { StartIndex = 8, EndIndex = 10 }]
         };
         TextSpanAnnotatedRegion first = (TextSpanAnnotatedRegion)citation.AnnotatedRegions[0];
@@ -189,10 +216,22 @@ public sealed class OpenAIResponsesCitationTests
             citation.Url = null;
             citation.FileId = scenario == "missing_file_id" ? null : "file1";
             citation.Title = scenario == "missing_filename" ? null : "source.pdf";
-            citation.AdditionalProperties = new() { [AnnotationIndexKey] = 4 };
-            if (scenario == "missing_index") citation.AdditionalProperties.Clear();
-            if (scenario == "negative_index") citation.AdditionalProperties[AnnotationIndexKey] = -1;
-            if (scenario == "wrong_index_type") citation.AdditionalProperties[AnnotationIndexKey] = "4";
+            citation.AdditionalProperties = new AdditionalPropertiesDictionary { [AnnotationIndexKey] = 4 };
+            if (scenario == "missing_index")
+            {
+                citation.AdditionalProperties.Clear();
+            }
+
+            if (scenario == "negative_index")
+            {
+                citation.AdditionalProperties[AnnotationIndexKey] = -1;
+            }
+
+            if (scenario == "wrong_index_type")
+            {
+                citation.AdditionalProperties[AnnotationIndexKey] = "4";
+            }
+
             if (scenario == "file_path")
             {
                 citation.Title = null;
@@ -215,12 +254,13 @@ public sealed class OpenAIResponsesCitationTests
                 case "mixed_spans": citation.AnnotatedRegions = [new TextSpanAnnotatedRegion(), first, new TextSpanAnnotatedRegion { StartIndex = 8, EndIndex = 10 }]; break;
             }
         }
+
         TextContent text = new(CitedText) { Annotations = [citation] };
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Envelope());
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
 
-        await client.GetResponseAsync([new(ChatRole.Assistant, [text])]);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.Assistant, [text])]);
 
         JsonElement part = ReplayTextParts(handler.Requests.Single().Body!).Single();
         Assert.AreEqual(CitedText, part.GetProperty("text").GetString());
@@ -235,7 +275,10 @@ public sealed class OpenAIResponsesCitationTests
         {
             Assert.AreEqual(scenario == "file_path" ? "file_path" : "file_citation", actual[0].GetProperty("type").GetString());
             Assert.AreEqual(4, actual[0].GetProperty("index").GetInt32());
-            if (scenario == "file") Assert.AreEqual("source.pdf", actual[0].GetProperty("filename").GetString());
+            if (scenario == "file")
+            {
+                Assert.AreEqual("source.pdf", actual[0].GetProperty("filename").GetString());
+            }
         }
     }
 
@@ -244,23 +287,26 @@ public sealed class OpenAIResponsesCitationTests
     {
         CitationAnnotation url = new()
         {
-            Url = new("https://example.com/source"), Title = "Source",
+            Url = new Uri("https://example.com/source"), Title = "Source",
             AnnotatedRegions = [new TextSpanAnnotatedRegion { StartIndex = 0, EndIndex = 7 }]
         };
         CitationAnnotation file = new()
         {
-            FileId = "file1", Title = "source.pdf", AdditionalProperties = new() { [AnnotationIndexKey] = 4 }
+            FileId = "file1", Title = "source.pdf", AdditionalProperties = new AdditionalPropertiesDictionary { [AnnotationIndexKey] = 4 }
         };
         TextContent text = new(CitedText)
         {
-            Annotations = [new CitationAnnotation { FileId = "missing filename" }, url,
-                new CitationAnnotation { Url = url.Url, Title = "missing span" }, file, url]
+            Annotations =
+            [
+                new CitationAnnotation { FileId = "missing filename" }, url,
+                new CitationAnnotation { Url = url.Url, Title = "missing span" }, file, url
+            ]
         };
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Envelope());
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
 
-        await client.GetResponseAsync([new(ChatRole.Assistant, [text])]);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.Assistant, [text])]);
 
         JsonElement part = ReplayTextParts(handler.Requests.Single().Body!).Single();
         Assert.AreEqual(CitedText, part.GetProperty("text").GetString());
@@ -275,7 +321,7 @@ public sealed class OpenAIResponsesCitationTests
     {
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(CitationStream(deltas))));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
         TextContent[] all = updates.SelectMany(update => update.Contents).OfType<TextContent>().ToArray();
@@ -286,7 +332,7 @@ public sealed class OpenAIResponsesCitationTests
         Assert.IsTrue(all.All(text => text.AdditionalProperties![OutputIndexKey] is int && text.AdditionalProperties[ContentIndexKey] is int));
         Assert.AreEqual(6, carriers.Sum(text => text.Annotations!.Count));
         Assert.AreEqual(string.Concat(Items().SelectMany(item => JsonElement.Parse(item).GetProperty("content").EnumerateArray())
-            .Where(part => part.GetProperty("type").GetString() == "output_text").Select(part => part.GetProperty("text").GetString())).Length,
+                .Where(part => part.GetProperty("type").GetString() == "output_text").Select(part => part.GetProperty("text").GetString())).Length,
             string.Concat(updates.Select(update => update.Text)).Length);
         if (deltas)
         {
@@ -294,7 +340,11 @@ public sealed class OpenAIResponsesCitationTests
             Assert.AreEqual("", carriers[1].Text);
             Assert.AreEqual(" \t\r\n ", carriers[3].Text);
         }
-        else CollectionAssert.AreEqual(carriers.Select(text => (string)text.AdditionalProperties![CompletedTextKey]!).ToArray(), carriers.Select(text => text.Text).ToArray());
+        else
+        {
+            CollectionAssert.AreEqual(carriers.Select(text => (string)text.AdditionalProperties![CompletedTextKey]!).ToArray(), carriers.Select(text => text.Text).ToArray());
+        }
+
         ChatResponse sdk = updates.ToChatResponse();
         Assert.AreEqual(string.Concat(updates.Select(update => update.Text)), sdk.Text);
         Assert.AreEqual(ChatFinishReason.Stop, sdk.FinishReason);
@@ -308,7 +358,7 @@ public sealed class OpenAIResponsesCitationTests
             ResponseEvent("response.completed", CitationEnvelope()));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
         TextContent fragment = updates.SelectMany(update => update.Contents).OfType<TextContent>().Single();

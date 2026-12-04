@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core.Utilities;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -117,8 +117,7 @@ public sealed class RestClientTests
             ScriptedHttpHandler.JsonResponse("not JSON", (HttpStatusCode)statusCode)));
         using HttpClient httpClient = new(handler);
         using RestClient client = new(BaseUri, "test-key", httpClient);
-        HttpRequestException error = await Assert.ThrowsAsync<HttpRequestException>(
-            () => client.SendAsync<TestResponse>(HttpMethod.Get, "models"));
+        HttpRequestException error = await Assert.ThrowsAsync<HttpRequestException>(() => client.SendAsync<TestResponse>(HttpMethod.Get, "models"));
         Assert.AreEqual((HttpStatusCode)statusCode, error.StatusCode);
         Assert.HasCount(1, handler.Requests);
     }
@@ -135,8 +134,7 @@ public sealed class RestClientTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(json);
         using HttpClient httpClient = new(handler);
         using RestClient client = new(BaseUri, "test-key", httpClient);
-        await Assert.ThrowsAsync<JsonException>(
-            () => client.SendAsync<TestResponse>(HttpMethod.Get, "models"));
+        await Assert.ThrowsAsync<JsonException>(() => client.SendAsync<TestResponse>(HttpMethod.Get, "models"));
     }
 
     [TestMethod]
@@ -235,6 +233,7 @@ public sealed class RestClientTests
         {
             await client.SendAsync<JsonElement>(HttpMethod.Get, "models");
         }
+
         Assert.IsTrue(content.Disposed);
     }
 
@@ -282,8 +281,7 @@ public sealed class RestClientTests
     [DataRow("https://user@example.invalid/api/v1/")]
     public void InvalidBaseUri_IsRejected(string baseUri)
     {
-        ArgumentException error = Assert.Throws<ArgumentException>(
-            () => new RestClient(new Uri(baseUri, UriKind.RelativeOrAbsolute), "test-key"));
+        ArgumentException error = Assert.Throws<ArgumentException>(() => new RestClient(new Uri(baseUri, UriKind.RelativeOrAbsolute), "test-key"));
         Assert.AreEqual("baseUri", error.ParamName);
     }
 

@@ -1,9 +1,10 @@
 ﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.OpenAI.Completions;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.DeepSeek;
 
 /// <summary>
 /// DeepSeek provider with cloud model discovery and OpenAI-compatible completions.
@@ -11,11 +12,11 @@ namespace Simulacrum.AI.Providers;
 internal class DeepSeekProvider : AIProvider, IAIProvider
 {
     private const string ModelsEndpoint = "models";
+
+    public const string ApiKeyEnvVar = "DEEPSEEK_API_KEY";
     private static readonly Uri BaseUri = new("https://api.deepseek.com/");
     private readonly string apiKey;
     private readonly RestClient client;
-
-    public const string ApiKeyEnvVar = "DEEPSEEK_API_KEY";
 
     /// <summary>
     /// Initializes a provider using the DeepSeek API key from the environment.
@@ -25,6 +26,9 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     {
     }
 
+    /// <summary>
+    /// Initializes a DeepSeek provider with the specified API key.
+    /// </summary>
     public DeepSeekProvider(string apiKey)
         : this(apiKey, null)
     {
@@ -75,6 +79,19 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
+    /// Gets chat client for the specified model.
+    /// </summary>
+    /// <param name="modelInfo">Model information.</param>
+    /// <returns>Chat client instance.</returns>
+    public IChatClient GetChatClient(IModelInfo modelInfo)
+    {
+        EnsureModelPublisher(modelInfo, ModelPublishers.DeepSeek);
+
+        // TODO: DeepSeek supports responses API now, but there's some issues with thinking
+        return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo, Provider.DeepSeek);
+    }
+
+    /// <summary>
     /// Creates a credential-scoped cache of the original model response JSON.
     /// </summary>
     internal static ModelCatalogCache CreateModelCache(string? apiKey, string? cacheDirectory = null)
@@ -82,28 +99,22 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
         return ModelCatalogCache.Cloud(Provider.DeepSeek, BaseUri, apiKey, payload =>
         {
             string[] responses = payload.GetProperty("responses").Deserialize<string[]>(ModelCatalogCache.JsonOptions)
-                ?? throw new JsonException("Missing cached DeepSeek response.");
+                                 ?? throw new JsonException("Missing cached DeepSeek response.");
             if (responses.Length != 1 || string.IsNullOrWhiteSpace(responses[0]))
             {
                 throw new JsonException("The DeepSeek model cache must contain exactly one response.");
             }
 
             DeepSeekModelsResponse response = JsonSerializer.Deserialize<DeepSeekModelsResponse>(
-                responses[0], ModelCatalogCache.JsonOptions)
-                ?? throw new JsonException("Missing cached DeepSeek model list.");
+                                                  responses[0], ModelCatalogCache.JsonOptions)
+                                              ?? throw new JsonException("Missing cached DeepSeek model list.");
             return ConvertModels(response, CancellationToken.None);
         }, cacheDirectory);
     }
 
-    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
-    {
-        JsonResponse<DeepSeekModelsResponse> response = await this.client.SendWithJsonAsync<DeepSeekModelsResponse>(
-            HttpMethod.Get, ModelsEndpoint, cancellationToken: cancellationToken).ConfigureAwait(false);
-        return new ModelCatalog(
-            ConvertModels(response.Value, cancellationToken),
-            JsonSerializer.SerializeToElement(new { responses = new[] { response.Json } }, ModelCatalogCache.JsonOptions));
-    }
-
+    /// <summary>
+    /// Validates model metadata and converts it to model information in response order.
+    /// </summary>
     private static IReadOnlyList<IModelInfo> ConvertModels(DeepSeekModelsResponse response, CancellationToken cancellationToken)
     {
         if (response.Data is null)
@@ -138,9 +149,15 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
         return Array.AsReadOnly(models);
     }
 
+    /// <summary>
+    /// Maps advertised modality names to flags, defaulting to text when metadata is absent.
+    /// </summary>
     private static Modalities ConvertModalities(string[]? modalities)
     {
-        if (modalities is null) return Modalities.Text;
+        if (modalities is null)
+        {
+            return Modalities.Text;
+        }
 
         Modalities result = 0;
         foreach (string modality in modalities)
@@ -160,9 +177,15 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
         return result;
     }
 
+    /// <summary>
+    /// Maps advertised effort levels to reasoning capabilities, using DeepSeek defaults when metadata is absent.
+    /// </summary>
     private static ReasoningCapabilities ConvertReasoning(DeepSeekEffort? effort)
     {
-        if (effort is null) return ReasoningCapabilities.DeepSeek4;
+        if (effort is null)
+        {
+            return ReasoningCapabilities.DeepSeek4;
+        }
 
         List<ReasoningEffort> supported = [ReasoningEffort.None];
         bool minimal = false;
@@ -180,7 +203,10 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
                 _ => null
             };
 
-            if (standard is { } value && !supported.Contains(value)) supported.Add(value);
+            if (standard is { } value && !supported.Contains(value))
+            {
+                supported.Add(value);
+            }
         }
 
         return new ReasoningCapabilities
@@ -194,15 +220,14 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Gets chat client for the specified model.
+    /// Retrieves model metadata and builds the catalog and its raw response cache payload.
     /// </summary>
-    /// <param name="modelInfo">Model information.</param>
-    /// <returns>Chat client instance.</returns>
-    public IChatClient GetChatClient(IModelInfo modelInfo)
+    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
-        EnsureModelPublisher(modelInfo, ModelPublishers.DeepSeek);
-
-        // TODO: DeepSeek supports responses API now, but there's some issues with thinking
-        return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo, Provider.DeepSeek);
+        JsonResponse<DeepSeekModelsResponse> response = await this.client.SendWithJsonAsync<DeepSeekModelsResponse>(
+            HttpMethod.Get, ModelsEndpoint, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return new ModelCatalog(
+            ConvertModels(response.Value, cancellationToken),
+            JsonSerializer.SerializeToElement(new { responses = new[] { response.Json } }, ModelCatalogCache.JsonOptions));
     }
 }

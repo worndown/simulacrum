@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Abstractions/Abstractions.csproj" />
+    <Project Path="src/AI/AI.csproj" />
+    <Project Path="src/Clients/Clients.csproj" />
+    <Project Path="src/Core/Core.csproj" />
+    <Project Path="src/Providers/Providers.csproj" />
+    <Project Path="src/Tools/Tools.csproj" />
+  </Folder>
+  <Folder Name="/src/Samples/">
+    <Project Path="src/Samples/Chat/Chat.csproj" />
+  </Folder>
+  <Folder Name="/src/Storage/">
+    <Project Path="src/Storage/Sqlite/Sqlite.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/JournalCrashHarness/JournalCrashHarness.csproj" />
+    <Project Path="tests/AI.Tests/AI.Tests.csproj" />
+    <Project Path="tests/Chat.Tests/Chat.Tests.csproj" />
+    <Project Path="tests/Core.Tests/Core.Tests.csproj" />
+    <Project Path="tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj" />
+  </Folder>
+</Solution>

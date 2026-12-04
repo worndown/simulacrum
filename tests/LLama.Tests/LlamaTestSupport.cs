@@ -1,10 +1,10 @@
 using LLama.Common;
 using LLama.Native;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Core;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 internal static class LlamaTestSupport
 {
@@ -13,28 +13,34 @@ internal static class LlamaTestSupport
         Features.None, Modalities.Text, Modalities.Text,
         architecture is null ? null : new Dictionary<string, object> { ["arch"] = architecture });
 
-    public static LlamaRequest Request() => LlamaRequest.Create(Model(), [new(ChatRole.User, "Hello")]);
+    public static LlamaRequest Request() => LlamaRequest.Create(Model(), [new ChatMessage(ChatRole.User, "Hello")]);
 
     public static async Task<ChatResponse> GetResponseAsync(
         IChatClient client, bool streaming, CancellationToken cancellationToken = default)
     {
         ChatMessage[] messages = [new(ChatRole.User, "question")];
-        if (!streaming) return await client.GetResponseAsync(messages, cancellationToken: cancellationToken);
+        if (!streaming)
+        {
+            return await client.GetResponseAsync(messages, cancellationToken: cancellationToken);
+        }
+
         List<ChatResponseUpdate> updates = [];
         await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(messages, cancellationToken: cancellationToken))
+        {
             updates.Add(update);
+        }
+
         return updates.ToChatResponseWithRawRepresentation();
     }
 }
 
 internal sealed record ScriptedToken(string Text, bool IsEog = false);
+
 internal sealed record Evaluation(int[] Tokens, int Position, bool LogitsLast);
 
 internal sealed class ScriptedBackend : ILlamaGenerationBackend
 {
     private int sampled;
-    public int ContextSize { get; init; } = 4096;
-    public int BatchSize { get; init; } = 32;
     public int PromptLength { get; init; } = 100;
     public string AssistantPrefix { get; init; } = string.Empty;
     public ScriptedToken[] Tokens { get; init; } = [new("Hello"), new("", true)];
@@ -59,6 +65,8 @@ internal sealed class ScriptedBackend : ILlamaGenerationBackend
     public Func<LlamaRequest, CancellationToken, ILlamaPreparedPrompt>? PromptFactory { get; init; }
     public LlamaRequest? PreparedRequest { get; private set; }
     public ILlamaPreparedPrompt? PreparedPrompt { get; private set; }
+    public int ContextSize { get; init; } = 4096;
+    public int BatchSize { get; init; } = 32;
 
     public ILlamaPreparedPrompt PreparePrompt(LlamaRequest request, CancellationToken cancellationToken)
     {
@@ -73,7 +81,7 @@ internal sealed class ScriptedBackend : ILlamaGenerationBackend
     {
         this.FormattedHistory = history;
         this.OnFormat?.Invoke();
-        return this.PromptFormatter?.Invoke(history) ?? new("prompt", this.AssistantPrefix);
+        return this.PromptFormatter?.Invoke(history) ?? new LlamaPrompt("prompt", this.AssistantPrefix);
     }
 
     public LLamaToken[] Tokenize(string prompt)
@@ -85,19 +93,23 @@ internal sealed class ScriptedBackend : ILlamaGenerationBackend
 
     public void Decode(ReadOnlySpan<LLamaToken> tokens, int position, bool logitsLast)
     {
-        this.Evaluations.Add(new(tokens.ToArray().Select(t => (int)t).ToArray(), position, logitsLast));
+        this.Evaluations.Add(new Evaluation(tokens.ToArray().Select(t => (int)t).ToArray(), position, logitsLast));
         this.OnDecode?.Invoke();
     }
 
     public LLamaToken Sample()
     {
         if (this.sampled >= this.Tokens.Length)
+        {
             throw new InvalidOperationException("Generation sampled beyond the scripted tokens.");
+        }
+
         this.OnSample?.Invoke();
         return 10000 + this.sampled++;
     }
 
     public bool IsEndOfGeneration(LLamaToken token) => this.Tokens[(int)token - 10000].IsEog;
+
     public string ReadToken(LLamaToken token)
     {
         this.OnRead?.Invoke();
@@ -115,13 +127,18 @@ internal sealed class ScriptedBackend : ILlamaGenerationBackend
         Assert.IsFalse(this.Disposed);
         this.PerformanceRead = true;
         this.OnPerformance?.Invoke();
+
         // Deliberately unrelated to prompt/sample counts: usage must not use them.
-        return new(TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(3), TimeSpan.FromMilliseconds(4), 999, 888);
+        return new LlamaPerformance(TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(3), TimeSpan.FromMilliseconds(4), 999, 888);
     }
 
     public void Dispose()
     {
-        if (this.Disposed) return;
+        if (this.Disposed)
+        {
+            return;
+        }
+
         this.Disposed = true;
         this.OnDispose?.Invoke();
     }

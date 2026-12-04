@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
-namespace Simulacrum.AI.Execution;
+namespace Simulacrum.AI.Core.Execution;
 
-// Core owns the shared instruments; AI's existing public Telemetry fields alias these instances.
+/// <summary>
+/// Provides the shared activity source, meter, and tool invocation counter.
+/// </summary>
 internal static class ToolExecutionTelemetry
 {
     internal static readonly ActivitySource ActivitySource = new("Simulacrum.AI");

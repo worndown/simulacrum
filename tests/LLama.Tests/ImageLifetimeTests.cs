@@ -1,8 +1,8 @@
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Core;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -14,9 +14,12 @@ public sealed class ImageLifetimeTests
         ScriptedImage image = new();
         ScriptedMediaBackend media = new();
         ScriptedBackend? backend = null;
-        backend = new() { PromptFormatter = ImageTestSupport.Format, Tokens = [new("first"), new("second"), new("third")],
+        backend = new ScriptedBackend
+        {
+            PromptFormatter = ImageTestSupport.Format, Tokens = [new ScriptedToken("first"), new ScriptedToken("second"), new ScriptedToken("third")],
             PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media,
-                new ScriptedImageProcessor { OnDecode = (_, _) => image }, request, token) };
+                new ScriptedImageProcessor { OnDecode = (_, _) => image }, request, token)
+        };
         using LLamaChatClient client = new(ImageTestSupport.Model(), 4096, _ => backend);
         IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([ImageTestSupport.Message(ImageTestSupport.Image())]).GetAsyncEnumerator();
         Assert.IsTrue(await stream.MoveNextAsync());
@@ -35,11 +38,14 @@ public sealed class ImageLifetimeTests
     {
         InvalidOperationException failure = new("cleanup");
         ScriptedImage image = new() { OnDispose = stage == "image" ? () => throw failure : null };
-        ScriptedMediaBackend media = new() { Chunks = new() { OnDispose = stage == "chunks" ? () => throw failure : null } };
+        ScriptedMediaBackend media = new() { Chunks = new ScriptedMediaChunks { OnDispose = stage == "chunks" ? () => throw failure : null } };
         ScriptedBackend? backend = null;
-        backend = new() { PromptFormatter = ImageTestSupport.Format,
+        backend = new ScriptedBackend
+        {
+            PromptFormatter = ImageTestSupport.Format,
             PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media,
-                new ScriptedImageProcessor { OnDecode = (_, _) => image }, request, token) };
+                new ScriptedImageProcessor { OnDecode = (_, _) => image }, request, token)
+        };
         using LLamaChatClient client = new(ImageTestSupport.Model(), 4096, _ => backend);
         InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => TextAttachmentTests.Respond(client, streaming,
             [ImageTestSupport.Message(ImageTestSupport.Image())]));
@@ -66,20 +72,34 @@ public sealed class ImageLifetimeTests
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
-        ScriptedBackend first = new() { OnDecode = () => { entered.TrySetResult(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); } };
+        ScriptedBackend first = new()
+        {
+            OnDecode = () =>
+            {
+                entered.TrySetResult();
+                Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+            }
+        };
         ScriptedMediaBackend media = new();
         ScriptedBackend? second = null;
-        second = new() { PromptFormatter = ImageTestSupport.Format,
+        second = new ScriptedBackend
+        {
+            PromptFormatter = ImageTestSupport.Format,
             PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(second!, media,
-                new ScriptedImageProcessor { OnDecode = (data, _) => new ScriptedImage { RgbPixels = new byte[] { data.Span[0], 0, 0 } } }, request, token) };
+                new ScriptedImageProcessor { OnDecode = (data, _) => new ScriptedImage { RgbPixels = new byte[] { data.Span[0], 0, 0 } } }, request, token)
+        };
         int created = 0;
         using LLamaChatClient client = new(ImageTestSupport.Model(), 4096, _ =>
         {
-            if (++created == 1) return first;
+            if (++created == 1)
+            {
+                return first;
+            }
+
             Assert.IsTrue(first.Disposed);
             return second;
         });
-        Task<ChatResponse> active = client.GetResponseAsync([new(ChatRole.User, "text")]);
+        Task<ChatResponse> active = client.GetResponseAsync([new ChatMessage(ChatRole.User, "text")]);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         byte[] bytes = [42];
         DataContent image = new(bytes, "image/png") { Name = "original.png" };
@@ -92,7 +112,11 @@ public sealed class ImageLifetimeTests
             image.Name = "changed.png";
             message.Contents.Clear();
         }
-        finally { release.Set(); }
+        finally
+        {
+            release.Set();
+        }
+
         await active;
         Assert.AreEqual("Hello", (await queued).Text);
         Assert.AreEqual((byte)42, media.Pixels.Single()[0]);
@@ -104,9 +128,12 @@ public sealed class ImageLifetimeTests
     {
         ScriptedMediaBackend media = new();
         ScriptedBackend? backend = null;
-        backend = new() { PromptFormatter = ImageTestSupport.Format,
+        backend = new ScriptedBackend
+        {
+            PromptFormatter = ImageTestSupport.Format,
             PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media,
-                new ScriptedImageProcessor { OnDecode = (data, _) => new ScriptedImage { RgbPixels = new byte[] { data.Span[0], 0, 0 } } }, request, token) };
+                new ScriptedImageProcessor { OnDecode = (data, _) => new ScriptedImage { RgbPixels = new byte[] { data.Span[0], 0, 0 } } }, request, token)
+        };
         using LLamaChatClient client = new(ImageTestSupport.Model(), 4096, _ => backend);
         byte[] bytes = [42];
         DataContent image = new(bytes, "image/png") { Name = "original.png" };
@@ -115,7 +142,10 @@ public sealed class ImageLifetimeTests
         bytes[0] = 99;
         image.Name = "changed.png";
         message.Contents.Clear();
-        await foreach (ChatResponseUpdate _ in stream) { }
+        await foreach (ChatResponseUpdate _ in stream)
+        {
+        }
+
         Assert.AreEqual((byte)42, media.Pixels.Single()[0]);
         StringAssert.Contains(media.Prompt!, "original.png");
     }
@@ -126,8 +156,19 @@ public sealed class ImageLifetimeTests
         List<string> events = [];
         ScriptedMediaBackend media = new();
         int calls = 0;
-        ScriptedImageProcessor processor = new() { OnDecode = (_, _) => ++calls == 2 ? throw new InvalidDataException("second image") :
-            new ScriptedImage { OnDispose = () => { CollectionAssert.AreEqual(new[] { "embedding-1" }, media.Lifetime); events.Add("image-1"); } } };
+        ScriptedImageProcessor processor = new()
+        {
+            OnDecode = (_, _) => ++calls == 2
+                ? throw new InvalidDataException("second image")
+                : new ScriptedImage
+                {
+                    OnDispose = () =>
+                    {
+                        CollectionAssert.AreEqual(new[] { "embedding-1" }, media.Lifetime);
+                        events.Add("image-1");
+                    }
+                }
+        };
         ScriptedBackend backend = new() { PromptFormatter = ImageTestSupport.Format };
         LlamaRequest request = LlamaRequest.Create(ImageTestSupport.Model(), [ImageTestSupport.Message(ImageTestSupport.Image(), ImageTestSupport.Image())]);
         Assert.ThrowsExactly<SimulacrumChatException>(() => LlamaImagePreparedPrompt.Create(backend, media, processor, request, default));
@@ -149,9 +190,9 @@ public sealed class ImageLifetimeTests
         {
             PromptFormatter = history => problem switch
             {
-                "template" => new("template dropped image", ""),
-                "marker" => new(ImageTestSupport.Format(history).Text + media.Marker, ""),
-                "duplicate" => new(ImageTestSupport.Format(history).Text + ImageTestSupport.Format(history).Text, ""),
+                "template" => new LlamaPrompt("template dropped image", ""),
+                "marker" => new LlamaPrompt(ImageTestSupport.Format(history).Text + media.Marker, ""),
+                "duplicate" => new LlamaPrompt(ImageTestSupport.Format(history).Text + ImageTestSupport.Format(history).Text, ""),
                 _ => ImageTestSupport.Format(history)
             }
         };
@@ -167,37 +208,59 @@ public sealed class ImageLifetimeTests
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
-        ScriptedMediaBackend media = new() { Chunks = new()
+        ScriptedMediaBackend media = new()
         {
-            OnEvaluate = _ => { entered.TrySetResult(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); },
-            OnDispose = () => events.Add("chunks")
-        } };
+            Chunks = new ScriptedMediaChunks
+            {
+                OnEvaluate = _ =>
+                {
+                    entered.TrySetResult();
+                    Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+                },
+                OnDispose = () => events.Add("chunks")
+            }
+        };
         ScriptedBackend? backend = null;
-        backend = new() { PromptFormatter = ImageTestSupport.Format,
+        backend = new ScriptedBackend
+        {
+            PromptFormatter = ImageTestSupport.Format,
             PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media,
                 new ScriptedImageProcessor { OnDecode = (_, _) => new ScriptedImage { OnDispose = () => events.Add("image") } }, request, token),
-            OnDispose = () => events.Add("context") };
+            OnDispose = () => events.Add("context")
+        };
         using LLamaChatClient client = new(ImageTestSupport.Model(), 4096, _ => backend,
             new LlamaModelResources(new ScriptedProjector { OnDispose = () => events.Add("weights") },
                 new ScriptedProjector { OnDispose = () => events.Add("projector") }));
         Task generation = client.GetResponseAsync([ImageTestSupport.Message(ImageTestSupport.Image())]);
         Thread disposalThread = new(() =>
         {
-            try { client.Dispose(); disposed.TrySetResult(); }
-            catch (Exception error) { disposed.TrySetException(error); }
+            try
+            {
+                client.Dispose();
+                disposed.TrySetResult();
+            }
+            catch (Exception error)
+            {
+                disposed.TrySetException(error);
+            }
         }) { IsBackground = true };
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             disposalThread.Start();
+
             // Observe Dispose blocked on the active request before releasing evaluation.
             Assert.IsTrue(SpinWait.SpinUntil(() =>
-                disposalThread.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin) || disposed.Task.IsCompleted,
+                    disposalThread.ThreadState.HasFlag(ThreadState.WaitSleepJoin) || disposed.Task.IsCompleted,
                 TimeSpan.FromSeconds(10)));
             Assert.IsFalse(disposed.Task.IsCompleted, "Dispose returned while media evaluation was blocked.");
             Assert.HasCount(0, events);
         }
-        finally { release.Set(); }
+        finally
+        {
+            release.Set();
+        }
+
         await Task.WhenAll(generation, disposed.Task).WaitAsync(TimeSpan.FromSeconds(10));
         CollectionAssert.AreEqual(new[] { "chunks", "image", "context", "projector", "weights" }, events);
     }
@@ -233,22 +296,40 @@ public sealed class ImageLifetimeTests
     {
         using GgufTestFiles files = new();
         string path = files.Projector();
-        LLamaModelOptions options = new() { ProjectorPath = scenario is "none" or "required" ? null : scenario == "missing" ? path + ".missing" : path,
-            EnableVision = scenario == "disabled" ? false : scenario == "required" ? true : null };
+        LLamaModelOptions options = new()
+        {
+            ProjectorPath = scenario is "none" or "required" ? null : scenario == "missing" ? path + ".missing" : path,
+            EnableVision = scenario == "disabled" ? false : scenario == "required" ? true : null
+        };
         IModelInfo baseModel = LlamaTestSupport.Model();
         IModelInfo model = new ModelInfo(baseModel.Publisher, baseModel.Id, baseModel.Name, baseModel.MaxTokens, baseModel.ContextLength,
             baseModel.Features, baseModel.InputModality, baseModel.OutputModality,
             new Dictionary<string, object> { ["llama.options"] = options });
         ScriptedProjector projector = new() { SupportsVision = scenario != "unsupported" };
         int loads = 0;
-        ILlamaProjector? Load() => LlamaProjector.Load(model, _ => { loads++; if (scenario == "load-failure") throw new InvalidDataException("incompatible"); return projector; });
-        if (scenario is "none" or "disabled") Assert.IsNull(Load());
+
+        ILlamaProjector? Load() => LlamaProjector.Load(model, _ =>
+        {
+            loads++;
+            if (scenario == "load-failure")
+            {
+                throw new InvalidDataException("incompatible");
+            }
+
+            return projector;
+        });
+
+        if (scenario is "none" or "disabled")
+        {
+            Assert.IsNull(Load());
+        }
         else
         {
             SimulacrumChatException exception = Assert.ThrowsExactly<SimulacrumChatException>(() => Load());
             Assert.AreEqual(Provider.LLama, exception.Provider);
             StringAssert.Contains(exception.Message, scenario == "required" ? "projectorPath" : "matching model/projector pair");
         }
+
         Assert.AreEqual(scenario is "unsupported" or "load-failure" ? 1 : 0, loads);
         Assert.AreEqual(scenario == "unsupported" ? 1 : 0, projector.DisposeCalls);
     }

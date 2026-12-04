@@ -1,28 +1,27 @@
-namespace Simulacrum.AI.Chat.Querying
+namespace Simulacrum.AI.Chat.Querying;
+
+/// <summary>
+/// Flag-based filter for a conversation listing.
+/// </summary>
+public enum ConversationFilter
 {
     /// <summary>
-    /// Flag-based filter for a conversation listing.
+    /// Not archived.
     /// </summary>
-    public enum ConversationFilter
-    {
-        /// <summary>
-        /// Not archived.
-        /// </summary>
-        Active,
+    Active,
 
-        /// <summary>
-        /// Flagged as favorite.
-        /// </summary>
-        Favorites,
+    /// <summary>
+    /// Flagged as favorite.
+    /// </summary>
+    Favorites,
 
-        /// <summary>
-        /// Archived.
-        /// </summary>
-        Archived,
+    /// <summary>
+    /// Archived.
+    /// </summary>
+    Archived,
 
-        /// <summary>
-        /// No filter.
-        /// </summary>
-        All,
-    }
+    /// <summary>
+    /// No filter.
+    /// </summary>
+    All
 }

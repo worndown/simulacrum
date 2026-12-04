@@ -1,13 +1,12 @@
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Chat;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
-using static Simulacrum.AI.Tests.Utilities.AnthropicStreamTestSupport;
-using Responses = Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
-using GoogleUsage = Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Providers.Anthropic.AnthropicTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.AnthropicStreamTestSupport;
+using Responses = Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesTestSupport;
+using GoogleUsage = Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
 
-namespace AI.Tests.Chat;
+namespace Simulacrum.AI.Tests.Chat;
 
 [TestClass]
 public sealed class ConversationServiceUsageTests
@@ -27,12 +26,12 @@ public sealed class ConversationServiceUsageTests
         List<ChatResponseUpdate> updates = [];
         if (streaming)
         {
-            await foreach (ChatResponseUpdate update in harness.Service.CompleteStreamingAsync(id, client, Chat.User("hi")))
+            await foreach (ChatResponseUpdate update in harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("hi")))
                 updates.Add(update);
         }
         else
         {
-            IReadOnlyList<ChatResponse> responses = await harness.Service.CompleteAsync(id, client, Chat.User("hi"));
+            IReadOnlyList<ChatResponse> responses = await harness.Service.CompleteAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("hi"));
             Assert.HasCount(1, responses);
             GoogleUsage.AssertUsage(responses.Single().Usage, 8, 32, 40);
             Assert.AreEqual(24L, responses.Single().Usage!.ReasoningTokenCount);
@@ -79,14 +78,14 @@ public sealed class ConversationServiceUsageTests
         {
             AdditionalProperties = new() { ["saved_property"] = "preserved" }
         };
-        Guid id = harness.SeedConversation("saved name", [Chat.User("saved question"), priorAssistant], "/saved");
+        Guid id = harness.SeedConversation("saved name", [global::Simulacrum.AI.Tests.Chat.Chat.User("saved question"), priorAssistant], "/saved");
         Queue<string> streams = new([Responses.CompleteStream("baseline answer"), Responses.PrematureStream(stage),
             Responses.CompleteStream("recovered answer")]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(Responses.SseResponse(streams.Dequeue())));
         using HttpClient http = new(handler);
         using var client = Responses.Client(http);
         harness.Time.Advance(TimeSpan.FromMinutes(1));
-        await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, Chat.User("baseline question"))) { }
+        await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("baseline question"))) { }
         ConversationData before = (await harness.Store.GetConversationAsync(id))!;
         ConversationMetadata metadata = (await harness.GetMetadata(id))!;
         UsageRecord[] priorUsage = harness.Store.UsageRecords.ToArray();
@@ -96,7 +95,7 @@ public sealed class ConversationServiceUsageTests
         harness.Time.Advance(TimeSpan.FromMinutes(1));
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Responses.Collect(
-            harness.Service.CompleteStreamingAsync(id, client, Chat.User("interrupted question")), partial));
+            harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("interrupted question")), partial));
 
         Responses.AssertPrematureEof(failure, client.ModelInfo);
         Responses.AssertPrematureUpdates(partial, stage);
@@ -110,7 +109,7 @@ public sealed class ConversationServiceUsageTests
         Assert.HasCount(2, handler.Requests);
 
         harness.Time.Advance(TimeSpan.FromMinutes(1));
-        await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, Chat.User("recovery question"))) { }
+        await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("recovery question"))) { }
 
         ConversationData recovered = (await harness.Store.GetConversationAsync(id))!;
         Assert.HasCount(6, recovered.Messages);
@@ -153,7 +152,7 @@ public sealed class ConversationServiceUsageTests
         using ConversationServiceHarness harness = ConversationServiceHarness.Create(withSummarizer: false);
         ChatMessage priorAssistant = new(ChatRole.Assistant, "baseline answer");
         priorAssistant.AdditionalProperties = new() { ["saved_property"] = "preserved" };
-        Guid id = harness.SeedConversation("saved name", [Chat.User("baseline question"), priorAssistant], "/saved");
+        Guid id = harness.SeedConversation("saved name", [global::Simulacrum.AI.Tests.Chat.Chat.User("baseline question"), priorAssistant], "/saved");
         ConversationData before = (await harness.Store.GetConversationAsync(id))!;
         ConversationMetadata metadata = (await harness.GetMetadata(id))!;
         Queue<string> streams = new([IncompleteStream(stage), CompleteStream("recovered answer")]);
@@ -163,7 +162,7 @@ public sealed class ConversationServiceUsageTests
         harness.Time.Advance(TimeSpan.FromMinutes(1));
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(
-            harness.Service.CompleteStreamingAsync(id, client, Chat.User("interrupted question")), partial));
+            harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("interrupted question")), partial));
 
         AssertPrematureEof(failure, client.ModelInfo);
         AssertPartialUpdates(partial, stage >= 3 ? "partial" : "");
@@ -175,7 +174,7 @@ public sealed class ConversationServiceUsageTests
         Assert.HasCount(1, handler.Requests);
 
         harness.Time.Advance(TimeSpan.FromMinutes(1));
-        await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, Chat.User("recovery question"))) { }
+        await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("recovery question"))) { }
 
         ConversationData recovered = (await harness.Store.GetConversationAsync(id))!;
         Assert.HasCount(4, recovered.Messages, "The successful user and assistant messages must each persist once.");
@@ -219,11 +218,11 @@ public sealed class ConversationServiceUsageTests
 
         if (streaming)
         {
-            await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, Chat.User("hi"))) { }
+            await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("hi"))) { }
         }
         else
         {
-            await harness.Service.CompleteAsync(id, client, Chat.User("hi"));
+            await harness.Service.CompleteAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("hi"));
         }
 
         Assert.HasCount(1, harness.Store.UsageRecords);

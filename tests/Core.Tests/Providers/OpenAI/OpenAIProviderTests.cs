@@ -1,10 +1,9 @@
 using System.Net;
 using System.Text.Json;
-using Simulacrum.AI;
-using Simulacrum.AI.Providers;
-using Simulacrum.AI.Tests.Utilities;
+using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Providers.OpenAI;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Core.Tests.Providers.OpenAI;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -16,19 +15,19 @@ public sealed class OpenAIProviderTests
     public void Refresh_UsesAuthenticatedModelsEndpointAndRegistryCapabilities()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""
-            {
-              "object":"list",
-              "data":[
-                {"id":"gpt-5.4-mini","object":"model","created":1773763200,
-                 "owned_by":"system","shutdown_date":null},
-                {"id":"unregistered-model"},
-                {"id":"GPT-5.4"},
-                {"id":"gpt-5.4-2026-03-05"},
-                {"id":"gpt-6.1-sol","object":"model","created":1790812800,
-                 "owned_by":"system","shutdown_date":null,"future_property":true}
-              ]
-            }
-            """);
+                                                                        {
+                                                                          "object":"list",
+                                                                          "data":[
+                                                                            {"id":"gpt-5.4-mini","object":"model","created":1773763200,
+                                                                             "owned_by":"system","shutdown_date":null},
+                                                                            {"id":"unregistered-model"},
+                                                                            {"id":"GPT-5.4"},
+                                                                            {"id":"gpt-5.4-2026-03-05"},
+                                                                            {"id":"gpt-6.1-sol","object":"model","created":1790812800,
+                                                                             "owned_by":"system","shutdown_date":null,"future_property":true}
+                                                                          ]
+                                                                        }
+                                                                        """);
         using HttpClient httpClient = new(handler);
         using ModelCacheTestDirectory cache = new();
         using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
@@ -137,7 +136,10 @@ public sealed class OpenAIProviderTests
         using ScriptedHttpHandler handler = new(async (_, token) =>
         {
             if (++requests == 1)
+            {
                 return ScriptedHttpHandler.JsonResponse(OriginalResponse);
+            }
+
             requestStarted.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return ScriptedHttpHandler.JsonResponse("""{"data":[]}""");

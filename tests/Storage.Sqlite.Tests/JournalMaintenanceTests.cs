@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Chat.Querying;
 using Simulacrum.AI.Execution;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
@@ -9,20 +10,6 @@ namespace Simulacrum.AI.Storage.Sqlite.Tests;
 [TestClass]
 public sealed class JournalMaintenanceTests : SqliteStoreTestBase
 {
-    private TurnTranscriptSnapshot Snapshot(long sequence) => new(1, sequence, this.Time.GetUtcNow(), [Build.User("journalonly")], [], []);
-    private ExecutionWrite Write(ExecutionTurnRecord turn) => new(turn.Identity.TurnId, turn.Identity.OwnerId, turn.Version,
-        this.Snapshot(turn.Snapshots[^1].Sequence + 1), this.Time.GetUtcNow());
-    private async Task<ExecutionTurnRecord> Seed(IToolExecutionJournalStore ledger, Guid? conversationId, bool active = false,
-        ExecutionPersistenceMode mode = ExecutionPersistenceMode.ConversationStore)
-    {
-        ExecutionTurnRecord turn = await ledger.BeginTurnAsync(new(new(Guid.NewGuid(), conversationId, "live-owner"), mode,
-            mode == ExecutionPersistenceMode.ConversationStore ? 0 : null, this.Snapshot(0), this.Time.GetUtcNow()));
-        ToolInvocationCheckpoint checkpoint = new(Guid.NewGuid(), turn.Identity, new(0, 0, 0, 0), "call", "tool", null, this.Time.GetUtcNow());
-        turn = await ledger.CheckpointInvocationAsync(this.Write(turn), checkpoint);
-        if (!active) turn = await ledger.InterruptTurnAsync(this.Write(turn), new(TurnInterruptionReason.Abandoned, this.Time.GetUtcNow()));
-        return turn;
-    }
-
     [TestMethod]
     public async Task SingleTurnPurge_DeletesOnlyItsAttemptsAndPreservesHistoryUsageAndOtherJournals()
     {
@@ -30,20 +17,24 @@ public sealed class JournalMaintenanceTests : SqliteStoreTestBase
         using SqliteConversationStore store = await this.CreateStoreAsync(path);
         Conversation conversation = this.NewConversation(messages: [Build.User("historyword")]);
         await store.CreateAsync(conversation);
-        await store.RecordUsageAsync(new() { ConversationId = conversation.Id, InputTokens = 5 });
+        await store.RecordUsageAsync(new UsageRecord { ConversationId = conversation.Id, InputTokens = 5 });
         ExecutionTurnRecord target = await this.Seed(store, conversation.Id);
         ExecutionTurnRecord retained = await this.Seed(store, conversation.Id);
         Dictionary<string, string> before = await JournalTransactionTests.ReadRowsAsync(path);
         await store.Journal.PurgeAsync((await store.Journal.GetReviewAsync(target.Identity.TurnId))!);
         Dictionary<string, string> after = await JournalTransactionTests.ReadRowsAsync(path);
-        foreach (string table in before.Keys.Where(t => t is not "ExecutionTurns" and not "ToolExecutions")) Assert.AreEqual(before[table], after[table]);
+        foreach (string table in before.Keys.Where(t => t is not "ExecutionTurns" and not "ToolExecutions"))
+        {
+            Assert.AreEqual(before[table], after[table]);
+        }
+
         await using ConversationDbContext db = JournalLedgerTests.OpenContext(path);
         Assert.AreEqual(1, await db.ExecutionTurns.CountAsync());
         Assert.AreEqual(1, await db.ToolExecutions.CountAsync());
         using SqliteConversationStore reopened = await this.CreateStoreAsync(path);
         Assert.IsNull(await reopened.Journal.GetReviewAsync(target.Identity.TurnId));
         Assert.IsNotNull(await reopened.Journal.GetReviewAsync(retained.Identity.TurnId));
-        Assert.HasCount(1, await reopened.SearchAsync("historyword", new()));
+        Assert.HasCount(1, await reopened.SearchAsync("historyword", new ConversationQuery()));
         await AssertForeignKeysAsync(path);
     }
 
@@ -58,8 +49,12 @@ public sealed class JournalMaintenanceTests : SqliteStoreTestBase
         Conversation first = this.NewConversation(messages: [Build.User("historyword")], path: "/folder/child");
         Conversation second = this.NewConversation(messages: [Build.User("historyword")], path: "/folder/child/deep");
         Conversation survivor = this.NewConversation(messages: [Build.User("survivorword")], path: "/survivor");
-        foreach (Conversation conversation in new[] { first, second, survivor }) await store.CreateAsync(conversation);
-        await store.RecordUsageAsync(new() { ConversationId = first.Id, InputTokens = 9 });
+        foreach (Conversation conversation in new[] { first, second, survivor })
+        {
+            await store.CreateAsync(conversation);
+        }
+
+        await store.RecordUsageAsync(new UsageRecord { ConversationId = first.Id, InputTokens = 9 });
         ExecutionTurnRecord turn = await this.Seed(store, first.Id);
         ExecutionTurnRecord otherTurn = await this.Seed(store, second.Id);
         ExecutionTurnRecord extant = await this.Seed(store, survivor.Id);
@@ -70,13 +65,14 @@ public sealed class JournalMaintenanceTests : SqliteStoreTestBase
             case "bulk": await store.DeleteMultipleAsync([first.Id, second.Id]); break;
             case "recursive-folder": await store.DeleteFolderAsync("/folder", true); break;
         }
+
         using SqliteConversationStore reopened = await this.CreateStoreAsync(path);
         ExecutionReviewRecord retained = (await reopened.Journal.GetReviewAsync(turn.Identity.TurnId))!;
         Assert.AreEqual(before.ExecutionVersion, retained.ExecutionVersion);
         Assert.AreEqual(before.UpdatedAt, retained.UpdatedAt);
         Assert.AreEqual(before.Attempts.Single().AttemptId, retained.Attempts.Single().AttemptId);
         Assert.AreEqual(ToolObservation.OutcomeUnknown, retained.Attempts.Single().Observation);
-        Assert.HasCount(0, await reopened.SearchAsync("journalonly", new()));
+        Assert.HasCount(0, await reopened.SearchAsync("journalonly", new ConversationQuery()));
         Dictionary<string, string> rowsBeforeSweep = await JournalTransactionTests.ReadRowsAsync(path);
         JournalPurgeResult result = await reopened.Journal.PurgeOrphanedAsync();
         Assert.AreEqual(deletion == "single" ? 1L : 2L, result.PurgedTurns);
@@ -86,9 +82,12 @@ public sealed class JournalMaintenanceTests : SqliteStoreTestBase
         Assert.AreEqual(deletion == "single", await reopened.Journal.GetReviewAsync(otherTurn.Identity.TurnId) is not null);
         Dictionary<string, string> rowsAfterSweep = await JournalTransactionTests.ReadRowsAsync(path);
         foreach (string table in rowsBeforeSweep.Keys.Where(t => t is not "ExecutionTurns" and not "ToolExecutions"))
+        {
             Assert.AreEqual(rowsBeforeSweep[table], rowsAfterSweep[table], $"Orphan cleanup changed {table}.");
-        Assert.HasCount(1, await reopened.SearchAsync("survivorword", new()));
-        Assert.HasCount(1, await reopened.GetUsageAsync(new()));
+        }
+
+        Assert.HasCount(1, await reopened.SearchAsync("survivorword", new ConversationQuery()));
+        Assert.HasCount(1, await reopened.GetUsageAsync(new UsageQuery()));
         Assert.AreEqual(new JournalPurgeResult(0, 0, 0), await reopened.Journal.PurgeOrphanedAsync());
         await AssertForeignKeysAsync(path);
     }
@@ -106,9 +105,13 @@ public sealed class JournalMaintenanceTests : SqliteStoreTestBase
         ExecutionTurnRecord inMemory = await this.Seed(store, Guid.NewGuid(), mode: ExecutionPersistenceMode.InMemory);
         ExecutionTurnRecord unassociated = await this.Seed(store, null, mode: ExecutionPersistenceMode.Raw);
         ExecutionTurnRecord existing = await this.Seed(store, extant.Id);
+
         // Maintenance must not decode or load payloads, even when they are unusable review data.
         await using (ConversationDbContext db = JournalLedgerTests.OpenContext(path))
+        {
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE ExecutionTurns SET TranscriptSnapshotsJson = {"corrupt"} WHERE TurnId = {failedCreate.Identity.TurnId}");
+        }
+
         Assert.AreEqual(new JournalPurgeResult(0, 0, 0), await store.Journal.PurgeOrphanedAsync(createdBefore: this.Time.GetUtcNow()));
         this.Time.Advance(TimeSpan.FromTicks(1));
         Assert.AreEqual(new JournalPurgeResult(1, 1, 1), await store.Journal.PurgeOrphanedAsync(createdBefore: this.Time.GetUtcNow()));
@@ -116,7 +119,11 @@ public sealed class JournalMaintenanceTests : SqliteStoreTestBase
         Assert.AreEqual(new JournalPurgeResult(0, 0, 1), await store.Journal.PurgeOrphanedAsync());
         Assert.AreEqual(new JournalPurgeResult(1, 1, 0), await store.Journal.PurgeOrphanedAsync(allowActiveTurns: true));
         Assert.IsNull(await store.Journal.GetReviewAsync(active.Identity.TurnId));
-        foreach (ExecutionTurnRecord kept in new[] { raw, inMemory, unassociated, existing }) Assert.IsNotNull(await store.Journal.GetReviewAsync(kept.Identity.TurnId));
+        foreach (ExecutionTurnRecord kept in new[] { raw, inMemory, unassociated, existing })
+        {
+            Assert.IsNotNull(await store.Journal.GetReviewAsync(kept.Identity.TurnId));
+        }
+
         Assert.AreEqual(new JournalPurgeResult(0, 0, 0), await store.Journal.PurgeOrphanedAsync(true));
     }
 
@@ -133,9 +140,9 @@ public sealed class JournalMaintenanceTests : SqliteStoreTestBase
         Conversation conversation = this.NewConversation();
         ExecutionTurnRecord turn = await this.Seed(first, conversation.Id, active: interruptInsteadOfCreate);
         JournalPurgeResult? result = null;
-        var errors = await StoreTransactionTestSupport.RunOverlappingAsync(gate, connected,
+        (Exception? First, Exception? Second) errors = await StoreTransactionTestSupport.RunOverlappingAsync(gate, connected,
             () => interruptInsteadOfCreate
-                ? ((IToolExecutionJournalStore)first).InterruptTurnAsync(this.Write(turn), new(TurnInterruptionReason.Abandoned, this.Time.GetUtcNow()))
+                ? ((IToolExecutionJournalStore)first).InterruptTurnAsync(this.Write(turn), new TurnInterruption(TurnInterruptionReason.Abandoned, this.Time.GetUtcNow()))
                 : first.CreateAsync(conversation),
             async () => result = await sweep.Journal.PurgeOrphanedAsync());
         Assert.IsNull(errors.First);
@@ -158,12 +165,22 @@ public sealed class JournalMaintenanceTests : SqliteStoreTestBase
         services.AddToolExecutionJournaling();
         await using ServiceProvider app = services.BuildServiceProvider();
         int entries = 0;
-        ChatOptions options = new() { Tools = [new JournalConversationFunction(_ => { entries++; return ValueTask.FromResult<object?>("value"); })] };
+        ChatOptions options = new()
+        {
+            Tools =
+            [
+                new JournalConversationFunction(_ =>
+                {
+                    entries++;
+                    return ValueTask.FromResult<object?>("value");
+                })
+            ]
+        };
         FakeChatClient client = new FakeChatClient()
-            .RespondWith(new(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call", "echo")])))
-            .RespondWith(Build.AssistantResponse("finished", new() { InputTokenCount = 10 }));
+            .RespondWith(new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("call", "echo")])))
+            .RespondWith(Build.AssistantResponse("finished", new UsageDetails { InputTokenCount = 10 }));
         Guid id = await app.GetRequiredService<IConversationService>().CreateConversationAsync(client, Build.User("question"), options);
-        ExecutionReviewRecord completed = (await store.Journal.QueryReviewsAsync(new(Status: ExecutionTurnStatus.Completed))).Records.Single();
+        ExecutionReviewRecord completed = (await store.Journal.QueryReviewsAsync(new ExecutionReviewQuery(Status: ExecutionTurnStatus.Completed))).Records.Single();
         Assert.AreEqual(ExecutionTurnStatus.Completed, completed.Status);
         await store.DeleteMultipleAsync([id]);
         Assert.IsNotNull(await store.Journal.GetReviewAsync(completed.TurnId));
@@ -172,8 +189,31 @@ public sealed class JournalMaintenanceTests : SqliteStoreTestBase
         Assert.IsNull(await store.Journal.GetReviewAsync(completed.TurnId));
         Dictionary<string, string> after = await JournalTransactionTests.ReadRowsAsync(path);
         foreach (string table in before.Keys.Where(t => t is not "ExecutionTurns" and not "ToolExecutions"))
+        {
             Assert.AreEqual(before[table], after[table]);
-        Assert.HasCount(2, await store.GetUsageAsync(new()));
+        }
+
+        Assert.HasCount(2, await store.GetUsageAsync(new UsageQuery()));
         Assert.AreEqual(1, entries);
+    }
+
+    private TurnTranscriptSnapshot Snapshot(long sequence) => new(1, sequence, this.Time.GetUtcNow(), [Build.User("journalonly")], [], []);
+
+    private ExecutionWrite Write(ExecutionTurnRecord turn) => new(turn.Identity.TurnId, turn.Identity.OwnerId, turn.Version,
+        this.Snapshot(turn.Snapshots[^1].Sequence + 1), this.Time.GetUtcNow());
+
+    private async Task<ExecutionTurnRecord> Seed(IToolExecutionJournalStore ledger, Guid? conversationId, bool active = false,
+        ExecutionPersistenceMode mode = ExecutionPersistenceMode.ConversationStore)
+    {
+        ExecutionTurnRecord turn = await ledger.BeginTurnAsync(new BeginExecutionTurn(new JournaledTurnIdentity(Guid.NewGuid(), conversationId, "live-owner"), mode,
+            mode == ExecutionPersistenceMode.ConversationStore ? 0 : null, this.Snapshot(0), this.Time.GetUtcNow()));
+        ToolInvocationCheckpoint checkpoint = new(Guid.NewGuid(), turn.Identity, new ToolCallPosition(0, 0, 0, 0), "call", "tool", null, this.Time.GetUtcNow());
+        turn = await ledger.CheckpointInvocationAsync(this.Write(turn), checkpoint);
+        if (!active)
+        {
+            turn = await ledger.InterruptTurnAsync(this.Write(turn), new TurnInterruption(TurnInterruptionReason.Abandoned, this.Time.GetUtcNow()));
+        }
+
+        return turn;
     }
 }

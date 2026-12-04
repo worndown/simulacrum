@@ -1,33 +1,32 @@
-﻿namespace Llama.Tests
+﻿using Microsoft.Extensions.AI;
+
+namespace Simulacrum.AI.LLama.Tests;
+
+[TestClass]
+[TestCategory("NativeIntegration")]
+public sealed class Llama31GetStreamingResponseTests : GetStreamingResponseTests
 {
-    using Microsoft.Extensions.AI;
+    private static IChatClient? client;
 
-    [TestClass]
-    [TestCategory("NativeIntegration")]
-    public sealed class Llama31GetStreamingResponseTests : GetStreamingResponseTests
+    protected override IChatClient Client =>
+        client ?? throw new InvalidOperationException("Model not loaded.");
+
+    [ClassInitialize]
+    public static void Startup(TestContext _)
     {
-        private static IChatClient? client;
+        client = Util.LoadModel("Llama-3.1-8B-Instruct-BF16", 4096);
+    }
 
-        protected override IChatClient Client =>
-            client ?? throw new InvalidOperationException("Model not loaded.");
-
-        [ClassInitialize]
-        public static void Startup(TestContext _)
+    [ClassCleanup]
+    public static void Cleanup()
+    {
+        try
         {
-            client = Util.LoadModel("Llama-3.1-8B-Instruct-BF16", 4096);
+            client?.Dispose();
         }
-
-        [ClassCleanup]
-        public static void Cleanup()
+        finally
         {
-            try
-            {
-                client?.Dispose();
-            }
-            finally
-            {
-                client = null;
-            }
+            client = null;
         }
     }
 }

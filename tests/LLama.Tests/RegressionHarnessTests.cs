@@ -1,9 +1,9 @@
-using System.Reflection;
 using System.Net;
+using System.Reflection;
 using LLama.Abstractions;
 using LLama.Native;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -14,16 +14,24 @@ public sealed class RegressionHarnessTests
     [AssemblyInitialize]
     public static void Initialize(TestContext _)
     {
-        if (!Offline) return;
+        if (!Offline)
+        {
+            return;
+        }
+
         NativeLibraryConfig.All.WithSelectingPolicy(new RejectNativeLibraries());
         HttpClient.DefaultProxy = new RejectNetworkRequests();
+
         // Nonempty placeholders also prevent SystemUtil's user/machine environment fallback.
         foreach (string key in new[]
+                 {
+                     "OPENAI_API_KEY", "AZURE_OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY",
+                     "ANTHROPIC_AUTH_TOKEN", "DEEPSEEK_API_KEY"
+                 })
         {
-            "OPENAI_API_KEY", "AZURE_OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY",
-            "ANTHROPIC_AUTH_TOKEN", "DEEPSEEK_API_KEY"
-        })
             Environment.SetEnvironmentVariable(key, "offline-credentials-unavailable");
+        }
+
         Environment.SetEnvironmentVariable("LLAMA_MODELS_PATH", "__offline_models_unavailable__");
         Environment.SetEnvironmentVariable("LLAMA_VISION_FIXTURE_PATH", "__offline_vision_fixture_unavailable__");
     }
@@ -31,7 +39,11 @@ public sealed class RegressionHarnessTests
     [AssemblyCleanup]
     public static void Cleanup()
     {
-        if (!Offline) return;
+        if (!Offline)
+        {
+            return;
+        }
+
         Assert.IsFalse(NativeLibraryConfig.LLama.LibraryHasLoaded, "Offline tests attempted to load llama.cpp.");
         Assert.IsFalse(NativeLibraryConfig.Mtmd.LibraryHasLoaded, "Offline tests attempted to load MTMD.");
     }
@@ -54,7 +66,11 @@ public sealed class RegressionHarnessTests
     [TestMethod]
     public async Task OfflineGuard_RejectsHttpRequests()
     {
-        if (!Offline) Assert.Inconclusive("This guard requires LLAMA_TEST_OFFLINE=1; run with offline.runsettings.");
+        if (!Offline)
+        {
+            Assert.Inconclusive("This guard requires LLAMA_TEST_OFFLINE=1; run with offline.runsettings.");
+        }
+
         using HttpClient client = new();
         await Assert.ThrowsExactlyAsync<NotSupportedException>(() =>
             client.GetAsync("https://offline-regression.invalid/"));
@@ -72,7 +88,9 @@ public sealed class RegressionHarnessTests
     {
         public ICredentials? Credentials { get; set; }
         public bool IsBypassed(Uri host) => false;
+
         public Uri GetProxy(Uri destination)
+
             // HttpClient suppresses exceptions thrown by GetProxy and can connect directly.
             // Returning an unsupported scheme makes its proxy validation fail before connecting.
             => new("offline://network-disabled");

@@ -2,7 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 
-namespace Simulacrum.AI.Utilities;
+namespace Simulacrum.AI.Core.Utilities;
 
 /// <summary>
 /// Sends authenticated REST requests and deserializes JSON responses.
@@ -10,13 +10,16 @@ namespace Simulacrum.AI.Utilities;
 internal sealed class RestClient : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly string apiKey;
 
     private readonly Uri baseUri;
-    private readonly string apiKey;
     private readonly HttpClient httpClient;
     private readonly bool ownsHttpClient;
     private bool disposed;
 
+    /// <summary>
+    /// Initializes an authenticated REST client, using the supplied HTTP client or creating an owned client.
+    /// </summary>
     public RestClient(Uri baseUri, string apiKey, HttpClient? httpClient = null)
     {
         ArgumentNullException.ThrowIfNull(baseUri);
@@ -38,6 +41,9 @@ internal sealed class RestClient : IDisposable
         this.ownsHttpClient = httpClient is null;
     }
 
+    /// <summary>
+    /// Disposes the HTTP client if this REST client created it.
+    /// </summary>
     public void Dispose()
     {
         if (this.disposed)
@@ -52,6 +58,9 @@ internal sealed class RestClient : IDisposable
         }
     }
 
+    /// <summary>
+    /// Sends an authenticated request with an optional JSON body and deserializes a successful JSON response.
+    /// </summary>
     public async Task<TResponse> SendAsync<TResponse>(
         HttpMethod method,
         string endpoint,
@@ -61,6 +70,9 @@ internal sealed class RestClient : IDisposable
         return (await this.SendWithJsonAsync<TResponse>(method, endpoint, body, cancellationToken).ConfigureAwait(false)).Value;
     }
 
+    /// <summary>
+    /// Sends an authenticated request and returns both the deserialized response and its original JSON text.
+    /// </summary>
     internal async Task<JsonResponse<TResponse>> SendWithJsonAsync<TResponse>(
         HttpMethod method,
         string endpoint,
@@ -86,7 +98,7 @@ internal sealed class RestClient : IDisposable
         response.EnsureSuccessStatusCode();
 
         await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using MemoryStream buffer = new MemoryStream();
+        using MemoryStream buffer = new();
         await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
         buffer.Position = 0;
         TResponse? result = await JsonSerializer.DeserializeAsync<TResponse>(buffer, JsonOptions, cancellationToken).ConfigureAwait(false);
@@ -110,6 +122,9 @@ internal sealed class RestClient : IDisposable
                 checked((int)buffer.Length)));
     }
 
+    /// <summary>
+    /// Resolves an endpoint against the base URI and rejects a different origin or embedded user information.
+    /// </summary>
     internal Uri ResolveEndpoint(string endpoint)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
@@ -126,4 +141,9 @@ internal sealed class RestClient : IDisposable
     }
 }
 
+/// <summary>
+/// Contains a deserialized response value and the original response JSON.
+/// </summary>
+/// <param name="Value">The deserialized response value.</param>
+/// <param name="Json">The original response JSON text.</param>
 internal sealed record JsonResponse<TResponse>(TResponse Value, string Json);

@@ -1,0 +1,38 @@
+name: Verify
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: |
+            Directory.Packages.props
+            **/*.csproj
+      - name: Restore offline test projects
+        run: dotnet restore Simulacrum.Tests.slnx
+      - name: Build offline test projects
+        run: dotnet build Simulacrum.Tests.slnx -c Release --no-restore
+      - name: Run offline tests, including journal crash and restart coverage
+        run: dotnet test Simulacrum.Tests.slnx -c Release --no-build --no-restore --results-directory artifacts/test-results --logger trx
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-test-results
+          path: artifacts/test-results/*.trx
+          if-no-files-found: ignore

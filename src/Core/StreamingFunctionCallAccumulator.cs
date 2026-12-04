@@ -1,6 +1,6 @@
 using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI;
+namespace Simulacrum.AI.Core;
 
 /// <summary>
 /// Collects function calls from streaming response updates for manual handling.

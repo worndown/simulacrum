@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Chat.Querying;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
 
@@ -27,12 +28,12 @@ public sealed class StoreCancellationTests : SqliteStoreTestBase
         CancelAfterNonQuery executed = new(cancellation, command => operation switch
         {
             "create-folder" => command.CommandText.StartsWith("INSERT INTO Folders", StringComparison.Ordinal)
-                && HasParameter(command, "/destination/new/leaf"),
+                               && HasParameter(command, "/destination/new/leaf"),
             "move-folder" or "delete-folder" => command.CommandText.StartsWith("DELETE FROM \"Folders\"", StringComparison.Ordinal)
-                && HasParameter(command, "/source/tree"),
+                                                && HasParameter(command, "/source/tree"),
             "name" or "flags" => command.CommandText.StartsWith("UPDATE \"Conversations\"", StringComparison.Ordinal),
             "delete-conversation" => command.CommandText.StartsWith("DELETE FROM \"Conversations\"", StringComparison.Ordinal),
-            _ => false,
+            _ => false
         });
         using SqliteConversationStore store = await StoreTransactionTestSupport.CreateAsync(databasePath, this.Time, saved, executed);
         Conversation conversation = this.NewConversation("searchable title", [Build.User("searchable message")], isFavorite: true, path: "/source/tree");
@@ -40,12 +41,13 @@ public sealed class StoreCancellationTests : SqliteStoreTestBase
         await store.CreateAsync(conversation);
         await store.CreateAsync(descendant);
         await store.CreateFolderAsync("/source/tree/deep/empty");
-        await store.RecordUsageAsync(new() { ConversationId = conversation.Id, InputTokens = 5 });
+        await store.RecordUsageAsync(new UsageRecord { ConversationId = conversation.Id, InputTokens = 5 });
         Dictionary<string, string> before = await ReadSnapshotAsync(databasePath);
 
         saved.Armed = operation is "create-conversation" or "move-conversation" or "append";
         executed.Armed = !saved.Armed;
         CancellationToken token = cancellation.Token;
+
         Task Mutate() => operation switch
         {
             "create-folder" => store.CreateFolderAsync("/destination/new/leaf", token),
@@ -57,20 +59,24 @@ public sealed class StoreCancellationTests : SqliteStoreTestBase
             "name" => store.UpdateNameAsync(conversation.Id, "new title", conversation.UpdatedAt, token),
             "flags" => store.UpdateFlagsAsync(conversation.Id, false, true, conversation.UpdatedAt, token),
             "delete-conversation" => store.DeleteAsync(conversation.Id, conversation.UpdatedAt, token),
-            _ => throw new InvalidOperationException(operation),
+            _ => throw new InvalidOperationException(operation)
         };
 
         await Assert.ThrowsAsync<OperationCanceledException>(Mutate);
         Assert.IsTrue(saved.CancelledAfterWrite || executed.CancelledAfterWrite,
             "Cancellation must occur after an actual write inside the transaction, before commit.");
         Dictionary<string, string> after = await ReadSnapshotAsync(databasePath);
-        foreach (string table in before.Keys) Assert.AreEqual(before[table], after[table], $"Cancellation changed {table}.");
+        foreach (string table in before.Keys)
+        {
+            Assert.AreEqual(before[table], after[table], $"Cancellation changed {table}.");
+        }
+
         using SqliteConversationStore reopened = await this.CreateStoreAsync(databasePath);
         ConversationData retained = (await reopened.GetConversationAsync(conversation.Id))!;
         Assert.AreEqual(conversation.Path, retained.Path);
         Assert.AreEqual(conversation.UpdatedAt, retained.UpdatedAt);
-        Assert.HasCount(2, await reopened.SearchAsync("searchable", new() { Path = "/source", IncludeDescendants = true }));
-        Assert.HasCount(0, await reopened.SearchRawAsync("new", new()));
+        Assert.HasCount(2, await reopened.SearchAsync("searchable", new ConversationQuery { Path = "/source", IncludeDescendants = true }));
+        Assert.HasCount(0, await reopened.SearchRawAsync("new", new ConversationQuery()));
         await AssertForeignKeysAsync(databasePath);
     }
 

@@ -46,6 +46,12 @@ internal sealed class ChatSettingsStore
 
     public string SettingsPath { get; }
 
+    public static string GetDefaultPath()
+    {
+        string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return Path.Combine(root, "Simulacrum.AI", "Chat", "settings.json");
+    }
+
     public async Task<ChatSettings?> LoadAsync(CancellationToken cancellationToken = default)
     {
         if (!File.Exists(this.SettingsPath))
@@ -62,7 +68,7 @@ internal sealed class ChatSettingsStore
         ArgumentNullException.ThrowIfNull(settings);
 
         string directory = Path.GetDirectoryName(this.SettingsPath)
-            ?? throw new InvalidOperationException("Settings path does not have a parent directory.");
+                           ?? throw new InvalidOperationException("Settings path does not have a parent directory.");
         Directory.CreateDirectory(directory);
 
         await using FileStream stream = new(
@@ -72,12 +78,6 @@ internal sealed class ChatSettingsStore
             FileShare.None);
 
         await JsonSerializer.SerializeAsync(stream, settings, SerializerOptions, cancellationToken).ConfigureAwait(false);
-    }
-
-    public static string GetDefaultPath()
-    {
-        string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return Path.Combine(root, "Simulacrum.AI", "Chat", "settings.json");
     }
 }
 
@@ -89,7 +89,10 @@ internal static class ChatSettingsValidator
 
         List<string> errors = new();
 
-        if (!Enum.IsDefined(settings.Provider)) errors.Add("Unknown provider.");
+        if (!Enum.IsDefined(settings.Provider))
+        {
+            errors.Add("Unknown provider.");
+        }
 
         if (string.IsNullOrWhiteSpace(settings.ModelId))
         {
@@ -99,11 +102,25 @@ internal static class ChatSettingsValidator
         if (settings.Provider == Provider.LLama)
         {
             if (string.IsNullOrWhiteSpace(settings.ModelsDirectoryPath) || !Directory.Exists(settings.ModelsDirectoryPath))
+            {
                 errors.Add("Models directory must identify an existing directory.");
+            }
+
             if (string.IsNullOrWhiteSpace(settings.ModelPath) || !File.Exists(settings.ModelPath))
+            {
                 errors.Add("Selected GGUF model file does not exist.");
-            if (settings.ContextSize is null or <= 0) errors.Add("Context size must be positive.");
-            if (settings.GpuLayerCount is null or < -1) errors.Add("GPU layers must be -1, 0, or a positive integer.");
+            }
+
+            if (settings.ContextSize is null or <= 0)
+            {
+                errors.Add("Context size must be positive.");
+            }
+
+            if (settings.GpuLayerCount is null or < -1)
+            {
+                errors.Add("GPU layers must be -1, 0, or a positive integer.");
+            }
+
             return errors;
         }
 

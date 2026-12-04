@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Context;
+using Simulacrum.AI.Core.Execution;
 using Simulacrum.AI.Services;
 using Simulacrum.AI.Execution;
 
@@ -29,6 +30,9 @@ public static class ConversationServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    /// Registers default time, journal options and tool executor services when they are not already registered.
+    /// </summary>
     private static void AddExecutionDefaults(IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);

@@ -2,9 +2,10 @@
 using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Clients.OpenAI.Responses;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.Azure;
 
 /// <summary>
 /// Azure provider.
@@ -116,6 +117,9 @@ internal class AzureProvider : AIProvider, IAIProvider
         throw new NotSupportedException($"Azure has no configured chat protocol for publisher '{modelInfo.Publisher}'.");
     }
 
+    /// <summary>
+    /// Reads the Azure endpoint URI from the environment.
+    /// </summary>
     private static Uri ReadEndpoint()
     {
         string endpoint = SystemUtil.GetEnvironmentVariableValue(AzureEndpointEnvVar)

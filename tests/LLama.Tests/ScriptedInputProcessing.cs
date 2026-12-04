@@ -1,7 +1,7 @@
 using System.Runtime.ExceptionServices;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 /// <summary>
 /// Models media ownership and deliberately independent usage, KV consumption, and positions.
@@ -10,9 +10,6 @@ namespace Llama.Tests;
 internal sealed class ScriptedPreparedPrompt : ILlamaPreparedPrompt
 {
     private readonly List<IDisposable> resources = [];
-    public string AssistantPrefix { get; init; } = string.Empty;
-    public int InputTokenCount { get; init; } = 100;
-    public int ContextTokenCount { get; init; } = 100;
     public int NextPosition { get; init; } = 100;
     public int ImageCount { get; private set; }
     public int PdfPageCount { get; private set; }
@@ -21,6 +18,55 @@ internal sealed class ScriptedPreparedPrompt : ILlamaPreparedPrompt
     public Action? OnDispose { get; init; }
     public bool Disposed { get; private set; }
     public int Evaluations { get; private set; }
+    public string AssistantPrefix { get; init; } = string.Empty;
+    public int InputTokenCount { get; init; } = 100;
+    public int ContextTokenCount { get; init; } = 100;
+
+    public int Evaluate(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(this.Disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        this.Evaluations++;
+        this.OnEvaluate?.Invoke(cancellationToken);
+        return this.NextPosition;
+    }
+
+    public void Dispose()
+    {
+        if (this.Disposed)
+        {
+            return;
+        }
+
+        this.Disposed = true;
+        Exception? failure = null;
+        for (int index = this.resources.Count - 1; index >= 0; index--)
+        {
+            try
+            {
+                this.resources[index].Dispose();
+            }
+            catch (Exception exception)
+            {
+                failure ??= exception;
+            }
+        }
+
+        this.resources.Clear();
+        try
+        {
+            this.OnDispose?.Invoke();
+        }
+        catch (Exception exception)
+        {
+            failure ??= exception;
+        }
+
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
 
     public void PrepareMedia(
         IEnumerable<ScriptedMediaInput> inputs, ILlamaImageProcessor imageProcessor,
@@ -65,31 +111,6 @@ internal sealed class ScriptedPreparedPrompt : ILlamaPreparedPrompt
         this.resources.Add(image);
         this.ImageCount++;
     }
-
-    public int Evaluate(CancellationToken cancellationToken)
-    {
-        ObjectDisposedException.ThrowIf(this.Disposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        this.Evaluations++;
-        this.OnEvaluate?.Invoke(cancellationToken);
-        return this.NextPosition;
-    }
-
-    public void Dispose()
-    {
-        if (this.Disposed) return;
-        this.Disposed = true;
-        Exception? failure = null;
-        for (int index = this.resources.Count - 1; index >= 0; index--)
-        {
-            try { this.resources[index].Dispose(); }
-            catch (Exception exception) { failure ??= exception; }
-        }
-        this.resources.Clear();
-        try { this.OnDispose?.Invoke(); }
-        catch (Exception exception) { failure ??= exception; }
-        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
-    }
 }
 
 internal sealed record ScriptedMediaInput(ReadOnlyMemory<byte> Data, bool IsPdf = false);
@@ -98,7 +119,9 @@ internal sealed class ScriptedImageProcessor : ILlamaImageProcessor
 {
     public Func<ReadOnlyMemory<byte>, CancellationToken, ILlamaImage> OnDecode { get; init; }
         = (_, _) => new ScriptedImage();
+
     public int Calls { get; private set; }
+
     public ILlamaImage Decode(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
         this.Calls++;
@@ -108,11 +131,12 @@ internal sealed class ScriptedImageProcessor : ILlamaImageProcessor
 
 internal sealed class ScriptedImage : ILlamaImage
 {
+    public Action? OnDispose { get; init; }
+    public int DisposeCalls { get; private set; }
     public int Width { get; init; } = 1;
     public int Height { get; init; } = 1;
     public ReadOnlyMemory<byte> RgbPixels { get; init; } = new byte[] { 255, 0, 0 };
-    public Action? OnDispose { get; init; }
-    public int DisposeCalls { get; private set; }
+
     public void Dispose()
     {
         this.DisposeCalls++;
@@ -124,7 +148,9 @@ internal sealed class ScriptedPdfProcessor : ILlamaPdfProcessor
 {
     public Func<ReadOnlyMemory<byte>, CancellationToken, ILlamaPdfDocument> OnOpen { get; init; }
         = (_, _) => new ScriptedPdfDocument();
+
     public int Calls { get; private set; }
+
     public ILlamaPdfDocument Open(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
         this.Calls++;
@@ -134,13 +160,14 @@ internal sealed class ScriptedPdfProcessor : ILlamaPdfProcessor
 
 internal sealed class ScriptedPdfDocument : ILlamaPdfDocument
 {
-    public int PageCount { get; init; } = 2;
     public Func<int, CancellationToken, string> OnExtract { get; init; } = (page, _) => $"Page {page}";
     public Func<int, CancellationToken, ILlamaImage> OnRender { get; init; } = (_, _) => new ScriptedImage();
     public Action? OnDispose { get; init; }
     public int DisposeCalls { get; private set; }
     public List<int> ExtractedPages { get; } = [];
     public List<(int Page, int Dpi, int MaximumEdge)> RenderedPages { get; } = [];
+    public int PageCount { get; init; } = 2;
+
     public string ExtractText(int pageNumber, CancellationToken cancellationToken)
     {
         this.ExtractedPages.Add(pageNumber);

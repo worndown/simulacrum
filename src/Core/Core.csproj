@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>Simulacrum.AI.Core</AssemblyName>
-    <RootNamespace>Simulacrum.AI</RootNamespace>
+    <RootNamespace>Simulacrum.AI.Core</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
@@ -19,7 +19,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Simulacrum.AI.Clients" />
     <InternalsVisibleTo Include="Simulacrum.AI" />
-    <InternalsVisibleTo Include="Storage.Sqlite.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Storage.Sqlite.Tests" />
     <InternalsVisibleTo Include="JournalCrashHarness" />
     <InternalsVisibleTo Include="Simulacrum.AI.Storage.Sqlite" />
     <InternalsVisibleTo Include="Simulacrum.AI.Providers" />

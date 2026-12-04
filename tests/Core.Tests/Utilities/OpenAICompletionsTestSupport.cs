@@ -8,54 +8,80 @@ using OpenAI;
 using OpenAI.Chat;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class OpenAICompletionsTestSupport
 {
     internal const string Usage = """
-        {"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,
-         "prompt_tokens_details":{"cached_tokens":3},"completion_tokens_details":{"reasoning_tokens":1}}
-        """;
+                                  {"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,
+                                   "prompt_tokens_details":{"cached_tokens":3},"completion_tokens_details":{"reasoning_tokens":1}}
+                                  """;
+
     internal const string ToolCall = """
-        [{"index":0,"id":"call1","type":"function","function":{"name":"echo","arguments":"{\"value\":42}"}}]
-        """;
+                                     [{"index":0,"id":"call1","type":"function","function":{"name":"echo","arguments":"{\"value\":42}"}}]
+                                     """;
+
     internal const string Done = "data: [DONE]\n\n";
     internal static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(10);
 
     internal static OpenAICompletionsChatClient Client(HttpClient http)
         => new(new OpenAIClient(new ApiKeyCredential("test-key"),
-            new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(http), RetryPolicy = new ClientRetryPolicy(0) })
+                new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(http), RetryPolicy = new ClientRetryPolicy(0) })
             .GetChatClient(ModelRegistry.OpenAI.Gpt61Sol.Id), ModelRegistry.OpenAI.Gpt61Sol);
 
     internal static string Chunk(string? refusal = null, string? text = null, string? reasoning = null,
         string? finishReason = null, string? toolCalls = null)
     {
         Dictionary<string, object?> delta = new() { ["role"] = "assistant", ["content"] = text, ["refusal"] = refusal };
-        if (reasoning is not null) delta["reasoning_content"] = reasoning;
-        if (toolCalls is not null) delta["tool_calls"] = JsonElement.Parse(toolCalls);
+        if (reasoning is not null)
+        {
+            delta["reasoning_content"] = reasoning;
+        }
+
+        if (toolCalls is not null)
+        {
+            delta["tool_calls"] = JsonElement.Parse(toolCalls);
+        }
+
         return $$"""
-            {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model",
-             "choices":[{"index":0,"delta":{{JsonSerializer.Serialize(delta)}},"finish_reason":{{JsonSerializer.Serialize(finishReason)}}}]}
-            """;
+                 {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model",
+                  "choices":[{"index":0,"delta":{{JsonSerializer.Serialize(delta)}},"finish_reason":{{JsonSerializer.Serialize(finishReason)}}}]}
+                 """;
     }
 
     internal static string UsageChunk() => $$"""
-        {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[],"usage":{{Usage}}}
-        """;
+                                             {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[],"usage":{{Usage}}}
+                                             """;
 
     internal static string Completion(string text = "ok", string? refusal = null, string finishReason = "stop",
         string? toolCalls = null, string? reasoning = null, bool includeUsage = true, string? annotations = null)
     {
         Dictionary<string, object?> message = new() { ["role"] = "assistant", ["content"] = text, ["refusal"] = refusal };
-        if (toolCalls is not null) message["tool_calls"] = JsonElement.Parse(toolCalls);
-        if (reasoning is not null) message["reasoning_content"] = reasoning;
-        if (annotations is not null) message["annotations"] = JsonElement.Parse(annotations);
+        if (toolCalls is not null)
+        {
+            message["tool_calls"] = JsonElement.Parse(toolCalls);
+        }
+
+        if (reasoning is not null)
+        {
+            message["reasoning_content"] = reasoning;
+        }
+
+        if (annotations is not null)
+        {
+            message["annotations"] = JsonElement.Parse(annotations);
+        }
+
         Dictionary<string, object?> completion = new()
         {
             ["id"] = "chat1", ["object"] = "chat.completion", ["created"] = 1700000000, ["model"] = "test-model",
             ["choices"] = new[] { new { index = 0, message, finish_reason = finishReason } }
         };
-        if (includeUsage) completion["usage"] = JsonElement.Parse(Usage);
+        if (includeUsage)
+        {
+            completion["usage"] = JsonElement.Parse(Usage);
+        }
+
         return JsonSerializer.Serialize(completion);
     }
 
@@ -65,10 +91,22 @@ internal static class OpenAICompletionsTestSupport
     internal static string ToolFragment(int index = 0, string? id = null, string? name = null, string? arguments = null)
     {
         Dictionary<string, object?> function = [];
-        if (name is not null) function["name"] = name;
-        if (arguments is not null) function["arguments"] = arguments;
+        if (name is not null)
+        {
+            function["name"] = name;
+        }
+
+        if (arguments is not null)
+        {
+            function["arguments"] = arguments;
+        }
+
         Dictionary<string, object?> call = new() { ["index"] = index, ["type"] = "function", ["function"] = function };
-        if (id is not null) call["id"] = id;
+        if (id is not null)
+        {
+            call["id"] = id;
+        }
+
         return JsonSerializer.Serialize(new[] { call });
     }
 
@@ -77,8 +115,10 @@ internal static class OpenAICompletionsTestSupport
             Chunk(finishReason: finishReason), UsageChunk()) + Done;
 
     internal static string RefusalStream(string? text = null, params string?[] fragments)
-        => Sse([.. fragments.Select(fragment => Chunk(refusal: fragment)),
-            Chunk(text: text, finishReason: "stop"), UsageChunk()]) + Done;
+        => Sse([
+            .. fragments.Select(fragment => Chunk(refusal: fragment)),
+            Chunk(text: text, finishReason: "stop"), UsageChunk()
+        ]) + Done;
 
     internal static string Sse(params string[] chunks)
         => string.Concat(chunks.Select(json => $"data: {JsonSerializer.Serialize(JsonElement.Parse(json))}\n\n"));
@@ -91,7 +131,10 @@ internal static class OpenAICompletionsTestSupport
 
     internal static async Task Collect(IAsyncEnumerable<ChatResponseUpdate> stream, List<ChatResponseUpdate> updates)
     {
-        await foreach (ChatResponseUpdate update in stream) updates.Add(update);
+        await foreach (ChatResponseUpdate update in stream)
+        {
+            updates.Add(update);
+        }
     }
 
     internal static void AssertRefusal(ErrorContent error, string expected)
@@ -126,7 +169,11 @@ internal static class OpenAICompletionsTestSupport
         {
             Assert.IsInstanceOfType<ChatToolCall>(error.RawRepresentation);
             ChatToolCall native = (ChatToolCall)error.RawRepresentation;
-            if (originalNative is not null) Assert.AreSame(originalNative, native);
+            if (originalNative is not null)
+            {
+                Assert.AreSame(originalNative, native);
+            }
+
             Assert.AreEqual(id, native.Id);
             Assert.AreEqual(name, native.FunctionName);
             CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(arguments), native.FunctionArguments?.ToArray() ?? []);

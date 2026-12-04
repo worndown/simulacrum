@@ -1,10 +1,9 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("NativeIntegration")]
@@ -26,8 +25,11 @@ public sealed class NativeToolRoundTripTests
         JsonElement fixture = manifest.RootElement.EnumerateArray().Single(f => f.GetProperty("profile").GetString() == profile);
         Assert.AreEqual(fixture.GetProperty("bytes").GetInt64(), new FileInfo(path).Length);
         using (FileStream stream = File.OpenRead(path))
+        {
             Assert.AreEqual(fixture.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)), "Native tool fixture revision differs from the pinned manifest.");
-        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new()
+        }
+
+        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = Path.GetDirectoryName(path),
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { [path] = new() { ToolProfile = profile, EnableVision = false } }
@@ -45,8 +47,11 @@ public sealed class NativeToolRoundTripTests
         }, "weather", "Get the current weather and verification code for a city. Use this tool to obtain current weather.");
         foreach (bool streaming in new[] { false, true })
         {
-            List<ChatMessage> history = [new(ChatRole.System, "Use weather for current weather questions. A function call must follow the declared protocol exactly, with no Markdown, commentary, semicolon, or suffix. After receiving the result, answer with its verification code."),
-                new(ChatRole.User, "What is the current weather in Seattle? Include the verification code from the tool result.")];
+            List<ChatMessage> history =
+            [
+                new(ChatRole.System, "Use weather for current weather questions. A function call must follow the declared protocol exactly, with no Markdown, commentary, semicolon, or suffix. After receiving the result, answer with its verification code."),
+                new(ChatRole.User, "What is the current weather in Seattle? Include the verification code from the tool result.")
+            ];
             ChatOptions options = new() { Tools = [function], MaxOutputTokens = 768, Temperature = 0, Seed = 42 };
             int priorInvocations = invocations;
             ChatResponse callResponse = await Respond(history, options, streaming);
@@ -57,7 +62,7 @@ public sealed class NativeToolRoundTripTests
             Assert.AreEqual(priorInvocations, invocations, "The provider must not invoke functions.");
             object? result = await function.InvokeAsync(new AIFunctionArguments(call.Arguments));
             history.AddRange(callResponse.Messages);
-            history.Add(new(ChatRole.Tool, [new FunctionResultContent(call.CallId, result)]));
+            history.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, result)]));
             options.ToolMode = ChatToolMode.None;
             ChatResponse final = await Respond(history, options, streaming);
             if (profile == "llama3-json")
@@ -65,11 +70,15 @@ public sealed class NativeToolRoundTripTests
                 StringAssert.Contains(final.Text.ToLowerInvariant(), "rain", "The answer must consume the weather result.");
                 StringAssert.Contains(final.Text, "17", "The answer must consume the tool's temperature.");
                 history.AddRange(final.Messages);
-                history.Add(new(ChatRole.User, "What verification code did the weather tool return? Answer with the code only."));
+                history.Add(new ChatMessage(ChatRole.User, "What verification code did the weather tool return? Answer with the code only."));
                 ChatResponse code = await Respond(history, options, streaming);
                 StringAssert.Contains(code.Text, "ORCHID742", "Tool history must retain every structured result field for follow-up questions.");
             }
-            else StringAssert.Contains(final.Text, "ORCHID742", "The final answer must consume the correlated structured result.");
+            else
+            {
+                StringAssert.Contains(final.Text, "ORCHID742", "The final answer must consume the correlated structured result.");
+            }
+
             Assert.AreEqual(ChatFinishReason.Stop, final.FinishReason);
             Assert.IsFalse(final.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Any());
             foreach (ChatToolMode mode in new ChatToolMode[] { ChatToolMode.RequireAny, ChatToolMode.RequireSpecific("weather") })
@@ -84,9 +93,18 @@ public sealed class NativeToolRoundTripTests
         async Task<ChatResponse> Respond(IEnumerable<ChatMessage> messages, ChatOptions options, bool streaming)
         {
             ChatResponse response;
-            try { response = streaming ? await client.GetStreamingResponseAsync(messages, options).ToChatResponseAsync()
-                : await client.GetResponseAsync(messages, options); }
-            catch (SimulacrumChatException exception) { Console.WriteLine($"Rejected {profile} raw: {exception.Data[LlamaConverter.RawResponseProperty]}"); throw; }
+            try
+            {
+                response = streaming
+                    ? await client.GetStreamingResponseAsync(messages, options).ToChatResponseAsync()
+                    : await client.GetResponseAsync(messages, options);
+            }
+            catch (SimulacrumChatException exception)
+            {
+                Console.WriteLine($"Rejected {profile} raw: {exception.Data[LlamaConverter.RawResponseProperty]}");
+                throw;
+            }
+
             Console.WriteLine($"{profile} {(streaming ? "stream" : "response")} {options.ToolMode}: {response.Messages[0].RawRepresentation ?? response.Messages[0].AdditionalProperties?.GetValueOrDefault(LlamaConverter.RawResponseProperty)}; usage {response.Usage?.InputTokenCount}/{response.Usage?.OutputTokenCount}; finish {response.FinishReason}");
             return response;
         }

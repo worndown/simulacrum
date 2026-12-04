@@ -3,11 +3,12 @@ using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Tests.Providers;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
+using Simulacrum.AI.Clients.Google.Interactions;
+using Simulacrum.AI.Core.Tests.Providers.Google;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
 
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -18,7 +19,9 @@ public sealed class GoogleInteractionsBlockedResponseTests
         foreach (bool streaming in new[] { false, true })
         foreach (string candidates in MissingCandidates)
         foreach (string? reason in BlockReasons)
+        {
             yield return [streaming, candidates, reason];
+        }
     }
 
     public static IEnumerable<object[]> ContentCases()
@@ -27,7 +30,9 @@ public sealed class GoogleInteractionsBlockedResponseTests
         foreach (bool vertexAI in new[] { false, true })
         foreach (string content in EmptyContents)
         foreach (string reason in new[] { "SAFETY", "STOP", "MAX_TOKENS" })
+        {
             yield return [streaming, vertexAI, content, reason];
+        }
     }
 
     [TestMethod]
@@ -35,6 +40,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
     public async Task BlockedPrompt_PreservesFilteringFeedbackAndUsage(bool streaming, string candidates, string? reason)
     {
         string feedback = Feedback(reason);
+
         // A missing reason is distinct from an explicit null reason on the wire.
         if (reason is null)
         {
@@ -42,8 +48,9 @@ public sealed class GoogleInteractionsBlockedResponseTests
             withoutReason.Remove("blockReason");
             feedback = withoutReason.ToJsonString();
         }
+
         using ScriptedHttpHandler handler = Handler(streaming, Envelope(candidates, feedback, Usage()));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
 
         foreach (ChatResponse response in captured.Responses)
@@ -55,7 +62,12 @@ public sealed class GoogleInteractionsBlockedResponseTests
             Assert.IsNotNull(response.CreatedAt);
             Assert.HasCount(1, response.AdditionalProperties!);
         }
-        if (streaming) AssertTerminal(captured, ChatFinishReason.ContentFilter);
+
+        if (streaming)
+        {
+            AssertTerminal(captured, ChatFinishReason.ContentFilter);
+        }
+
         Assert.HasCount(1, handler.Requests);
     }
 
@@ -67,14 +79,18 @@ public sealed class GoogleInteractionsBlockedResponseTests
     public async Task FeedbackPresence_IsBlockedSignalEvenWithoutReasonOrRatings(bool streaming, string feedback)
     {
         using ScriptedHttpHandler handler = Handler(streaming, Envelope(feedback: feedback));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
         foreach (ChatResponse response in captured.Responses)
         {
             AssertEmptyAssistant(response, ChatFinishReason.ContentFilter);
             Assert.IsInstanceOfType<GenerateContentResponsePromptFeedback>(response.AdditionalProperties![PromptFeedbackKey]);
         }
-        if (streaming) AssertTerminal(captured, ChatFinishReason.ContentFilter);
+
+        if (streaming)
+        {
+            AssertTerminal(captured, ChatFinishReason.ContentFilter);
+        }
     }
 
     [TestMethod]
@@ -83,7 +99,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
     {
         using ScriptedHttpHandler handler = Handler(streaming,
             Envelope(Candidate(content, reason, FinishMessage, Ratings), usage: Usage()));
-        using var client = ChatClient(handler, vertexAI);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertexAI);
         CapturedResponses captured = await Capture(client, streaming);
         ChatFinishReason expected = reason switch
         {
@@ -96,12 +112,23 @@ public sealed class GoogleInteractionsBlockedResponseTests
             AssertEmptyAssistant(response, expected);
             AssertUsage(response.Usage);
             Assert.AreEqual(reason, response.AdditionalProperties![FinishReasonKey]);
-            if (vertexAI) Assert.AreEqual(FinishMessage, response.AdditionalProperties[FinishMessageKey]);
-            else Assert.IsFalse(response.AdditionalProperties.ContainsKey(FinishMessageKey));
+            if (vertexAI)
+            {
+                Assert.AreEqual(FinishMessage, response.AdditionalProperties[FinishMessageKey]);
+            }
+            else
+            {
+                Assert.IsFalse(response.AdditionalProperties.ContainsKey(FinishMessageKey));
+            }
+
             AssertRatings(response.AdditionalProperties[SafetyRatingsKey]);
             Assert.HasCount(vertexAI ? 3 : 2, response.AdditionalProperties);
         }
-        if (streaming) AssertTerminal(captured, expected);
+
+        if (streaming)
+        {
+            AssertTerminal(captured, expected);
+        }
     }
 
     [TestMethod]
@@ -112,12 +139,13 @@ public sealed class GoogleInteractionsBlockedResponseTests
         foreach (string candidates in MissingCandidates.Concat(EmptyContents.Select(content => Candidate(content))))
         {
             using ScriptedHttpHandler handler = Handler(streaming, Envelope(candidates, feedback: "null"));
-            using var client = GoogleTestSupport.ChatClient(handler);
+            using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
             if (streaming)
             {
                 await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Capture(client, streaming));
                 continue;
             }
+
             CapturedResponses captured = await Capture(client, streaming);
             foreach (ChatResponse response in captured.Responses)
             {
@@ -135,10 +163,12 @@ public sealed class GoogleInteractionsBlockedResponseTests
     public async Task Diagnostics_PreserveExactWireStringsAndSuppliedEmptyValues(bool streaming, string reason)
     {
         string diagnostics = Envelope(Candidate(reason: reason, message: "", ratings: "[]"));
+
         // A later blocked completion retains unspecified diagnostics without treating that status as terminal.
         using ScriptedHttpHandler handler = Handler(streaming, streaming && reason == "FINISH_REASON_UNSPECIFIED"
-            ? [diagnostics, Envelope(feedback: "{}")] : [diagnostics]);
-        using var client = ChatClient(handler, vertexAI: true);
+            ? [diagnostics, Envelope(feedback: "{}")]
+            : [diagnostics]);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertexAI: true);
         CapturedResponses captured = await Capture(client, streaming);
         foreach (ChatResponse response in captured.Responses)
         {
@@ -159,7 +189,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
         JsonArray candidates = JsonNode.Parse(Candidate(reason: "MAX_TOKENS", message: FinishMessage))!.AsArray();
         candidates.Add(JsonNode.Parse(TextCandidate("ignored", "STOP"))![0]!.DeepClone());
         using ScriptedHttpHandler handler = Handler(streaming, Envelope(candidates.ToJsonString(), Feedback("SAFETY")));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
         foreach (ChatResponse response in captured.Responses)
         {
@@ -176,7 +206,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
         using ScriptedHttpHandler handler = Handler(true,
             Envelope(Candidate(reason: "SAFETY", message: FinishMessage, ratings: Ratings), Feedback("SAFETY"), Usage()),
             Envelope(nullDiagnostics, "null"), Envelope());
-        using var client = ChatClient(handler, vertexAI: true);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertexAI: true);
         CapturedResponses captured = await Capture(client, true);
         foreach (ChatResponse response in captured.Responses)
         {
@@ -187,6 +217,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
             AssertFeedback(response, "SAFETY");
             AssertUsage(response.Usage);
         }
+
         AssertTerminal(captured, ChatFinishReason.ContentFilter);
     }
 
@@ -195,7 +226,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
     {
         using ScriptedHttpHandler handler = Handler(true,
             Envelope(feedback: Feedback("SAFETY"), usage: Usage()), Envelope(usage: "null"), Envelope());
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         foreach (ChatResponse response in captured.Responses)
         {
@@ -203,6 +234,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
             AssertFeedback(response, "SAFETY");
             AssertUsage(response.Usage);
         }
+
         AssertTerminal(captured, ChatFinishReason.ContentFilter);
     }
 
@@ -213,7 +245,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
             Envelope(feedback: Feedback("SAFETY")),
             Envelope(Candidate(reason: "SAFETY", message: FinishMessage, ratings: Ratings)),
             Envelope(Candidate(message: "", ratings: "[]")), Envelope(usage: Usage()));
-        using var client = ChatClient(handler, vertexAI: true);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertexAI: true);
         CapturedResponses captured = await Capture(client, true);
         foreach (ChatResponse response in captured.Responses)
         {
@@ -224,6 +256,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
             Assert.IsEmpty((List<SafetyRating>)response.AdditionalProperties[SafetyRatingsKey]!);
             AssertUsage(response.Usage);
         }
+
         AssertTerminal(captured, ChatFinishReason.ContentFilter);
     }
 
@@ -234,7 +267,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
             Envelope(TextCandidate("partial"), usage: Usage(3, 1, 4)),
             Envelope(Candidate(reason: "SAFETY", message: FinishMessage, ratings: Ratings), usage: Usage()),
             Envelope());
-        using var client = ChatClient(handler, vertexAI: true);
+        using GoogleInteractionsChatClient client = ChatClient(handler, vertexAI: true);
         CapturedResponses captured = await Capture(client, true);
         foreach (ChatResponse response in captured.Responses)
         {
@@ -244,6 +277,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
             Assert.AreEqual(FinishMessage, response.AdditionalProperties[FinishMessageKey]);
             AssertRatings(response.AdditionalProperties[SafetyRatingsKey]);
         }
+
         Assert.HasCount(2, captured.Updates);
         AssertTerminal(captured, ChatFinishReason.ContentFilter);
     }
@@ -254,7 +288,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
     public async Task OrdinaryText_RemainsSuccessful(bool streaming)
     {
         using ScriptedHttpHandler handler = Handler(streaming, Envelope(TextCandidate("answer", "STOP"), usage: Usage()));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
         foreach (ChatResponse response in captured.Responses)
         {
@@ -263,7 +297,11 @@ public sealed class GoogleInteractionsBlockedResponseTests
             Assert.AreEqual("STOP", response.AdditionalProperties![FinishReasonKey]);
             AssertUsage(response.Usage);
         }
-        if (streaming) AssertTerminal(captured, ChatFinishReason.Stop);
+
+        if (streaming)
+        {
+            AssertTerminal(captured, ChatFinishReason.Stop);
+        }
     }
 
     [TestMethod]
@@ -273,7 +311,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
     {
         HttpRequestException failure = new("transport failed");
         using ScriptedHttpHandler handler = new((_, _) => throw failure);
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         await Assert.ThrowsAsync<HttpRequestException>(async () => await Capture(client, streaming));
         Assert.HasCount(1, handler.Requests);
     }
@@ -289,17 +327,19 @@ public sealed class GoogleInteractionsBlockedResponseTests
         {
             Content = new StreamContent(stream) { Headers = { ContentType = new MediaTypeHeaderValue("text/event-stream") } }
         }));
-        using var client = GoogleTestSupport.ChatClient(handler);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(10));
         await using IAsyncEnumerator<ChatResponseUpdate> enumerator = client.GetStreamingResponseAsync(
-            [new(ChatRole.User, "question")], cancellationToken: cancellation.Token).GetAsyncEnumerator();
+            [new ChatMessage(ChatRole.User, "question")], cancellationToken: cancellation.Token).GetAsyncEnumerator();
         Assert.IsTrue(await enumerator.MoveNextAsync());
         ChatResponseUpdate partial = enumerator.Current;
         Assert.AreEqual("partial", partial.Text);
         Assert.IsNull(partial.FinishReason);
         Assert.IsEmpty(partial.Contents.OfType<UsageContent>());
         if (interruption == "failure")
+        {
             await Assert.ThrowsAsync<IOException>(async () => await enumerator.MoveNextAsync());
+        }
         else if (interruption == "cancellation")
         {
             Task<bool> next = enumerator.MoveNextAsync().AsTask();
@@ -307,6 +347,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(async () => await next);
         }
+
         await enumerator.DisposeAsync();
         Assert.IsTrue(stream.Disposed);
         Assert.HasCount(1, handler.Requests);

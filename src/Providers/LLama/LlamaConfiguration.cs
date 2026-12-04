@@ -2,29 +2,64 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.LLama;
 
+/// <summary>
+/// Describes a GGUF file and the metadata retained during discovery.
+/// </summary>
+/// <param name="Path">The full path to the GGUF file.</param>
+/// <param name="Metadata">The discovery-relevant metadata read from the file.</param>
 internal sealed record GgufModelFile(string Path, IReadOnlyDictionary<string, string> Metadata)
 {
+    /// <summary>
+    /// Gets whether the metadata identifies a vision or audio projector.
+    /// </summary>
     public bool IsProjector =>
         this.Metadata.GetValueOrDefault("general.architecture") == "clip" ||
         this.Metadata.GetValueOrDefault("general.type") == "projector" ||
         this.Metadata.ContainsKey("clip.has_vision_encoder") ||
         this.Metadata.ContainsKey("clip.has_audio_encoder");
 
+    /// <summary>
+    /// Gets whether the metadata declares a vision encoder.
+    /// </summary>
     public bool HasVision => bool.TryParse(this.Metadata.GetValueOrDefault("clip.has_vision_encoder"), out bool value) && value;
 }
 
+/// <summary>
+/// Contains resolved model options, the selected projector, and the sources of configuration choices.
+/// </summary>
+/// <param name="Options">The effective model options after applying overrides, sidecar settings, and defaults.</param>
+/// <param name="Projector">The selected vision projector, or null when none is selected.</param>
+/// <param name="ProjectorSource">The source of the projector selection, or null when none is selected.</param>
+/// <param name="ToolSource">The source of the tool profile selection.</param>
+/// <param name="VisionSource">The source of an explicit vision setting, or null when none is specified.</param>
 internal sealed record LlamaModelConfiguration(
-    LLamaModelOptions Options, GgufModelFile? Projector, string? ProjectorSource, string ToolSource, string? VisionSource);
+    LLamaModelOptions Options,
+    GgufModelFile? Projector,
+    string? ProjectorSource,
+    string ToolSource,
+    string? VisionSource);
 
+/// <summary>
+/// Validates and resolves local model configuration from overrides, JSON sidecars, and discovered metadata.
+/// </summary>
 internal static class LlamaConfiguration
 {
+    /// <summary>
+    /// Gets the path comparer that uses case-insensitive comparison on Windows and ordinal comparison elsewhere.
+    /// </summary>
     public static StringComparer PathComparer { get; } =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
+    /// <summary>
+    /// Resolves a model or projector path to a full path relative to the specified directory.
+    /// </summary>
     public static string CanonicalPath(string path, string directory) => Path.GetFullPath(path, directory);
 
+    /// <summary>
+    /// Validates input limits and copies model overrides into a dictionary keyed by canonical paths.
+    /// </summary>
     public static IReadOnlyDictionary<string, LLamaModelOptions> SnapshotOverrides(LLamaProviderOptions options, string directory)
     {
         ArgumentNullException.ThrowIfNull(options.ModelOverrides);
@@ -42,7 +77,7 @@ internal static class LlamaConfiguration
             throw new ArgumentException("LLaMA input limits must be positive and PdfMode must be a defined value.", nameof(options));
         }
 
-        Dictionary<string, LLamaModelOptions> result = new Dictionary<string, LLamaModelOptions>(PathComparer);
+        Dictionary<string, LLamaModelOptions> result = new(PathComparer);
         foreach ((string key, LLamaModelOptions value) in options.ModelOverrides)
         {
             if (string.IsNullOrWhiteSpace(key) || value is null)
@@ -60,6 +95,9 @@ internal static class LlamaConfiguration
         return result;
     }
 
+    /// <summary>
+    /// Resolves and validates model options, preferring programmatic overrides over sidecar settings and defaults.
+    /// </summary>
     public static LlamaModelConfiguration Resolve(
         GgufModelFile model,
         string directory,
@@ -119,7 +157,7 @@ internal static class LlamaConfiguration
         }
 
         bool? enableVision = programmatic?.EnableVision ?? sidecar?.EnableVision;
-        string? visionSource = programmatic?.EnableVision is not null 
+        string? visionSource = programmatic?.EnableVision is not null
             ? "programmatic override"
             : sidecar?.EnableVision is not null
                 ? $"sidecar '{sidecarPath}'"
@@ -159,6 +197,9 @@ internal static class LlamaConfiguration
             visionSource);
     }
 
+    /// <summary>
+    /// Reads and validates a model's JSON sidecar, returning null when the file does not exist.
+    /// </summary>
     private static Sidecar? ReadSidecar(string path)
     {
         if (!File.Exists(path))
@@ -181,7 +222,6 @@ internal static class LlamaConfiguration
                     PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
                     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
                     MaxDepth = 16
-
                 }) ?? throw new InvalidDataException("Sidecar must contain a JSON object.");
 
             if (sidecar.SchemaVersion != 1)
@@ -197,14 +237,35 @@ internal static class LlamaConfiguration
         }
     }
 
+    /// <summary>
+    /// Creates a configuration error that identifies the affected model path.
+    /// </summary>
     private static InvalidOperationException Error(string modelPath, string message) =>
-        new InvalidOperationException($"Invalid LLaMA configuration for '{modelPath}': {message}");
+        new($"Invalid LLaMA configuration for '{modelPath}': {message}");
 
+    /// <summary>
+    /// Contains the model settings read from a Simulacrum JSON sidecar.
+    /// </summary>
     private sealed record Sidecar
     {
+        /// <summary>
+        /// Gets the sidecar schema version, which must be 1.
+        /// </summary>
         public int? SchemaVersion { get; init; }
+
+        /// <summary>
+        /// Gets the projector path, resolved relative to the sidecar's directory.
+        /// </summary>
         public string? ProjectorPath { get; init; }
+
+        /// <summary>
+        /// Gets the requested tool profile name.
+        /// </summary>
         public string? ToolProfile { get; init; }
+
+        /// <summary>
+        /// Gets whether vision is explicitly enabled or disabled, or null to use the inferred setting.
+        /// </summary>
         public bool? EnableVision { get; init; }
     }
 }

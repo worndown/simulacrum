@@ -7,9 +7,7 @@ using Microsoft.Extensions.AI;
 using OpenAI;
 using Simulacrum.AI.Clients.OpenAI.Responses;
 
-#pragma warning disable OPENAI001
-
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class OpenAIResponsesTestSupport
 {
@@ -17,33 +15,43 @@ internal static class OpenAIResponsesTestSupport
     internal const string ErrorMessageKey = "openai.responses.error_message";
     internal const string FailureMessage = "OpenAI Responses provider reported a failure.";
     internal const string PrematureEofMessage = "OpenAI Responses stream ended before receiving response.completed or response.incomplete.";
+
     internal const string FunctionCall = """
-        {"type":"function_call","id":"fc1","call_id":"call1","name":"echo","arguments":"{}","status":"completed"}
-        """;
+                                         {"type":"function_call","id":"fc1","call_id":"call1","name":"echo","arguments":"{}","status":"completed"}
+                                         """;
+
     private const string Usage = """
-        {"input_tokens":10,"output_tokens":2,"total_tokens":12,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":1}}
-        """;
+                                 {"input_tokens":10,"output_tokens":2,"total_tokens":12,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":1}}
+                                 """;
 
     internal static OpenAIResponsesChatClient Client(HttpClient http)
         => new(new OpenAIClient(new ApiKeyCredential("test-key"),
-            new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(http), RetryPolicy = new ClientRetryPolicy(0) })
+                new OpenAIClientOptions { Transport = new HttpClientPipelineTransport(http), RetryPolicy = new ClientRetryPolicy(0) })
             .GetResponsesClient(), ModelRegistry.OpenAI.Gpt61Sol);
 
     internal static string Error(string? code = "server_error", string? message = "Generation failed.")
     {
         Dictionary<string, string> details = [];
-        if (code is not null) details["code"] = code;
-        if (message is not null) details["message"] = message;
+        if (code is not null)
+        {
+            details["code"] = code;
+        }
+
+        if (message is not null)
+        {
+            details["message"] = message;
+        }
+
         return JsonSerializer.Serialize(details);
     }
 
     internal static string Envelope(string? status = "completed", string? error = null, string output = "[]", bool nullUsage = false,
         string? incompleteDetails = null, string? usage = null)
         => $$"""
-            {"id":"resp1","object":"response","created_at":1700000000,"status":{{JsonSerializer.Serialize(status)}},
-             "model":"test-model","error":{{error ?? "null"}},"output":{{output}},"usage":{{(nullUsage ? "null" : usage ?? Usage)}},
-             "incomplete_details":{{incompleteDetails ?? "null"}}}
-            """;
+             {"id":"resp1","object":"response","created_at":1700000000,"status":{{JsonSerializer.Serialize(status)}},
+              "model":"test-model","error":{{error ?? "null"}},"output":{{output}},"usage":{{(nullUsage ? "null" : usage ?? Usage)}},
+              "incomplete_details":{{incompleteDetails ?? "null"}}}
+             """;
 
     internal static string FunctionItem(string? status = "completed", string arguments = "{}", string? id = "fc1",
         string callId = "call1", string name = "echo")
@@ -52,8 +60,16 @@ internal static class OpenAIResponsesTestSupport
         {
             ["type"] = "function_call", ["call_id"] = callId, ["name"] = name, ["arguments"] = arguments
         };
-        if (id is not null) item["id"] = id;
-        if (status is not null) item["status"] = status;
+        if (id is not null)
+        {
+            item["id"] = id;
+        }
+
+        if (status is not null)
+        {
+            item["status"] = status;
+        }
+
         return JsonSerializer.Serialize(item);
     }
 
@@ -61,15 +77,18 @@ internal static class OpenAIResponsesTestSupport
         => reason is null ? "{}" : JsonSerializer.Serialize(new { reason });
 
     internal static string FunctionStream(string envelope, params string[] items)
-        => Sse([ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)),
+        => Sse([
+            ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)),
             .. items.Select((item, index) => ItemDone(item, index)),
             ResponseEvent(JsonElement.Parse(envelope).GetProperty("status").GetString() == "incomplete"
-                ? "response.incomplete" : "response.completed", envelope)]);
+                ? "response.incomplete"
+                : "response.completed", envelope)
+        ]);
 
     internal static string TextItem(string text) => $$"""
-        {"type":"message","id":"msg1","role":"assistant","status":"completed",
-         "content":[{"type":"output_text","text":{{JsonSerializer.Serialize(text)}},"annotations":[]}]}
-        """;
+                                                      {"type":"message","id":"msg1","role":"assistant","status":"completed",
+                                                       "content":[{"type":"output_text","text":{{JsonSerializer.Serialize(text)}},"annotations":[]}]}
+                                                      """;
 
     internal static string ResponseEvent(string type, string? response)
         => $$"""{"type":{{JsonSerializer.Serialize(type)}},"sequence_number":10,"response":{{response ?? "null"}}}""";
@@ -83,10 +102,25 @@ internal static class OpenAIResponsesTestSupport
     internal static string SearchItem(string type, string? status = "failed", string? id = "search1", bool omitStatus = false)
     {
         Dictionary<string, object?> item = new() { ["type"] = type + "_call" };
-        if (id is not null) item["id"] = id;
-        if (!omitStatus) item["status"] = status;
-        if (type == "web_search") item["action"] = new { type = "search", query = "test query" };
-        else item["queries"] = new[] { "test query" };
+        if (id is not null)
+        {
+            item["id"] = id;
+        }
+
+        if (!omitStatus)
+        {
+            item["status"] = status;
+        }
+
+        if (type == "web_search")
+        {
+            item["action"] = new { type = "search", query = "test query" };
+        }
+        else
+        {
+            item["queries"] = new[] { "test query" };
+        }
+
         return JsonSerializer.Serialize(item);
     }
 
@@ -113,9 +147,9 @@ internal static class OpenAIResponsesTestSupport
 
     internal static string RefusalStream(string refusal, bool includePrelude = true)
         => Sse(ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)))
-            + (includePrelude ? RefusalPrelude(refusal) : "")
-            + Sse(ItemDone(RefusalItem(refusal)),
-                ResponseEvent("response.completed", Envelope(output: $"[{RefusalItem(refusal)}]")));
+           + (includePrelude ? RefusalPrelude(refusal) : "")
+           + Sse(ItemDone(RefusalItem(refusal)),
+               ResponseEvent("response.completed", Envelope(output: $"[{RefusalItem(refusal)}]")));
 
     internal static void AssertRefusalReplay(string body, string followUp, params string[] expected)
     {
@@ -126,7 +160,10 @@ internal static class OpenAIResponsesTestSupport
             .Where(part => part.GetProperty("type").GetString() == "refusal").ToArray();
         CollectionAssert.AreEqual(expected, parts.Select(part => part.GetProperty("refusal").GetString()).ToArray());
         foreach (JsonElement part in parts)
+        {
             CollectionAssert.AreEquivalent(new[] { "type", "refusal" }, part.EnumerateObject().Select(property => property.Name).ToArray());
+        }
+
         Assert.AreEqual("user", input[^1].GetProperty("role").GetString());
         JsonElement followUpPart = input[^1].GetProperty("content").EnumerateArray().Single();
         Assert.AreEqual("input_text", followUpPart.GetProperty("type").GetString());
@@ -166,12 +203,14 @@ internal static class OpenAIResponsesTestSupport
             Assert.AreEqual("declined", errors[0].Message);
             Assert.IsNotNull(errors[0].RawRepresentation);
         }
+
         if (stage == 4)
         {
             TextContent text = updates.Single().Contents.OfType<TextContent>().Single();
             Assert.IsNotNull(text.RawRepresentation);
             Assert.AreEqual("partial", text.AdditionalProperties!["openai.responses.completed_text"]);
         }
+
         Assert.IsTrue(updates.All(update => update.AdditionalProperties is null));
     }
 
@@ -200,7 +239,10 @@ internal static class OpenAIResponsesTestSupport
 
     internal static async Task Collect(IAsyncEnumerable<ChatResponseUpdate> stream, List<ChatResponseUpdate> updates)
     {
-        await foreach (ChatResponseUpdate update in stream) updates.Add(update);
+        await foreach (ChatResponseUpdate update in stream)
+        {
+            updates.Add(update);
+        }
     }
 
     internal static void AssertFailure(SimulacrumChatException failure, IModelInfo model, string? code = "server_error", string? message = "Generation failed.")
@@ -210,11 +252,30 @@ internal static class OpenAIResponsesTestSupport
         Assert.IsNull(failure.InnerException);
         Assert.AreEqual(code is not null, failure.Data.Contains(ErrorCodeKey));
         Assert.AreEqual(message is not null, failure.Data.Contains(ErrorMessageKey));
-        if (code is not null) Assert.AreEqual(code, failure.Data[ErrorCodeKey]);
-        if (message is not null) Assert.AreEqual(message, failure.Data[ErrorMessageKey]);
-        if (!string.IsNullOrWhiteSpace(code)) StringAssert.Contains(failure.Message, code);
-        if (!string.IsNullOrWhiteSpace(message)) StringAssert.Contains(failure.Message, message);
-        if (string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(message)) Assert.AreEqual(FailureMessage, failure.Message);
+        if (code is not null)
+        {
+            Assert.AreEqual(code, failure.Data[ErrorCodeKey]);
+        }
+
+        if (message is not null)
+        {
+            Assert.AreEqual(message, failure.Data[ErrorMessageKey]);
+        }
+
+        if (!string.IsNullOrWhiteSpace(code))
+        {
+            StringAssert.Contains(failure.Message, code);
+        }
+
+        if (!string.IsNullOrWhiteSpace(message))
+        {
+            StringAssert.Contains(failure.Message, message);
+        }
+
+        if (string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(message))
+        {
+            Assert.AreEqual(FailureMessage, failure.Message);
+        }
     }
 
     internal static void AssertPartialUpdates(List<ChatResponseUpdate> updates, string text = "partial", string reasoning = "thinking")

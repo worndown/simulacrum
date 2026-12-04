@@ -7,6 +7,8 @@
     <Nullable>enable</Nullable>
     <UseVSTest>true</UseVSTest>
     <NoWarn>MSTEST0037</NoWarn>
+    <AssemblyName>Simulacrum.AI.Storage.Sqlite.Tests</AssemblyName>
+    <RootNamespace>Simulacrum.AI.Storage.Sqlite.Tests</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,8 +26,6 @@
   </ItemGroup>
 
   <Target Name="LocateJournalCrashHarness" AfterTargets="Build">
-    <WriteLinesToFile File="$(OutDir)JournalCrashHarness.path"
-      Lines="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../JournalCrashHarness/bin/$(Configuration)/$(TargetFramework)/JournalCrashHarness.dll'))"
-      Overwrite="true" />
+    <WriteLinesToFile File="$(OutDir)JournalCrashHarness.path" Lines="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../JournalCrashHarness/bin/$(Configuration)/$(TargetFramework)/JournalCrashHarness.dll'))" Overwrite="true" />
   </Target>
 </Project>

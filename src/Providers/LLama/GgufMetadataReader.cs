@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.LLama;
 
 /// <summary>
 /// Reads only the GGUF v2/v3 header and metadata. Never reads tensors or initializes native code.
@@ -17,12 +17,18 @@ internal static class GgufMetadataReader
     private const ulong MaxStringArrayElements = 1_048_576;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
+    /// <summary>
+    /// Reads discovery-relevant metadata from a GGUF file without reading tensors.
+    /// </summary>
     internal static IReadOnlyDictionary<string, string> Read(string path)
     {
         using FileStream stream = File.OpenRead(path);
         return Read(stream);
     }
 
+    /// <summary>
+    /// Reads and validates GGUF metadata at the stream's current position, leaving the stream open.
+    /// </summary>
     internal static IReadOnlyDictionary<string, string> Read(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -130,7 +136,9 @@ internal static class GgufMetadataReader
         void Ensure(long bytes)
         {
             if (bytes < 0 || bytes > limit - stream.Position)
+            {
                 throw new InvalidDataException("Truncated GGUF metadata or metadata exceeds the discovery limit.");
+            }
         }
 
         ulong ReadLength()
@@ -143,16 +151,27 @@ internal static class GgufMetadataReader
         {
             ulong length = ReadLength();
             if (length > (ulong)maxBytes)
+            {
                 throw new InvalidDataException("GGUF string exceeds the discovery limit.");
+            }
+
             Ensure((long)length);
             byte[] bytes = reader.ReadBytes((int)length);
-            if (bytes.Length != (int)length) throw new EndOfStreamException();
+            if (bytes.Length != (int)length)
+            {
+                throw new EndOfStreamException();
+            }
+
             return Utf8.GetString(bytes);
         }
 
         void Skip(ulong bytes)
         {
-            if (bytes > long.MaxValue) throw new InvalidDataException("Invalid GGUF value length.");
+            if (bytes > long.MaxValue)
+            {
+                throw new InvalidDataException("Invalid GGUF value length.");
+            }
+
             Ensure((long)bytes);
             stream.Seek((long)bytes, SeekOrigin.Current);
         }
@@ -167,11 +186,19 @@ internal static class GgufMetadataReader
             if (elementType == 8)
             {
                 if (count > MaxStringArrayElements)
+                {
                     throw new InvalidDataException("GGUF string array exceeds the discovery limit.");
-                for (ulong j = 0; j < count; j++) SkipString();
+                }
+
+                for (ulong j = 0; j < count; j++)
+                {
+                    SkipString();
+                }
             }
             else
+            {
                 Skip(checked(count * (ulong)ScalarSize(elementType)));
+            }
         }
 
         bool ReadBoolean() => reader.ReadByte() switch
@@ -182,6 +209,9 @@ internal static class GgufMetadataReader
         };
     }
 
+    /// <summary>
+    /// Returns the byte size of a GGUF scalar type, rejecting unsupported type identifiers.
+    /// </summary>
     private static int ScalarSize(uint type) => type switch
     {
         0 or 1 or 7 => 1,
@@ -191,9 +221,12 @@ internal static class GgufMetadataReader
         _ => throw new InvalidDataException($"Invalid GGUF scalar/array element type {type}.")
     };
 
-    private static bool IsRelevant(string key) 
+    /// <summary>
+    /// Determines whether a metadata key is needed for model discovery or capability inference.
+    /// </summary>
+    private static bool IsRelevant(string key)
         => key is "general.architecture" or "general.name" or "general.author" or "general.type" or "general.file_type" or
-        "tokenizer.chat_template" or "clip.has_vision_encoder" or "clip.has_audio_encoder" ||
-        key.EndsWith(".context_length", StringComparison.Ordinal) ||
-        key.EndsWith(".organization", StringComparison.Ordinal);
+               "tokenizer.chat_template" or "clip.has_vision_encoder" or "clip.has_audio_encoder" ||
+           key.EndsWith(".context_length", StringComparison.Ordinal) ||
+           key.EndsWith(".organization", StringComparison.Ordinal);
 }

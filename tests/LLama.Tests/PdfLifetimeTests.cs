@@ -1,9 +1,8 @@
 using LLama.Exceptions;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -27,21 +26,29 @@ public sealed class PdfLifetimeTests
             },
             OnDispose = () => events.Add("document")
         };
-        ScriptedMediaBackend media = new() { Chunks = new() { OnDispose = () => events.Add("chunks") } };
+        ScriptedMediaBackend media = new() { Chunks = new ScriptedMediaChunks { OnDispose = () => events.Add("chunks") } };
         ScriptedBackend backend = PdfTestSupport.Backend(new ScriptedPdfProcessor { OnOpen = (_, _) => document }, media);
         using LLamaChatClient client = new(PdfTestSupport.Model(true), 4096, _ => backend,
             new LlamaModelResources(new ScriptedProjector { OnDispose = () => events.Add("weights") },
                 new ScriptedProjector { OnDispose = () => events.Add("projector") }));
         Task generation = client.GetResponseAsync([ImageTestSupport.Message(PdfTestSupport.Pdf())]);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Task disposal = Task.Run(() => { disposalStarted.TrySetResult(); client.Dispose(); });
+        Task disposal = Task.Run(() =>
+        {
+            disposalStarted.TrySetResult();
+            client.Dispose();
+        });
         try
         {
             await disposalStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.IsFalse(disposal.IsCompleted);
             Assert.HasCount(0, events);
         }
-        finally { release.Set(); }
+        finally
+        {
+            release.Set();
+        }
+
         await Task.WhenAll(generation, disposal);
         CollectionAssert.AreEqual(new[] { "document", "chunks", "page", "projector", "weights" }, events);
         Assert.IsTrue(backend.Disposed);
@@ -54,13 +61,27 @@ public sealed class PdfLifetimeTests
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
-        ScriptedBackend first = new() { OnDecode = () => { entered.TrySetResult(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); } };
+        ScriptedBackend first = new()
+        {
+            OnDecode = () =>
+            {
+                entered.TrySetResult();
+                Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+            }
+        };
         ScriptedPdfDocument document = new() { PageCount = 3 };
-        ScriptedPdfProcessor pdfs = new() { OnOpen = (data, _) => { Assert.AreEqual((byte)42, data.Span[0]); return document; } };
+        ScriptedPdfProcessor pdfs = new()
+        {
+            OnOpen = (data, _) =>
+            {
+                Assert.AreEqual((byte)42, data.Span[0]);
+                return document;
+            }
+        };
         ScriptedBackend second = PdfTestSupport.Backend(pdfs);
         Queue<ScriptedBackend> queue = new([first, second]);
         using LLamaChatClient client = new(PdfTestSupport.Model(), 4096, _ => queue.Dequeue());
-        Task active = client.GetResponseAsync([new(ChatRole.User, "active")]);
+        Task active = client.GetResponseAsync([new ChatMessage(ChatRole.User, "active")]);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         byte[] bytes = [42];
         int[] pages = [1, 3];
@@ -70,9 +91,16 @@ public sealed class PdfLifetimeTests
         try
         {
             Assert.AreEqual(0, pdfs.Calls);
-            bytes[0] = 0; pages[0] = 2; attachment.Name = "changed"; message.Contents.Clear();
+            bytes[0] = 0;
+            pages[0] = 2;
+            attachment.Name = "changed";
+            message.Contents.Clear();
         }
-        finally { release.Set(); }
+        finally
+        {
+            release.Set();
+        }
+
         await active;
         await queued;
         CollectionAssert.AreEqual(new[] { 1, 3 }, document.ExtractedPages);
@@ -103,7 +131,11 @@ public sealed class PdfLifetimeTests
             OnExtract = (page, _) => page == 2 && stage == "extract" ? throw new InvalidDataException(stage) : $"page {page}",
             OnRender = (page, _) =>
             {
-                if (page == 2 && stage == "render") Fail();
+                if (page == 2 && stage == "render")
+                {
+                    Fail();
+                }
+
                 ScriptedImage image = new() { OnDispose = () => lifetime.Add("page") };
                 pages.Add(image);
                 return image;
@@ -115,10 +147,10 @@ public sealed class PdfLifetimeTests
         {
             OnEmbedding = stage == "embedding" ? Fail : null,
             OnTokenize = stage == "tokenize" ? Fail : null,
-            Chunks = new() { OnEvaluate = stage == "evaluate" ? _ => Fail() : null, OnDispose = () => lifetime.Add("chunks") }
+            Chunks = new ScriptedMediaChunks { OnEvaluate = stage == "evaluate" ? _ => Fail() : null, OnDispose = () => lifetime.Add("chunks") }
         };
         ScriptedBackend backend = PdfTestSupport.Backend(processor, media);
-        Queue<ScriptedBackend> queue = new([backend, new()]);
+        Queue<ScriptedBackend> queue = new([backend, new ScriptedBackend()]);
         using LLamaChatClient client = new(PdfTestSupport.Model(true), 4096, _ => queue.Dequeue());
         SimulacrumChatException error = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(PdfTestSupport.Pdf())]));
         StringAssert.Contains(error.Message, stage);
@@ -126,14 +158,23 @@ public sealed class PdfLifetimeTests
         Assert.IsTrue(pages.All(page => page.DisposeCalls == 1));
         Assert.IsTrue(backend.Disposed);
         Assert.AreEqual(0, backend.Samples);
-        if (stage != "evaluate") Assert.HasCount(0, backend.Evaluations);
-        if (stage is "tokenize" or "evaluate") Assert.HasCount(2, media.Lifetime);
+        if (stage != "evaluate")
+        {
+            Assert.HasCount(0, backend.Evaluations);
+        }
+
+        if (stage is "tokenize" or "evaluate")
+        {
+            Assert.HasCount(2, media.Lifetime);
+        }
+
         if (stage == "evaluate")
         {
             Assert.IsTrue(media.Chunks.Disposed);
             Assert.IsLessThan(lifetime.IndexOf("page"), lifetime.IndexOf("chunks"));
         }
-        Assert.AreEqual("Hello", (await TextAttachmentTests.Respond(client, streaming, [new(ChatRole.User, "next")])).Text);
+
+        Assert.AreEqual("Hello", (await TextAttachmentTests.Respond(client, streaming, [new ChatMessage(ChatRole.User, "next")])).Text);
     }
 
     [TestMethod]
@@ -153,33 +194,67 @@ public sealed class PdfLifetimeTests
         List<ScriptedImage> images = [];
         ScriptedPdfDocument document = new()
         {
-            OnExtract = (_, _) => { if (stage == "extract") cancellation.Cancel(); return "text"; },
+            OnExtract = (_, _) =>
+            {
+                if (stage == "extract")
+                {
+                    cancellation.Cancel();
+                }
+
+                return "text";
+            },
             OnRender = (_, _) =>
             {
-                ScriptedImage image = new(); images.Add(image);
-                if (stage == "render") cancellation.Cancel();
+                ScriptedImage image = new();
+                images.Add(image);
+                if (stage == "render")
+                {
+                    cancellation.Cancel();
+                }
+
                 return image;
             }
         };
         ScriptedMediaBackend media = new()
         {
             OnEmbedding = stage == "embedding" ? cancellation.Cancel : null,
-            Chunks = new() { OnEvaluate = stage == "evaluate" ? _ => cancellation.Cancel() : null }
+            Chunks = new ScriptedMediaChunks { OnEvaluate = stage == "evaluate" ? _ => cancellation.Cancel() : null }
         };
         ScriptedBackend backend = PdfTestSupport.Backend(new ScriptedPdfProcessor
-            { OnOpen = (_, _) => { if (stage == "open") cancellation.Cancel(); return document; } }, media);
+        {
+            OnOpen = (_, _) =>
+            {
+                if (stage == "open")
+                {
+                    cancellation.Cancel();
+                }
+
+                return document;
+            }
+        }, media);
         using LLamaChatClient client = new(PdfTestSupport.Model(true), 4096, _ => backend);
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
         {
             ChatMessage[] messages = [ImageTestSupport.Message(PdfTestSupport.Pdf())];
-            if (!streaming) await client.GetResponseAsync(messages, cancellationToken: cancellation.Token);
-            else await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(messages, cancellationToken: cancellation.Token)) { }
+            if (!streaming)
+            {
+                await client.GetResponseAsync(messages, cancellationToken: cancellation.Token);
+            }
+            else
+            {
+                await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(messages, cancellationToken: cancellation.Token))
+                {
+                }
+            }
         });
         Assert.AreEqual(1, document.DisposeCalls);
         Assert.IsTrue(images.All(image => image.DisposeCalls == 1));
         Assert.IsTrue(backend.Disposed);
         Assert.AreEqual(0, backend.Samples);
-        if (stage == "evaluate") Assert.IsTrue(media.Chunks.Disposed);
+        if (stage == "evaluate")
+        {
+            Assert.IsTrue(media.Chunks.Disposed);
+        }
     }
 
     [TestMethod]
@@ -196,9 +271,14 @@ public sealed class PdfLifetimeTests
         ScriptedPdfDocument document = new()
         {
             OnDispose = stage == "document" ? () => throw expected : null,
-            OnRender = (_, _) => { ScriptedImage image = new() { OnDispose = stage == "page" ? () => throw expected : null }; pages.Add(image); return image; }
+            OnRender = (_, _) =>
+            {
+                ScriptedImage image = new() { OnDispose = stage == "page" ? () => throw expected : null };
+                pages.Add(image);
+                return image;
+            }
         };
-        ScriptedMediaBackend media = new() { Chunks = new() { OnDispose = stage == "chunks" ? () => throw expected : null } };
+        ScriptedMediaBackend media = new() { Chunks = new ScriptedMediaChunks { OnDispose = stage == "chunks" ? () => throw expected : null } };
         ScriptedBackend backend = PdfTestSupport.Backend(new ScriptedPdfProcessor { OnOpen = (_, _) => document }, media);
         using LLamaChatClient client = new(PdfTestSupport.Model(true), 4096, _ => backend);
         if (stage == "document")
@@ -214,6 +294,7 @@ public sealed class PdfLifetimeTests
                 TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(PdfTestSupport.Pdf())]));
             Assert.AreSame(expected, actual);
         }
+
         Assert.AreEqual(1, document.DisposeCalls);
         Assert.HasCount(2, pages);
         Assert.IsTrue(pages.All(image => image.DisposeCalls == 1));
@@ -229,7 +310,15 @@ public sealed class PdfLifetimeTests
     public async Task EarlyStreamDisposal_ReleasesPagesAfterEmbeddings()
     {
         List<ScriptedImage> pages = [];
-        ScriptedPdfDocument document = new() { OnRender = (_, _) => { ScriptedImage image = new(); pages.Add(image); return image; } };
+        ScriptedPdfDocument document = new()
+        {
+            OnRender = (_, _) =>
+            {
+                ScriptedImage image = new();
+                pages.Add(image);
+                return image;
+            }
+        };
         ScriptedMediaBackend media = new();
         ScriptedBackend backend = PdfTestSupport.Backend(new ScriptedPdfProcessor { OnOpen = (_, _) => document }, media);
         using LLamaChatClient client = new(PdfTestSupport.Model(true), 4096, _ => backend);
@@ -249,7 +338,7 @@ public sealed class PdfLifetimeTests
     {
         ScriptedImage page = new();
         ScriptedPdfDocument document = new() { PageCount = 1, OnRender = (_, _) => page };
-        ScriptedMediaBackend media = new() { Chunks = new() { TokenCount = 103 } };
+        ScriptedMediaBackend media = new() { Chunks = new ScriptedMediaChunks { TokenCount = 103 } };
         ScriptedBackend backend = PdfTestSupport.Backend(new ScriptedPdfProcessor { OnOpen = (_, _) => document }, media, contextSize: 102);
         using LLamaChatClient client = new(PdfTestSupport.Model(true), 102, _ => backend);
         await Assert.ThrowsExactlyAsync<ContextOverflowException>(() => TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(PdfTestSupport.Pdf())]));

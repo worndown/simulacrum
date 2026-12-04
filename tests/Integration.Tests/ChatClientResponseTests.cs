@@ -1,8 +1,10 @@
 using System.Text.Json;
+using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Extensions;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Extensions;
+using Simulacrum.AI.Core.Utilities;
 using Simulacrum.AI.Integration.Tests.Tools;
-using Simulacrum.AI.Utilities;
 using GoogleGroundingMetadata = Google.GenAI.Types.GroundingMetadata;
 
 namespace Simulacrum.AI.Integration.Tests;
@@ -45,7 +47,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
         };
@@ -70,7 +72,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
             Instructions = $"Begin your answer with the literal text {InstructionsMarker}. Do not format the prefix."
@@ -97,12 +99,13 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
         };
 
-        List<ChatMessage> input = [
+        List<ChatMessage> input =
+        [
             MessageBuilder.CreateSystemPrompt($"Begin your answer with the literal text {SystemMessageMarker}. Do not format the prefix."),
             TestPrompt.Archimedes
         ];
@@ -128,7 +131,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
         };
@@ -173,9 +176,9 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     public async Task ToolCall_Single_WithArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
-        WebSearchTool webSearchTool = new WebSearchTool();
+        WebSearchTool webSearchTool = new();
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort },
             ToolMode = new AutoChatToolMode(),
@@ -203,9 +206,9 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     public async Task ToolCall_Single_NoArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
-        LocationTool locationTool = new LocationTool();
+        LocationTool locationTool = new();
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
             ToolMode = new AutoChatToolMode(),
@@ -239,11 +242,11 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         bool sawLocationCall = false;
         bool sawDateTimeCall = false;
         bool sawWeatherCall = false;
-        LocationTool locationTool = new LocationTool();
-        DateTimeTool dateTimeTool = new DateTimeTool();
-        WeatherTool weatherTool = new WeatherTool();
+        LocationTool locationTool = new();
+        DateTimeTool dateTimeTool = new();
+        WeatherTool weatherTool = new();
         List<string> observedToolSequence = [];
-        LocationInfo locationInfo = new LocationInfo
+        LocationInfo locationInfo = new()
         {
             City = "Issaquah",
             Region = "Washington",
@@ -254,7 +257,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
             Longitude = -122.0326
         };
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
             ToolMode = new AutoChatToolMode(),
@@ -267,7 +270,8 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         // 1) LLM will call location and datetime tools (in parallel, under normal circumstances)
         // 2) LLM will call the weather tool passing in location and datetime.
         // 3) LLM will produce final response after receiving weather tool result.
-        List<ChatMessage> input = [
+        List<ChatMessage> input =
+        [
             await MessageBuilder.CreateUserMessageAsync("What weather at my current location will look like today? Include the weather condition and the temperature in degrees Celsius.")
         ];
 
@@ -301,7 +305,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
 
             bool hadLocationBeforeTurn = sawLocationCall;
             bool hadDateTimeBeforeTurn = sawDateTimeCall;
-            List<AIContent> contents = new List<AIContent>();
+            List<AIContent> contents = new();
             foreach (FunctionCallContent functionCall in functionCalls)
             {
                 observedToolSequence.Add(functionCall.Name);
@@ -362,11 +366,11 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_MultipleCalls_SameAssistantTurn(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        LocationTool locationTool = new LocationTool();
-        DateTimeTool dateTimeTool = new DateTimeTool();
-        WeatherTool weatherTool = new WeatherTool();
+        LocationTool locationTool = new();
+        DateTimeTool dateTimeTool = new();
+        WeatherTool weatherTool = new();
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
             ToolMode = new AutoChatToolMode(),
@@ -409,7 +413,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.None)]
     public async Task FinishReason_Length(Provider provider, string modelId, ReasoningEffort reasoningEffort)
     {
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             MaxOutputTokens = 16,
             Reasoning = new ReasoningOptions { Effort = reasoningEffort }
@@ -445,8 +449,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.DeepSeek, "deepseek-flash")]
     public async Task ResponseFormat_Json(Provider provider, string modelId)
     {
-        
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             ResponseFormat = ChatResponseFormat.Json
         };
@@ -505,7 +508,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
             }
             """);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             ResponseFormat = ChatResponseFormat.ForJsonSchema(schema.RootElement, "animal_fact", "A simple animal fact object")
         };
@@ -540,7 +543,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task HostedWebSearch_Annotations(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
             Tools = [new HostedWebSearchTool()],
@@ -567,7 +570,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task UsageDetails_Mapped(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
         };
@@ -634,7 +637,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
         };
@@ -676,7 +679,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
-        ChatOptions options = new ChatOptions
+        ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
             StopSequences = ["<END>"]
@@ -778,37 +781,39 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
             ["United States", "Great Britain"]).ConfigureAwait(false);
     }
 
-
     /// <summary>
-    /// Verifies that input data content is accepted and described in the response.
+    /// Verifies that a response includes the expected non-content metadata fields.
     /// </summary>
-    private async Task Test_DataContentPrompt(
-        Provider provider,
-        string modelId,
-        ReasoningEffort reasoningEffort,
-        ReasoningOutput reasoningOutput,
-        List<DataContent> dataContents,
-        string userPrompt,
-        List<string> expectedResponse)
+    /// <param name="response">The response to inspect.</param>
+    /// <param name="providerName">The hosting provider reported by the client.</param>
+    internal static void AssertBasicResponseMetadata(ChatResponse response, string? providerName)
     {
-        IChatClient client = this.CreateChatClient(provider, modelId);
-        ChatOptions options = new ChatOptions
-        {
-            Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput },
-        };
+        Assert.IsNotNull(response.CreatedAt);
+        Assert.IsNotNull(response.FinishReason);
+        Assert.IsFalse(string.IsNullOrEmpty(response.ModelId));
+        Assert.IsFalse(string.IsNullOrEmpty(response.ResponseId));
+        Assert.IsNotNull(response.Usage?.InputTokenCount);
+        Assert.IsNotNull(response.Usage?.OutputTokenCount);
+        Assert.AreEqual(1, response.Messages.Count);
+        Assert.AreEqual(ChatRole.Assistant, response.Messages[0].Role);
 
-        ChatMessage message = await MessageBuilder.CreateUserMessageAsync(userPrompt);
-        foreach (DataContent dataContent in dataContents)
+        bool isGoogle = providerName == nameof(Provider.Google);
+        if (isGoogle && response.Messages[0].Contents.Any(content => content is WebSearchToolCallContent or WebSearchToolResultContent))
         {
-            message.Contents.Add(dataContent);
+            AssertGoogleSearchMetadata(response);
         }
 
-        ChatResponse response = await AssertGetResponseAsync(client, [message], options).ConfigureAwait(false);
-        Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
-        AssertMessageContentPresent(client.ModelInfo!, response.Messages[0], reasoningEffort);
-        AssertUsagePopulated(response.Usage);
-        string responseText = response.Text;
-        Assert.IsTrue(expectedResponse.Any(x => responseText.Contains(x, StringComparison.OrdinalIgnoreCase)));
+        foreach (AIContent content in response.Messages[0].Contents.Where(x => x is not TextContent && x is not TextReasoningContent))
+        {
+            // Google synthesizes informational search entries from grounding metadata;
+            // they have no native content part. Other non-text content remains native-backed.
+            if (isGoogle && (content is WebSearchToolCallContent or WebSearchToolResultContent))
+            {
+                continue;
+            }
+
+            Assert.IsNotNull(content.RawRepresentation, $"Expected native representation for {content.GetType().Name}.");
+        }
     }
 
     /// <summary>
@@ -919,6 +924,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
             // Gemini can still return encrypted reasoning signature without summary text.
             // We can't rely on absence of reasoning content and instead making sure there's no text.
             Assert.IsTrue(string.IsNullOrEmpty(message.ReasoningText));
+
             //Assert.IsTrue(message.Contents.Count(x => x is TextReasoningContent) == 0);
         }
     }
@@ -980,41 +986,6 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         return response;
     }
 
-    /// <summary>
-    /// Verifies that a response includes the expected non-content metadata fields.
-    /// </summary>
-    /// <param name="response">The response to inspect.</param>
-    /// <param name="providerName">The hosting provider reported by the client.</param>
-    internal static void AssertBasicResponseMetadata(ChatResponse response, string? providerName)
-    {
-        Assert.IsNotNull(response.CreatedAt);
-        Assert.IsNotNull(response.FinishReason);
-        Assert.IsFalse(string.IsNullOrEmpty(response.ModelId));
-        Assert.IsFalse(string.IsNullOrEmpty(response.ResponseId));
-        Assert.IsNotNull(response.Usage?.InputTokenCount);
-        Assert.IsNotNull(response.Usage?.OutputTokenCount);
-        Assert.AreEqual(1, response.Messages.Count);
-        Assert.AreEqual(ChatRole.Assistant, response.Messages[0].Role);
-
-        bool isGoogle = providerName == nameof(Provider.Google);
-        if (isGoogle && response.Messages[0].Contents.Any(content => content is WebSearchToolCallContent or WebSearchToolResultContent))
-        {
-            AssertGoogleSearchMetadata(response);
-        }
-
-        foreach (AIContent content in response.Messages[0].Contents.Where(x => x is not TextContent && x is not TextReasoningContent))
-        {
-            // Google synthesizes informational search entries from grounding metadata;
-            // they have no native content part. Other non-text content remains native-backed.
-            if (isGoogle && (content is WebSearchToolCallContent or WebSearchToolResultContent))
-            {
-                continue;
-            }
-
-            Assert.IsNotNull(content.RawRepresentation, $"Expected native representation for {content.GetType().Name}.");
-        }
-    }
-
     private static void AssertGoogleSearchMetadata(ChatResponse response)
     {
         WebSearchToolCallContent[] calls = response.Messages[0].Contents.OfType<WebSearchToolCallContent>().ToArray();
@@ -1038,7 +1009,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
                 .Distinct(StringComparer.Ordinal).ToArray(),
             call.Queries.ToArray(), "Search queries must match retained grounding metadata.");
 
-        var sources = grounding.SelectMany(metadata => metadata.GroundingChunks ?? [])
+        GroundingChunk[] sources = grounding.SelectMany(metadata => metadata.GroundingChunks ?? [])
             .Where(chunk => chunk?.Web is not null)
             .DistinctBy(chunk => (chunk.Web!.Uri, chunk.Web.Title))
             .Where(chunk => Uri.TryCreate(chunk.Web!.Uri, UriKind.Absolute, out _)).ToArray();
@@ -1054,7 +1025,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
             Assert.AreEqual(sources[index].Web!.Title, title);
         }
 
-        var entryPoint = grounding.Select(metadata => metadata.SearchEntryPoint).LastOrDefault(entry => entry is not null);
+        SearchEntryPoint? entryPoint = grounding.Select(metadata => metadata.SearchEntryPoint).LastOrDefault(entry => entry is not null);
         if (entryPoint is not null)
         {
             Assert.IsNotNull(result.AdditionalProperties);
@@ -1103,6 +1074,39 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     private static string DescribeToolSequence(IReadOnlyList<string> toolNames)
     {
         return toolNames.Count == 0 ? "<none>" : string.Join(" -> ", toolNames);
+    }
+
+
+    /// <summary>
+    /// Verifies that input data content is accepted and described in the response.
+    /// </summary>
+    private async Task Test_DataContentPrompt(
+        Provider provider,
+        string modelId,
+        ReasoningEffort reasoningEffort,
+        ReasoningOutput reasoningOutput,
+        List<DataContent> dataContents,
+        string userPrompt,
+        List<string> expectedResponse)
+    {
+        IChatClient client = this.CreateChatClient(provider, modelId);
+        ChatOptions options = new()
+        {
+            Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
+        };
+
+        ChatMessage message = await MessageBuilder.CreateUserMessageAsync(userPrompt);
+        foreach (DataContent dataContent in dataContents)
+        {
+            message.Contents.Add(dataContent);
+        }
+
+        ChatResponse response = await AssertGetResponseAsync(client, [message], options).ConfigureAwait(false);
+        Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+        AssertMessageContentPresent(client.ModelInfo!, response.Messages[0], reasoningEffort);
+        AssertUsagePopulated(response.Usage);
+        string responseText = response.Text;
+        Assert.IsTrue(expectedResponse.Any(x => responseText.Contains(x, StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>

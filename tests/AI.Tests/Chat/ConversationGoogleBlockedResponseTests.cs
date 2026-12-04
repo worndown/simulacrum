@@ -1,10 +1,10 @@
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat;
-using Simulacrum.AI.Tests.Providers;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
+using Simulacrum.AI.Core.Tests.Providers.Google;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
 
-namespace AI.Tests.Chat;
+namespace Simulacrum.AI.Tests.Chat;
 
 [TestClass]
 public sealed class ConversationGoogleBlockedResponseTests
@@ -24,7 +24,7 @@ public sealed class ConversationGoogleBlockedResponseTests
         using ScriptedHttpHandler handler = Handler(streaming, Envelope(candidates, Feedback(reason), Usage()));
         using var client = GoogleTestSupport.ChatClient(handler);
         Conversation conversation = new(client) { AutoInvokeTools = true };
-        ChatMessage user = Chat.User("question");
+        ChatMessage user = global::Simulacrum.AI.Tests.Chat.Chat.User("question");
         List<ChatResponseUpdate> updates = [];
         await Complete(conversation, user, streaming, updates);
 
@@ -50,7 +50,7 @@ public sealed class ConversationGoogleBlockedResponseTests
                 Envelope(Candidate(content, "SAFETY", FinishMessage, Ratings), usage: Usage()));
             using var client = ChatClient(handler, vertexAI: true);
             Conversation conversation = new(client) { AutoInvokeTools = false };
-            ChatMessage user = Chat.User("question");
+            ChatMessage user = global::Simulacrum.AI.Tests.Chat.Chat.User("question");
             List<ChatResponseUpdate> updates = [];
             await Complete(conversation, user, streaming, updates);
 

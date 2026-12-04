@@ -1,4 +1,5 @@
 using Simulacrum.AI;
+using ModelRegistry = Simulacrum.AI.Core.ModelRegistry;
 
 namespace Chat;
 

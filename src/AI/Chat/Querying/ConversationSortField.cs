@@ -1,23 +1,22 @@
-namespace Simulacrum.AI.Chat.Querying
+namespace Simulacrum.AI.Chat.Querying;
+
+/// <summary>
+/// Field a conversation listing is ordered by.
+/// </summary>
+public enum ConversationSortField
 {
     /// <summary>
-    /// Field a conversation listing is ordered by.
+    /// Order by creation timestamp.
     /// </summary>
-    public enum ConversationSortField
-    {
-        /// <summary>
-        /// Order by creation timestamp.
-        /// </summary>
-        CreatedAt,
+    CreatedAt,
 
-        /// <summary>
-        /// Order by last-modified timestamp (the default).
-        /// </summary>
-        UpdatedAt,
+    /// <summary>
+    /// Order by last-modified timestamp (the default).
+    /// </summary>
+    UpdatedAt,
 
-        /// <summary>
-        /// Order by title.
-        /// </summary>
-        Name,
-    }
+    /// <summary>
+    /// Order by title.
+    /// </summary>
+    Name
 }

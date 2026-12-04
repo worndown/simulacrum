@@ -1,19 +1,18 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Anthropic;
 using Anthropic.Exceptions;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
-using Simulacrum.AI.Extensions;
-using Simulacrum.AI.Providers;
-using Simulacrum.AI.Tests.Utilities;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core.Extensions;
+using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Core.Utilities;
+using Simulacrum.AI.Providers.Anthropic;
+using static Simulacrum.AI.Core.Tests.Providers.Anthropic.AnthropicTestSupport;
 using AnthropicModelInfo = Anthropic.Models.Models.ModelInfo;
 using Effort = Anthropic.Models.Messages.Effort;
-using static Simulacrum.AI.Tests.Providers.AnthropicTestSupport;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Core.Tests.Providers.Anthropic;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -45,28 +44,37 @@ public sealed class AnthropicProviderTests
         Assert.AreEqual(max, model.Reasoning.MaxReasoning);
         Assert.IsFalse(model.Reasoning.MinimalReasoning);
         List<ReasoningEffort> expected = [ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High];
-        if (canDisable) expected.Insert(0, ReasoningEffort.None);
-        if (xhigh) expected.Add(ReasoningEffort.ExtraHigh);
+        if (canDisable)
+        {
+            expected.Insert(0, ReasoningEffort.None);
+        }
+
+        if (xhigh)
+        {
+            expected.Add(ReasoningEffort.ExtraHigh);
+        }
+
         CollectionAssert.AreEqual(expected.ToArray(), model.Reasoning.SupportedEfforts);
         if (xhigh)
         {
             Assert.AreEqual(Effort.Xhigh, AnthropicConverter.ToMessageCreateParams([], model,
-                new() { Reasoning = new() { Effort = ReasoningEffort.ExtraHigh } }).OutputConfig!.Effort!.Value());
+                new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } }).OutputConfig!.Effort!.Value());
         }
         else
         {
             Assert.ThrowsExactly<SimulacrumException>(() => ReasoningValidation.ResolveOptions(model,
-                new() { Reasoning = new() { Effort = ReasoningEffort.ExtraHigh } }));
+                new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } }));
         }
+
         if (max)
         {
             Assert.AreEqual(Effort.Max, AnthropicConverter.ToMessageCreateParams([], model,
-                new() { ReasoningEffortOverride = "max" }).OutputConfig!.Effort!.Value());
+                new ChatOptions { ReasoningEffortOverride = "max" }).OutputConfig!.Effort!.Value());
         }
         else
         {
             Assert.ThrowsExactly<SimulacrumException>(() => ReasoningValidation.ResolveOptions(model,
-                new() { ReasoningEffortOverride = "max" }));
+                new ChatOptions { ReasoningEffortOverride = "max" }));
         }
     }
 
@@ -95,16 +103,20 @@ public sealed class AnthropicProviderTests
         JsonObject source = Source();
         JsonNode effort = source["capabilities"]!["effort"]!;
         effort["supported"] = effortSupported;
-        foreach (string level in new[] { "low", "medium", "high", "xhigh" }) effort[level] = Support(false);
+        foreach (string level in new[] { "low", "medium", "high", "xhigh" })
+        {
+            effort[level] = Support(false);
+        }
+
         effort["max"] = Support(max);
         IModelInfo model = Convert(source);
         Assert.IsNull(model.Reasoning.SupportedEfforts);
         Assert.IsTrue(model.Reasoning.CanDisable);
         Assert.AreEqual(effortSupported && max, model.Reasoning.MaxReasoning);
-        ReasoningValidation.ResolveOptions(model, new() { Reasoning = new() { Effort = ReasoningEffort.None } });
-        ReasoningValidation.ResolveOptions(model, new() { Reasoning = new() { Output = ReasoningOutput.Summary } });
+        ReasoningValidation.ResolveOptions(model, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
+        ReasoningValidation.ResolveOptions(model, new ChatOptions { Reasoning = new ReasoningOptions { Output = ReasoningOutput.Summary } });
         Assert.ThrowsExactly<SimulacrumException>(() => ReasoningValidation.ResolveOptions(model,
-            new() { Reasoning = new() { Effort = ReasoningEffort.Low } }));
+            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low } }));
     }
 
     [TestMethod]
@@ -128,7 +140,10 @@ public sealed class AnthropicProviderTests
         Assert.AreEqual("Cloud model", model.Name);
         Assert.AreEqual(missing == "max_input_tokens" ? registered.ContextLength : 200000, model.ContextLength);
         Assert.AreEqual(missing == "max_tokens" ? registered.MaxTokens : 65536, model.MaxTokens);
-        if (missing == "capabilities") Assert.AreSame(registered.Reasoning, model.Reasoning);
+        if (missing == "capabilities")
+        {
+            Assert.AreSame(registered.Reasoning, model.Reasoning);
+        }
 
         source["id"] = registered.Id.ToUpperInvariant();
         Assert.IsNull(AnthropicProvider.ConvertModelInfo(Sdk(source)));
@@ -163,9 +178,14 @@ public sealed class AnthropicProviderTests
         string file = Directory.GetFiles(directory.Path).Single();
         string previous = File.ReadAllText(file);
         if (value > int.MaxValue)
+        {
             await Assert.ThrowsAsync<OverflowException>(() => provider.RefreshModelsAsync());
+        }
         else
+        {
             await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => provider.RefreshModelsAsync());
+        }
+
         Assert.AreSame(original, provider.SupportedModels);
         Assert.AreEqual(previous, File.ReadAllText(file));
     }
@@ -253,8 +273,16 @@ public sealed class AnthropicProviderTests
         using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = new(async (_, token) =>
         {
-            if (++requests == 1) return ScriptedHttpHandler.JsonResponse(Page(Source("original")));
-            if (requests == 2) return ScriptedHttpHandler.JsonResponse(Page(true, Source("partial")));
+            if (++requests == 1)
+            {
+                return ScriptedHttpHandler.JsonResponse(Page(Source("original")));
+            }
+
+            if (requests == 2)
+            {
+                return ScriptedHttpHandler.JsonResponse(Page(true, Source("partial")));
+            }
+
             started.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return ScriptedHttpHandler.JsonResponse(Page());
@@ -296,6 +324,7 @@ public sealed class AnthropicProviderTests
                 started.TrySetResult();
                 await release.Task.WaitAsync(token);
             }
+
             return ScriptedHttpHandler.JsonResponse(Page(Source("refresh-" + index)));
         });
         using AnthropicProvider provider = new("test-key", directory.Path, Client(handler));

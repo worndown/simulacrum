@@ -84,7 +84,7 @@ public sealed class StoreFolderTests : SqliteStoreTestBase
         using SqliteConversationStore store = await this.CreateStoreAsync(path);
         Conversation conversation = this.NewConversation("Title", [Build.User("message")], isFavorite: true, path: "/source/leaf");
         await store.CreateAsync(conversation);
-        await store.RecordUsageAsync(new() { ConversationId = conversation.Id, InputTokens = 5 });
+        await store.RecordUsageAsync(new UsageRecord { ConversationId = conversation.Id, InputTokens = 5 });
 
         DateTimeOffset token = conversation.UpdatedAt;
         foreach (string destination in new[] { "/new/parent/leaf", "/new/parent/leaf", "/" })
@@ -101,7 +101,7 @@ public sealed class StoreFolderTests : SqliteStoreTestBase
         }
 
         CollectionAssert.AreEqual(new[] { "/new", "/new/parent", "/new/parent/leaf", "/source", "/source/leaf" }, (await store.GetFoldersAsync(recursive: true)).ToArray());
-        Assert.AreEqual(5, (await store.GetUsageAsync(new() { ConversationId = conversation.Id })).Single().InputTokens);
+        Assert.AreEqual(5, (await store.GetUsageAsync(new UsageQuery { ConversationId = conversation.Id })).Single().InputTokens);
         await AssertForeignKeysAsync(path);
     }
 
@@ -144,18 +144,18 @@ public sealed class StoreFolderTests : SqliteStoreTestBase
         ChatMessage message = new(ChatRole.Assistant, new List<AIContent>
         {
             new TextContent("searchable message"),
-            new FunctionCallContent("call-1", "tool", new Dictionary<string, object?> { ["q"] = "value" }),
+            new FunctionCallContent("call-1", "tool", new Dictionary<string, object?> { ["q"] = "value" })
         });
         message.WithId(messageId);
         Conversation[] conversations =
         [
             this.NewConversation("searchable title", [message], isFavorite: true, path: "/source/branch"),
-            this.NewConversation("archived", [Build.User("searchable descendant")], isArchived: true, path: "/source/branch/deep"),
+            this.NewConversation("archived", [Build.User("searchable descendant")], isArchived: true, path: "/source/branch/deep")
         ];
         foreach (Conversation conversation in conversations)
         {
             await store.CreateAsync(conversation);
-            await store.RecordUsageAsync(new() { ConversationId = conversation.Id, InputTokens = 7 });
+            await store.RecordUsageAsync(new UsageRecord { ConversationId = conversation.Id, InputTokens = 7 });
         }
 
         await store.CreateFolderAsync("/source/branch/deep/empty");
@@ -173,15 +173,15 @@ public sealed class StoreFolderTests : SqliteStoreTestBase
             Assert.AreEqual(original.IsFavorite, moved.IsFavorite);
             Assert.IsTrue(moved.UpdatedAt > original.UpdatedAt.AddTicks(1), "Both moves must advance the token under a frozen clock.");
             Assert.AreEqual(original.Messages.Single().Text, moved.Messages.Single().Text);
-            Assert.AreEqual(7, (await store.GetUsageAsync(new() { ConversationId = original.Id })).Single().InputTokens);
+            Assert.AreEqual(7, (await store.GetUsageAsync(new UsageQuery { ConversationId = original.Id })).Single().InputTokens);
             await Assert.ThrowsExactlyAsync<ConcurrencyConflictException>(() => store.UpdateFlagsAsync(original.Id, false, false, original.UpdatedAt));
         }
 
         ConversationData first = (await store.GetConversationAsync(conversations[0].Id))!;
         Assert.AreEqual(messageId.ToString(), first.Messages.Single().MessageId);
         Assert.AreEqual("tool", ((FunctionCallContent)first.Messages.Single().Contents[1]).Name);
-        Assert.HasCount(2, await store.SearchAsync("searchable", new() { Path = "/target/parent/final", IncludeDescendants = true, Filter = ConversationFilter.All }));
-        Assert.HasCount(0, await store.SearchRawAsync("searchable", new() { Path = "/source", IncludeDescendants = true, Filter = ConversationFilter.All }));
+        Assert.HasCount(2, await store.SearchAsync("searchable", new ConversationQuery { Path = "/target/parent/final", IncludeDescendants = true, Filter = ConversationFilter.All }));
+        Assert.HasCount(0, await store.SearchRawAsync("searchable", new ConversationQuery { Path = "/source", IncludeDescendants = true, Filter = ConversationFilter.All }));
         await AssertForeignKeysAsync(path);
     }
 
@@ -230,6 +230,7 @@ public sealed class StoreFolderTests : SqliteStoreTestBase
         await store.CreateAsync(conversation);
         string[] folders = (await store.GetFoldersAsync(recursive: true)).ToArray();
         await using ConversationDbContext db = this.OpenContext(path);
+
         // Failure occurs after destinations and conversation moves, during child-first source removal.
         await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER fail_folder_delete BEFORE DELETE ON Folders WHEN OLD.Path = '/source/branch' BEGIN SELECT RAISE(ABORT, 'injected folder failure'); END;");
         await Assert.ThrowsExactlyAsync<SqliteException>(() => store.MoveFolderAsync("/source/branch", "/new/parent/leaf"));
@@ -239,7 +240,7 @@ public sealed class StoreFolderTests : SqliteStoreTestBase
         Assert.AreEqual(conversation.Path, data.Path);
         Assert.AreEqual(conversation.UpdatedAt, data.UpdatedAt);
         Assert.AreEqual("needle text", data.Messages.Single().Text);
-        Assert.HasCount(1, await store.SearchAsync("needle", new()));
+        Assert.HasCount(1, await store.SearchAsync("needle", new ConversationQuery()));
         await AssertForeignKeysAsync(path);
     }
 
@@ -289,29 +290,29 @@ public sealed class StoreFolderTests : SqliteStoreTestBase
         Conversation[] doomed =
         [
             this.NewConversation("needle title", [Build.User("needle message"), Build.Assistant("needle reply")], path: "/parent/subtree"),
-            this.NewConversation("needle deep", [Build.User("needle descendant")], path: "/parent/subtree/deep"),
+            this.NewConversation("needle deep", [Build.User("needle descendant")], path: "/parent/subtree/deep")
         ];
         foreach (Conversation conversation in doomed)
         {
             await store.CreateAsync(conversation);
-            await store.RecordUsageAsync(new() { ConversationId = conversation.Id, MessageId = Guid.NewGuid(), InputTokens = 9 });
+            await store.RecordUsageAsync(new UsageRecord { ConversationId = conversation.Id, MessageId = Guid.NewGuid(), InputTokens = 9 });
         }
 
         await store.CreateFolderAsync("/parent/subtree/deep/empty");
         Conversation survivor = this.NewConversation("survivor", [Build.User("keep me")], path: "/parent/subtree-neighbor");
         await store.CreateAsync(survivor);
-        Assert.HasCount(2, await store.SearchAsync("needle", new()));
+        Assert.HasCount(2, await store.SearchAsync("needle", new ConversationQuery()));
         await store.DeleteFolderAsync("/parent/subtree", recursive: true);
         foreach (Conversation conversation in doomed)
         {
             Assert.IsNull(await store.GetConversationAsync(conversation.Id));
-            Assert.AreEqual(9, (await store.GetUsageAsync(new() { ConversationId = conversation.Id })).Single().InputTokens);
+            Assert.AreEqual(9, (await store.GetUsageAsync(new UsageQuery { ConversationId = conversation.Id })).Single().InputTokens);
         }
 
         Assert.IsNotNull(await store.GetConversationAsync(survivor.Id));
         CollectionAssert.AreEqual(new[] { "/parent", "/parent/subtree-neighbor" }, (await store.GetFoldersAsync(recursive: true)).ToArray());
-        Assert.HasCount(0, await store.SearchAsync("needle", new()));
-        Assert.HasCount(0, await store.SearchRawAsync("needle", new()));
+        Assert.HasCount(0, await store.SearchAsync("needle", new ConversationQuery()));
+        Assert.HasCount(0, await store.SearchRawAsync("needle", new ConversationQuery()));
         await using ConversationDbContext db = this.OpenContext(path);
         Assert.AreEqual(1, await db.Conversations.CountAsync());
         Assert.AreEqual(1, await db.Messages.CountAsync());

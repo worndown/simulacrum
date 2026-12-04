@@ -19,13 +19,13 @@ public sealed class StoreConcurrentFolderTests : SqliteStoreTestBase
         Conversation a = this.NewConversation(messages: [Build.User("first")], path: "/shared/ancestors/leaf");
         Conversation b = this.NewConversation(messages: [Build.User("second")], path: a.Path);
 
-        var errors = await StoreTransactionTestSupport.RunOverlappingAsync(gate, connection,
+        (Exception? First, Exception? Second) errors = await StoreTransactionTestSupport.RunOverlappingAsync(gate, connection,
             () => conversations ? first.CreateAsync(a) : first.CreateFolderAsync(a.Path),
             () => conversations ? second.CreateAsync(b) : second.CreateFolderAsync(b.Path));
         Assert.IsNull(errors.First);
         Assert.IsNull(errors.Second);
         CollectionAssert.AreEqual(new[] { "/shared", "/shared/ancestors", "/shared/ancestors/leaf" }, (await first.GetFoldersAsync(recursive: true)).ToArray());
-        Assert.HasCount(conversations ? 2 : 0, await second.GetConversationsAsync(new()));
+        Assert.HasCount(conversations ? 2 : 0, await second.GetConversationsAsync(new ConversationQuery()));
         if (conversations)
         {
             Assert.AreEqual("first", (await second.GetConversationAsync(a.Id))!.Messages.Single().Text);
@@ -50,11 +50,12 @@ public sealed class StoreConcurrentFolderTests : SqliteStoreTestBase
         Conversation conversation = this.NewConversation("Original", [Build.User("retained")], path: "/source/leaf");
         await first.CreateAsync(conversation);
         Task Move(SqliteConversationStore store) => store.UpdatePathAsync(conversation.Id, "/destination/new/leaf", conversation.UpdatedAt);
+
         Task Edit(SqliteConversationStore store) => flags
             ? store.UpdateFlagsAsync(conversation.Id, true, true, conversation.UpdatedAt)
             : store.UpdateNameAsync(conversation.Id, "Edited", conversation.UpdatedAt);
 
-        var errors = await StoreTransactionTestSupport.RunOverlappingAsync(gate, connection,
+        (Exception? First, Exception? Second) errors = await StoreTransactionTestSupport.RunOverlappingAsync(gate, connection,
             () => moveFirst ? Move(first) : Edit(first), () => moveFirst ? Edit(second) : Move(second));
         Assert.IsNull(errors.First);
         Assert.IsInstanceOfType<ConcurrencyConflictException>(errors.Second);
@@ -81,26 +82,31 @@ public sealed class StoreConcurrentFolderTests : SqliteStoreTestBase
     public async Task FolderMoveVersusAppend_PreservesTheWholeSubtreeAndEveryMessage(bool moveFirst)
     {
         string databasePath = this.NewDbPath();
+
         // Pause a folder move after destination folders and conversation paths have been written,
         // just before source folders are removed. The competing append must not see that partial state.
         WriteGate gate = moveFirst
-            ? new(command => command.CommandText.StartsWith("DELETE FROM \"Folders\"", StringComparison.Ordinal))
-            : new();
+            ? new WriteGate(command => command.CommandText.StartsWith("DELETE FROM \"Folders\"", StringComparison.Ordinal))
+            : new WriteGate();
         ConnectionSignal connection = new();
         using SqliteConversationStore first = await StoreTransactionTestSupport.CreateAsync(databasePath, this.Time, gate);
         using SqliteConversationStore second = await StoreTransactionTestSupport.CreateAsync(databasePath, this.Time, connection);
         Conversation[] conversations =
         [
             this.NewConversation("first", [Build.User("original")], path: "/source/tree"),
-            this.NewConversation("second", [Build.User("other")], path: "/source/tree/deep"),
+            this.NewConversation("second", [Build.User("other")], path: "/source/tree/deep")
         ];
-        foreach (Conversation conversation in conversations) await first.CreateAsync(conversation);
+        foreach (Conversation conversation in conversations)
+        {
+            await first.CreateAsync(conversation);
+        }
+
         await first.CreateFolderAsync("/source/tree/deep/empty");
         Guid appendedId = Guid.NewGuid();
         Task Move(SqliteConversationStore store) => store.MoveFolderAsync("/source/tree", "/destination/renamed");
         Task Append(SqliteConversationStore store) => store.AppendMessagesAsync(conversations[0].Id, [Build.Assistant("appended").WithId(appendedId)], 1);
 
-        var errors = await StoreTransactionTestSupport.RunOverlappingAsync(gate, connection,
+        (Exception? First, Exception? Second) errors = await StoreTransactionTestSupport.RunOverlappingAsync(gate, connection,
             () => moveFirst ? Move(first) : Append(first), () => moveFirst ? Append(second) : Move(second),
             async () =>
             {
@@ -129,7 +135,7 @@ public sealed class StoreConcurrentFolderTests : SqliteStoreTestBase
         Assert.AreEqual(conversations[1].UpdatedAt.AddTicks(1), other.UpdatedAt);
         Assert.AreEqual("other", other.Messages.Single().Text);
         await Assert.ThrowsExactlyAsync<ConcurrencyConflictException>(() => first.UpdatePathAsync(appended.Id, "/stale", conversations[0].UpdatedAt));
-        Assert.HasCount(1, await second.SearchAsync("appended", new() { Path = "/destination", IncludeDescendants = true }));
+        Assert.HasCount(1, await second.SearchAsync("appended", new ConversationQuery { Path = "/destination", IncludeDescendants = true }));
         await AssertForeignKeysAsync(databasePath);
     }
 
@@ -149,11 +155,11 @@ public sealed class StoreConcurrentFolderTests : SqliteStoreTestBase
         await first.CreateAsync(existing);
         await first.CreateAsync(outside);
         await first.CreateFolderAsync("/tree/empty");
-        await first.RecordUsageAsync(new() { ConversationId = existing.Id, InputTokens = 7 });
+        await first.RecordUsageAsync(new UsageRecord { ConversationId = existing.Id, InputTokens = 7 });
         Task Delete(SqliteConversationStore store) => store.DeleteFolderAsync("/tree", recursive: true);
         Task Create(SqliteConversationStore store) => store.CreateAsync(created);
 
-        var errors = await StoreTransactionTestSupport.RunOverlappingAsync(gate, connection,
+        (Exception? First, Exception? Second) errors = await StoreTransactionTestSupport.RunOverlappingAsync(gate, connection,
             () => deleteFirst ? Delete(first) : Create(first), () => deleteFirst ? Create(second) : Delete(second));
         Assert.IsNull(errors.First);
         Assert.IsNull(errors.Second);
@@ -169,10 +175,14 @@ public sealed class StoreConcurrentFolderTests : SqliteStoreTestBase
             Assert.AreEqual(created.Path, surviving.Path);
             Assert.AreEqual("created text", surviving.Messages.Single().Text);
         }
-        else Assert.IsNull(surviving);
-        Assert.HasCount(0, await first.SearchAsync("deleted", new() { Filter = ConversationFilter.All }));
-        Assert.HasCount(deleteFirst ? 1 : 0, await second.SearchRawAsync("created", new() { Filter = ConversationFilter.All }));
-        Assert.AreEqual(7, (await first.GetUsageAsync(new() { ConversationId = existing.Id })).Single().InputTokens);
+        else
+        {
+            Assert.IsNull(surviving);
+        }
+
+        Assert.HasCount(0, await first.SearchAsync("deleted", new ConversationQuery { Filter = ConversationFilter.All }));
+        Assert.HasCount(deleteFirst ? 1 : 0, await second.SearchRawAsync("created", new ConversationQuery { Filter = ConversationFilter.All }));
+        Assert.AreEqual(7, (await first.GetUsageAsync(new UsageQuery { ConversationId = existing.Id })).Single().InputTokens);
         await AssertForeignKeysAsync(databasePath);
     }
 
@@ -186,7 +196,7 @@ public sealed class StoreConcurrentFolderTests : SqliteStoreTestBase
         using SqliteConversationStore second = await StoreTransactionTestSupport.CreateAsync(databasePath, this.Time, connection);
         Conversation conversation = this.NewConversation(messages: [Build.User("original")], path: "/nested/leaf");
         await first.CreateAsync(conversation);
-        var errors = await StoreTransactionTestSupport.RunOverlappingAsync(gate, connection,
+        (Exception? First, Exception? Second) errors = await StoreTransactionTestSupport.RunOverlappingAsync(gate, connection,
             () => first.AppendMessagesAsync(conversation.Id, [Build.Assistant("winner")], 1),
             () => second.AppendMessagesAsync(conversation.Id, [Build.Assistant("loser")], 1));
         Assert.IsNull(errors.First);

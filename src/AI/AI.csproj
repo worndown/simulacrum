@@ -32,9 +32,9 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Simulacrum.AI.Storage.Sqlite" />
-    <InternalsVisibleTo Include="AI.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Tests" />
     <InternalsVisibleTo Include="Simulacrum.AI.Core.Tests" />
-    <InternalsVisibleTo Include="Storage.Sqlite.Tests" />
+    <InternalsVisibleTo Include="Simulacrum.AI.Storage.Sqlite.Tests" />
     <InternalsVisibleTo Include="JournalCrashHarness" />
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>
@@ -62,6 +62,9 @@
     <None Include="..\..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
     <None Include="..\..\docs\packages.md" Pack="true" PackagePath="docs/" Visible="false" />
+    <None Include="..\..\docs\conversations.md" Pack="true" PackagePath="docs/" Visible="false" />
+    <None Include="..\..\docs\storage-sqlite.md" Pack="true" PackagePath="docs/" Visible="false" />
+    <None Include="..\..\docs\tool-execution-journal.md" Pack="true" PackagePath="docs/" Visible="false" />
     <None Include="..\..\docs\llama.md" Pack="true" PackagePath="docs/" Visible="false" />
   </ItemGroup>
 

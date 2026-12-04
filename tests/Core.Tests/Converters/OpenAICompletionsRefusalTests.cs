@@ -1,32 +1,15 @@
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.OpenAICompletionsTestSupport;
+using Simulacrum.AI.Clients.OpenAI.Completions;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAICompletionsTestSupport;
 
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 [TestCategory("Unit")]
 public sealed class OpenAICompletionsRefusalTests
 {
     private static readonly ChatMessage[] Messages = [new(ChatRole.User, "question")];
-
-    [TestMethod]
-    public async Task ReportedReproduction_CombinesRefusalFragmentsWithNullOrdinaryContent()
-    {
-        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(RefusalStream(null, "Cannot ", "assist."))));
-        using HttpClient http = new(handler);
-        using var client = Client(http);
-        List<ChatResponseUpdate> updates = [];
-
-        await Collect(client.GetStreamingResponseAsync(Messages), updates);
-
-        Assert.HasCount(1, updates);
-        ErrorContent[] errors = updates.Single().Contents.OfType<ErrorContent>().ToArray();
-        Assert.HasCount(1, errors);
-        AssertRefusal(errors.Single(), "Cannot assist.");
-        Assert.AreEqual(ChatFinishReason.Stop, updates.Single().FinishReason);
-        Assert.AreEqual(string.Empty, updates.Single().Text);
-    }
 
     public static IEnumerable<object[]> ExactRefusalCases()
     {
@@ -42,11 +25,29 @@ public sealed class OpenAICompletionsRefusalTests
             ("only empty", ["", ""], ""),
             ("null and empty only", [null, "", null, ""], "")
         ];
-        foreach (var scenario in cases)
+        foreach ((string Name, string?[] Fragments, string Expected) scenario in cases)
         {
             yield return [scenario.Name, scenario.Fragments, scenario.Expected, false];
             yield return [scenario.Name, scenario.Fragments, scenario.Expected, true];
         }
+    }
+
+    [TestMethod]
+    public async Task ReportedReproduction_CombinesRefusalFragmentsWithNullOrdinaryContent()
+    {
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(RefusalStream(null, "Cannot ", "assist."))));
+        using HttpClient http = new(handler);
+        using OpenAICompletionsChatClient client = Client(http);
+        List<ChatResponseUpdate> updates = [];
+
+        await Collect(client.GetStreamingResponseAsync(Messages), updates);
+
+        Assert.HasCount(1, updates);
+        ErrorContent[] errors = updates.Single().Contents.OfType<ErrorContent>().ToArray();
+        Assert.HasCount(1, errors);
+        AssertRefusal(errors.Single(), "Cannot assist.");
+        Assert.AreEqual(ChatFinishReason.Stop, updates.Single().FinishReason);
+        Assert.AreEqual(string.Empty, updates.Single().Text);
     }
 
     [TestMethod]
@@ -55,12 +56,14 @@ public sealed class OpenAICompletionsRefusalTests
         string expected, bool lastFragmentOnFinishChunk)
     {
         string sse = lastFragmentOnFinishChunk
-            ? Sse([.. fragments.SkipLast(1).Select(fragment => Chunk(refusal: fragment)),
-                Chunk(refusal: fragments[^1], finishReason: "stop"), UsageChunk()]) + Done
+            ? Sse([
+                .. fragments.SkipLast(1).Select(fragment => Chunk(refusal: fragment)),
+                Chunk(refusal: fragments[^1], finishReason: "stop"), UsageChunk()
+            ]) + Done
             : RefusalStream(null, fragments);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
@@ -68,7 +71,11 @@ public sealed class OpenAICompletionsRefusalTests
         Assert.HasCount(1, updates, scenario);
         ErrorContent[] errors = updates.Single().Contents.OfType<ErrorContent>().ToArray();
         Assert.HasCount(expected.Length == 0 ? 0 : 1, errors, scenario);
-        if (expected.Length > 0) AssertRefusal(errors.Single(), expected);
+        if (expected.Length > 0)
+        {
+            AssertRefusal(errors.Single(), expected);
+        }
+
         Assert.IsInstanceOfType<UsageContent>(updates.Single().Contents.Last());
         Assert.AreEqual(ChatFinishReason.Stop, updates.Single().FinishReason);
     }
@@ -81,7 +88,7 @@ public sealed class OpenAICompletionsRefusalTests
             Chunk(refusal: "\r\n", finishReason: "stop"), Chunk(refusal: " tail", text: " late"), UsageChunk()) + Done;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
@@ -138,7 +145,7 @@ public sealed class OpenAICompletionsRefusalTests
             UsageChunk()) + Done;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
@@ -154,7 +161,11 @@ public sealed class OpenAICompletionsRefusalTests
             AssertRefusal(message.Contents.OfType<ErrorContent>().Single(error => error.ErrorCode == "Refusal"), "Cannot assist.");
             ErrorContent[] otherErrors = message.Contents.OfType<ErrorContent>().Where(error => error.ErrorCode != "Refusal").ToArray();
             Assert.HasCount(finishReason == "length" ? 1 : 0, otherErrors);
-            if (finishReason == "length") Assert.AreEqual("Token limit exceeded.", otherErrors.Single().Message);
+            if (finishReason == "length")
+            {
+                Assert.AreEqual("Token limit exceeded.", otherErrors.Single().Message);
+            }
+
             FunctionCallContent[] calls = message.Contents.OfType<FunctionCallContent>().ToArray();
             Assert.HasCount(finishReason == "tool_calls" ? 1 : 0, calls);
             if (finishReason == "tool_calls")
@@ -164,6 +175,7 @@ public sealed class OpenAICompletionsRefusalTests
                 Assert.AreEqual("42", calls.Single().Arguments!["value"]!.ToString());
                 Assert.IsNotNull(calls.Single().RawRepresentation);
             }
+
             Assert.AreEqual(12L, response.Usage!.TotalTokenCount);
         }
     }
@@ -175,7 +187,7 @@ public sealed class OpenAICompletionsRefusalTests
         body.Append(Sse(Chunk(refusal: "Cannot ", text: "marker"), Chunk(refusal: "assist.", finishReason: "stop")));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync(Messages).GetAsyncEnumerator();
         Task<bool>? pending = null;
         try
@@ -200,7 +212,10 @@ public sealed class OpenAICompletionsRefusalTests
         finally
         {
             body.Complete();
-            if (pending is not null && !pending.IsCompleted) await pending.WaitAsync(WaitTimeout);
+            if (pending is not null && !pending.IsCompleted)
+            {
+                await pending.WaitAsync(WaitTimeout);
+            }
         }
     }
 
@@ -214,27 +229,41 @@ public sealed class OpenAICompletionsRefusalTests
         body.Append(Sse(Chunk(refusal: "Cannot "), Chunk(refusal: "assist.", text: "marker", finishReason: "stop")));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         using CancellationTokenSource cancellation = new();
         List<ChatResponseUpdate> updates = [];
         await using (IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync(Messages,
-            cancellationToken: cancellation.Token).GetAsyncEnumerator())
+                         cancellationToken: cancellation.Token).GetAsyncEnumerator())
         {
             Assert.IsTrue(await stream.MoveNextAsync().AsTask().WaitAsync(WaitTimeout));
             updates.Add(stream.Current);
             if (interruption != "disposal")
             {
                 Task<bool> pending = stream.MoveNextAsync().AsTask();
-                try { await body.ReadPending.Task.WaitAsync(WaitTimeout); }
+                try
+                {
+                    await body.ReadPending.Task.WaitAsync(WaitTimeout);
+                }
                 finally
                 {
-                    if (interruption == "cancellation") cancellation.Cancel();
-                    else body.Fail(new IOException("transport interrupted"));
+                    if (interruption == "cancellation")
+                    {
+                        cancellation.Cancel();
+                    }
+                    else
+                    {
+                        body.Fail(new IOException("transport interrupted"));
+                    }
                 }
+
                 if (interruption == "cancellation")
+                {
                     await Assert.ThrowsAsync<OperationCanceledException>(() => pending.WaitAsync(WaitTimeout));
+                }
                 else
+                {
                     await Assert.ThrowsExactlyAsync<IOException>(() => pending.WaitAsync(WaitTimeout));
+                }
             }
         }
 

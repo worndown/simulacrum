@@ -37,6 +37,10 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: |
+            Directory.Packages.props
+            **/*.csproj
 
       - name: Resolve versions
         id: version
@@ -105,6 +109,10 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/Test-StorageSqlitePackage.ps1 -PackagePath "artifacts/pack/Simulacrum.AI.Storage.Sqlite.${{ steps.version.outputs.package_version }}.nupkg" -AiVersion "${{ steps.version.outputs.ai_version }}" -ExpectedPackageVersion "${{ steps.version.outputs.package_version }}" -ExpectedCommit "${{ github.sha }}"
+
+      - name: Validate fresh journal package consumer
+        shell: pwsh
+        run: ./scripts/Test-JournalPackageConsumer.ps1
 
       - name: Upload packages
         uses: actions/upload-artifact@v4

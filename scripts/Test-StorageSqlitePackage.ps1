@@ -10,7 +10,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $PackagePath))
 try {
     $entries = @($zip.Entries.FullName)
-    foreach ($entry in @('LICENSE', 'lib/net10.0/Simulacrum.AI.Storage.Sqlite.dll')) {
+    foreach ($entry in @('LICENSE', 'docs/packages.md', 'docs/conversations.md', 'docs/storage-sqlite.md',
+        'docs/tool-execution-journal.md', 'docs/llama.md', 'lib/net10.0/Simulacrum.AI.Storage.Sqlite.dll')) {
         if ($entry -notin $entries) { throw "Missing package entry: $entry" }
     }
     $dlls = @($entries | Where-Object { $_ -match '^lib/.*\.dll$' })
@@ -20,6 +21,9 @@ try {
     }
     $reader = [System.IO.StreamReader]::new($zip.GetEntry('Simulacrum.AI.Storage.Sqlite.nuspec').Open())
     try { [xml]$nuspec = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    if ($nuspec.SelectSingleNode('//*[local-name()="readme"]').InnerText -ne 'docs/storage-sqlite.md') {
+        throw 'SQLite NuGet README metadata missing.'
+    }
     & "$PSScriptRoot/Test-PackageAssemblyVersions.ps1" -PackageArchive $zip `
         -PackageVersion $nuspec.SelectSingleNode('//*[local-name()="version"]').InnerText `
         -AssemblyNames @('Simulacrum.AI.Storage.Sqlite') -ExpectedPackageVersion $ExpectedPackageVersion -ExpectedCommit $ExpectedCommit
@@ -37,4 +41,4 @@ $symbols = [System.IO.Compression.ZipFile]::OpenRead([System.IO.Path]::ChangeExt
 try {
     if ('lib/net10.0/Simulacrum.AI.Storage.Sqlite.pdb' -notin $symbols.Entries.FullName) { throw 'Missing SQLite symbols.' }
 } finally { $symbols.Dispose() }
-Write-Output 'SQLite package assembly, symbols, minimum AI dependency, and private/native asset boundaries passed.'
+Write-Output 'SQLite package assembly, symbols, documentation, minimum AI dependency, and private/native asset boundaries passed.'

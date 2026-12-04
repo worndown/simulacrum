@@ -3,11 +3,12 @@ using Google.Apis.CustomSearchAPI.v1;
 using Google.Apis.Http;
 using Google.Apis.Services;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Tests.Providers;
-using Simulacrum.AI.Web;
-using Simulacrum.AI.Web.Search;
+using Simulacrum.AI.Clients.Google.Interactions;
+using Simulacrum.AI.Core.Tests.Providers.Google;
+using Simulacrum.AI.Tools.Web;
+using Simulacrum.AI.Tools.Web.Search;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -95,8 +96,7 @@ public sealed class GoogleSearchFunctionTests
         using ScriptedHttpHandler handler = new((_, _) => throw new AssertFailedException("Invalid queries must not issue a search request."));
         using GoogleSearchFunction search = CreateSearch(handler);
 
-        ArgumentException error = await Assert.ThrowsExactlyAsync<ArgumentException>(
-            async () => await search.InvokeAsync(arguments, CancellationToken.None));
+        ArgumentException error = await Assert.ThrowsExactlyAsync<ArgumentException>(async () => await search.InvokeAsync(arguments, CancellationToken.None));
 
         Assert.AreEqual("arguments", error.ParamName);
         StringAssert.StartsWith(error.Message, "Missing search query value.");
@@ -120,8 +120,8 @@ public sealed class GoogleSearchFunctionTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(GoogleTestSupport.Response(
             """[{"functionCall":{"id":"call1","name":"web_search","args":ARGS}}]"""
                 .Replace("ARGS", json, StringComparison.Ordinal)));
-        using var client = GoogleTestSupport.ChatClient(handler);
-        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "Search for weather.")]);
+        using GoogleInteractionsChatClient client = GoogleTestSupport.ChatClient(handler);
+        ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Search for weather.")]);
         return new AIFunctionArguments(response.Messages.Single().Contents.OfType<FunctionCallContent>().Single().Arguments);
     }
 

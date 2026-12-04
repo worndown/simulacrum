@@ -1,9 +1,9 @@
-﻿using Simulacrum.AI.Extensions;
-using Microsoft.Extensions.AI;
-using Simulacrum.AI.Utilities;
-using Simulacrum.AI.Integration.Tests.Tools;
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.AI;
+using Simulacrum.AI.Core.Extensions;
+using Simulacrum.AI.Core.Utilities;
+using Simulacrum.AI.Integration.Tests.Tools;
 
 namespace Simulacrum.AI.Integration.Tests;
 
@@ -12,7 +12,7 @@ public abstract class IntegrationTestsBase
     protected const string InstructionsMarker = "SIMULACRUM_INSTRUCTIONS_OK";
     protected const string SystemMessageMarker = "SIMULACRUM_SYSTEM_OK";
 
-    internal readonly TestResources Resources = new TestResources();
+    internal readonly TestResources Resources = new();
 
     protected static void AssertInstructionPrefix(string text, string marker)
         => Assert.IsTrue(text.TrimStart().StartsWith(marker, StringComparison.Ordinal),
@@ -48,7 +48,10 @@ public abstract class IntegrationTestsBase
         // known provider citations cannot disappear during conversion or aggregation.
         AIAnnotation[] annotations = message.Contents.OfType<TextContent>()
             .SelectMany(content => content.Annotations ?? []).ToArray();
-        if (annotations.Length == 0) return;
+        if (annotations.Length == 0)
+        {
+            return;
+        }
 
         CitationAnnotation[] citations = annotations.OfType<CitationAnnotation>().ToArray();
         Assert.IsTrue(citations.Length > 0, "Expected citation annotations when search annotations are returned.");
@@ -75,4 +78,3 @@ public abstract class IntegrationTestsBase
         return client;
     }
 }
-

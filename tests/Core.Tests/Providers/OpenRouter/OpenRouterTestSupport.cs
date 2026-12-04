@@ -1,4 +1,4 @@
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Core.Tests.Providers.OpenRouter;
 
 internal static class OpenRouterFixture
 {

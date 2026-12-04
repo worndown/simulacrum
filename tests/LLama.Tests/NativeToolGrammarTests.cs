@@ -4,7 +4,7 @@ using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("NativeIntegration")]
@@ -43,7 +43,7 @@ public sealed class NativeToolGrammarTests
         void Verify(string schema, string arguments, bool expected)
         {
             string generated = GenericFunctionTests.Envelope(arguments);
-            string compiled = GenericFunctionTests.Request(new() { Tools = [GenericFunctionTests.Function(schema)] }).Tools!.Grammar;
+            string compiled = GenericFunctionTests.Request(new ChatOptions { Tools = [GenericFunctionTests.Function(schema)] }).Tools!.Grammar;
             Assert.AreEqual(expected, Accepts(weights, compiled, generated), generated);
         }
     }
@@ -56,22 +56,36 @@ public sealed class NativeToolGrammarTests
     public void RequiredNativeGrammars_EnforceFramingNamesAndArgumentShapes(string profile)
     {
         using LLamaWeights weights = Util.LoadVocabulary("Llama-3.2-3B-Instruct-BF16");
-        LlamaRequest request = LlamaRequest.Create(NativeFunctionTests.Model(profile), [new(ChatRole.User, "q")],
-            new() { Tools = [GenericFunctionTests.Function()], ToolMode = ChatToolMode.RequireSpecific("weather"), AllowMultipleToolCalls = false });
+        LlamaRequest request = LlamaRequest.Create(NativeFunctionTests.Model(profile), [new ChatMessage(ChatRole.User, "q")],
+            new ChatOptions { Tools = [GenericFunctionTests.Function()], ToolMode = ChatToolMode.RequireSpecific("weather"), AllowMultipleToolCalls = false });
         string grammar = request.Tools!.Grammar;
         string raw = NativeFunctionTests.Call(profile);
-        if (profile.StartsWith("qwen", StringComparison.Ordinal)) raw = raw["<tool_call>".Length..];
-        else if (profile == "gpt-oss-harmony") raw = raw["<|start|>assistant to=functions.".Length..^"<|call|>".Length];
+        if (profile.StartsWith("qwen", StringComparison.Ordinal))
+        {
+            raw = raw["<tool_call>".Length..];
+        }
+        else if (profile == "gpt-oss-harmony")
+        {
+            raw = raw["<|start|>assistant to=functions.".Length..^"<|call|>".Length];
+        }
+
         Assert.IsTrue(Accepts(weights, grammar, raw));
         Assert.IsFalse(Accepts(weights, grammar, raw.Replace("weather", "ghost", StringComparison.Ordinal)));
         Assert.IsFalse(Accepts(weights, grammar, raw + "extra"));
         Assert.IsFalse(Accepts(weights, grammar, raw[..^2]));
-        if (profile == "gpt-oss-harmony") Assert.IsFalse(Accepts(weights, grammar, " " + raw), "Leading whitespace would split the recipient name from functions.");
-        if (profile != "qwen-xml") Assert.IsFalse(Accepts(weights, grammar, raw.Replace("\"Seattle\"", "42", StringComparison.Ordinal)));
+        if (profile == "gpt-oss-harmony")
+        {
+            Assert.IsFalse(Accepts(weights, grammar, " " + raw), "Leading whitespace would split the recipient name from functions.");
+        }
+
+        if (profile != "qwen-xml")
+        {
+            Assert.IsFalse(Accepts(weights, grammar, raw.Replace("\"Seattle\"", "42", StringComparison.Ordinal)));
+        }
         else
         {
             const string schema = """{"type":"object","properties":{"count":{"type":"integer"},"enabled":{"type":"boolean"}},"required":["count","enabled"],"additionalProperties":false}""";
-            grammar = LlamaRequest.Create(NativeFunctionTests.Model(profile), [new(ChatRole.User, "q")], new()
+            grammar = LlamaRequest.Create(NativeFunctionTests.Model(profile), [new ChatMessage(ChatRole.User, "q")], new ChatOptions
                 { Tools = [GenericFunctionTests.Function(schema)], ToolMode = ChatToolMode.RequireAny }).Tools!.Grammar;
             const string xml = "<function=weather><parameter=count>42</parameter><parameter=enabled>true</parameter></function></tool_call>";
             Assert.IsTrue(Accepts(weights, grammar, xml));
@@ -88,10 +102,18 @@ public sealed class NativeToolGrammarTests
         {
             LLamaTokenData[] data = [new(token, 0, 0)];
             using (LLamaTokenDataArrayNative.Create(new LLamaTokenDataArray(data), out LLamaTokenDataArrayNative candidates))
+            {
                 sampler.Apply(ref candidates);
-            if (float.IsNegativeInfinity(data[0].Logit)) return false;
+            }
+
+            if (float.IsNegativeInfinity(data[0].Logit))
+            {
+                return false;
+            }
+
             sampler.Accept(token);
         }
+
         return true;
     }
 }

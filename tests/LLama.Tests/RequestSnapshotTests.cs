@@ -2,7 +2,7 @@ using System.Text;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -14,11 +14,17 @@ public sealed class RequestSnapshotTests
     public async Task Messages_AreEnumeratedOnceBeforeGeneration(bool streaming)
     {
         int enumerations = 0;
+
         IEnumerable<ChatMessage> Messages()
         {
-            if (++enumerations != 1) throw new InvalidOperationException("Second enumeration.");
-            yield return new(ChatRole.User, [new TextContent("first"), new DataContent(Encoding.UTF8.GetBytes("data"), "text/plain") { Name = "once.txt" }, new TextContent("last")]);
+            if (++enumerations != 1)
+            {
+                throw new InvalidOperationException("Second enumeration.");
+            }
+
+            yield return new ChatMessage(ChatRole.User, [new TextContent("first"), new DataContent(Encoding.UTF8.GetBytes("data"), "text/plain") { Name = "once.txt" }, new TextContent("last")]);
         }
+
         ScriptedBackend backend = new() { OnPrepare = () => Assert.AreEqual(1, enumerations) };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
         await TextAttachmentTests.Respond(client, streaming, Messages());
@@ -36,27 +42,35 @@ public sealed class RequestSnapshotTests
         using ManualResetEventSlim release = new();
         ScriptedBackend firstBackend = new()
         {
-            OnDecode = () => { entered.TrySetResult(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); }
+            OnDecode = () =>
+            {
+                entered.TrySetResult();
+                Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+            }
         };
-        ScriptedBackend secondBackend = new() { Tokens = [new("answer <E"), new("ND>discarded")] };
+        ScriptedBackend secondBackend = new() { Tokens = [new ScriptedToken("answer <E"), new ScriptedToken("ND>discarded")] };
         ChatOptions? received = null;
         int created = 0;
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, options =>
         {
-            if (Interlocked.Increment(ref created) == 1) return firstBackend;
+            if (Interlocked.Increment(ref created) == 1)
+            {
+                return firstBackend;
+            }
+
             Assert.IsTrue(firstBackend.Disposed);
             received = options;
             return secondBackend;
         });
-        Task<ChatResponse> first = client.GetResponseAsync([new(ChatRole.User, "first")]);
+        Task<ChatResponse> first = client.GetResponseAsync([new ChatMessage(ChatRole.User, "first")]);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         byte[] bytes = Encoding.UTF8.GetBytes("original data");
-        DataContent attachment = new(bytes, "text/plain") { Name = "original.txt", AdditionalProperties = new() { ["caller"] = "original" } };
+        DataContent attachment = new(bytes, "text/plain") { Name = "original.txt", AdditionalProperties = new AdditionalPropertiesDictionary { ["caller"] = "original" } };
         TextContent text = new("original text");
         TextReasoningContent reasoning = new("original reasoning");
         ChatMessage assistant = new(ChatRole.Assistant, [reasoning, new TextContent("answer")])
         {
-            AdditionalProperties = new() { [LlamaConverter.RawResponseProperty] = "<think>original reasoning</think>answer" }
+            AdditionalProperties = new AdditionalPropertiesDictionary { [LlamaConverter.RawResponseProperty] = "<think>original reasoning</think>answer" }
         };
         ChatMessage user = new(ChatRole.User, [text, attachment]);
         List<ChatMessage> messages = [assistant, user];
@@ -91,7 +105,11 @@ public sealed class RequestSnapshotTests
             options.PresencePenalty = -0.5f;
             options.Seed = 42;
         }
-        finally { release.Set(); }
+        finally
+        {
+            release.Set();
+        }
+
         await first;
         ChatResponse response = await second;
         Assert.AreEqual("answer ", response.Text);
@@ -122,9 +140,13 @@ public sealed class RequestSnapshotTests
         DataContent data = new(bytes, "text/plain") { Name = "original.txt" };
         List<ChatMessage> messages = [new(ChatRole.User, [data])];
         ChatOptions options = new() { Instructions = "original instructions", MaxOutputTokens = 1 };
-        ScriptedBackend backend = new() { Tokens = [new("answer")] };
+        ScriptedBackend backend = new() { Tokens = [new ScriptedToken("answer")] };
         int created = 0;
-        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => { created++; return backend; });
+        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ =>
+        {
+            created++;
+            return backend;
+        });
         IAsyncEnumerable<ChatResponseUpdate> stream = client.GetStreamingResponseAsync(messages, options);
         Array.Fill(bytes, (byte)'x');
         data.Name = "modified.txt";
@@ -132,7 +154,10 @@ public sealed class RequestSnapshotTests
         options.Instructions = "modified instructions";
         options.MaxOutputTokens = 0;
         Assert.AreEqual(0, created);
-        await foreach (ChatResponseUpdate _ in stream) { }
+        await foreach (ChatResponseUpdate _ in stream)
+        {
+        }
+
         Assert.AreEqual(1, created);
         Assert.AreEqual("original instructions", backend.FormattedHistory!.Messages[0].Content);
         StringAssert.Contains(backend.FormattedHistory.Messages[1].Content, "original.txt");
@@ -146,7 +171,7 @@ public sealed class RequestSnapshotTests
     public async Task BackendOptionMutations_DoNotChangeRequest(bool streaming)
     {
         ChatOptions options = new() { Instructions = "instructions", MaxOutputTokens = 2, StopSequences = ["<END>"] };
-        ScriptedBackend backend = new() { Tokens = [new("answer <E"), new("ND>discarded")] };
+        ScriptedBackend backend = new() { Tokens = [new ScriptedToken("answer <E"), new ScriptedToken("ND>discarded")] };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, copy =>
         {
             copy!.Instructions = "modified instructions";
@@ -155,7 +180,7 @@ public sealed class RequestSnapshotTests
             return backend;
         });
         ChatResponse response = await TextAttachmentTests.Respond(client, streaming,
-            [new(ChatRole.User, [new DataContent(Encoding.UTF8.GetBytes("data"), "text/plain")])], options);
+            [new ChatMessage(ChatRole.User, [new DataContent(Encoding.UTF8.GetBytes("data"), "text/plain")])], options);
         Assert.AreEqual("answer ", response.Text);
         Assert.AreEqual(2L, response.Usage!.OutputTokenCount);
         Assert.AreEqual("instructions", backend.FormattedHistory!.Messages[0].Content);
@@ -175,7 +200,7 @@ public sealed class RequestSnapshotTests
             new(ChatRole.Assistant, "shown assistant")
             {
                 RawRepresentation = "raw assistant",
-                AdditionalProperties = new() { [LlamaConverter.RawResponseProperty] = "saved assistant" }
+                AdditionalProperties = new AdditionalPropertiesDictionary { [LlamaConverter.RawResponseProperty] = "saved assistant" }
             },
             new(ChatRole.User, "shown user") { RawRepresentation = "raw user" }
         ];
@@ -190,8 +215,8 @@ public sealed class RequestSnapshotTests
     public void RequestCollections_AreReadOnlyAndOptionsCopiesIndependent()
     {
         LlamaRequest request = LlamaRequest.Create(LlamaTestSupport.Model(),
-            [new(ChatRole.User, [new TextContent("text"), new DataContent(Encoding.UTF8.GetBytes("data"), "text/plain")])],
-            new() { StopSequences = ["STOP"], MaxOutputTokens = 2 });
+            [new ChatMessage(ChatRole.User, [new TextContent("text"), new DataContent(Encoding.UTF8.GetBytes("data"), "text/plain")])],
+            new ChatOptions { StopSequences = ["STOP"], MaxOutputTokens = 2 });
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<LlamaRequestMessage>)request.Messages).Clear());
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<LlamaRequestPart>)request.Messages[0].Parts).Clear());
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<string>)request.StopSequences)[0] = "changed");
@@ -210,9 +235,13 @@ public sealed class RequestSnapshotTests
     public async Task RawResponses_CannotHideUnsupportedTypedContent(bool streaming)
     {
         int created = 0;
-        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => { created++; return new ScriptedBackend(); });
+        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ =>
+        {
+            created++;
+            return new ScriptedBackend();
+        });
         ChatMessage assistant = new(ChatRole.Assistant, [new FunctionCallContent("call", "tool", new Dictionary<string, object?>())]) { RawRepresentation = "raw answer" };
-        await Assert.ThrowsExactlyAsync<NotSupportedException>(() => TextAttachmentTests.Respond(client, streaming, [assistant, new(ChatRole.User, "question")]));
+        await Assert.ThrowsExactlyAsync<NotSupportedException>(() => TextAttachmentTests.Respond(client, streaming, [assistant, new ChatMessage(ChatRole.User, "question")]));
         Assert.AreEqual(0, created);
         Assert.HasCount(1, assistant.Contents);
     }

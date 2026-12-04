@@ -1,74 +1,100 @@
 ﻿using Microsoft.Extensions.AI;
 
-namespace Simulacrum.AI
+namespace Simulacrum.AI;
+
+/// <summary>
+/// Discovers supported models and creates chat clients configured for this provider's models.
+/// </summary>
+/// <remarks>
+/// Cloud discovery uses the provider's default base URI through its SDK or the internal REST client.
+/// Azure uses the bundled model registry and a configured resource endpoint; local LLaMA scans GGUF files.
+/// </remarks>
+public interface IAIProvider : IDisposable
 {
     /// <summary>
-    /// Discovers supported models and creates chat clients configured for this provider's models.
+    /// Gets provider type.
     /// </summary>
-    /// <remarks>
-    /// Cloud discovery uses the provider's default base URI through its SDK or the internal REST client.
-    /// Azure uses the bundled model registry and a configured resource endpoint; local LLaMA scans GGUF files.
-    /// </remarks>
-    public interface IAIProvider : IDisposable
-    {
-        /// <summary>
-        /// Gets provider type.
-        /// </summary>
-        Provider Type { get; }
-
-        /// <summary>
-        /// Gets the model catalog initialized during provider creation from cached data or model enumeration.
-        /// </summary>
-        IReadOnlyList<IModelInfo> SupportedModels { get; }
-
-        /// <summary>
-        /// Enumerates models and updates the cached catalog asynchronously.
-        /// </summary>
-        /// <param name="cancellationToken">The token to monitor for cancellation.</param>
-        /// <returns>Task representing async operation.</returns>
-        Task RefreshModelsAsync(CancellationToken cancellationToken = default);
-
-        /// <summary>
-        /// Creates a chat client for a model hosted by this provider, using the provider's endpoint and chat protocol.
-        /// </summary>
-        /// <param name="modelInfo">Model information.</param>
-        /// <returns>Ready to use instance of IChatClient.</returns>
-        IChatClient GetChatClient(IModelInfo modelInfo);
-
-        /// <summary>
-        /// Creates a chat client for the specified model with the specified context size.
-        /// </summary>
-        /// <param name="modelInfo">Model information used to configure the chat client.</param>
-        /// <param name="contextSize">Maximum number of tokens for the chat context.</param>
-        /// <returns>Ready to use instance of IChatClient.</returns>
-        /// <remarks>
-        /// This method is intended for local LLaMA models only, and will throw an exception if used with other providers.
-        /// </remarks>
-        IChatClient GetChatClient(IModelInfo modelInfo, int contextSize)
-            => throw new NotSupportedException("Context size configuration is only supported for local LLaMA models.");
-
-        /// <summary>
-        /// Creates a local LLaMA chat client with the specified context size and GPU offload layer count.
-        /// </summary>
-        /// <param name="modelInfo">Model information.</param>
-        /// <param name="contextSize">Maximum number of tokens in the context.</param>
-        /// <param name="gpuLayerCount">Layers to offload: -1 for all layers, 0 for CPU, or a positive layer count.</param>
-        /// <returns>A ready to use chat client.</returns>
-        IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
-            => throw new NotSupportedException("GPU offload configuration is only supported for local LLaMA models.");
-    }
+    Provider Type { get; }
 
     /// <summary>
-    /// Model hosting services and local execution runtimes, independent of model publishers.
+    /// Gets the model catalog initialized during provider creation from cached data or model enumeration.
     /// </summary>
-    public enum Provider
-    {
-        OpenAI,
-        Azure,
-        Anthropic,
-        Google,
-        DeepSeek,
-        LLama,
-        OpenRouter
-    }
+    IReadOnlyList<IModelInfo> SupportedModels { get; }
+
+    /// <summary>
+    /// Enumerates models and updates the cached catalog asynchronously.
+    /// </summary>
+    /// <param name="cancellationToken">The token to monitor for cancellation.</param>
+    /// <returns>Task representing async operation.</returns>
+    Task RefreshModelsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Creates a chat client for a model hosted by this provider, using the provider's endpoint and chat protocol.
+    /// </summary>
+    /// <param name="modelInfo">Model information.</param>
+    /// <returns>Ready to use instance of IChatClient.</returns>
+    IChatClient GetChatClient(IModelInfo modelInfo);
+
+    /// <summary>
+    /// Creates a chat client for the specified model with the specified context size.
+    /// </summary>
+    /// <param name="modelInfo">Model information used to configure the chat client.</param>
+    /// <param name="contextSize">Maximum number of tokens for the chat context.</param>
+    /// <returns>Ready to use instance of IChatClient.</returns>
+    /// <remarks>
+    /// This method is intended for local LLaMA models only, and will throw an exception if used with other providers.
+    /// </remarks>
+    IChatClient GetChatClient(IModelInfo modelInfo, int contextSize)
+        => throw new NotSupportedException("Context size configuration is only supported for local LLaMA models.");
+
+    /// <summary>
+    /// Creates a local LLaMA chat client with the specified context size and GPU offload layer count.
+    /// </summary>
+    /// <param name="modelInfo">Model information.</param>
+    /// <param name="contextSize">Maximum number of tokens in the context.</param>
+    /// <param name="gpuLayerCount">Layers to offload: -1 for all layers, 0 for CPU, or a positive layer count.</param>
+    /// <returns>A ready to use chat client.</returns>
+    IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
+        => throw new NotSupportedException("GPU offload configuration is only supported for local LLaMA models.");
+}
+
+/// <summary>
+/// Model hosting services and local execution runtimes, independent of model publishers.
+/// </summary>
+public enum Provider
+{
+    /// <summary>
+    /// OpenAI's hosted models.
+    /// </summary>
+    OpenAI,
+
+    /// <summary>
+    /// Models deployed to an Azure resource.
+    /// </summary>
+    Azure,
+
+    /// <summary>
+    /// Anthropic's hosted models.
+    /// </summary>
+    Anthropic,
+
+    /// <summary>
+    /// Google's hosted models.
+    /// </summary>
+    Google,
+
+    /// <summary>
+    /// DeepSeek's hosted models.
+    /// </summary>
+    DeepSeek,
+
+    /// <summary>
+    /// Local GGUF models executed through the LLaMA runtime.
+    /// </summary>
+    LLama,
+
+    /// <summary>
+    /// Models hosted through OpenRouter.
+    /// </summary>
+    OpenRouter
 }

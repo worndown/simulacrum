@@ -3,7 +3,7 @@ using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -14,7 +14,7 @@ public sealed class ClientLifetimeTests
     {
         ScriptedBackend backend = new();
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
-        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")]);
+        ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")]);
         Assert.IsTrue(backend.PerformanceRead && backend.Disposed);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
         Assert.AreEqual("test-model", response.ModelId);
@@ -27,10 +27,14 @@ public sealed class ClientLifetimeTests
     public async Task PreCancelledRequest_NeverCreatesBackend()
     {
         int created = 0;
-        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => { created++; return new ScriptedBackend(); });
+        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ =>
+        {
+            created++;
+            return new ScriptedBackend();
+        });
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
-        await Assert.ThrowsAsync<OperationCanceledException>(() => client.GetResponseAsync([new(ChatRole.User, "question")], cancellationToken: cancellation.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")], cancellationToken: cancellation.Token));
         Assert.AreEqual(0, created);
     }
 
@@ -43,9 +47,9 @@ public sealed class ClientLifetimeTests
         ScriptedBackend success = new();
         Queue<ScriptedBackend> backends = new([failure, cancelled, success]);
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backends.Dequeue());
-        await Assert.ThrowsExactlyAsync<LLamaDecodeError>(() => client.GetResponseAsync([new(ChatRole.User, "question")]));
-        await Assert.ThrowsAsync<OperationCanceledException>(() => client.GetResponseAsync([new(ChatRole.User, "question")], cancellationToken: cancellation.Token));
-        await client.GetResponseAsync([new(ChatRole.User, "question")]);
+        await Assert.ThrowsExactlyAsync<LLamaDecodeError>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")]));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")], cancellationToken: cancellation.Token));
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")]);
         Assert.IsTrue(failure.Disposed && cancelled.Disposed && success.Disposed);
     }
 
@@ -57,15 +61,23 @@ public sealed class ClientLifetimeTests
         int created = 0;
         ScriptedBackend backend = new()
         {
-            OnDecode = () => { entered.TrySetResult(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); }
+            OnDecode = () =>
+            {
+                entered.TrySetResult();
+                Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+            }
         };
-        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => { Interlocked.Increment(ref created); return backend; });
-        Task<ChatResponse> first = client.GetResponseAsync([new(ChatRole.User, "first")]);
+        using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ =>
+        {
+            Interlocked.Increment(ref created);
+            return backend;
+        });
+        Task<ChatResponse> first = client.GetResponseAsync([new ChatMessage(ChatRole.User, "first")]);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         using CancellationTokenSource cancellation = new();
         try
         {
-            Task<ChatResponse> second = client.GetResponseAsync([new(ChatRole.User, "second")], cancellationToken: cancellation.Token);
+            Task<ChatResponse> second = client.GetResponseAsync([new ChatMessage(ChatRole.User, "second")], cancellationToken: cancellation.Token);
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => second);
             Assert.AreEqual(1, created);
@@ -84,7 +96,11 @@ public sealed class ClientLifetimeTests
         using ManualResetEventSlim release = new();
         ScriptedBackend firstBackend = new()
         {
-            OnDecode = () => { entered.TrySetResult(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); }
+            OnDecode = () =>
+            {
+                entered.TrySetResult();
+                Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+            }
         };
         ScriptedBackend secondBackend = new();
         int created = 0;
@@ -92,12 +108,16 @@ public sealed class ClientLifetimeTests
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, options =>
         {
             int index = Interlocked.Increment(ref created);
-            if (index == 1) return firstBackend;
+            if (index == 1)
+            {
+                return firstBackend;
+            }
+
             Assert.IsTrue(firstBackend.Disposed);
             receivedOptions = options;
             return secondBackend;
         });
-        Task<ChatResponse> first = client.GetResponseAsync([new(ChatRole.User, "first")]);
+        Task<ChatResponse> first = client.GetResponseAsync([new ChatMessage(ChatRole.User, "first")]);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         ChatMessage message = new(ChatRole.User, "original");
         ChatOptions options = new() { Instructions = "original instructions", StopSequences = ["STOP"] };
@@ -114,6 +134,7 @@ public sealed class ClientLifetimeTests
         {
             release.Set();
         }
+
         await Task.WhenAll(first, second);
         Assert.AreEqual("original", secondBackend.FormattedHistory!.Messages[^1].Content);
         Assert.AreEqual("original instructions", receivedOptions!.Instructions);
@@ -129,16 +150,24 @@ public sealed class ClientLifetimeTests
         int disposedWeights = 0;
         ScriptedBackend backend = new()
         {
-            OnDecode = () => { entered.TrySetResult(); Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10))); }
+            OnDecode = () =>
+            {
+                entered.TrySetResult();
+                Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(10)));
+            }
         };
         LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend, new CallbackDisposable(() =>
         {
             Assert.IsTrue(backend.Disposed, "Model weights were disposed before the request backend.");
             Interlocked.Increment(ref disposedWeights);
         }));
-        Task<ChatResponse> response = client.GetResponseAsync([new(ChatRole.User, "question")]);
+        Task<ChatResponse> response = client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")]);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Task disposal = Task.Run(() => { disposalStarted.SetResult(); client.Dispose(); });
+        Task disposal = Task.Run(() =>
+        {
+            disposalStarted.SetResult();
+            client.Dispose();
+        });
         try
         {
             await disposalStarted.Task;
@@ -148,9 +177,10 @@ public sealed class ClientLifetimeTests
         {
             release.Set();
         }
+
         await Task.WhenAll(response, disposal);
         client.Dispose();
         Assert.AreEqual(1, disposedWeights);
-        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => client.GetResponseAsync([new(ChatRole.User, "question")]));
+        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")]));
     }
 }

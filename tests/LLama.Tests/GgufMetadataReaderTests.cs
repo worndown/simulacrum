@@ -1,7 +1,7 @@
-using Simulacrum.AI.Providers;
-using static Llama.Tests.GgufTestFiles;
+using Simulacrum.AI.Providers.LLama;
+using static Simulacrum.AI.LLama.Tests.GgufTestFiles;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -13,9 +13,11 @@ public sealed class GgufMetadataReaderTests
     public void RelevantMetadata_IsReadBeforeTensorDescriptors(uint version)
     {
         using MemoryStream stream = new();
-        WriteMetadata(stream, [String("general.architecture", "llama"), String("general.name", "模型 🦙"),
+        WriteMetadata(stream, [
+            String("general.architecture", "llama"), String("general.name", "模型 🦙"),
             String("general.author", "Example Developer"), UInt("general.file_type", 32), Int("llama.context_length", 4096), Bool("clip.has_vision_encoder", true),
-            String("tokenizer.chat_template", "{{ messages }}"), String("irrelevant", "ignored")], version);
+            String("tokenizer.chat_template", "{{ messages }}"), String("irrelevant", "ignored")
+        ], version);
         long metadataEnd = stream.Position;
         stream.Write([0xff, 0xff, 0xff]);
         stream.Position = 0;
@@ -33,15 +35,18 @@ public sealed class GgufMetadataReaderTests
     [TestMethod]
     public void ScalarTypes_AreAllSupported()
     {
-        Action<BinaryWriter>[] writes = [w => w.Write((byte)7), w => w.Write((sbyte)-7), w => w.Write((ushort)7),
+        Action<BinaryWriter>[] writes =
+        [
+            w => w.Write((byte)7), w => w.Write((sbyte)-7), w => w.Write((ushort)7),
             w => w.Write((short)-7), w => w.Write(7u), w => w.Write(-7), w => w.Write(1.5f), w => w.Write(true),
-            w => w.Write(7UL), w => w.Write(-7L), w => w.Write(1.5)];
+            w => w.Write(7UL), w => w.Write(-7L), w => w.Write(1.5)
+        ];
         uint[] types = [0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12];
         string[] expected = ["7", "-7", "7", "-7", "7", "-7", "1.5", "True", "7", "-7", "1.5"];
         for (int i = 0; i < types.Length; i++)
         {
             using MemoryStream stream = new();
-            WriteMetadata(stream, [new("general.file_type", types[i], writes[i])]);
+            WriteMetadata(stream, [new GgufEntry("general.file_type", types[i], writes[i])]);
             stream.Position = 0;
             Assert.AreEqual(expected[i], GgufMetadataReader.Read(stream)["general.file_type"]);
         }
@@ -53,9 +58,15 @@ public sealed class GgufMetadataReaderTests
         using ReadCountingStream stream = new();
         const int count = 8_000_000;
         WriteMetadata(stream,
-        [new("tokenizer.ggml.scores", 9, writer =>
-            { writer.Write(6u); writer.Write((ulong)count); writer.BaseStream.Seek(count * 4L, SeekOrigin.Current); }),
-         String("general.architecture", "llama")]);
+        [
+            new GgufEntry("tokenizer.ggml.scores", 9, writer =>
+            {
+                writer.Write(6u);
+                writer.Write((ulong)count);
+                writer.BaseStream.Seek(count * 4L, SeekOrigin.Current);
+            }),
+            String("general.architecture", "llama")
+        ]);
         stream.Position = 0;
         IReadOnlyDictionary<string, string> result = GgufMetadataReader.Read(stream);
         Assert.HasCount(1, result);
@@ -68,9 +79,18 @@ public sealed class GgufMetadataReaderTests
     {
         using ReadCountingStream stream = new();
         WriteMetadata(stream,
-        [new("tokenizer.ggml.tokens", 9, writer =>
-            { writer.Write(8u); writer.Write(10_000UL); for (int i = 0; i < 10_000; i++) WriteString(writer, "not retained"); }),
-         String("unwanted", new string('x', 100_000)), String("general.name", "after arrays")]);
+        [
+            new GgufEntry("tokenizer.ggml.tokens", 9, writer =>
+            {
+                writer.Write(8u);
+                writer.Write(10_000UL);
+                for (int i = 0; i < 10_000; i++)
+                {
+                    WriteString(writer, "not retained");
+                }
+            }),
+            String("unwanted", new string('x', 100_000)), String("general.name", "after arrays")
+        ]);
         stream.Position = 0;
         Assert.AreEqual("after arrays", GgufMetadataReader.Read(stream)["general.name"]);
         Assert.IsLessThan(90_000L, stream.BytesRead);
@@ -80,9 +100,17 @@ public sealed class GgufMetadataReaderTests
     public void TruncatedMetadata_IsRejectedAtEveryBoundary()
     {
         using MemoryStream original = new();
-        WriteMetadata(original, [String("general.architecture", "llama"),
-            new("tokens", 9, w => { w.Write(8u); w.Write(2UL); WriteString(w, "one"); WriteString(w, "two"); }),
-            Int("llama.context_length", 4096)]);
+        WriteMetadata(original, [
+            String("general.architecture", "llama"),
+            new GgufEntry("tokens", 9, w =>
+            {
+                w.Write(8u);
+                w.Write(2UL);
+                WriteString(w, "one");
+                WriteString(w, "two");
+            }),
+            Int("llama.context_length", 4096)
+        ]);
         byte[] bytes = original.ToArray();
         for (int i = 0; i < bytes.Length; i++)
         {
@@ -121,7 +149,13 @@ public sealed class GgufMetadataReaderTests
         Assert.ThrowsExactly<InvalidDataException>(() => GgufMetadataReader.Read(stream));
 
         stream.SetLength(0);
-        WriteMetadata(stream, [new("general.name", 8, w => { w.Write(1UL); w.Write((byte)0xff); })]);
+        WriteMetadata(stream, [
+            new GgufEntry("general.name", 8, w =>
+            {
+                w.Write(1UL);
+                w.Write((byte)0xff);
+            })
+        ]);
         stream.Position = 0;
         Assert.ThrowsExactly<InvalidDataException>(() => GgufMetadataReader.Read(stream));
     }
@@ -133,7 +167,13 @@ public sealed class GgufMetadataReaderTests
     public void NestedArraysAndUnknownElementTypes_AreRejected(uint elementType)
     {
         using MemoryStream stream = new();
-        WriteMetadata(stream, [new("tokens", 9, w => { w.Write(elementType); w.Write(0UL); })]);
+        WriteMetadata(stream, [
+            new GgufEntry("tokens", 9, w =>
+            {
+                w.Write(elementType);
+                w.Write(0UL);
+            })
+        ]);
         stream.Position = 0;
         Assert.ThrowsExactly<InvalidDataException>(() => GgufMetadataReader.Read(stream));
     }
@@ -142,13 +182,23 @@ public sealed class GgufMetadataReaderTests
     public void OverflowedArraySizesAndUnboundedStrings_AreRejected()
     {
         GgufEntry[] malformed =
-        [new("tokens", 9, w => { w.Write(12u); w.Write(ulong.MaxValue); }),
-         new("tokens", 9, w => { w.Write(8u); w.Write(ulong.MaxValue); }),
-         new("general.name", 8, w => w.Write(ulong.MaxValue)),
-         new("unknown", 8, w => w.Write(ulong.MaxValue)),
-         new(new string('k', 4097), 4, w => w.Write(1u)),
-         new("general.name", 8, w => { w.Write(4_194_305UL); }),
-         new("bool", 7, w => w.Write((byte)2)), new("unknown", 42, w => w.Write(1u))];
+        [
+            new("tokens", 9, w =>
+            {
+                w.Write(12u);
+                w.Write(ulong.MaxValue);
+            }),
+            new("tokens", 9, w =>
+            {
+                w.Write(8u);
+                w.Write(ulong.MaxValue);
+            }),
+            new("general.name", 8, w => w.Write(ulong.MaxValue)),
+            new("unknown", 8, w => w.Write(ulong.MaxValue)),
+            new(new string('k', 4097), 4, w => w.Write(1u)),
+            new("general.name", 8, w => { w.Write(4_194_305UL); }),
+            new("bool", 7, w => w.Write((byte)2)), new("unknown", 42, w => w.Write(1u))
+        ];
         foreach (GgufEntry entry in malformed)
         {
             using MemoryStream stream = new();
@@ -170,12 +220,14 @@ public sealed class GgufMetadataReaderTests
     private sealed class ReadCountingStream : MemoryStream
     {
         internal long BytesRead { get; private set; }
+
         public override int Read(byte[] buffer, int offset, int count)
         {
             int read = base.Read(buffer, offset, count);
             this.BytesRead += read;
             return read;
         }
+
         public override int Read(Span<byte> buffer)
         {
             long previous = this.BytesRead;
@@ -183,10 +235,15 @@ public sealed class GgufMetadataReaderTests
             this.BytesRead = previous + read;
             return read;
         }
+
         public override int ReadByte()
         {
             int value = base.ReadByte();
-            if (value >= 0) this.BytesRead++;
+            if (value >= 0)
+            {
+                this.BytesRead++;
+            }
+
             return value;
         }
     }

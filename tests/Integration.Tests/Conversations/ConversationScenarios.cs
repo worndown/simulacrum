@@ -2,6 +2,8 @@ using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Chat.Querying;
+using Simulacrum.AI.Core;
 using Simulacrum.AI.Execution;
 using Simulacrum.AI.Services;
 
@@ -9,13 +11,6 @@ namespace Simulacrum.AI.Integration.Tests.Conversations;
 
 internal static class ConversationScenarios
 {
-    private static async Task RunAsync(Provider provider, string model, bool journaling, Func<ConversationHarness, Task> run, bool naming = false)
-    {
-        await using ConversationHarness harness = new(provider, model, journaling, naming);
-        try { await run(harness); }
-        catch (Exception error) { await harness.DiagnoseAsync(error); throw; }
-    }
-
     public static Task AutomaticAsync(Provider provider, string model, bool journaling)
         => RunAsync(provider, model, journaling, async h =>
         {
@@ -26,6 +21,7 @@ internal static class ConversationScenarios
                 id = await scope.ServiceProvider.GetRequiredService<IConversationService>().CreateConversationAsync(h.Client, h.First,
                     h.Options(), ConversationHarness.Folder, deadline.Token);
             }
+
             ChatResponse[] first = h.Client.Responses.ToArray();
             await h.AssertExchangeAsync(id, [], AutomaticTranscript(h.First, first, h.Tools), first, [], grouped: true, journaling);
             AssertWeather(h, first[^1], ConversationTools.Today);
@@ -43,15 +39,24 @@ internal static class ConversationScenarios
                     await using AsyncServiceScope scope = h.Scope();
                     responses = await scope.ServiceProvider.GetRequiredService<IConversationService>().CompleteAsync(id, h.Client, user, h.Options(!recall), deadline.Token);
                 }
+
                 h.AssertOutboundHistory(previous, requestIndex);
                 await h.AssertExchangeAsync(id, previous.Messages, AutomaticTranscript(user, responses, h.Tools), responses, priorUsage, grouped: true, journaling);
-                if (recall) AssertRecall(h, responses[^1]);
-                else AssertWeather(h, responses[^1], ConversationTools.Tomorrow);
+                if (recall)
+                {
+                    AssertRecall(h, responses[^1]);
+                }
+                else
+                {
+                    AssertWeather(h, responses[^1], ConversationTools.Tomorrow);
+                }
+
                 previous = await h.LoadAsync(id);
                 await h.AssertReopenedAsync(previous);
             }
+
             Assert.AreEqual(journaling ? 3 : 0,
-                (await h.Journal.QueryReviewsAsync(new(ConversationId: id, Status: ExecutionTurnStatus.Completed, IncludeReviewed: true))).Records.Count);
+                (await h.Journal.QueryReviewsAsync(new ExecutionReviewQuery(ConversationId: id, Status: ExecutionTurnStatus.Completed, IncludeReviewed: true))).Records.Count);
         });
 
     public static Task StreamingAsync(Provider provider, string model)
@@ -59,7 +64,10 @@ internal static class ConversationScenarios
         {
             Guid id;
             await using (AsyncServiceScope scope = h.Scope())
+            {
                 id = await scope.ServiceProvider.GetRequiredService<IConversationService>().CreateConversationAsync(null, null, path: ConversationHarness.Folder);
+            }
+
             ConversationData previous = await h.LoadAsync(id);
             await h.AssertReopenedAsync(previous);
             for (int exchange = 0; exchange < 3; exchange++)
@@ -84,22 +92,41 @@ internal static class ConversationScenarios
                         expected.AddRange(response.Messages);
                         responses.Add(response);
                         FunctionCallContent[] calls = Calls(response);
-                        if (calls.Length == 0) break;
+                        if (calls.Length == 0)
+                        {
+                            break;
+                        }
+
                         Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
                         List<AIContent> results = [];
-                        foreach (FunctionCallContent call in calls) results.Add(await h.Tools.InvokeAsync(call, deadline.Token));
-                        input = new(ChatRole.Tool, results);
+                        foreach (FunctionCallContent call in calls)
+                        {
+                            results.Add(await h.Tools.InvokeAsync(call, deadline.Token));
+                        }
+
+                        input = new ChatMessage(ChatRole.Tool, results);
                     }
                 }
+
                 h.AssertOutboundHistory(previous, requestIndex);
                 await h.AssertExchangeAsync(id, previous.Messages, expected, responses, priorUsage, grouped: false, journaled: false);
-                if (recall) AssertRecall(h, responses[^1]);
-                else AssertWeather(h, responses[^1], exchange == 0 ? ConversationTools.Today : ConversationTools.Tomorrow);
+                if (recall)
+                {
+                    AssertRecall(h, responses[^1]);
+                }
+                else
+                {
+                    AssertWeather(h, responses[^1], exchange == 0 ? ConversationTools.Today : ConversationTools.Tomorrow);
+                }
+
                 previous = await h.LoadAsync(id);
                 await h.AssertReopenedAsync(previous);
             }
+
             foreach (ExecutionTurnStatus status in Enum.GetValues<ExecutionTurnStatus>())
-                Assert.HasCount(0, (await h.Journal.QueryReviewsAsync(new(ConversationId: id, Status: status, IncludeReviewed: true))).Records);
+            {
+                Assert.HasCount(0, (await h.Journal.QueryReviewsAsync(new ExecutionReviewQuery(ConversationId: id, Status: status, IncludeReviewed: true))).Records);
+            }
         });
 
     public static Task GroupedAsync(Provider provider, string model)
@@ -117,7 +144,7 @@ internal static class ConversationScenarios
                 await using (AsyncServiceScope scope = h.Scope())
                 {
                     await using IConversationTurn turn = await scope.ServiceProvider.GetRequiredService<IConversationService>().BeginTurnAsync(
-                        new(id, user, h.Options(!recall), id is null ? ConversationHarness.Folder : ConversationPath.Root), h.Client, deadline.Token);
+                        new ConversationTurnRequest(id, user, h.Options(!recall), id is null ? ConversationHarness.Folder : ConversationPath.Root), h.Client, deadline.Token);
                     id = turn.ConversationId;
                     for (int request = 0; request < 10; request++)
                     {
@@ -126,7 +153,11 @@ internal static class ConversationScenarios
                             ? await ConsumeAsync(turn.GenerateStreamingResponseAsync(cancellationToken: deadline.Token))
                             : await turn.GenerateResponseAsync(cancellationToken: deadline.Token);
                         Assert.AreEqual(invoked, h.Tools.Invocations.Count, "Manual generation invoked tools.");
-                        if (turn.PendingToolCalls.Count == 0) break;
+                        if (turn.PendingToolCalls.Count == 0)
+                        {
+                            break;
+                        }
+
                         Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
                         foreach (ToolCallReference call in turn.PendingToolCalls.ToArray())
                         {
@@ -134,8 +165,13 @@ internal static class ConversationScenarios
                             Assert.AreEqual(call.Call.CallId, result.CallId);
                         }
                     }
+
                     Assert.HasCount(0, turn.PendingToolCalls, "Manual exchange exceeded ten model requests.");
-                    if (previous is not null) h.AssertOutboundHistory(previous, requestIndex);
+                    if (previous is not null)
+                    {
+                        h.AssertOutboundHistory(previous, requestIndex);
+                    }
+
                     ConversationTurnCommitResult committed = await turn.CommitAsync(deadline.Token);
                     Assert.HasCount(0, committed.Diagnostics);
                     await h.AssertExchangeAsync(id.Value, previous?.Messages ?? [], turn.Transcript, turn.Responses, priorUsage,
@@ -156,13 +192,22 @@ internal static class ConversationScenarios
                     Assert.AreEqual(reviewOnce.ExecutionVersion, reviewTwice.ExecutionVersion);
                     Assert.AreEqual(reviewOnce.Snapshots.Count, reviewTwice.Snapshots.Count);
                     Assert.AreEqual(reviewOnce.Attempts.Count, reviewTwice.Attempts.Count);
-                    if (recall) AssertRecall(h, turn.Responses[^1]);
-                    else AssertWeather(h, turn.Responses[^1], exchange == 0 ? ConversationTools.Today : ConversationTools.Tomorrow);
+                    if (recall)
+                    {
+                        AssertRecall(h, turn.Responses[^1]);
+                    }
+                    else
+                    {
+                        AssertWeather(h, turn.Responses[^1], exchange == 0 ? ConversationTools.Today : ConversationTools.Tomorrow);
+                    }
+
                     previous = twice;
                 }
+
                 await h.AssertReopenedAsync(previous!);
             }
-            Assert.HasCount(3, (await h.Journal.QueryReviewsAsync(new(ConversationId: id, Status: ExecutionTurnStatus.Completed, IncludeReviewed: true))).Records);
+
+            Assert.HasCount(3, (await h.Journal.QueryReviewsAsync(new ExecutionReviewQuery(ConversationId: id, Status: ExecutionTurnStatus.Completed, IncludeReviewed: true))).Records);
         });
 
     public static Task ToolCancellationAsync(Provider provider, string model, bool journaling, bool existing)
@@ -181,16 +226,23 @@ internal static class ConversationScenarios
                 IConversationService service = scope.ServiceProvider.GetRequiredService<IConversationService>();
                 await Assert.ThrowsAsync<OperationCanceledException>(async () =>
                 {
-                    if (id is null) await service.CreateConversationAsync(h.Client, h.First, h.Options(), ConversationHarness.Folder, cancellation.Token);
-                    else await service.CompleteAsync(id.Value, h.Client, h.First, h.Options(), cancellation.Token);
+                    if (id is null)
+                    {
+                        await service.CreateConversationAsync(h.Client, h.First, h.Options(), ConversationHarness.Folder, cancellation.Token);
+                    }
+                    else
+                    {
+                        await service.CompleteAsync(id.Value, h.Client, h.First, h.Options(), cancellation.Token);
+                    }
                 });
             }
+
             Assert.IsTrue(cancellation.IsCancellationRequested, "Cancellation must originate inside the executable tool.");
             Assert.HasCount(1, h.Tools.Invocations);
             Assert.AreEqual(requestIndex + 1, h.Client.Requests.Count, "Model work continued after tool cancellation.");
             await h.ReopenAsync();
             await AssertUnchangedAsync(h, baseline, priorUsage);
-            IReadOnlyList<ExecutionReviewRecord> interrupted = (await h.Journal.QueryReviewsAsync(new(Status: ExecutionTurnStatus.Interrupted, IncludeReviewed: true))).Records;
+            IReadOnlyList<ExecutionReviewRecord> interrupted = (await h.Journal.QueryReviewsAsync(new ExecutionReviewQuery(Status: ExecutionTurnStatus.Interrupted, IncludeReviewed: true))).Records;
             Assert.AreEqual(journaling ? 1 : 0, interrupted.Count);
             if (journaling)
             {
@@ -202,7 +254,10 @@ internal static class ConversationScenarios
                 Assert.AreEqual(h.Tools.Invocations[0].CallId, attempt.CallId);
                 Assert.IsNotNull(attempt.Error);
                 Assert.IsTrue(review.Snapshots.Any(s => s.Messages.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Any(c => c.CallId == attempt.CallId)));
-                if (id is null) Assert.IsNull(await h.Store.GetConversationAsync(review.ConversationId!.Value));
+                if (id is null)
+                {
+                    Assert.IsNull(await h.Store.GetConversationAsync(review.ConversationId!.Value));
+                }
             }
         });
 
@@ -223,24 +278,38 @@ internal static class ConversationScenarios
             {
                 IConversationService service = scope.ServiceProvider.GetRequiredService<IConversationService>();
                 await using IAsyncEnumerator<ChatResponseUpdate> stream = service.CompleteStreamingAsync(id, h.Client,
-                    new(ChatRole.User, "Get my current location by calling get_location."), options, cancellation.Token).GetAsyncEnumerator(cancellation.Token);
+                    new ChatMessage(ChatRole.User, "Get my current location by calling get_location."), options, cancellation.Token).GetAsyncEnumerator(cancellation.Token);
                 while (await stream.MoveNextAsync())
                 {
                     collected.AddRange(stream.Current.Contents.OfType<FunctionCallContent>());
-                    if (collected.Count > 0) break;
+                    if (collected.Count > 0)
+                    {
+                        break;
+                    }
                 }
+
                 Assert.IsTrue(collected.Count > 0, "Expected a live tool call before abandoning the stream.");
                 if (cancel)
                 {
                     cancellation.Cancel();
-                    await Assert.ThrowsAsync<OperationCanceledException>(async () => { while (await stream.MoveNextAsync()) { } });
+                    await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+                    {
+                        while (await stream.MoveNextAsync())
+                        {
+                        }
+                    });
                 }
             }
+
             Assert.HasCount(0, h.Tools.Invocations, "Calls from an incomplete stream were executed.");
-            if (!cancel) Assert.IsNull(h.Client.Requests[^1].Response, "The observed live stream was exhausted instead of abandoned.");
+            if (!cancel)
+            {
+                Assert.IsNull(h.Client.Requests[^1].Response, "The observed live stream was exhausted instead of abandoned.");
+            }
+
             await h.ReopenAsync();
             await AssertUnchangedAsync(h, baseline, usage);
-            Assert.HasCount(0, (await h.Journal.QueryReviewsAsync(new(Status: ExecutionTurnStatus.Interrupted, IncludeReviewed: true))).Records,
+            Assert.HasCount(0, (await h.Journal.QueryReviewsAsync(new ExecutionReviewQuery(Status: ExecutionTurnStatus.Interrupted, IncludeReviewed: true))).Records,
                 "Legacy streaming unexpectedly allocated a journaled exchange.");
         });
 
@@ -256,7 +325,7 @@ internal static class ConversationScenarios
             await using (AsyncServiceScope scope = h.Scope())
             {
                 await using IConversationTurn turn = await scope.ServiceProvider.GetRequiredService<IConversationService>()
-                    .BeginTurnAsync(new(id, h.First, h.Options()), h.Client, deadline.Token);
+                    .BeginTurnAsync(new ConversationTurnRequest(id, h.First, h.Options()), h.Client, deadline.Token);
                 turnId = turn.TurnId;
                 await turn.GenerateResponseAsync(cancellationToken: deadline.Token);
                 Assert.IsTrue(turn.PendingToolCalls.Count > 0);
@@ -265,6 +334,7 @@ internal static class ConversationScenarios
                 await turn.AbortAsync(cancellationToken: deadline.Token);
                 await Assert.ThrowsAsync<InvalidOperationException>(() => turn.CommitAsync(deadline.Token));
             }
+
             await h.ReopenAsync();
             await AssertUnchangedAsync(h, baseline, usage);
             ExecutionReviewRecord review = (await h.Journal.GetReviewAsync(turnId))!;
@@ -290,11 +360,12 @@ internal static class ConversationScenarios
                 IConversationService service = scope.ServiceProvider.GetRequiredService<IConversationService>();
                 TaskCompletionSource<ConversationRenamedEventArgs> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 service.ConversationRenamed += (_, args) => completion.TrySetResult(args);
-                id = await service.CreateConversationAsync(h.Client, new(ChatRole.User, "Help me plan a short Issaquah hiking trip. Reply with one sentence."),
+                id = await service.CreateConversationAsync(h.Client, new ChatMessage(ChatRole.User, "Help me plan a short Issaquah hiking trip. Reply with one sentence."),
                     h.Options(false), ConversationHarness.Folder, deadline.Token);
                 renamed = await completion.Task.WaitAsync(deadline.Token);
                 await ((ConversationService)service).DrainNamingTasksAsync().WaitAsync(deadline.Token);
             }
+
             Assert.AreEqual(id, renamed.ConversationId);
             SummaryResponse<string> summary = h.Summarizer!.Responses.Single();
             Assert.AreEqual(summary.Response, renamed.Name);
@@ -317,6 +388,20 @@ internal static class ConversationScenarios
             await h.AssertReopenedAsync(stored);
         }, naming: true);
 
+    private static async Task RunAsync(Provider provider, string model, bool journaling, Func<ConversationHarness, Task> run, bool naming = false)
+    {
+        await using ConversationHarness harness = new(provider, model, journaling, naming);
+        try
+        {
+            await run(harness);
+        }
+        catch (Exception error)
+        {
+            await harness.DiagnoseAsync(error);
+            throw;
+        }
+    }
+
     private static async Task<Guid> SeedAsync(ConversationHarness h)
     {
         using CancellationTokenSource deadline = h.Deadline();
@@ -324,14 +409,17 @@ internal static class ConversationScenarios
         ChatOptions options = h.Options(false);
         options.Instructions = "Answer the user briefly in plain text.";
         return await scope.ServiceProvider.GetRequiredService<IConversationService>().CreateConversationAsync(h.Client,
-            new(ChatRole.User, "Reply with the word READY."), options, ConversationHarness.Folder, deadline.Token);
+            new ChatMessage(ChatRole.User, "Reply with the word READY."), options, ConversationHarness.Folder, deadline.Token);
     }
 
     private static async Task AssertUnchangedAsync(ConversationHarness h, ConversationData? baseline, IReadOnlyList<UsageRecord> usage)
     {
         IReadOnlyList<UsageRecord> after = await h.UsageAsync();
         CollectionAssert.AreEquivalent(usage.Select(u => JsonSerializer.Serialize(u)).ToArray(), after.Select(u => JsonSerializer.Serialize(u)).ToArray());
-        if (baseline is null) Assert.HasCount(0, await h.Store.GetConversationsAsync(new()));
+        if (baseline is null)
+        {
+            Assert.HasCount(0, await h.Store.GetConversationsAsync(new ConversationQuery()));
+        }
         else
         {
             ConversationData stored = await h.LoadAsync(baseline.Id);
@@ -348,8 +436,11 @@ internal static class ConversationScenarios
         {
             expected.AddRange(response.Messages);
             foreach (FunctionCallContent call in Calls(response))
-                expected.Add(new(ChatRole.Tool, [new FunctionResultContent(call.CallId, tools.Invocations.Last(i => i.CallId == call.CallId).Result)]));
+            {
+                expected.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, tools.Invocations.Last(i => i.CallId == call.CallId).Result)]));
+            }
         }
+
         return expected.ToArray();
     }
 
@@ -358,7 +449,11 @@ internal static class ConversationScenarios
     private static async Task<ChatResponse> ConsumeAsync(IAsyncEnumerable<ChatResponseUpdate> stream)
     {
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in stream) updates.Add(update);
+        await foreach (ChatResponseUpdate update in stream)
+        {
+            updates.Add(update);
+        }
+
         Assert.IsTrue(updates.Count > 0, "Live stream returned no updates.");
         return updates.ToChatResponseWithRawRepresentation();
     }
@@ -378,6 +473,9 @@ internal static class ConversationScenarios
     private static void AssertRecall(ConversationHarness h, ChatResponse response)
     {
         Assert.HasCount(0, Calls(response));
-        foreach (string code in new[] { h.TripCode, h.Tools.TodayReceipt, h.Tools.TomorrowReceipt }) StringAssert.Contains(response.Text, code);
+        foreach (string code in new[] { h.TripCode, h.Tools.TodayReceipt, h.Tools.TomorrowReceipt })
+        {
+            StringAssert.Contains(response.Text, code);
+        }
     }
 }

@@ -1,13 +1,12 @@
 using System.ClientModel;
 using Microsoft.Extensions.AI;
 using OpenAI.Responses;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
-using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesUsageTestSupport;
+using Simulacrum.AI.Clients.OpenAI.Responses;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesUsageTestSupport;
 
-#pragma warning disable OPENAI001
-
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -17,6 +16,26 @@ public sealed class OpenAIResponsesUsageTests
 
     public static IEnumerable<object?[]> TextUsageCases() => TextCases();
 
+    public static IEnumerable<object?[]> EmptyStreamCases()
+    {
+        foreach (string? reason in Reasons)
+        foreach (string usageCase in new[] { "null", "omitted", "present/present" })
+        {
+            yield return [reason, usageCase];
+        }
+    }
+
+    public static IEnumerable<object?[]> FunctionCases()
+    {
+        foreach (bool streaming in new[] { false, true })
+        foreach (string? reason in Reasons)
+        foreach (string usageCase in new[] { "null", "omitted" })
+        foreach (bool completed in new[] { false, true })
+        {
+            yield return [streaming, reason, usageCase, completed];
+        }
+    }
+
     [TestMethod]
     [DynamicData(nameof(TextUsageCases))]
     public async Task Text_PreservesAvailableUsageAndTerminalMetadata(bool streaming, string? reason, string usageCase)
@@ -24,9 +43,10 @@ public sealed class OpenAIResponsesUsageTests
         const string text = "answer text";
         string envelope = UsageEnvelope(reason, usageCase, $"[{TextItem(text)}]");
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(streaming
-            ? SseResponse(TextStream(reason, envelope, text)) : ScriptedHttpHandler.JsonResponse(envelope)));
+            ? SseResponse(TextStream(reason, envelope, text))
+            : ScriptedHttpHandler.JsonResponse(envelope)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
 
         if (streaming)
         {
@@ -39,7 +59,9 @@ public sealed class OpenAIResponsesUsageTests
             {
                 AssertTextResponse(response, text, reason, usageCase);
                 if (reason is not null)
+                {
                     Assert.AreSame(updates[^1].AdditionalProperties![DetailsKey], response.AdditionalProperties![DetailsKey]);
+                }
             }
         }
         else
@@ -47,17 +69,18 @@ public sealed class OpenAIResponsesUsageTests
             ChatResponse response = await client.GetResponseAsync(Messages);
             AssertTextResponse(response, text, reason, usageCase);
             ResponseResult raw = ((ClientResult<ResponseResult>)response.Messages.Single().RawRepresentation!).Value;
-            if (usageCase is "null" or "omitted") Assert.IsNull(raw.Usage);
-            if (reason is not null) Assert.AreSame(raw.IncompleteStatusDetails, response.AdditionalProperties![DetailsKey]);
-        }
-        Assert.HasCount(1, handler.Requests);
-    }
+            if (usageCase is "null" or "omitted")
+            {
+                Assert.IsNull(raw.Usage);
+            }
 
-    public static IEnumerable<object?[]> EmptyStreamCases()
-    {
-        foreach (string? reason in Reasons)
-        foreach (string usageCase in new[] { "null", "omitted", "present/present" })
-            yield return [reason, usageCase];
+            if (reason is not null)
+            {
+                Assert.AreSame(raw.IncompleteStatusDetails, response.AdditionalProperties![DetailsKey]);
+            }
+        }
+
+        Assert.HasCount(1, handler.Requests);
     }
 
     [TestMethod]
@@ -68,31 +91,30 @@ public sealed class OpenAIResponsesUsageTests
         string sse = Sse(ResponseEvent("response.created", Envelope("in_progress", nullUsage: true)), TerminalEvent(reason, envelope));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(sse)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
 
         Assert.HasCount(1, updates);
         AssertTerminal(updates, reason, usageCase);
-        if (usageCase is "null" or "omitted") Assert.IsEmpty(updates[0].Contents);
+        if (usageCase is "null" or "omitted")
+        {
+            Assert.IsEmpty(updates[0].Contents);
+        }
+
         foreach (ChatResponse response in new[] { updates.ToChatResponse(), updates.ToChatResponseWithRawRepresentation() })
         {
             Assert.AreEqual("", response.Text);
             AssertMetadata(response, reason);
             AssertUsage(response.Usage, usageCase);
-            if (reason is not null) Assert.AreSame(updates[0].AdditionalProperties![DetailsKey], response.AdditionalProperties![DetailsKey]);
+            if (reason is not null)
+            {
+                Assert.AreSame(updates[0].AdditionalProperties![DetailsKey], response.AdditionalProperties![DetailsKey]);
+            }
         }
-        Assert.HasCount(1, handler.Requests);
-    }
 
-    public static IEnumerable<object?[]> FunctionCases()
-    {
-        foreach (bool streaming in new[] { false, true })
-        foreach (string? reason in Reasons)
-        foreach (string usageCase in new[] { "null", "omitted" })
-        foreach (bool completed in new[] { false, true })
-            yield return [streaming, reason, usageCase, completed];
+        Assert.HasCount(1, handler.Requests);
     }
 
     [TestMethod]
@@ -103,9 +125,10 @@ public sealed class OpenAIResponsesUsageTests
         string item = FunctionItem(completed ? "completed" : "incomplete", arguments, name: "search");
         string envelope = UsageEnvelope(reason, usageCase, $"[{item}]");
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(streaming
-            ? SseResponse(FunctionStream(envelope, item)) : ScriptedHttpHandler.JsonResponse(envelope)));
+            ? SseResponse(FunctionStream(envelope, item))
+            : ScriptedHttpHandler.JsonResponse(envelope)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAIResponsesChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         ChatResponse[] responses;
@@ -117,7 +140,10 @@ public sealed class OpenAIResponsesUsageTests
             Assert.HasCount(1, updates[0].Contents);
             responses = [updates.ToChatResponse(), updates.ToChatResponseWithRawRepresentation()];
         }
-        else responses = [await client.GetResponseAsync(Messages)];
+        else
+        {
+            responses = [await client.GetResponseAsync(Messages)];
+        }
 
         foreach (ChatResponse response in responses)
         {
@@ -150,12 +176,17 @@ public sealed class OpenAIResponsesUsageTests
                 Assert.AreEqual("search", error.AdditionalProperties["openai.responses.function_name"]);
                 Assert.AreEqual(FunctionCallStatus.Incomplete, raw.Status);
             }
+
             if (streaming)
             {
                 Assert.AreSame(content, updates[0].Contents.Single());
-                if (reason is not null) Assert.AreSame(updates[0].AdditionalProperties![DetailsKey], response.AdditionalProperties![DetailsKey]);
+                if (reason is not null)
+                {
+                    Assert.AreSame(updates[0].AdditionalProperties![DetailsKey], response.AdditionalProperties![DetailsKey]);
+                }
             }
         }
+
         Assert.HasCount(1, handler.Requests);
     }
 

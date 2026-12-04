@@ -2,7 +2,7 @@ using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Google.Interactions;
-using Simulacrum.AI.Tests.Utilities;
+using Simulacrum.AI.Core.Tests.Utilities;
 
 namespace Simulacrum.AI.Integration.Tests;
 
@@ -83,7 +83,7 @@ public sealed class ChatClientResponseMetadataTests
 
         functionCall.RawRepresentation = new Part
         {
-            FunctionCall = new() { Id = "function-call", Name = "weather", Args = new() }
+            FunctionCall = new FunctionCall { Id = "function-call", Name = "weather", Args = new Dictionary<string, object>() }
         };
         ChatClientResponseTests.AssertBasicResponseMetadata(response, nameof(Provider.Google));
     }
@@ -103,37 +103,37 @@ public sealed class ChatClientResponseMetadataTests
         // Repeated queries/sources and an invalid source URI exercise the informational
         // search contract without relying on a live model's decision to search.
         const string body = """
-            {
-              "responseId": "search-response",
-              "candidates": [{
-                "content": {"role": "model", "parts": [{"text": "Latest news."}]},
-                "finishReason": "STOP",
-                "groundingMetadata": {
-                  "webSearchQueries": ["North Bend news", "North Bend news", "North Bend events"],
-                  "searchEntryPoint": {"renderedContent": "<div>Search</div>"},
-                  "groundingChunks": [
-                    {"web": {"uri": "https://example.com/news", "title": "News"}},
-                    {"web": {"uri": "https://example.com/news", "title": "News"}},
-                    {"web": {"uri": "https://example.com/news", "title": "Events"}},
-                    {"web": {"uri": "bad url", "title": "Unresolved"}}
-                  ],
-                  "groundingSupports": [{
-                    "segment": {"endIndex": 10, "text": "Latest news"},
-                    "groundingChunkIndices": [0]
-                  }]
-                }
-              }],
-              "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 2, "totalTokenCount": 12}
-            }
-            """;
+                            {
+                              "responseId": "search-response",
+                              "candidates": [{
+                                "content": {"role": "model", "parts": [{"text": "Latest news."}]},
+                                "finishReason": "STOP",
+                                "groundingMetadata": {
+                                  "webSearchQueries": ["North Bend news", "North Bend news", "North Bend events"],
+                                  "searchEntryPoint": {"renderedContent": "<div>Search</div>"},
+                                  "groundingChunks": [
+                                    {"web": {"uri": "https://example.com/news", "title": "News"}},
+                                    {"web": {"uri": "https://example.com/news", "title": "News"}},
+                                    {"web": {"uri": "https://example.com/news", "title": "Events"}},
+                                    {"web": {"uri": "bad url", "title": "Unresolved"}}
+                                  ],
+                                  "groundingSupports": [{
+                                    "segment": {"endIndex": 10, "text": "Latest news"},
+                                    "groundingChunkIndices": [0]
+                                  }]
+                                }
+                              }],
+                              "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 2, "totalTokenCount": 12}
+                            }
+                            """;
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(body);
         using GoogleInteractionsChatClient client = new(new Client(
-            vertexAI: false,
-            apiKey: "test-key",
-            httpOptions: new() { RetryOptions = new() { Attempts = 1 } },
-            clientOptions: new() { HttpClientFactory = () => new HttpClient(handler, disposeHandler: false) }),
-            ModelRegistry.Google.Gemini4Hydrogen);
-        ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "Latest North Bend news")],
+                vertexAI: false,
+                apiKey: "test-key",
+                httpOptions: new HttpOptions { RetryOptions = new HttpRetryOptions { Attempts = 1 } },
+                clientOptions: new ClientOptions { HttpClientFactory = () => new HttpClient(handler, disposeHandler: false) }),
+            Core.ModelRegistry.Google.Gemini4Hydrogen);
+        ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Latest North Bend news")],
             new ChatOptions { Tools = [new HostedWebSearchTool()], ToolMode = ChatToolMode.Auto });
         Assert.HasCount(1, handler.Requests);
         return response;

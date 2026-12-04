@@ -1,9 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class GoogleAttributionTestSupport
 {
@@ -13,35 +13,49 @@ internal static class GoogleAttributionTestSupport
     internal const string FragmentKey = "google.fragment_id";
     internal const string CompletedTextKey = "google.completed_text";
     internal const string EntryKey = "google.search_entry_point";
+
     internal const string Legacy = """
-        {"citationSources":[{"startIndex":2,"endIndex":8,"title":"Legacy","uri":"https://example.com/legacy",
-          "license":"CC-BY","publicationDate":{"year":2020,"month":2,"day":3}},
-         {"startIndex":-1,"endIndex":999,"title":"Unresolved","uri":"bad url"}]}
-        """;
+                                   {"citationSources":[{"startIndex":2,"endIndex":8,"title":"Legacy","uri":"https://example.com/legacy",
+                                     "license":"CC-BY","publicationDate":{"year":2020,"month":2,"day":3}},
+                                    {"startIndex":-1,"endIndex":999,"title":"Unresolved","uri":"bad url"}]}
+                                   """;
+
     internal const string Grounding = """
-        {"webSearchQueries":["first query","first query","second query"],
-         "searchEntryPoint":{"renderedContent":"  <div>Google &amp; Search</div>\n","sdkBlob":"W1sicXVlcnkiLCJ1cmwiXV0="},
-         "groundingChunks":[{"web":{"uri":"https://example.com/a","title":"Alpha"}},
-                            {"web":{"uri":"https://example.com/b","title":"Beta"}}],
-         "groundingSupports":[{"segment":{"startIndex":2,"endIndex":8,"text":"answer"},
-                               "groundingChunkIndices":[0,1],"confidenceScores":[0.9,0.8]}]}
-        """;
+                                      {"webSearchQueries":["first query","first query","second query"],
+                                       "searchEntryPoint":{"renderedContent":"  <div>Google &amp; Search</div>\n","sdkBlob":"W1sicXVlcnkiLCJ1cmwiXV0="},
+                                       "groundingChunks":[{"web":{"uri":"https://example.com/a","title":"Alpha"}},
+                                                          {"web":{"uri":"https://example.com/b","title":"Beta"}}],
+                                       "groundingSupports":[{"segment":{"startIndex":2,"endIndex":8,"text":"answer"},
+                                                             "groundingChunkIndices":[0,1],"confidenceScores":[0.9,0.8]}]}
+                                      """;
 
     internal static string Event(string? grounding = null, string? citations = null,
         string? reason = "STOP", string[]? parts = null, string? responseId = null)
     {
         JsonArray candidates = JsonNode.Parse(PartsCandidate(reason, parts ?? []))!.AsArray();
-        if (grounding is not null) candidates[0]!["groundingMetadata"] = JsonNode.Parse(grounding);
-        if (citations is not null) candidates[0]!["citationMetadata"] = JsonNode.Parse(citations);
+        if (grounding is not null)
+        {
+            candidates[0]!["groundingMetadata"] = JsonNode.Parse(grounding);
+        }
+
+        if (citations is not null)
+        {
+            candidates[0]!["citationMetadata"] = JsonNode.Parse(citations);
+        }
+
         JsonObject envelope = JsonNode.Parse(Envelope(candidates.ToJsonString(), usage: Usage()))!.AsObject();
-        if (responseId is not null) envelope["responseId"] = responseId;
+        if (responseId is not null)
+        {
+            envelope["responseId"] = responseId;
+        }
+
         return envelope.ToJsonString();
     }
 
     internal static string Support(string segment, string chunks = "[{\"web\":{\"uri\":\"https://example.com/a\",\"title\":\"Alpha\"}}]",
         string indices = "[0]") => $$"""
-        {"groundingChunks":{{chunks}},"groundingSupports":[{"segment":{{segment}},"groundingChunkIndices":{{indices}},"confidenceScores":[0.75]}]}
-        """;
+                                     {"groundingChunks":{{chunks}},"groundingSupports":[{"segment":{{segment}},"groundingChunkIndices":{{indices}},"confidenceScores":[0.75]}]}
+                                     """;
 
     internal static CitationAnnotation[] Citations(ChatResponse response) => response.Messages
         .SelectMany(m => m.Contents).SelectMany(c => c.Annotations ?? []).OfType<CitationAnnotation>().ToArray();

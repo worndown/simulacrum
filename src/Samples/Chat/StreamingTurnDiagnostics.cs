@@ -1,13 +1,13 @@
 using System.Text;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
+using Simulacrum.AI.Core;
 
 namespace Chat;
 
 internal sealed class StreamingTurnDiagnostics
 {
-    private readonly StringBuilder textBuilder = new();
     private readonly StringBuilder reasoningBuilder = new();
+    private readonly StringBuilder textBuilder = new();
 
     public string Text => this.textBuilder.ToString();
 

@@ -40,7 +40,7 @@ public sealed class StoreFolderQueryTests : SqliteStoreTestBase
 
         foreach (bool recursive in new[] { false, true })
         {
-            Assert.HasCount(paths.Length, await QueryAsync(store, method, new() { IncludeDescendants = recursive, Limit = 100 }));
+            Assert.HasCount(paths.Length, await QueryAsync(store, method, new ConversationQuery { IncludeDescendants = recursive, Limit = 100 }));
         }
     }
 
@@ -84,13 +84,13 @@ public sealed class StoreFolderQueryTests : SqliteStoreTestBase
                 ConversationFilter.Active => expected.Where(c => !c.IsArchived),
                 ConversationFilter.Archived => expected.Where(c => c.IsArchived),
                 ConversationFilter.Favorites => expected.Where(c => c.IsFavorite),
-                _ => expected,
+                _ => expected
             };
             IOrderedEnumerable<ConversationMetadata> ordered = sort switch
             {
                 ConversationSortField.CreatedAt => direction == SortDirection.Ascending ? expected.OrderBy(c => c.CreatedAt) : expected.OrderByDescending(c => c.CreatedAt),
                 ConversationSortField.Name => direction == SortDirection.Ascending ? expected.OrderBy(c => c.Name, StringComparer.Ordinal) : expected.OrderByDescending(c => c.Name, StringComparer.Ordinal),
-                _ => direction == SortDirection.Ascending ? expected.OrderBy(c => c.UpdatedAt) : expected.OrderByDescending(c => c.UpdatedAt),
+                _ => direction == SortDirection.Ascending ? expected.OrderBy(c => c.UpdatedAt) : expected.OrderByDescending(c => c.UpdatedAt)
             };
             Guid[] expectedIds = ordered.ThenBy(c => c.Id).Skip(query.Offset).Take(query.Limit).Select(c => c.Id).ToArray();
             IReadOnlyList<ConversationMetadata> actual = await QueryAsync(store, method, query);
@@ -129,6 +129,6 @@ public sealed class StoreFolderQueryTests : SqliteStoreTestBase
         {
             0 => store.GetConversationsAsync(query),
             1 => store.SearchAsync("needle", query),
-            _ => store.SearchRawAsync("needle", query),
+            _ => store.SearchRawAsync("needle", query)
         };
 }

@@ -12,12 +12,33 @@ namespace Simulacrum.AI.Storage.Sqlite.Tests;
 /// </summary>
 public abstract class SqliteStoreTestBase
 {
-    private readonly List<string> dbPaths = [];
-
     /// <summary>A client never invoked by store-level tests (conversations are seeded, not completed).</summary>
     protected static readonly IChatClient DummyClient = new StubChatClient();
 
+    private readonly List<string> dbPaths = [];
+
     protected FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+
+    [TestCleanup]
+    public void CleanupDatabases()
+    {
+        foreach (string path in this.dbPaths)
+        {
+            TryDelete(path);
+            TryDelete(path + "-wal");
+            TryDelete(path + "-shm");
+        }
+    }
+
+    protected static async Task AssertForeignKeysAsync(string databasePath)
+    {
+        await using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = databasePath, ForeignKeys = true }.ToString());
+        await connection.OpenAsync();
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "PRAGMA foreign_key_check";
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync();
+        Assert.IsFalse(await reader.ReadAsync(), "SQLite reported a foreign-key violation.");
+    }
 
     /// <summary>Creates an initialized store over a brand-new temp database file.</summary>
     protected Task<SqliteConversationStore> CreateStoreAsync() => this.CreateStoreAsync(this.NewDbPath());
@@ -34,16 +55,6 @@ public abstract class SqliteStoreTestBase
         return path;
     }
 
-    protected static async Task AssertForeignKeysAsync(string databasePath)
-    {
-        await using SqliteConnection connection = new(new SqliteConnectionStringBuilder { DataSource = databasePath, ForeignKeys = true }.ToString());
-        await connection.OpenAsync();
-        await using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "PRAGMA foreign_key_check";
-        await using var reader = await command.ExecuteReaderAsync();
-        Assert.IsFalse(await reader.ReadAsync(), "SQLite reported a foreign-key violation.");
-    }
-
     /// <summary>Builds an unpersisted conversation with the given messages and flags.</summary>
     protected Conversation NewConversation(
         string? name = null,
@@ -55,17 +66,6 @@ public abstract class SqliteStoreTestBase
         DateTimeOffset now = this.Time.GetUtcNow();
         return new Conversation(
             Guid.NewGuid(), name, path, now, now, isFavorite, isArchived, messages ?? [], DummyClient, this.Time);
-    }
-
-    [TestCleanup]
-    public void CleanupDatabases()
-    {
-        foreach (string path in this.dbPaths)
-        {
-            TryDelete(path);
-            TryDelete(path + "-wal");
-            TryDelete(path + "-shm");
-        }
     }
 
     private static void TryDelete(string path)
@@ -131,18 +131,6 @@ internal sealed class FakeChatClient : IChatClient
 
     public string? DefaultModelId { get; set; } = "test-model";
 
-    public FakeChatClient RespondWith(ChatResponse response)
-    {
-        this.responses.Enqueue(response);
-        return this;
-    }
-
-    public FakeChatClient StreamWith(params ChatResponseUpdate[] updates)
-    {
-        this.streams.Enqueue(updates);
-        return this;
-    }
-
     public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         this.Calls.Add(messages.ToArray());
@@ -184,5 +172,17 @@ internal sealed class FakeChatClient : IChatClient
 
     public void Dispose()
     {
+    }
+
+    public FakeChatClient RespondWith(ChatResponse response)
+    {
+        this.responses.Enqueue(response);
+        return this;
+    }
+
+    public FakeChatClient StreamWith(params ChatResponseUpdate[] updates)
+    {
+        this.streams.Enqueue(updates);
+        return this;
     }
 }

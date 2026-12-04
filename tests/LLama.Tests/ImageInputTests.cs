@@ -1,11 +1,10 @@
 using LLama.Exceptions;
 using LLama.Native;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Clients.LLama;
 using SkiaSharp;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -19,16 +18,19 @@ public sealed class ImageInputTests
         ScriptedMediaBackend media = new();
         ScriptedImageProcessor processor = new() { OnDecode = (data, _) => new ScriptedImage { RgbPixels = new byte[] { data.Span[0], 0, 0 } } };
         ScriptedBackend? backend = null;
-        backend = new()
+        backend = new ScriptedBackend
         {
             PromptFormatter = ImageTestSupport.Format,
-            ContextSize = 102, Tokens = [new("a"), new("b")],
+            ContextSize = 102, Tokens = [new ScriptedToken("a"), new ScriptedToken("b")],
             PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media, processor, request, token)
         };
         using LLamaChatClient client = new(ImageTestSupport.Model(), 102, _ => backend);
         ChatMessage assistant = new(ChatRole.Assistant, [new TextContent("typed answer"), ImageTestSupport.Image(2, "historical.png")]) { RawRepresentation = "raw must not hide image" };
-        ChatMessage[] messages = [ImageTestSupport.Message(new TextContent("first"), ImageTestSupport.Image(1, "first.png")), assistant,
-            ImageTestSupport.Message(new TextContent("before"), ImageTestSupport.Image(3, "last\nimage.png"), new TextContent("after"))];
+        ChatMessage[] messages =
+        [
+            ImageTestSupport.Message(new TextContent("first"), ImageTestSupport.Image(1, "first.png")), assistant,
+            ImageTestSupport.Message(new TextContent("before"), ImageTestSupport.Image(3, "last\nimage.png"), new TextContent("after"))
+        ];
         ChatResponse response = await TextAttachmentTests.Respond(client, streaming, messages);
         Assert.AreEqual("ab", response.Text);
         Assert.AreEqual(100L, response.Usage!.InputTokenCount);
@@ -55,11 +57,11 @@ public sealed class ImageInputTests
     [DataRow(true, true, true)]
     public async Task RequiredBos_IsAddedOnlyWhenAbsentWithoutEos(bool streaming, bool required, bool present)
     {
-        ScriptedMediaBackend media = new() { ShouldAddBos = required, Chunks = new() { FirstToken = present ? (LLamaToken)1 : (LLamaToken)2 } };
+        ScriptedMediaBackend media = new() { ShouldAddBos = required, Chunks = new ScriptedMediaChunks { FirstToken = present ? (LLamaToken)1 : (LLamaToken)2 } };
         ScriptedBackend? backend = null;
-        backend = new() { PromptFormatter = ImageTestSupport.Format, Tokens = [new("a"), new("b")], PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media, new ScriptedImageProcessor(), request, token) };
+        backend = new ScriptedBackend { PromptFormatter = ImageTestSupport.Format, Tokens = [new ScriptedToken("a"), new ScriptedToken("b")], PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media, new ScriptedImageProcessor(), request, token) };
         using LLamaChatClient client = new(ImageTestSupport.Model(), 4096, _ => backend);
-        ChatResponse response = await TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(ImageTestSupport.Image())], new() { MaxOutputTokens = 2 });
+        ChatResponse response = await TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(ImageTestSupport.Image())], new ChatOptions { MaxOutputTokens = 2 });
         bool inserted = required && !present;
         Assert.AreEqual(inserted ? 101L : 100L, response.Usage!.InputTokenCount);
         Assert.AreEqual(inserted ? 1 : 0, media.Chunks.Evaluations[0].Position);
@@ -76,9 +78,9 @@ public sealed class ImageInputTests
     [DataRow(true)]
     public async Task ImageTokenOverflow_FailsBeforeEvaluation(bool streaming)
     {
-        ScriptedMediaBackend media = new() { Chunks = new() { TokenCount = 103, PositionIncrements = [1] } };
+        ScriptedMediaBackend media = new() { Chunks = new ScriptedMediaChunks { TokenCount = 103, PositionIncrements = [1] } };
         ScriptedBackend? backend = null;
-        backend = new() { PromptFormatter = ImageTestSupport.Format, PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media, new ScriptedImageProcessor(), request, token) };
+        backend = new ScriptedBackend { PromptFormatter = ImageTestSupport.Format, PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media, new ScriptedImageProcessor(), request, token) };
         using LLamaChatClient client = new(ImageTestSupport.Model(), 102, _ => backend);
         await Assert.ThrowsExactlyAsync<ContextOverflowException>(() => TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(ImageTestSupport.Image())]));
         Assert.HasCount(0, media.Chunks.Evaluations);
@@ -104,12 +106,11 @@ public sealed class ImageInputTests
         {
             OnEmbedding = stage == "embedding" ? Fail : null,
             OnTokenize = stage == "tokenize" ? Fail : null,
-            Chunks = new() { OnEvaluate = stage == "evaluate" ? _ => Fail() : null, OnDispose = () => lifetime.Add("chunks") }
+            Chunks = new ScriptedMediaChunks { OnEvaluate = stage == "evaluate" ? _ => Fail() : null, OnDispose = () => lifetime.Add("chunks") }
         };
-        ScriptedImageProcessor processor = new() { OnDecode = (_, _) => stage == "decode" ? throw new InvalidDataException("corrupt") :
-            new ScriptedImage { OnDispose = () => lifetime.Add("image") } };
+        ScriptedImageProcessor processor = new() { OnDecode = (_, _) => stage == "decode" ? throw new InvalidDataException("corrupt") : new ScriptedImage { OnDispose = () => lifetime.Add("image") } };
         ScriptedBackend? failure = null;
-        failure = new() { PromptFormatter = ImageTestSupport.Format, PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(failure!, media, processor, request, token), OnDispose = () => lifetime.Add("backend") };
+        failure = new ScriptedBackend { PromptFormatter = ImageTestSupport.Format, PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(failure!, media, processor, request, token), OnDispose = () => lifetime.Add("backend") };
         ScriptedBackend success = new();
         Queue<ScriptedBackend> queue = new([failure, success]);
         using LLamaChatClient client = new(ImageTestSupport.Model(), 4096, _ => queue.Dequeue());
@@ -117,10 +118,22 @@ public sealed class ImageInputTests
         Assert.AreEqual(Provider.LLama, exception.Provider);
         StringAssert.Contains(exception.Message, stage == "evaluate" ? "MTMD" : "image.png");
         Assert.AreEqual("backend", lifetime[^1]);
-        if (stage != "decode") Assert.AreEqual("image", lifetime[^2]);
-        if (stage is "tokenize" or "evaluate") CollectionAssert.AreEqual(new[] { "embedding-1" }, media.Lifetime);
-        if (stage == "evaluate") Assert.AreEqual("chunks", lifetime[0]);
-        Assert.AreEqual("Hello", (await TextAttachmentTests.Respond(client, streaming, [new(ChatRole.User, "next")])).Text);
+        if (stage != "decode")
+        {
+            Assert.AreEqual("image", lifetime[^2]);
+        }
+
+        if (stage is "tokenize" or "evaluate")
+        {
+            CollectionAssert.AreEqual(new[] { "embedding-1" }, media.Lifetime);
+        }
+
+        if (stage == "evaluate")
+        {
+            Assert.AreEqual("chunks", lifetime[0]);
+        }
+
+        Assert.AreEqual("Hello", (await TextAttachmentTests.Respond(client, streaming, [new ChatMessage(ChatRole.User, "next")])).Text);
     }
 
     [TestMethod]
@@ -136,27 +149,49 @@ public sealed class ImageInputTests
     {
         using CancellationTokenSource cancellation = new();
         ScriptedImage image = new();
-        ScriptedImageProcessor processor = new() { OnDecode = (_, _) => { if (stage == "decode") cancellation.Cancel(); return image; } };
+        ScriptedImageProcessor processor = new()
+        {
+            OnDecode = (_, _) =>
+            {
+                if (stage == "decode")
+                {
+                    cancellation.Cancel();
+                }
+
+                return image;
+            }
+        };
         ScriptedMediaBackend media = new()
         {
             OnEmbedding = stage == "embedding" ? cancellation.Cancel : null,
             OnTokenize = stage == "tokenize" ? cancellation.Cancel : null,
-            Chunks = new() { OnEvaluate = stage == "evaluate" ? _ => cancellation.Cancel() : null }
+            Chunks = new ScriptedMediaChunks { OnEvaluate = stage == "evaluate" ? _ => cancellation.Cancel() : null }
         };
         ScriptedBackend? backend = null;
-        backend = new() { PromptFormatter = ImageTestSupport.Format, PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media, processor, request, token) };
+        backend = new ScriptedBackend { PromptFormatter = ImageTestSupport.Format, PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media, processor, request, token) };
         using LLamaChatClient client = new(ImageTestSupport.Model(), 4096, _ => backend);
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
         {
             ChatMessage[] messages = [ImageTestSupport.Message(ImageTestSupport.Image())];
-            if (!streaming) await client.GetResponseAsync(messages, cancellationToken: cancellation.Token);
-            else await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(messages, cancellationToken: cancellation.Token)) { }
+            if (!streaming)
+            {
+                await client.GetResponseAsync(messages, cancellationToken: cancellation.Token);
+            }
+            else
+            {
+                await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(messages, cancellationToken: cancellation.Token))
+                {
+                }
+            }
         });
         Assert.AreEqual(1, image.DisposeCalls);
         Assert.IsTrue(backend.Disposed);
         Assert.HasCount(stage == "evaluate" ? 1 : 0, media.Chunks.Evaluations);
         Assert.AreEqual(0, backend.Samples);
-        if (stage is "tokenize" or "evaluate") Assert.IsTrue(media.Chunks.Disposed);
+        if (stage is "tokenize" or "evaluate")
+        {
+            Assert.IsTrue(media.Chunks.Disposed);
+        }
     }
 
     [TestMethod]
@@ -168,11 +203,17 @@ public sealed class ImageInputTests
     [DataRow(true, "vision")]
     public async Task RequestLimitsAndMissingProjector_FailBeforeBackendCreation(bool streaming, string limit)
     {
-        IModelInfo model = limit == "vision" ? LlamaTestSupport.Model() : ImageTestSupport.Model(new() { MaxImages = 1, MaxAttachmentBytes = limit == "bytes" ? 1 : 10 });
+        IModelInfo model = limit == "vision" ? LlamaTestSupport.Model() : ImageTestSupport.Model(new LLamaInputOptions { MaxImages = 1, MaxAttachmentBytes = limit == "bytes" ? 1 : 10 });
         using LLamaChatClient client = new(model, 4096, _ => throw new AssertFailedException("Backend must not be created."));
         ChatMessage[] messages = [ImageTestSupport.Message(ImageTestSupport.Image()), new(ChatRole.Assistant, "answer"), ImageTestSupport.Message(ImageTestSupport.Image())];
-        if (limit == "vision") await Assert.ThrowsExactlyAsync<NotSupportedException>(() => TextAttachmentTests.Respond(client, streaming, messages));
-        else await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => TextAttachmentTests.Respond(client, streaming, messages));
+        if (limit == "vision")
+        {
+            await Assert.ThrowsExactlyAsync<NotSupportedException>(() => TextAttachmentTests.Respond(client, streaming, messages));
+        }
+        else
+        {
+            await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => TextAttachmentTests.Respond(client, streaming, messages));
+        }
     }
 
     [TestMethod]

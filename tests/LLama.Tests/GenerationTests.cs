@@ -3,7 +3,7 @@ using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -37,7 +37,7 @@ public sealed class GenerationTests
     [TestMethod]
     public void PromptBatches_RequestOnlyFinalLogits()
     {
-        using ScriptedBackend backend = new() { PromptLength = 65, BatchSize = 32, Tokens = [new("", true)] };
+        using ScriptedBackend backend = new() { PromptLength = 65, BatchSize = 32, Tokens = [new ScriptedToken("", true)] };
         Run(backend, 1);
         CollectionAssert.AreEqual(new[] { 32, 32, 1 }, backend.Evaluations.Select(e => e.Tokens.Length).ToArray());
         CollectionAssert.AreEqual(new[] { 0, 32, 64 }, backend.Evaluations.Select(e => e.Position).ToArray());
@@ -47,7 +47,7 @@ public sealed class GenerationTests
     [TestMethod]
     public void ImmediateEog_CountsOneTokenWithoutText()
     {
-        using ScriptedBackend backend = new() { Tokens = [new("must not decode EOG", true)] };
+        using ScriptedBackend backend = new() { Tokens = [new ScriptedToken("must not decode EOG", true)] };
         LlamaGenerationResult result = Run(backend, 1);
         Assert.AreEqual(ChatFinishReason.Stop, result.FinishReason);
         Assert.AreEqual(1, result.OutputTokens);
@@ -57,7 +57,7 @@ public sealed class GenerationTests
     [TestMethod]
     public void FinalSample_EogTakesPrecedenceOverLength()
     {
-        using ScriptedBackend backend = new() { Tokens = [new("answer"), new("", true)] };
+        using ScriptedBackend backend = new() { Tokens = [new ScriptedToken("answer"), new ScriptedToken("", true)] };
         LlamaGenerationResult result = Run(backend, 2);
         Assert.AreEqual(ChatFinishReason.Stop, result.FinishReason);
         Assert.AreEqual(2, result.OutputTokens);
@@ -66,7 +66,7 @@ public sealed class GenerationTests
     [TestMethod]
     public void InvisibleTokens_CountTowardLimit()
     {
-        using ScriptedBackend backend = new() { Tokens = [new(""), new(""), new("answer")] };
+        using ScriptedBackend backend = new() { Tokens = [new ScriptedToken(""), new ScriptedToken(""), new ScriptedToken("answer")] };
         LlamaGenerationResult result = Run(backend, 3);
         Assert.AreEqual(3, result.OutputTokens);
         Assert.AreEqual("answer", result.RawText);
@@ -75,7 +75,7 @@ public sealed class GenerationTests
     [TestMethod]
     public void ContextBudget_BoundsUnlimitedGeneration()
     {
-        using ScriptedBackend backend = new() { ContextSize = 104, Tokens = [new("1"), new("2"), new("3"), new("4")] };
+        using ScriptedBackend backend = new() { ContextSize = 104, Tokens = [new ScriptedToken("1"), new ScriptedToken("2"), new ScriptedToken("3"), new ScriptedToken("4")] };
         LlamaGenerationResult result = Run(backend);
         Assert.AreEqual(ChatFinishReason.Length, result.FinishReason);
         Assert.AreEqual(4, result.OutputTokens);
@@ -85,7 +85,7 @@ public sealed class GenerationTests
     [TestMethod]
     public void RequestedCapacity_IsHonoredWhenNativeCapacityIsLarger()
     {
-        using ScriptedBackend backend = new() { ContextSize = 4096, Tokens = [new("1"), new("2")] };
+        using ScriptedBackend backend = new() { ContextSize = 4096, Tokens = [new ScriptedToken("1"), new ScriptedToken("2")] };
         LlamaGenerationResult result = Run(backend, contextSize: 102);
         Assert.AreEqual(2, result.OutputTokens);
         Assert.AreEqual(ChatFinishReason.Length, result.FinishReason);
@@ -102,6 +102,7 @@ public sealed class GenerationTests
             Assert.AreEqual(ChatFinishReason.Length, result.FinishReason);
             Assert.AreEqual(string.Empty, result.RawText);
         }
+
         Assert.AreEqual(0, zero.Samples);
         Assert.AreEqual(0, full.Samples);
         Assert.AreEqual(100, full.Evaluations.Sum(e => e.Tokens.Length));
@@ -121,7 +122,7 @@ public sealed class GenerationTests
     [TestMethod]
     public void StopSequences_SpanTokensAndWinAtOutputLimit()
     {
-        using ScriptedBackend backend = new() { Tokens = [new("answer <E"), new("ND>discarded")] };
+        using ScriptedBackend backend = new() { Tokens = [new ScriptedToken("answer <E"), new ScriptedToken("ND>discarded")] };
         LlamaGenerationResult result = Run(backend, 2, ["<END>"]);
         Assert.AreEqual("answer ", result.RawText);
         Assert.AreEqual(ChatFinishReason.Stop, result.FinishReason);
@@ -131,7 +132,7 @@ public sealed class GenerationTests
     [TestMethod]
     public void EarliestStop_WinsRegardlessOfListOrder()
     {
-        using ScriptedBackend backend = new() { Tokens = [new("answer STOP then END")] };
+        using ScriptedBackend backend = new() { Tokens = [new ScriptedToken("answer STOP then END")] };
         LlamaGenerationResult result = Run(backend, 1, ["END", "STOP", "STOP then"]);
         Assert.AreEqual("answer ", result.RawText);
         Assert.AreEqual(ChatFinishReason.Stop, result.FinishReason);
@@ -140,7 +141,7 @@ public sealed class GenerationTests
     [TestMethod]
     public void PartialStopsAndRoleLabels_ArePreserved()
     {
-        using ScriptedBackend backend = new() { Tokens = [new("User: Alice; Assistant: Bob <EN")] };
+        using ScriptedBackend backend = new() { Tokens = [new ScriptedToken("User: Alice; Assistant: Bob <EN")] };
         LlamaGenerationResult result = Run(backend, 1, ["<END>"]);
         Assert.AreEqual("User: Alice; Assistant: Bob <EN", result.RawText);
         Assert.AreEqual(ChatFinishReason.Length, result.FinishReason);

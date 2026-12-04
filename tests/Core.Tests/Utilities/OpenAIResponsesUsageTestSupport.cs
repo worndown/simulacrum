@@ -1,43 +1,54 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using OpenAI.Responses;
-using static Simulacrum.AI.Tests.Utilities.OpenAIResponsesTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAIResponsesTestSupport;
 
-#pragma warning disable OPENAI001
-
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class OpenAIResponsesUsageTestSupport
 {
     internal const string DetailsKey = "openai.responses.incomplete_details";
     internal const string ReasonKey = "openai.responses.incomplete_reason";
+
     private const string PopulatedUsage = """
-        {"input_tokens":35,"output_tokens":99,"total_tokens":999,
-         "input_tokens_details":{"cached_tokens":3},"output_tokens_details":{"reasoning_tokens":11}}
-        """;
+                                          {"input_tokens":35,"output_tokens":99,"total_tokens":999,
+                                           "input_tokens_details":{"cached_tokens":3},"output_tokens_details":{"reasoning_tokens":11}}
+                                          """;
+
     private const string ZeroUsage = """
-        {"input_tokens":0,"output_tokens":0,"total_tokens":0,
-         "input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}
-        """;
+                                     {"input_tokens":0,"output_tokens":0,"total_tokens":0,
+                                      "input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}}
+                                     """;
 
     internal static IEnumerable<string?> Reasons => [null, "max_output_tokens", "content_filter"];
 
     internal static IEnumerable<object?[]> TextCases()
     {
         string[] states = ["present", "null", "omitted"];
-        string[] usages = ["null", "omitted", "zero",
-            .. states.SelectMany(input => states.Select(output => $"{input}/{output}"))];
+        string[] usages =
+        [
+            "null", "omitted", "zero",
+            .. states.SelectMany(input => states.Select(output => $"{input}/{output}"))
+        ];
         foreach (bool streaming in new[] { false, true })
         foreach (string? reason in Reasons)
         foreach (string usage in usages)
+        {
             yield return [streaming, reason, usage];
+        }
     }
 
     internal static string UsageEnvelope(string? reason, string usageCase, string output = "[]")
     {
         string usage;
-        if (usageCase is "null" or "omitted") usage = "null";
-        else if (usageCase == "zero") usage = ZeroUsage;
+        if (usageCase is "null" or "omitted")
+        {
+            usage = "null";
+        }
+        else if (usageCase == "zero")
+        {
+            usage = ZeroUsage;
+        }
         else
         {
             JsonObject details = JsonNode.Parse(PopulatedUsage)!.AsObject();
@@ -49,16 +60,14 @@ internal static class OpenAIResponsesUsageTestSupport
 
         string envelope = Envelope(reason is null ? "completed" : "incomplete", output: output,
             incompleteDetails: reason is null ? null : IncompleteDetails(reason), usage: usage);
-        if (usageCase != "omitted") return envelope;
+        if (usageCase != "omitted")
+        {
+            return envelope;
+        }
+
         JsonObject response = JsonNode.Parse(envelope)!.AsObject();
         Assert.IsTrue(response.Remove("usage"));
         return response.ToJsonString();
-    }
-
-    private static void SetDetail(JsonObject usage, string property, string state)
-    {
-        if (state == "null") usage[property] = null;
-        else if (state == "omitted") Assert.IsTrue(usage.Remove(property));
     }
 
     internal static string TerminalEvent(string? reason, string envelope)
@@ -97,6 +106,7 @@ internal static class OpenAIResponsesUsageTestSupport
 
         Assert.AreEqual(35L, usage.InputTokenCount);
         Assert.AreEqual(99L, usage.OutputTokenCount);
+
         // Preserve the adapter's input + output calculation, even if the wire total differs.
         Assert.AreEqual(134L, usage.TotalTokenCount);
         string[] states = usageCase.Split('/');
@@ -110,7 +120,10 @@ internal static class OpenAIResponsesUsageTestSupport
         Assert.AreEqual("resp1", response.ResponseId);
         Assert.AreEqual("test-model", response.ModelId);
         Assert.AreEqual(DateTimeOffset.FromUnixTimeSeconds(1700000000), response.CreatedAt);
-        if (reason is null) Assert.IsNull(response.AdditionalProperties);
+        if (reason is null)
+        {
+            Assert.IsNull(response.AdditionalProperties);
+        }
         else
         {
             Assert.AreEqual(reason, response.AdditionalProperties![ReasonKey]);
@@ -130,12 +143,27 @@ internal static class OpenAIResponsesUsageTestSupport
         Assert.IsTrue(updates.SkipLast(1).All(update => update.FinishReason is null));
         Assert.IsEmpty(updates.SkipLast(1).SelectMany(update => update.Contents).OfType<UsageContent>());
         UsageContent[] contents = updates.SelectMany(update => update.Contents).OfType<UsageContent>().ToArray();
-        if (usageCase is "null" or "omitted") Assert.IsEmpty(contents);
+        if (usageCase is "null" or "omitted")
+        {
+            Assert.IsEmpty(contents);
+        }
         else
         {
             Assert.HasCount(1, contents);
             Assert.AreSame(contents[0], terminal.Contents.OfType<UsageContent>().Single());
             AssertUsage(contents[0].Details, usageCase);
+        }
+    }
+
+    private static void SetDetail(JsonObject usage, string property, string state)
+    {
+        if (state == "null")
+        {
+            usage[property] = null;
+        }
+        else if (state == "omitted")
+        {
+            Assert.IsTrue(usage.Remove(property));
         }
     }
 }

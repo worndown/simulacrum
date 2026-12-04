@@ -1,10 +1,11 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.OpenAICompletionsTestSupport;
+using Simulacrum.AI.Clients.OpenAI.Completions;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.OpenAICompletionsTestSupport;
 
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -21,11 +22,10 @@ public sealed class OpenAICompletionsStreamTerminationTests
         body.Complete();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
-        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(
-            () => Collect(client.GetStreamingResponseAsync(Messages), updates));
+        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
 
         AssertPrematureEof(failure, client.ModelInfo);
         Assert.HasCount(1, updates);
@@ -61,11 +61,10 @@ public sealed class OpenAICompletionsStreamTerminationTests
         body.Complete();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
-        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(
-            () => Collect(client.GetStreamingResponseAsync(Messages), updates));
+        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
 
         AssertPrematureEof(failure, client.ModelInfo);
         Assert.AreEqual(shape is "text" or "mixed" ? "partial" : "", string.Concat(updates.Select(update => update.Text)));
@@ -83,11 +82,11 @@ public sealed class OpenAICompletionsStreamTerminationTests
     public async Task SdkDoneMarker_StopsBeforeTrailingFinishEvidenceOrParsingFailure(bool finishBeforeDone)
     {
         using MemoryStream body = new(Encoding.UTF8.GetBytes(Sse(Chunk(text: "partial"))
-            + (finishBeforeDone ? Sse(Chunk(finishReason: "stop")) : "") + Done
-            + Sse(Chunk(finishReason: "stop"), UsageChunk()) + "data: {invalid\n\n"));
+                                                             + (finishBeforeDone ? Sse(Chunk(finishReason: "stop")) : "") + Done
+                                                             + Sse(Chunk(finishReason: "stop"), UsageChunk()) + "data: {invalid\n\n"));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         if (finishBeforeDone)
@@ -99,12 +98,12 @@ public sealed class OpenAICompletionsStreamTerminationTests
         }
         else
         {
-            SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(
-                () => Collect(client.GetStreamingResponseAsync(Messages), updates));
+            SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
             AssertPrematureEof(failure, client.ModelInfo);
             Assert.HasCount(1, updates);
             AssertDeliveredUpdates(updates);
         }
+
         Assert.AreEqual("partial", updates[0].Text);
         Assert.IsFalse(body.CanRead);
         Assert.HasCount(1, handler.Requests);
@@ -117,7 +116,7 @@ public sealed class OpenAICompletionsStreamTerminationTests
         body.Append(Sse(Chunk(text: "partial")));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync(Messages).GetAsyncEnumerator();
         Task<bool>? pending = null;
         try
@@ -141,7 +140,9 @@ public sealed class OpenAICompletionsStreamTerminationTests
         {
             body.Complete();
             if (pending is not null && !pending.IsCompleted)
+            {
                 await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => pending.WaitAsync(WaitTimeout));
+            }
         }
     }
 
@@ -157,12 +158,12 @@ public sealed class OpenAICompletionsStreamTerminationTests
     public async Task FinishWithoutDone_PreservesMixedContentOrderingMetadataAndBothAggregations(string reason, bool withUsage)
     {
         string sse = Sse(Chunk(text: " first ", reasoning: "sec", refusal: "Cannot ", toolCalls: ToolCall),
-            Chunk(text: "last\r\n", reasoning: "ret", refusal: "assist.\r\n", finishReason: reason), Chunk())
-            + (withUsage ? Sse(UsageChunk()) : "");
+                         Chunk(text: "last\r\n", reasoning: "ret", refusal: "assist.\r\n", finishReason: reason), Chunk())
+                     + (withUsage ? Sse(UsageChunk()) : "");
         using MemoryStream body = new(Encoding.UTF8.GetBytes(sse));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         await Collect(client.GetStreamingResponseAsync(Messages), updates);
@@ -180,7 +181,11 @@ public sealed class OpenAICompletionsStreamTerminationTests
             : reason == "length" ? new[] { typeof(ErrorContent), typeof(ErrorContent), typeof(UsageContent) }
             : new[] { typeof(ErrorContent), typeof(UsageContent) }, final.Contents.Select(content => content.GetType()).ToArray());
         AssertRefusal(final.Contents.OfType<ErrorContent>().Last(), "Cannot assist.\r\n");
-        if (reason == "length") Assert.AreEqual("Token limit exceeded.", final.Contents.OfType<ErrorContent>().First().Message);
+        if (reason == "length")
+        {
+            Assert.AreEqual("Token limit exceeded.", final.Contents.OfType<ErrorContent>().First().Message);
+        }
+
         foreach (ChatResponse response in new[] { updates.ToChatResponse(), updates.ToChatResponseWithRawRepresentation() })
         {
             ChatMessage message = response.Messages.Single();
@@ -203,6 +208,7 @@ public sealed class OpenAICompletionsStreamTerminationTests
                 Assert.AreEqual(42d, call.Arguments!["value"]);
             }
         }
+
         Assert.IsFalse(body.CanRead);
         Assert.HasCount(1, handler.Requests);
     }
@@ -218,7 +224,7 @@ public sealed class OpenAICompletionsStreamTerminationTests
         body.Append(Sse(Chunk(text: "partial"), Chunk(finishReason: reason)));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync(Messages).GetAsyncEnumerator();
         Task<bool>? pending = null;
         try
@@ -242,7 +248,10 @@ public sealed class OpenAICompletionsStreamTerminationTests
         finally
         {
             body.Complete();
-            if (pending is not null && !pending.IsCompleted) await pending.WaitAsync(WaitTimeout);
+            if (pending is not null && !pending.IsCompleted)
+            {
+                await pending.WaitAsync(WaitTimeout);
+            }
         }
     }
 
@@ -257,10 +266,10 @@ public sealed class OpenAICompletionsStreamTerminationTests
     {
         using ControlledAnthropicSseStream body = new();
         body.Append(Sse(Chunk(text: "partial", refusal: "Cannot assist.", toolCalls: ToolCall))
-            + (withFinish ? Sse(Chunk(finishReason: "stop")) : "") + Sse(UsageChunk()));
+                    + (withFinish ? Sse(Chunk(finishReason: "stop")) : "") + Sse(UsageChunk()));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         using CancellationTokenSource cancellation = new();
         List<ChatResponseUpdate> updates = [];
         Task collection = Collect(client.GetStreamingResponseAsync(Messages, cancellationToken: cancellation.Token), updates);
@@ -269,13 +278,19 @@ public sealed class OpenAICompletionsStreamTerminationTests
         {
             await body.ReadPending.Task.WaitAsync(WaitTimeout);
             Assert.IsFalse(collection.IsCompleted);
-            if (interruption == "cancellation") cancellation.Cancel();
+            if (interruption == "cancellation")
+            {
+                cancellation.Cancel();
+            }
             else if (interruption == "parsing")
             {
                 body.Append("data: {invalid\n\n");
                 body.Complete();
             }
-            else body.Fail(original);
+            else
+            {
+                body.Fail(original);
+            }
 
             if (interruption == "cancellation")
             {
@@ -284,9 +299,14 @@ public sealed class OpenAICompletionsStreamTerminationTests
                 Assert.IsTrue(failure.CancellationToken.IsCancellationRequested);
             }
             else if (interruption == "parsing")
+            {
                 await Assert.ThrowsAsync<JsonException>(() => collection.WaitAsync(WaitTimeout));
+            }
             else
+            {
                 Assert.AreSame(original, await Assert.ThrowsExactlyAsync<IOException>(() => collection.WaitAsync(WaitTimeout)));
+            }
+
             Assert.HasCount(1, updates);
             Assert.AreEqual("partial", updates[0].Text);
             AssertDeliveredUpdates(updates);
@@ -296,7 +316,10 @@ public sealed class OpenAICompletionsStreamTerminationTests
         {
             cancellation.Cancel();
             body.Complete();
-            if (!collection.IsCompleted) await Assert.ThrowsAsync<OperationCanceledException>(() => collection.WaitAsync(WaitTimeout));
+            if (!collection.IsCompleted)
+            {
+                await Assert.ThrowsAsync<OperationCanceledException>(() => collection.WaitAsync(WaitTimeout));
+            }
         }
     }
 
@@ -307,11 +330,10 @@ public sealed class OpenAICompletionsStreamTerminationTests
         using CancelOnEofStream body = new(PrematureStream("mixed"), cancellation);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
-        OperationCanceledException failure = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => Collect(client.GetStreamingResponseAsync(Messages, cancellationToken: cancellation.Token), updates));
+        OperationCanceledException failure = await Assert.ThrowsAsync<OperationCanceledException>(() => Collect(client.GetStreamingResponseAsync(Messages, cancellationToken: cancellation.Token), updates));
 
         Assert.IsTrue(body.EofReported);
         Assert.AreEqual(cancellation.Token, failure.CancellationToken);
@@ -330,7 +352,7 @@ public sealed class OpenAICompletionsStreamTerminationTests
             UsageChunk(), Chunk(text: "partial")));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
         IAsyncEnumerable<ChatResponseUpdate> enumerable = client.GetStreamingResponseAsync(Messages);
 
@@ -364,10 +386,10 @@ public sealed class OpenAICompletionsStreamTerminationTests
     {
         IOException original = new("body disposal failed");
         using DisposeFailureStream body = new(Sse(Chunk(text: "partial"))
-            + (withFinish ? Sse(Chunk(finishReason: "stop")) : ""), original);
+                                              + (withFinish ? Sse(Chunk(finishReason: "stop")) : ""), original);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         List<ChatResponseUpdate> updates = [];
 
         IOException failure = await Assert.ThrowsExactlyAsync<IOException>(() => Collect(client.GetStreamingResponseAsync(Messages), updates));
@@ -392,7 +414,7 @@ public sealed class OpenAICompletionsStreamTerminationTests
         Queue<HttpResponseMessage> replies = new(bodies.Select(StreamResponse));
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(replies.Dequeue()));
         using HttpClient http = new(handler);
-        using var client = Client(http);
+        using OpenAICompletionsChatClient client = Client(http);
         IAsyncEnumerable<ChatResponseUpdate> enumerable = client.GetStreamingResponseAsync(Messages);
 
         for (int i = 0; i < completed.Length; i++)
@@ -414,9 +436,11 @@ public sealed class OpenAICompletionsStreamTerminationTests
                 Assert.AreEqual("partial", updates[0].Text);
                 AssertDeliveredUpdates(updates);
             }
+
             Assert.IsFalse(bodies[i].CanRead);
             Assert.HasCount(i + 1, handler.Requests);
         }
+
         Assert.IsEmpty(replies);
     }
 
@@ -463,17 +487,20 @@ public sealed class OpenAICompletionsStreamTerminationTests
         : MemoryStream(Encoding.UTF8.GetBytes(sse))
     {
         internal bool EofReported { get; private set; }
+
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            int count = base.Read(buffer.Span);
+            int count = this.Read(buffer.Span);
             if (count == 0)
             {
                 this.EofReported = true;
                 cancellation.Cancel();
             }
+
             return ValueTask.FromResult(count);
         }
+
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
             => this.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     }
@@ -481,6 +508,7 @@ public sealed class OpenAICompletionsStreamTerminationTests
     private sealed class DisposeFailureStream(string sse, IOException failure) : MemoryStream(Encoding.UTF8.GetBytes(sse))
     {
         internal bool Disposed { get; private set; }
+
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);

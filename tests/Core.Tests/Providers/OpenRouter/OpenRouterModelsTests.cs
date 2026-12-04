@@ -1,7 +1,7 @@
 using System.Text.Json;
-using Simulacrum.AI.Providers;
+using Simulacrum.AI.Providers.OpenRouter;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Core.Tests.Providers.OpenRouter;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -129,24 +129,24 @@ public sealed class OpenRouterModelsTests
     public void UnknownFieldsAndValues_ArePreservedIncludingFormerlyNullFields()
     {
         const string json = """
-            {
-              "future_response": { "version": 2 },
-              "links": { "future_link": "/new" },
-              "data": [{
-                "id": "future/model", "created": 3000000000,
-                "future_model": [1, null, "value"],
-                "architecture": {
-                  "tokenizer": "FutureTokenizer", "input_modalities": ["hologram"],
-                  "instruct_type": { "template": "future" }, "future_architecture": true
-                },
-                "pricing": { "prompt": "1e-12", "future_price": "0.00000000000001" },
-                "reasoning": { "supported_efforts": ["future_effort"], "future_reasoning": false },
-                "default_parameters": { "presence_penalty": 0.5, "future_parameter": { "enabled": true } },
-                "per_request_limits": { "prompt_tokens": 100 },
-                "supported_voices": ["future_voice"], "expiration_date": "2030-01-01"
-              }]
-            }
-            """;
+                            {
+                              "future_response": { "version": 2 },
+                              "links": { "future_link": "/new" },
+                              "data": [{
+                                "id": "future/model", "created": 3000000000,
+                                "future_model": [1, null, "value"],
+                                "architecture": {
+                                  "tokenizer": "FutureTokenizer", "input_modalities": ["hologram"],
+                                  "instruct_type": { "template": "future" }, "future_architecture": true
+                                },
+                                "pricing": { "prompt": "1e-12", "future_price": "0.00000000000001" },
+                                "reasoning": { "supported_efforts": ["future_effort"], "future_reasoning": false },
+                                "default_parameters": { "presence_penalty": 0.5, "future_parameter": { "enabled": true } },
+                                "per_request_limits": { "prompt_tokens": 100 },
+                                "supported_voices": ["future_voice"], "expiration_date": "2030-01-01"
+                              }]
+                            }
+                            """;
         OpenRouterModelsResponse response = JsonSerializer.Deserialize<OpenRouterModelsResponse>(json)!;
         OpenRouterModel model = response.Data![0];
         Assert.AreEqual(2, response.AdditionalProperties!["future_response"].GetProperty("version").GetInt32());
@@ -183,11 +183,15 @@ public sealed class OpenRouterModelsTests
                     Assert.IsTrue(actual.TryGetProperty(property.Name, out JsonElement value), path + "." + property.Name);
                     AssertOriginalValuesRetained(property.Value, value, path + "." + property.Name);
                 }
+
                 break;
             case JsonValueKind.Array:
                 Assert.AreEqual(original.GetArrayLength(), actual.GetArrayLength(), path);
                 for (int i = 0; i < original.GetArrayLength(); i++)
+                {
                     AssertOriginalValuesRetained(original[i], actual[i], $"{path}[{i}]");
+                }
+
                 break;
             case JsonValueKind.Number:
                 Assert.AreEqual(original.GetDouble(), actual.GetDouble(), path);

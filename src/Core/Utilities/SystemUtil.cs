@@ -1,20 +1,25 @@
-﻿namespace Simulacrum.AI.Utilities
+﻿namespace Simulacrum.AI.Core.Utilities;
+
+/// <summary>
+/// Provides environment variable lookup across process, user, and machine scopes.
+/// </summary>
+public static class SystemUtil
 {
-    public static class SystemUtil
+    /// <summary>
+    /// Looks up an environment variable in process, user, then machine scope until a nonempty value is found.
+    /// </summary>
+    public static string? GetEnvironmentVariableValue(string variable)
     {
-        public static string? GetEnvironmentVariableValue(string variable)
+        string? value = Environment.GetEnvironmentVariable(variable);
+        if (string.IsNullOrEmpty(value))
         {
-            string? value = Environment.GetEnvironmentVariable(variable);
+            value = Environment.GetEnvironmentVariable(variable, EnvironmentVariableTarget.User);
             if (string.IsNullOrEmpty(value))
             {
-                value = Environment.GetEnvironmentVariable(variable, EnvironmentVariableTarget.User);
-                if (string.IsNullOrEmpty(value))
-                {
-                    value = Environment.GetEnvironmentVariable(variable, EnvironmentVariableTarget.Machine);
-                }
+                value = Environment.GetEnvironmentVariable(variable, EnvironmentVariableTarget.Machine);
             }
-
-            return value;
         }
+
+        return value;
     }
 }

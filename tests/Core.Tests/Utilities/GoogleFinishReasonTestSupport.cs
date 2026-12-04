@@ -1,8 +1,8 @@
 using System.Text.Json;
 using Microsoft.Extensions.AI;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
 
-namespace Simulacrum.AI.Tests.Utilities;
+namespace Simulacrum.AI.Core.Tests.Utilities;
 
 internal static class GoogleFinishReasonTestSupport
 {
@@ -15,23 +15,23 @@ internal static class GoogleFinishReasonTestSupport
         ("SAFETY", ChatFinishReason.ContentFilter),
         ("RECITATION", ChatFinishReason.ContentFilter),
         ("LANGUAGE", ChatFinishReason.ContentFilter),
-        ("OTHER", new("OTHER")),
+        ("OTHER", new ChatFinishReason("OTHER")),
         ("BLOCKLIST", ChatFinishReason.ContentFilter),
         ("PROHIBITED_CONTENT", ChatFinishReason.ContentFilter),
         ("SPII", ChatFinishReason.ContentFilter),
-        ("MALFORMED_FUNCTION_CALL", new("MALFORMED_FUNCTION_CALL")),
+        ("MALFORMED_FUNCTION_CALL", new ChatFinishReason("MALFORMED_FUNCTION_CALL")),
         ("IMAGE_SAFETY", ChatFinishReason.ContentFilter),
         ("IMAGE_PROHIBITED_CONTENT", ChatFinishReason.ContentFilter),
-        ("IMAGE_OTHER", new("IMAGE_OTHER")),
-        ("NO_IMAGE", new("NO_IMAGE")),
+        ("IMAGE_OTHER", new ChatFinishReason("IMAGE_OTHER")),
+        ("NO_IMAGE", new ChatFinishReason("NO_IMAGE")),
         ("IMAGE_RECITATION", ChatFinishReason.ContentFilter),
-        ("UNEXPECTED_TOOL_CALL", new("UNEXPECTED_TOOL_CALL")),
-        ("TOO_MANY_TOOL_CALLS", new("TOO_MANY_TOOL_CALLS")),
-        ("MISSING_THOUGHT_SIGNATURE", new("MISSING_THOUGHT_SIGNATURE")),
-        ("MALFORMED_RESPONSE", new("MALFORMED_RESPONSE")),
+        ("UNEXPECTED_TOOL_CALL", new ChatFinishReason("UNEXPECTED_TOOL_CALL")),
+        ("TOO_MANY_TOOL_CALLS", new ChatFinishReason("TOO_MANY_TOOL_CALLS")),
+        ("MISSING_THOUGHT_SIGNATURE", new ChatFinishReason("MISSING_THOUGHT_SIGNATURE")),
+        ("MALFORMED_RESPONSE", new ChatFinishReason("MALFORMED_RESPONSE")),
         ("ESCALATION", ChatFinishReason.ContentFilter),
-        ("PUP_LIMITED_DISABLED", new("PUP_LIMITED_DISABLED")),
-        ("CONTINUATION", new("CONTINUATION")),
+        ("PUP_LIMITED_DISABLED", new ChatFinishReason("PUP_LIMITED_DISABLED")),
+        ("CONTINUATION", new ChatFinishReason("CONTINUATION")),
         ("MODEL_ARMOR", ChatFinishReason.ContentFilter)
     ];
 
@@ -51,6 +51,7 @@ internal static class GoogleFinishReasonTestSupport
     internal static void AssertReason(ChatFinishReason? actual, ChatFinishReason? expected)
     {
         Assert.AreEqual(expected, actual);
+
         // ChatFinishReason equality ignores case; verify the original spelling too.
         Assert.AreEqual(expected?.Value, actual?.Value);
     }

@@ -3,13 +3,13 @@ using System.Net;
 using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Providers;
-using Simulacrum.AI.Tests.Utilities;
-using Simulacrum.AI.Utilities;
-using static Simulacrum.AI.Tests.Providers.GoogleTestSupport;
+using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Core.Utilities;
+using Simulacrum.AI.Providers.Google;
+using static Simulacrum.AI.Core.Tests.Providers.Google.GoogleTestSupport;
 using File = System.IO.File;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Core.Tests.Providers.Google;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -62,9 +62,9 @@ public sealed class GoogleProviderTests
         Assert.IsFalse(model.Reasoning.CanDisable);
         Assert.IsFalse(model.Reasoning.MinimalReasoning);
         Assert.IsFalse(model.Reasoning.MaxReasoning);
-        ReasoningValidation.ResolveOptions(model, new());
+        ReasoningValidation.ResolveOptions(model, new ChatOptions());
         Assert.ThrowsExactly<SimulacrumException>(() => ReasoningValidation.ResolveOptions(model,
-            new() { Reasoning = new() { Effort = ReasoningEffort.Low } }));
+            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low } }));
     }
 
     [TestMethod]
@@ -175,7 +175,11 @@ public sealed class GoogleProviderTests
         int requests = 0;
         using ScriptedHttpHandler handler = new(async (_, token) =>
         {
-            if (++requests == 1) return ScriptedHttpHandler.JsonResponse(Page("next", Source("partial")));
+            if (++requests == 1)
+            {
+                return ScriptedHttpHandler.JsonResponse(Page("next", Source("partial")));
+            }
+
             started.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return ScriptedHttpHandler.JsonResponse(Page());
@@ -217,6 +221,7 @@ public sealed class GoogleProviderTests
                 started.TrySetResult();
                 await release.Task.WaitAsync(token);
             }
+
             return ScriptedHttpHandler.JsonResponse(Page(Source("refresh-" + index)));
         });
         using GoogleProvider provider = new("test-key", directory.Path, Factory(handler));

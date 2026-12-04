@@ -1,9 +1,9 @@
 using System.Net;
 using System.Text.Json;
-using Simulacrum.AI.Providers;
-using Simulacrum.AI.Tests.Utilities;
+using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Providers.OpenRouter;
 
-namespace Simulacrum.AI.Tests.Providers;
+namespace Simulacrum.AI.Core.Tests.Providers.OpenRouter;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -185,7 +185,10 @@ public sealed class OpenRouterProviderTests
         using ScriptedHttpHandler handler = new(async (_, token) =>
         {
             if (++requests == 1)
+            {
                 return ScriptedHttpHandler.JsonResponse("""{"data":[{"id":"first/model"}],"links":{"next":"models?offset=100"}}""");
+            }
+
             secondPageStarted.TrySetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return ScriptedHttpHandler.JsonResponse("""{"data":[],"links":{"next":"models?offset=200"}}""");

@@ -1,7 +1,7 @@
 # Live conversation integration tests
 
 Run from the repository root with .NET 10 or later. Select these live tests explicitly;
-they send billable cloud requests or load native GGUF models. The new cases are tagged
+they send billable cloud requests or load native GGUF models. Conversation cases are tagged
 `ConversationIntegration` and either `CloudIntegration` or `NativeIntegration`.
 
 ```powershell
@@ -14,8 +14,8 @@ dotnet test tests/Integration.Tests/Integration.Tests.csproj --filter "TestCateg
 Cloud rows require `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT` (with the
 `gpt-5.4-mini` deployment), `OPENAI_API_KEY` (`gpt-6.1-terra`), `ANTHROPIC_API_KEY`
 (`claude-haiku-5-5`), `GEMINI_API_KEY` (`gemini-3.8-flash`), `DEEPSEEK_API_KEY`
-(`deepseek-flash`), and `OPENROUTER_API_KEY` (`qwen/qwen3.8-27b`). The existing test
-environment initializer loads the root `.env`; `SIMULACRUM_TEST_ENV_FILE` can select
+(`deepseek-flash`), and `OPENROUTER_API_KEY` (`qwen/qwen3.8-27b`). Each selected row needs only its provider's credentials. The test
+environment initializer loads the nearest `.env` above the test output; `SIMULACRUM_TEST_ENV_FILE` can select
 another existing file. File entries overwrite process environment values, including empty
 values; omit entries that should retain their existing environment values. Selected rows
 fail with setup guidance when credentials/models are absent.
@@ -32,22 +32,15 @@ Tests explicitly select `llama3-json`/`qwen-xml`, require verified function supp
 Native cases run serially and load one client per case. Sampling uses temperature 0,
 seed 42, and 1,024 output tokens. Cloud reasoning matches the existing tool tests.
 
-Each case owns a temporary SQLite database with connection pooling disabled, disposes
-scopes/providers before cleanup, and reopens the database with a new provider between
-user exchanges. Tools execute deterministic in-process fixtures for Issaquah on
-2026-05-19/20; fixed receipt codes originate only in tool results. Automatic completion
-runs with journaling off/on, legacy streaming invokes tools explicitly per request, and
-manual journaled exchanges group all requests into one committed turn. Recall verifies
-both tool receipts and the original trip code after reopening.
+Each case uses a temporary SQLite database and reopens it between exchanges. Deterministic in-process tools produce receipt codes that the model must recall alongside the original trip code. Coverage includes automatic completion with journaling off/on, request-level streaming with manual tools, and grouped journaled turns.
 
 Manual exchanges allow at most ten model requests; cooperative deadlines are two minutes
 per cloud exchange and ten minutes per native exchange. Cancellation, stream abandonment,
 manual abort, and OpenAI auto-naming exercise rollback/evidence and separate summary usage.
-Failures print provider/model, request histories, finish reasons, partial update counts,
-tool trace, usage, persisted transcript, and journal statuses.
+Failures print request histories, finish reasons, partial updates, tool traces, usage, history, and journal status.
 
 ```powershell
-dotnet build Simulacrum.slnx
-dotnet test tests/AI.Tests/AI.Tests.csproj --no-build
-dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj --no-build
+dotnet test tests/Integration.Tests/Integration.Tests.csproj --filter "FullyQualifiedName~DiscoveryTests"
 ```
+
+Discovery tests refresh isolated catalogs and report inconclusive results when API keys are missing. Azure uses the bundled registry and has no live discovery test. For offline conversation/storage checks, see the [build and test commands](../../docs/packages.md#building-and-testing).

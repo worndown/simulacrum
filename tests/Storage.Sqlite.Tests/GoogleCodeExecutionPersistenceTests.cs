@@ -1,9 +1,13 @@
+using System.Text.Json;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Chat;
+using Simulacrum.AI.Clients.Google.Interactions;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Execution;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.GoogleCodeExecutionTestSupport;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
-using static Simulacrum.AI.Tests.Converters.GoogleInteractionsCodeExecutionTests;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleCodeExecutionTestSupport;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
+using static Simulacrum.AI.Core.Tests.Converters.GoogleInteractionsCodeExecutionTests;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
 
@@ -21,29 +25,30 @@ public sealed class GoogleCodeExecutionPersistenceTests : SqliteStoreTestBase
         int request = 0;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++request == 1
             ? streaming ? EventStream(initial) : ScriptedHttpHandler.JsonResponse(initial.Single())
-            : followUpStreaming ? EventStream(Event([TextPart("ok")])) : ScriptedHttpHandler.JsonResponse(Event([TextPart("ok")]))));
-        using var client = ChatClient(handler);
+            : followUpStreaming
+                ? EventStream(Event([TextPart("ok")]))
+                : ScriptedHttpHandler.JsonResponse(Event([TextPart("ok")]))));
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
         ChatResponse response = captured.Responses[^1];
         ChatMessage assistant = response.Messages.Single();
         Assert.HasCount(9, Hosted(assistant));
         await Send(assistant);
-        var originalParts = ModelParts(handler.Requests[^1].Body!);
+        JsonElement[] originalParts = ModelParts(handler.Requests[^1].Body!);
         string path = this.NewDbPath();
-        var conversation = this.NewConversation(messages: [Build.User("question"), assistant]);
+        Conversation conversation = this.NewConversation(messages: [Build.User("question"), assistant]);
         ExecutionTurnRecord turn;
         using (SqliteConversationStore store = await this.CreateStoreAsync(path))
         {
             await store.CreateAsync(conversation);
             await store.AppendMessagesAsync(conversation.Id, [assistant], 2);
             IToolExecutionJournalStore ledger = store;
-            var now = this.Time.GetUtcNow();
-            IReadOnlyList<ChatResponseUpdate> updates = streaming ? captured.Updates :
-                [new(ChatRole.Assistant, assistant.Contents) { FinishReason = response.FinishReason }];
-            turn = await ledger.BeginTurnAsync(new(new(Guid.NewGuid(), null, "owner"), ExecutionPersistenceMode.Raw, null,
-                new(1, 0, now, [assistant], updates, []), now));
-            turn = await ledger.SaveSnapshotAsync(new(turn.Identity.TurnId, "owner", turn.Version,
-                new(1, 1, now, [assistant], updates, []), now));
+            DateTimeOffset now = this.Time.GetUtcNow();
+            IReadOnlyList<ChatResponseUpdate> updates = streaming ? captured.Updates : [new ChatResponseUpdate(ChatRole.Assistant, assistant.Contents) { FinishReason = response.FinishReason }];
+            turn = await ledger.BeginTurnAsync(new BeginExecutionTurn(new JournaledTurnIdentity(Guid.NewGuid(), null, "owner"), ExecutionPersistenceMode.Raw, null,
+                new TurnTranscriptSnapshot(1, 0, now, [assistant], updates, []), now));
+            turn = await ledger.SaveSnapshotAsync(new ExecutionWrite(turn.Identity.TurnId, "owner", turn.Version,
+                new TurnTranscriptSnapshot(1, 1, now, [assistant], updates, []), now));
         }
 
         using SqliteConversationStore reopened = await this.CreateStoreAsync(path);
@@ -53,6 +58,7 @@ public sealed class GoogleCodeExecutionPersistenceTests : SqliteStoreTestBase
             await Send(restored);
             AssertWireEqual(originalParts, ModelParts(handler.Requests[^1].Body!));
         }
+
         ExecutionReviewRecord review = (await reopened.Journal.GetReviewAsync(turn.Identity.TurnId))!;
         Assert.HasCount(2, review.Snapshots);
         foreach (ExecutionSnapshot snapshot in review.Snapshots)
@@ -71,8 +77,16 @@ public sealed class GoogleCodeExecutionPersistenceTests : SqliteStoreTestBase
         async Task Send(ChatMessage message)
         {
             ChatMessage[] messages = [new(ChatRole.User, "question"), message, new(ChatRole.User, "follow up")];
-            if (followUpStreaming) await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(messages)) { }
-            else await client.GetResponseAsync(messages);
+            if (followUpStreaming)
+            {
+                await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(messages))
+                {
+                }
+            }
+            else
+            {
+                await client.GetResponseAsync(messages);
+            }
         }
     }
 }

@@ -2,15 +2,33 @@ using System.Text.Json;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Google.Interactions;
-using Simulacrum.AI.Tests.Providers;
-using Simulacrum.AI.Tests.Utilities;
-using static Simulacrum.AI.Tests.Utilities.GoogleInteractionsTestSupport;
+using Simulacrum.AI.Core.Tests.Utilities;
+using static Simulacrum.AI.Core.Tests.Utilities.GoogleInteractionsTestSupport;
 
-namespace Simulacrum.AI.Tests.Converters;
+namespace Simulacrum.AI.Core.Tests.Converters;
 
 [TestClass]
 public sealed class GoogleInteractionsFunctionCallCorrelationTests
 {
+    public static IEnumerable<object?[]> NativeIdCases()
+    {
+        foreach (bool streaming in new[] { false, true })
+        foreach (bool restore in new[] { false, true })
+        foreach (string id in new[] { "omitted", "null", "\"\"", "\"provider-id\"" })
+        {
+            yield return [streaming, restore, id];
+        }
+    }
+
+    public static IEnumerable<object[]> InvalidHistories()
+    {
+        foreach (bool streaming in new[] { false, true })
+        foreach (string kind in new[] { "empty", "duplicate", "native", "unmatched", "consumed", "before-call" })
+        {
+            yield return [streaming, kind];
+        }
+    }
+
     [TestMethod]
     [DataRow(false, false, false)]
     [DataRow(false, true, false)]
@@ -24,7 +42,7 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
     {
         string initial = Envelope(FunctionCandidate("STOP", FunctionPart("first"), FunctionPart("second")));
         using ScriptedHttpHandler handler = ReplayHandler(streaming, initial);
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
 
         foreach (ChatResponse original in captured.Responses)
@@ -43,16 +61,9 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
                 AssertProviderId(results[i], null);
                 Assert.AreEqual("result:" + ordered[i].Name, results[i].GetProperty("response").GetProperty("result").GetString());
             }
+
             AssertDistinctCalls(calls);
         }
-    }
-
-    public static IEnumerable<object?[]> NativeIdCases()
-    {
-        foreach (bool streaming in new[] { false, true })
-        foreach (bool restore in new[] { false, true })
-        foreach (string id in new[] { "omitted", "null", "\"\"", "\"provider-id\"" })
-            yield return [streaming, restore, id];
     }
 
     [TestMethod]
@@ -63,15 +74,22 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
         string secondId = providerId == "provider-id" ? "\"provider-id-2\"" : id;
         string initial = Envelope(FunctionCandidate("STOP", FunctionPart("lookup", id), FunctionPart("lookup", secondId)));
         using ScriptedHttpHandler handler = ReplayHandler(streaming, initial);
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, streaming);
         FunctionCallContent[] emitted = streaming
             ? captured.Updates.SelectMany(update => update.Contents).OfType<FunctionCallContent>().ToArray()
             : Calls(captured.Responses.Single());
         AssertDistinctCalls(emitted);
         StreamingFunctionCallAccumulator accumulator = new();
-        foreach (ChatResponseUpdate update in captured.Updates) accumulator.Add(update);
-        if (streaming) CollectionAssert.AreEqual(emitted, accumulator.Calls.ToArray());
+        foreach (ChatResponseUpdate update in captured.Updates)
+        {
+            accumulator.Add(update);
+        }
+
+        if (streaming)
+        {
+            CollectionAssert.AreEqual(emitted, accumulator.Calls.ToArray());
+        }
 
         foreach (ChatResponse original in captured.Responses)
         {
@@ -83,6 +101,7 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
                 Assert.AreSame(emitted[i].Arguments, aggregated[i].Arguments);
                 Assert.AreSame(emitted[i].RawRepresentation, aggregated[i].RawRepresentation);
             }
+
             ChatResponse response = restore ? Restore(original) : original;
             FunctionCallContent[] calls = Calls(response);
             for (int i = 0; i < calls.Length; i++)
@@ -96,7 +115,9 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
                 Assert.AreEqual(2, JsonSerializer.SerializeToElement(calls[i].Arguments).GetProperty("count").GetInt32());
                 Assert.IsTrue(JsonSerializer.SerializeToElement(calls[i].Arguments).GetProperty("nested").GetProperty("enabled").GetBoolean());
                 if (restore)
+                {
                     Assert.IsNull(calls[i].RawRepresentation);
+                }
                 else
                 {
                     Part native = (Part)calls[i].RawRepresentation!;
@@ -104,10 +125,15 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
                     Assert.AreEqual("c2lnbmF0dXJl", Convert.ToBase64String(native.ThoughtSignature!));
                     Assert.AreNotSame<object>(native.FunctionCall.Args!, calls[i].Arguments!);
                 }
+
                 if (string.IsNullOrEmpty(expectedId))
+                {
                     Assert.IsTrue(Guid.TryParse(calls[i].CallId, out _));
+                }
                 else
+                {
                     Assert.AreEqual(expectedId, calls[i].CallId);
+                }
             }
 
             await Send(client, streaming, History(response, calls));
@@ -124,7 +150,9 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
                 Assert.IsTrue(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(calls[i].Arguments),
                     wireCalls[i].GetProperty("functionCall").GetProperty("args")));
                 if (string.IsNullOrEmpty(expectedId))
+                {
                     Assert.IsFalse(handler.Requests[^1].Body!.Contains(calls[i].CallId, StringComparison.Ordinal));
+                }
             }
         }
     }
@@ -141,7 +169,7 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
             Envelope(FunctionCandidate("STOP", FunctionPart("lookup", "\"\"", "third")))
         ];
         using ScriptedHttpHandler handler = ReplayHandler(true, events);
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         CapturedResponses captured = await Capture(client, true);
         foreach (ChatResponse original in captured.Responses)
         {
@@ -169,7 +197,7 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
     public async Task CompletedRounds_CanReuseIdsAndRegistryIsRequestLocal(bool streaming, string id)
     {
         using ScriptedHttpHandler handler = Handler(streaming, Envelope(TextCandidate("ok", "STOP")));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         ChatMessage[] history =
         [
             new(ChatRole.Assistant, [new FunctionCallContent(id, "first", null)]),
@@ -186,8 +214,15 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
             CollectionAssert.AreEqual(new[] { "first", "second" }, results.Select(result => result.GetProperty("name").GetString()).ToArray());
             foreach (JsonElement part in Parts(request))
             {
-                if (part.TryGetProperty("functionCall", out JsonElement call)) AssertProviderId(call, id.Length == 0 ? null : id);
-                if (part.TryGetProperty("functionResponse", out JsonElement result)) AssertProviderId(result, id.Length == 0 ? null : id);
+                if (part.TryGetProperty("functionCall", out JsonElement call))
+                {
+                    AssertProviderId(call, id.Length == 0 ? null : id);
+                }
+
+                if (part.TryGetProperty("functionResponse", out JsonElement result))
+                {
+                    AssertProviderId(result, id.Length == 0 ? null : id);
+                }
             }
         }
     }
@@ -199,11 +234,11 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
         {
             FunctionCallContent call = new("internal", "lookup", null)
             {
-                AdditionalProperties = new() { [FunctionCallIdKey] = persisted }
+                AdditionalProperties = new AdditionalPropertiesDictionary { [FunctionCallIdKey] = persisted }
             };
             string? expectedId = persisted is JsonElement element ? element.GetString() : (string?)persisted;
             AssertBinding(call, expectedId);
-            Part native = new() { FunctionCall = new() { Name = "lookup", Id = "native" }, ThoughtSignature = [1, 2] };
+            Part native = new() { FunctionCall = new FunctionCall { Name = "lookup", Id = "native" }, ThoughtSignature = [1, 2] };
             call.RawRepresentation = native;
             AssertBinding(call, "native", native);
             native.FunctionCall.Id = null;
@@ -211,33 +246,27 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
         }
     }
 
-    public static IEnumerable<object[]> InvalidHistories()
-    {
-        foreach (bool streaming in new[] { false, true })
-        foreach (string kind in new[] { "empty", "duplicate", "native", "unmatched", "consumed", "before-call" })
-            yield return [streaming, kind];
-    }
-
     [TestMethod]
     [DynamicData(nameof(InvalidHistories))]
     public async Task AmbiguousOrUnmatchedHistory_ThrowsBeforeHttpDispatch(bool streaming, string kind)
     {
         using ScriptedHttpHandler handler = Handler(streaming, Envelope(TextCandidate("ok", "STOP")));
-        using var client = ChatClient(handler);
+        using GoogleInteractionsChatClient client = ChatClient(handler);
         string id = kind == "empty" ? "" : "offending-id";
         FunctionCallContent first = new(id, "first", null);
         FunctionCallContent second = new(id, "second", null);
         if (kind == "native")
         {
-            first.RawRepresentation = new Part { FunctionCall = new() { Name = "first" } };
-            second.RawRepresentation = new Part { FunctionCall = new() { Name = "second" } };
+            first.RawRepresentation = new Part { FunctionCall = new FunctionCall { Name = "first" } };
+            second.RawRepresentation = new Part { FunctionCall = new FunctionCall { Name = "second" } };
         }
+
         ChatMessage[] history = kind switch
         {
-            "empty" or "duplicate" or "native" => [new(ChatRole.Assistant, [first, second])],
-            "unmatched" => [new(ChatRole.Assistant, [new FunctionCallContent("other-id", "first", null)]), new(ChatRole.Tool, [new FunctionResultContent(id, "result")])],
-            "consumed" => [new(ChatRole.Assistant, [first]), new(ChatRole.Tool, [new FunctionResultContent(id, "one"), new FunctionResultContent(id, "two")])],
-            _ => [new(ChatRole.Tool, [new FunctionResultContent(id, "result")]), new(ChatRole.Assistant, [first])]
+            "empty" or "duplicate" or "native" => [new ChatMessage(ChatRole.Assistant, [first, second])],
+            "unmatched" => [new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("other-id", "first", null)]), new ChatMessage(ChatRole.Tool, [new FunctionResultContent(id, "result")])],
+            "consumed" => [new ChatMessage(ChatRole.Assistant, [first]), new ChatMessage(ChatRole.Tool, [new FunctionResultContent(id, "one"), new FunctionResultContent(id, "two")])],
+            _ => [new ChatMessage(ChatRole.Tool, [new FunctionResultContent(id, "result")]), new ChatMessage(ChatRole.Assistant, [first])]
         };
         ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() => Send(client, streaming, history));
         Assert.AreEqual("messages", exception.ParamName);
@@ -248,12 +277,15 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
     private static void AssertBinding(FunctionCallContent call, string? expectedId, Part? native = null)
     {
         (List<Content> contents, _) = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen,
-            [new(ChatRole.Assistant, [call]), new(ChatRole.Tool, [new FunctionResultContent(call.CallId, "result")])], null);
+            [new ChatMessage(ChatRole.Assistant, [call]), new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, "result")])], null);
         Part replayed = contents[0].Parts!.Single();
         Assert.AreEqual(expectedId, replayed.FunctionCall!.Id);
         Assert.AreEqual(expectedId, contents[1].Parts!.Single().FunctionResponse!.Id);
         Assert.AreEqual(call.Name, contents[1].Parts!.Single().FunctionResponse!.Name);
-        if (native is not null) Assert.AreSame(native, replayed);
+        if (native is not null)
+        {
+            Assert.AreSame(native, replayed);
+        }
     }
 
     private static void AssertDistinctCalls(FunctionCallContent[] calls)
@@ -266,23 +298,37 @@ public sealed class GoogleInteractionsFunctionCallCorrelationTests
     {
         int request = 0;
         string final = Envelope(TextCandidate("ok", "STOP"));
-        return new((_, _) => Task.FromResult(++request == 1
+        return new ScriptedHttpHandler((_, _) => Task.FromResult(++request == 1
             ? streaming ? EventStream(initial) : ScriptedHttpHandler.JsonResponse(initial.Single())
-            : streaming ? EventStream(final) : ScriptedHttpHandler.JsonResponse(final)));
+            : streaming
+                ? EventStream(final)
+                : ScriptedHttpHandler.JsonResponse(final)));
     }
 
     private static ChatResponse Restore(ChatResponse response) => JsonSerializer.Deserialize<ChatResponse>(JsonSerializer.Serialize(response))!;
     private static FunctionCallContent[] Calls(ChatResponse response) => response.Messages.SelectMany(message => message.Contents).OfType<FunctionCallContent>().ToArray();
+
     private static ChatMessage[] History(ChatResponse response, IEnumerable<FunctionCallContent> ordered)
-        => [new(ChatRole.User, "question"), .. response.Messages,
-            new(ChatRole.Tool, ordered.Select(call => (AIContent)new FunctionResultContent(call.CallId, "result:" + call.Name)).ToList())];
+        =>
+        [
+            new(ChatRole.User, "question"), .. response.Messages,
+            new(ChatRole.Tool, ordered.Select(call => (AIContent)new FunctionResultContent(call.CallId, "result:" + call.Name)).ToList())
+        ];
+
     private static JsonElement[] Parts(JsonDocument request) => request.RootElement.GetProperty("contents").EnumerateArray()
         .SelectMany(content => content.GetProperty("parts").EnumerateArray()).ToArray();
+
     private static async Task Send(IChatClient client, bool streaming, IEnumerable<ChatMessage> history)
     {
         if (streaming)
-            await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(history)) { }
+        {
+            await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(history))
+            {
+            }
+        }
         else
+        {
             await client.GetResponseAsync(history);
+        }
     }
 }

@@ -1,9 +1,9 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using Simulacrum.AI.Clients.LLama;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core.Utilities;
 
-namespace Simulacrum.AI.Providers;
+namespace Simulacrum.AI.Providers.LLama;
 
 /// <summary>
 /// Validated constructor inputs and metadata-only discovery snapshots.
@@ -12,6 +12,7 @@ internal sealed class LlamaCatalogCache
 {
     // Older snapshots discarded general.author and must be rediscovered.
     private const int MetadataVersion = 2;
+
     private static readonly EnumerationOptions Enumeration = new()
     {
         RecurseSubdirectories = true,
@@ -20,6 +21,9 @@ internal sealed class LlamaCatalogCache
         ReturnSpecialDirectories = false
     };
 
+    /// <summary>
+    /// Initializes a cache scoped to validated model paths, overrides, and input options.
+    /// </summary>
     private LlamaCatalogCache(LLamaProviderOptions options, string? cacheDirectory)
     {
         this.Options = options;
@@ -33,7 +37,7 @@ internal sealed class LlamaCatalogCache
                     options = pair.Value with
                     {
                         ProjectorPath = pair.Value.ProjectorPath is { } path &&
-                            !string.IsNullOrWhiteSpace(path)
+                                        !string.IsNullOrWhiteSpace(path)
                             ? ScopePath(LlamaConfiguration.CanonicalPath(path, options.ModelsDirectoryPath!))
                             : pair.Value.ProjectorPath
                     }
@@ -43,9 +47,25 @@ internal sealed class LlamaCatalogCache
         this.Cache = new ModelCatalogCache(Provider.LLama, scope, this.Decode, cacheDirectory);
     }
 
+    /// <summary>
+    /// Gets the validated provider options captured for discovery and cache restoration.
+    /// </summary>
     public LLamaProviderOptions Options { get; }
+
+    /// <summary>
+    /// Gets the persistent model catalog cache for this configuration.
+    /// </summary>
     public ModelCatalogCache Cache { get; }
 
+    /// <summary>
+    /// Enumerates full GGUF paths recursively in a stable order using the platform's path comparer.
+    /// </summary>
+    public string[] ModelPaths() => Directory.EnumerateFiles(this.Options.ModelsDirectoryPath!, "*.gguf", Enumeration)
+        .Select(Path.GetFullPath).Order(LlamaConfiguration.PathComparer).ToArray();
+
+    /// <summary>
+    /// Validates the models directory and provider options, then creates a cache with copied configuration.
+    /// </summary>
     internal static LlamaCatalogCache Create(LLamaProviderOptions options, string? cacheDirectory)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -62,7 +82,7 @@ internal sealed class LlamaCatalogCache
         }
 
         IReadOnlyDictionary<string, LLamaModelOptions> overrides = LlamaConfiguration.SnapshotOverrides(options, directory);
-        
+
         return new LlamaCatalogCache(
             options with
             {
@@ -73,9 +93,9 @@ internal sealed class LlamaCatalogCache
             cacheDirectory);
     }
 
-    public string[] ModelPaths() => Directory.EnumerateFiles(this.Options.ModelsDirectoryPath!, "*.gguf", Enumeration)
-        .Select(Path.GetFullPath).Order(LlamaConfiguration.PathComparer).ToArray();
-
+    /// <summary>
+    /// Captures file stamps for GGUF models, their sidecars, and external projector paths.
+    /// </summary>
     internal FileStamp[] Manifest(IEnumerable<string> externalPaths)
     {
         string[] paths = this.ModelPaths();
@@ -89,6 +109,9 @@ internal sealed class LlamaCatalogCache
             }).ToArray();
     }
 
+    /// <summary>
+    /// Serializes discovered models and their input file manifest into a versioned cache snapshot.
+    /// </summary>
     internal JsonElement Payload(IReadOnlyList<CachedModel> models)
     {
         string[] externalPaths = models.Select(model => model.Configuration.Projector?.Path)
@@ -96,32 +119,65 @@ internal sealed class LlamaCatalogCache
         return JsonSerializer.SerializeToElement(new Snapshot(MetadataVersion, this.Manifest(externalPaths), models.ToArray()), ModelCatalogCache.JsonOptions);
     }
 
+    /// <summary>
+    /// Normalizes path casing for cache scope identity on Windows.
+    /// </summary>
+    private static string ScopePath(string path) => OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
+
+    /// <summary>
+    /// Validates a cached snapshot against current files and restores models from its metadata and configuration.
+    /// </summary>
     private IReadOnlyList<IModelInfo> Decode(JsonElement payload)
     {
         Snapshot snapshot = payload.Deserialize<Snapshot>(ModelCatalogCache.JsonOptions)
-            ?? throw new JsonException("Missing local model snapshot.");
+                            ?? throw new JsonException("Missing local model snapshot.");
         if (snapshot.Version != MetadataVersion || snapshot.Manifest is null || snapshot.Manifest.Any(stamp => stamp is null) || snapshot.Models is null || snapshot.Models.Any(model =>
                 model is null || model.Model is null || model.Model.Metadata is null ||
                 string.IsNullOrWhiteSpace(model.Model.Path) || !Path.IsPathFullyQualified(model.Model.Path) ||
                 model.Configuration is null || model.Configuration.Options is null ||
                 (model.Configuration.Projector is { } projector && (projector.Metadata is null || string.IsNullOrWhiteSpace(projector.Path))) ||
                 model.Configuration.Options.ToolProfile is null || !LlamaModelCapabilities.IsTextModel(model.Model.Metadata)))
+        {
             throw new JsonException("Invalid local model snapshot.");
+        }
+
         string[] externalPaths = snapshot.Models.Select(model => model.Configuration.Projector?.Path).OfType<string>().ToArray();
         FileStamp[] current = this.Manifest(externalPaths);
+
         // Model IDs preserve filename casing, even on case-insensitive filesystems.
         if (snapshot.Manifest.Length != current.Length || snapshot.Manifest.Zip(current).Any(pair =>
                 !StringComparer.Ordinal.Equals(pair.First.Path, pair.Second.Path) ||
                 pair.First.Exists != pair.Second.Exists || pair.First.Length != pair.Second.Length ||
                 pair.First.LastWriteUtcTicks != pair.Second.LastWriteUtcTicks))
+        {
             throw new JsonException("Local model inputs have changed.");
+        }
+
         return Array.AsReadOnly(snapshot.Models.Select(model => LlamaModel.Discover(
             model.Model, model.Configuration, this.Options.Input)).ToArray());
     }
 
-    private static string ScopePath(string path) => OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
-
+    /// <summary>
+    /// Stores discovered GGUF metadata and the resolved configuration needed to restore a model.
+    /// </summary>
+    /// <param name="Model">The GGUF file path and retained metadata.</param>
+    /// <param name="Configuration">The resolved model options and projector selection.</param>
     internal sealed record CachedModel(GgufModelFile Model, LlamaModelConfiguration Configuration);
+
+    /// <summary>
+    /// Captures file identity and change indicators used to invalidate a cached catalog.
+    /// </summary>
+    /// <param name="Path">The full path to the model, sidecar, or projector file.</param>
+    /// <param name="Exists">Whether the file existed when the stamp was captured.</param>
+    /// <param name="Length">The file size in bytes, or zero when the file does not exist.</param>
+    /// <param name="LastWriteUtcTicks">The last write time in UTC ticks, or zero when the file does not exist.</param>
     internal sealed record FileStamp(string Path, bool Exists, long Length, long LastWriteUtcTicks);
+
+    /// <summary>
+    /// Contains a versioned discovery snapshot and the file manifest used to validate it.
+    /// </summary>
+    /// <param name="Version">The metadata snapshot format version.</param>
+    /// <param name="Manifest">The file stamps for all discovery inputs.</param>
+    /// <param name="Models">The discovered models and their resolved configurations.</param>
     private sealed record Snapshot(int Version, FileStamp[] Manifest, CachedModel[] Models);
 }

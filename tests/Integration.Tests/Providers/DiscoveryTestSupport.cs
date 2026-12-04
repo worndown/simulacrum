@@ -1,6 +1,7 @@
 using System.Text.Json;
-using Simulacrum.AI.Tests.Utilities;
-using Simulacrum.AI.Utilities;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Tests.Utilities;
+using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Integration.Tests.Providers;
 
@@ -10,7 +11,10 @@ internal static class DiscoveryTestSupport
     {
         string? apiKey = SystemUtil.GetEnvironmentVariableValue(variable);
         if (string.IsNullOrWhiteSpace(apiKey))
+        {
             Assert.Inconclusive($"{variable} is required for live model discovery.");
+        }
+
         return apiKey;
     }
 

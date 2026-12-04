@@ -5,9 +5,10 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Core.Execution;
 using Simulacrum.AI.Execution;
 
-namespace Simulacrum.AI.Tests.Execution;
+namespace Simulacrum.AI.Core.Tests.Execution;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -15,10 +16,7 @@ public sealed class ToolExecutorTests
 {
     private static readonly ToolCallPosition Position = new(2, 3, 4, 5);
     private readonly FakeTimeProvider time = new(new DateTimeOffset(2026, 11, 19, 12, 0, 0, TimeSpan.Zero));
-    private ToolExecutor Executor => new(this.time, new());
-    private static FunctionCallContent Call(string name = "lookup", string id = "original") => new(id, name);
-    private static ChatOptions Options(params AIFunction[] tools) => new() { Tools = tools.Cast<AITool>().ToList() };
-    private static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private ToolExecutor Executor => new(this.time, new ToolExecutionJournalOptions());
 
     [TestMethod]
     [DataRow(false, false)]
@@ -60,7 +58,10 @@ public sealed class ToolExecutorTests
             Assert.AreEqual(this.time.GetUtcNow(), outcome.ObservedAt);
             Assert.AreSame(result, context.Results.Single());
         }
-        else Assert.IsEmpty(context.Checkpoints);
+        else
+        {
+            Assert.IsEmpty(context.Checkpoints);
+        }
     }
 
     [TestMethod]
@@ -71,7 +72,11 @@ public sealed class ToolExecutorTests
         using SpyContext context = new(this.time);
         InvalidOperationException original = new("effect may already exist");
         int effects = 0;
-        StubFunction tool = new("lookup", (_, _) => { effects++; throw original; });
+        StubFunction tool = new("lookup", (_, _) =>
+        {
+            effects++;
+            throw original;
+        });
         FunctionResultContent result = await this.Executor.InvokeAsync(Call(), Options(tool), Position, journaled ? context : null);
         Assert.AreEqual(1, effects);
         Assert.AreEqual("original", result.CallId);
@@ -104,8 +109,7 @@ public sealed class ToolExecutorTests
             request.Cancel();
             throw original;
         });
-        OperationCanceledException error = await Assert.ThrowsExactlyAsync<OperationCanceledException>(
-            () => this.Executor.InvokeAsync(Call(), Options(tool), Position, journaled ? context : null, request.Token));
+        OperationCanceledException error = await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => this.Executor.InvokeAsync(Call(), Options(tool), Position, journaled ? context : null, request.Token));
         Assert.AreSame(original, error);
         Assert.AreEqual(1, effects);
         if (journaled)
@@ -142,7 +146,11 @@ public sealed class ToolExecutorTests
     {
         int calls = 0;
         StubFunction wrongCase = new("LOOKUP", (_, _) => throw new AssertFailedException("Name matching must be ordinal."));
-        StubFunction first = new("lookup", (_, _) => { calls++; return ValueTask.FromResult<object?>("first"); });
+        StubFunction first = new("lookup", (_, _) =>
+        {
+            calls++;
+            return ValueTask.FromResult<object?>("first");
+        });
         StubFunction duplicate = new("lookup", (_, _) => throw new AssertFailedException("Only the first match may run."));
         FunctionResultContent result = await this.Executor.InvokeAsync(Call(), Options(wrongCase, first, duplicate), Position);
         Assert.AreEqual("first", result.Result);
@@ -161,11 +169,14 @@ public sealed class ToolExecutorTests
         IOException failure = new("disk unavailable");
         context.OnNotInvoked = _ => failWrite ? Task.FromException(failure) : Task.CompletedTask;
         int entries = 0;
-        StubFunction tool = new("lookup", (_, _) => { entries++; return ValueTask.FromResult<object?>(null); });
+        StubFunction tool = new("lookup", (_, _) =>
+        {
+            entries++;
+            return ValueTask.FromResult<object?>(null);
+        });
         if (failWrite)
         {
-            ToolExecutionJournalException error = await Assert.ThrowsExactlyAsync<ToolExecutionJournalException>(
-                () => this.Executor.InvokeAsync(Call(), Options(tool), Position, context, request.Token));
+            ToolExecutionJournalException error = await Assert.ThrowsExactlyAsync<ToolExecutionJournalException>(() => this.Executor.InvokeAsync(Call(), Options(tool), Position, context, request.Token));
             Assert.AreSame(failure, error.JournalError);
             Assert.IsInstanceOfType<OperationCanceledException>(error.ExecutionError);
             Assert.IsFalse(error.InvocationMayHaveStarted);
@@ -176,6 +187,7 @@ public sealed class ToolExecutorTests
             await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => this.Executor.InvokeAsync(Call(), Options(tool), Position, context, request.Token));
             Assert.AreEqual(NotInvokedReason.CancelledBeforeDispatch, context.Rejections.Single());
         }
+
         Assert.AreEqual(0, entries);
         Assert.IsEmpty(context.Checkpoints);
         Assert.IsFalse(context.NonDispatchTokenWasCancelled);
@@ -189,14 +201,21 @@ public sealed class ToolExecutorTests
     {
         using SpyContext context = new(this.time);
         using CancellationTokenSource request = new();
-        context.OnCheckpoint = _ => { request.Cancel(); return Task.CompletedTask; };
+        context.OnCheckpoint = _ =>
+        {
+            request.Cancel();
+            return Task.CompletedTask;
+        };
         context.OnOutcome = _ => failOutcome ? Task.FromException(new IOException("write failed")) : Task.CompletedTask;
         int entries = 0;
-        StubFunction tool = new("lookup", (_, _) => { entries++; return ValueTask.FromResult<object?>(null); });
+        StubFunction tool = new("lookup", (_, _) =>
+        {
+            entries++;
+            return ValueTask.FromResult<object?>(null);
+        });
         if (failOutcome)
         {
-            ToolExecutionJournalException error = await Assert.ThrowsExactlyAsync<ToolExecutionJournalException>(
-                () => this.Executor.InvokeAsync(Call(), Options(tool), Position, context, request.Token));
+            ToolExecutionJournalException error = await Assert.ThrowsExactlyAsync<ToolExecutionJournalException>(() => this.Executor.InvokeAsync(Call(), Options(tool), Position, context, request.Token));
             Assert.AreEqual(context.Checkpoints.Single().AttemptId, error.AttemptId);
             Assert.AreEqual(ToolObservation.NotInvoked, error.ObservedOutcome);
             Assert.IsFalse(error.InvocationMayHaveStarted);
@@ -212,6 +231,7 @@ public sealed class ToolExecutorTests
             Assert.AreEqual(NotInvokedReason.CancelledBeforeDispatch, outcome.NotInvokedReason);
             Assert.IsNull(outcome.InvocationStartedAt);
         }
+
         Assert.AreEqual(0, entries);
         Assert.HasCount(1, context.Checkpoints);
         Assert.IsEmpty(context.Rejections);
@@ -226,21 +246,34 @@ public sealed class ToolExecutorTests
         using SpyContext context = new(this.time);
         IOException failure = new("payload-free test failure");
         InvalidOperationException original = new("tool error");
-        if (stage == "checkpoint") context.OnCheckpoint = _ => Task.FromException(failure);
-        else context.OnOutcome = _ => Task.FromException(failure);
+        if (stage == "checkpoint")
+        {
+            context.OnCheckpoint = _ => Task.FromException(failure);
+        }
+        else
+        {
+            context.OnOutcome = _ => Task.FromException(failure);
+        }
+
         int entries = 0, continuations = 0;
         StubFunction tool = new("lookup", (_, _) =>
         {
             entries++;
-            if (toolThrows) throw original;
+            if (toolThrows)
+            {
+                throw original;
+            }
+
             return ValueTask.FromResult<object?>("value");
         });
+
         async Task Exchange()
         {
             await this.Executor.InvokeAsync(Call(), Options(tool), Position, context);
             await this.Executor.InvokeAsync(Call(), Options(tool), Position, context);
             continuations++;
         }
+
         ToolExecutionJournalException error = await Assert.ThrowsExactlyAsync<ToolExecutionJournalException>(Exchange);
         Assert.AreSame(failure, error.JournalError);
         Assert.AreEqual(stage == "checkpoint" ? "CheckpointInvocation" : "RecordOutcome", error.Operation);
@@ -266,8 +299,7 @@ public sealed class ToolExecutorTests
         object value = new();
         context.OnOutcome = _ => throw new ToolExecutionJournalException(context.Identity, context.Checkpoints.Single().AttemptId,
             "RecordOutcome", "Capture", new IOException("capture failed"), true, durableTurn: durable);
-        ToolExecutionJournalException error = await Assert.ThrowsExactlyAsync<ToolExecutionJournalException>(
-            () => this.Executor.InvokeAsync(Call(), Options(new StubFunction("lookup", (_, _) => ValueTask.FromResult<object?>(value))), Position, context));
+        ToolExecutionJournalException error = await Assert.ThrowsExactlyAsync<ToolExecutionJournalException>(() => this.Executor.InvokeAsync(Call(), Options(new StubFunction("lookup", (_, _) => ValueTask.FromResult<object?>(value))), Position, context));
         Assert.AreEqual("Capture", error.Stage);
         Assert.IsTrue(error.EvidencePersisted);
         Assert.AreSame(durable, error.DurableTurn);
@@ -280,15 +312,25 @@ public sealed class ToolExecutorTests
     {
         using SpyContext context = new(this.time);
         TaskCompletionSource writing = Gate(), commit = Gate();
-        context.OnOutcome = async _ => { writing.TrySetResult(); await commit.Task; };
-        StubFunction tool = new("lookup", (_, _) => { context.Events.Add("entry"); return ValueTask.FromResult<object?>("value"); });
+        context.OnOutcome = async _ =>
+        {
+            writing.TrySetResult();
+            await commit.Task;
+        };
+        StubFunction tool = new("lookup", (_, _) =>
+        {
+            context.Events.Add("entry");
+            return ValueTask.FromResult<object?>("value");
+        });
         Task<FunctionResultContent[]> Exchange() => Run();
+
         async Task<FunctionResultContent[]> Run()
         {
             FunctionResultContent a = await this.Executor.InvokeAsync(Call(), Options(tool), Position, context);
             FunctionResultContent b = await this.Executor.InvokeAsync(Call(), Options(tool), Position, context);
             return [a, b];
         }
+
         Task<FunctionResultContent[]> exchange = Exchange();
         try
         {
@@ -297,7 +339,11 @@ public sealed class ToolExecutorTests
             Assert.IsEmpty(context.Outcomes);
             Assert.IsFalse(exchange.IsCompleted);
         }
-        finally { commit.TrySetResult(); }
+        finally
+        {
+            commit.TrySetResult();
+        }
+
         FunctionResultContent[] results = await exchange.WaitAsync(TimeSpan.FromSeconds(10));
         CollectionAssert.AreEqual(new[] { "checkpoint", "entry", "outcome", "checkpoint", "entry", "outcome" }, context.Events);
         Assert.HasCount(2, context.Checkpoints.Select(c => c.AttemptId).Distinct().ToArray());
@@ -311,7 +357,11 @@ public sealed class ToolExecutorTests
         using SpyContext context = new(this.time);
         using CancellationTokenSource request = new();
         TaskCompletionSource writing = Gate(), commit = Gate();
-        context.OnOutcome = async token => { writing.TrySetResult(); await commit.Task.WaitAsync(token); };
+        context.OnOutcome = async token =>
+        {
+            writing.TrySetResult();
+            await commit.Task.WaitAsync(token);
+        };
         Task<FunctionResultContent> invocation = this.Executor.InvokeAsync(Call(), Options(new StubFunction("lookup", (_, _) => ValueTask.FromResult<object?>("done"))), Position, context, request.Token);
         try
         {
@@ -320,7 +370,11 @@ public sealed class ToolExecutorTests
             Assert.IsFalse(context.OutcomeToken.IsCancellationRequested);
             this.time.Advance(TimeSpan.FromSeconds(4));
         }
-        finally { commit.TrySetResult(); }
+        finally
+        {
+            commit.TrySetResult();
+        }
+
         await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => invocation);
         Assert.AreEqual(ToolObservation.Returned, context.Outcomes.Single().Observation);
         CancellationToken unwinding = context.GetCleanupToken(TimeSpan.FromSeconds(5), this.time);
@@ -335,8 +389,12 @@ public sealed class ToolExecutorTests
     {
         using SpyContext context = new(this.time);
         TaskCompletionSource writing = Gate();
-        context.OnOutcome = async token => { writing.TrySetResult(); await Task.Delay(Timeout.InfiniteTimeSpan, token); };
-        Task<FunctionResultContent> invocation = new ToolExecutor(this.time, new() { CleanupTimeout = TimeSpan.FromMilliseconds(20) })
+        context.OnOutcome = async token =>
+        {
+            writing.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+        Task<FunctionResultContent> invocation = new ToolExecutor(this.time, new ToolExecutionJournalOptions { CleanupTimeout = TimeSpan.FromMilliseconds(20) })
             .InvokeAsync(Call(), Options(new StubFunction("lookup", (_, _) => ValueTask.FromResult<object?>(null))), Position, context);
         await writing.Task.WaitAsync(TimeSpan.FromSeconds(10));
         this.time.Advance(TimeSpan.FromMilliseconds(20));
@@ -357,7 +415,12 @@ public sealed class ToolExecutorTests
         using SpyContext context = new(this.time);
         using CancellationTokenSource request = new();
         TaskCompletionSource entered = Gate(), finish = Gate();
-        StubFunction tool = new("lookup", async (_, _) => { entered.TrySetResult(); await finish.Task; return "late return"; });
+        StubFunction tool = new("lookup", async (_, _) =>
+        {
+            entered.TrySetResult();
+            await finish.Task;
+            return "late return";
+        });
         Task<FunctionResultContent> invocation = this.Executor.InvokeAsync(Call(), Options(tool), Position, context, request.Token);
         try
         {
@@ -368,7 +431,11 @@ public sealed class ToolExecutorTests
             Assert.IsEmpty(context.Outcomes);
             Assert.AreEqual(0, context.BudgetStarts, "The cleanup timeout cannot limit the actual function await.");
         }
-        finally { finish.TrySetResult(); }
+        finally
+        {
+            finish.TrySetResult();
+        }
+
         await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => invocation.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.AreEqual(ToolObservation.Returned, context.Outcomes.Single().Observation);
         Assert.AreEqual("late return", context.Outcomes.Single().Result);
@@ -384,8 +451,12 @@ public sealed class ToolExecutorTests
         args.SetupGet(a => a.Count).Returns(1);
         args.Setup(a => a.GetEnumerator()).Throws(original);
         int entries = 0;
-        StubFunction tool = new("lookup", (_, _) => { entries++; return ValueTask.FromResult<object?>(null); });
-        FunctionResultContent result = await this.Executor.InvokeAsync(new("original", "lookup", args.Object), Options(tool), Position, context);
+        StubFunction tool = new("lookup", (_, _) =>
+        {
+            entries++;
+            return ValueTask.FromResult<object?>(null);
+        });
+        FunctionResultContent result = await this.Executor.InvokeAsync(new FunctionCallContent("original", "lookup", args.Object), Options(tool), Position, context);
         Assert.AreSame(original, result.Exception);
         Assert.AreEqual(original.Message, result.Result);
         Assert.AreEqual("original", result.CallId);
@@ -401,8 +472,12 @@ public sealed class ToolExecutorTests
         CancelOnReadTimeProvider clock = new(this.time, request);
         using SpyContext context = new(clock);
         int entries = 0;
-        StubFunction tool = new("lookup", (_, _) => { entries++; return ValueTask.FromResult<object?>(null); });
-        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => new ToolExecutor(clock, new())
+        StubFunction tool = new("lookup", (_, _) =>
+        {
+            entries++;
+            return ValueTask.FromResult<object?>(null);
+        });
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => new ToolExecutor(clock, new ToolExecutionJournalOptions())
             .InvokeAsync(Call(), Options(tool), Position, context, request.Token));
         Assert.AreEqual(0, entries);
         Assert.AreEqual(context.Checkpoints.Single().AttemptId, context.Outcomes.Single().AttemptId);
@@ -439,7 +514,7 @@ public sealed class ToolExecutorTests
         Assert.IsFalse(typeof(ToolExecutor).IsPublic);
         Assert.IsFalse(typeof(ToolExecutionTelemetry).IsPublic);
         CollectionAssert.AreEquivalent(new[] { typeof(JournaledTurnScope), typeof(ModelRequestCapture) },
-            typeof(ToolExecutor).Assembly.GetExportedTypes().Where(t => t.Namespace == "Simulacrum.AI.Execution").ToArray());
+            typeof(ToolExecutor).Assembly.GetExportedTypes().Where(t => t.Namespace == "Simulacrum.AI.Core.Execution").ToArray());
     }
 
     [TestMethod]
@@ -450,8 +525,7 @@ public sealed class ToolExecutorTests
         await Assert.ThrowsExactlyAsync<ArgumentNullException>(() => this.Executor.InvokeAsync(Call(), null, null!, context));
         JournalInvalidTransitionException usage = new(context.Identity.TurnId, "scope is interrupted");
         context.OnCheckpoint = _ => throw usage;
-        JournalInvalidTransitionException error = await Assert.ThrowsExactlyAsync<JournalInvalidTransitionException>(
-            () => this.Executor.InvokeAsync(Call(), Options(new StubFunction("lookup", (_, _) => throw new AssertFailedException("No entry"))), Position, context));
+        JournalInvalidTransitionException error = await Assert.ThrowsExactlyAsync<JournalInvalidTransitionException>(() => this.Executor.InvokeAsync(Call(), Options(new StubFunction("lookup", (_, _) => throw new AssertFailedException("No entry"))), Position, context));
         Assert.AreSame(usage, error);
         Assert.IsEmpty(context.Outcomes);
     }
@@ -461,7 +535,7 @@ public sealed class ToolExecutorTests
     [DataRow(-1)]
     [DataRow(long.MaxValue)]
     public void InvalidCleanupConfiguration_IsRejectedBeforeExecution(long ticks)
-        => Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new ToolExecutor(this.time, new() { CleanupTimeout = TimeSpan.FromTicks(ticks) }));
+        => Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new ToolExecutor(this.time, new ToolExecutionJournalOptions { CleanupTimeout = TimeSpan.FromTicks(ticks) }));
 
     [TestMethod]
     public async Task Telemetry_UsesExistingPublicInstrumentsOnceAndOnlySafeFields()
@@ -474,20 +548,39 @@ public sealed class ToolExecutorTests
         {
             ShouldListenTo = source => ReferenceEquals(source, Telemetry.ActivitySource),
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-            ActivityStopped = activity => { if (Equals(activity.GetTagItem("tool.name"), name)) activities.Add(activity); },
+            ActivityStopped = activity =>
+            {
+                if (Equals(activity.GetTagItem("tool.name"), name))
+                {
+                    activities.Add(activity);
+                }
+            }
         };
         ActivitySource.AddActivityListener(listener);
         using MeterListener meter = new();
-        meter.InstrumentPublished = (instrument, l) => { if (ReferenceEquals(instrument, Telemetry.ToolCalls)) l.EnableMeasurementEvents(instrument); };
+        meter.InstrumentPublished = (instrument, l) =>
+        {
+            if (ReferenceEquals(instrument, Telemetry.ToolCalls))
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
         meter.SetMeasurementEventCallback<long>((_, measurement, tags, _) =>
         {
-            foreach (KeyValuePair<string, object?> tag in tags) if (tag.Key == Telemetry.TagToolName && Equals(tag.Value, name)) count += measurement;
+            foreach (KeyValuePair<string, object?> tag in tags)
+            {
+                if (tag.Key == Telemetry.TagToolName && Equals(tag.Value, name))
+                {
+                    count += measurement;
+                }
+            }
         });
         meter.Start();
         StubFunction tool = new(name, (_, _) => throw new InvalidOperationException("secret-result"));
-        await this.Executor.InvokeAsync(new("original", name, new Dictionary<string, object?> { ["secret-argument"] = "hidden" }), Options(tool), Position, context);
+        await this.Executor.InvokeAsync(new FunctionCallContent("original", name, new Dictionary<string, object?> { ["secret-argument"] = "hidden" }), Options(tool), Position, context);
+
         // The unchanged conversation path also uses exactly these public instruments.
-        using SequenceClient client = new(new(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("legacy", name)])), new(new ChatMessage(ChatRole.Assistant, "finished")));
+        using SequenceClient client = new(new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("legacy", name)])), new ChatResponse(new ChatMessage(ChatRole.Assistant, "finished")));
         Conversation conversation = new(client);
         await conversation.CompleteAsync(new ChatMessage(ChatRole.User, "question"), Options(tool));
         Assert.AreEqual(2L, count);
@@ -496,6 +589,10 @@ public sealed class ToolExecutorTests
         Assert.IsTrue(activities.All(a => a.Events.All(e => !e.Tags.Any())));
         Assert.IsFalse(activities.SelectMany(a => a.TagObjects).Any(t => $"{t.Value}".Contains("secret", StringComparison.Ordinal)));
     }
+
+    private static FunctionCallContent Call(string name = "lookup", string id = "original") => new(id, name);
+    private static ChatOptions Options(params AIFunction[] tools) => new() { Tools = tools.Cast<AITool>().ToList() };
+    private static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private sealed class StubFunction(string name, Func<AIFunctionArguments, CancellationToken, ValueTask<object?>> invoke) : AIFunction
     {
@@ -507,7 +604,6 @@ public sealed class ToolExecutorTests
     private sealed class SpyContext(TimeProvider time) : IToolExecutionContext, IDisposable
     {
         private CancellationTokenSource? cleanup;
-        public JournaledTurnIdentity Identity { get; } = JournaledTurnIdentity.Create();
         public List<string> Events { get; } = [];
         public List<ToolInvocationCheckpoint> Checkpoints { get; } = [];
         public List<ToolInvocationOutcome> Outcomes { get; } = [];
@@ -521,38 +617,60 @@ public sealed class ToolExecutorTests
         public bool OutcomeTokenWasCancelled { get; private set; }
         public bool NonDispatchTokenWasCancelled { get; private set; }
         public int BudgetStarts { get; private set; }
+        public void Dispose() => this.cleanup?.Dispose();
+        public JournaledTurnIdentity Identity { get; } = JournaledTurnIdentity.Create();
+
         public CancellationToken GetCleanupToken(TimeSpan timeout, TimeProvider timeProvider)
         {
-            if (this.cleanup is null) { this.cleanup = new(timeout, timeProvider); this.BudgetStarts++; }
+            if (this.cleanup is null)
+            {
+                this.cleanup = new CancellationTokenSource(timeout, timeProvider);
+                this.BudgetStarts++;
+            }
+
             return this.cleanup.Token;
         }
+
         public async Task<ToolInvocationCheckpoint> CheckpointInvocationAsync(FunctionCallContent call, ToolCallPosition position, CancellationToken cancellationToken)
         {
             this.CheckpointToken = cancellationToken;
             ToolInvocationCheckpoint checkpoint = ToolInvocationCheckpoint.Create(this.Identity, position, call, time.GetUtcNow());
-            if (this.OnCheckpoint is not null) await this.OnCheckpoint(cancellationToken);
+            if (this.OnCheckpoint is not null)
+            {
+                await this.OnCheckpoint(cancellationToken);
+            }
+
             this.Checkpoints.Add(checkpoint);
             this.Events.Add("checkpoint");
             return checkpoint;
         }
+
         public async Task RecordNotInvokedAsync(FunctionCallContent call, ToolCallPosition position, NotInvokedReason reason, FunctionResultContent? result, CancellationToken cancellationToken)
         {
             this.NonDispatchTokenWasCancelled = cancellationToken.IsCancellationRequested;
-            if (this.OnNotInvoked is not null) await this.OnNotInvoked(cancellationToken);
+            if (this.OnNotInvoked is not null)
+            {
+                await this.OnNotInvoked(cancellationToken);
+            }
+
             this.Rejections.Add(reason);
             this.Results.Add(result);
             this.Events.Add("not-invoked");
         }
+
         public async Task RecordOutcomeAsync(ToolInvocationOutcome outcome, FunctionResultContent? result, CancellationToken cancellationToken)
         {
             this.OutcomeToken = cancellationToken;
             this.OutcomeTokenWasCancelled = cancellationToken.IsCancellationRequested;
-            if (this.OnOutcome is not null) await this.OnOutcome(cancellationToken);
+            if (this.OnOutcome is not null)
+            {
+                await this.OnOutcome(cancellationToken);
+            }
+
             this.Outcomes.Add(outcome);
             this.Results.Add(result);
             this.Events.Add("outcome");
         }
-        public void Dispose() => this.cleanup?.Dispose();
     }
 
     private sealed class SequenceClient(params ChatResponse[] responses) : IChatClient
@@ -561,18 +679,27 @@ public sealed class ToolExecutorTests
         public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) => Task.FromResult(this.responses.Dequeue());
         public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
-        public void Dispose() { }
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class CancelOnReadTimeProvider(TimeProvider inner, CancellationTokenSource request) : TimeProvider
     {
         private int reads;
+
         public override DateTimeOffset GetUtcNow()
         {
             // First read checkpoints; the second reads the provisional start immediately before entry.
-            if (++this.reads == 2) request.Cancel();
+            if (++this.reads == 2)
+            {
+                request.Cancel();
+            }
+
             return inner.GetUtcNow();
         }
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
             => inner.CreateTimer(callback, state, dueTime, period);
     }

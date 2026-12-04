@@ -1,10 +1,9 @@
 using System.Text.Json;
 using Json.Schema;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
 using Simulacrum.AI.Clients.LLama;
 
-namespace Llama.Tests;
+namespace Simulacrum.AI.LLama.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
@@ -40,10 +39,13 @@ public sealed class FunctionSchemaTests
     {
         using LLamaChatClient client = new(GenericFunctionTests.Model(), 4096, _ => GenericFunctionTests.Backend(GenericFunctionTests.Envelope(arguments)));
         ChatOptions options = new() { Tools = [GenericFunctionTests.Function(schema)] };
-        if (!valid) await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => client.GetResponseAsync([new(ChatRole.User, "question")], options));
+        if (!valid)
+        {
+            await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")], options));
+        }
         else
         {
-            ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "question")], options);
+            ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")], options);
             Assert.HasCount(1, response.Messages[0].Contents.OfType<FunctionCallContent>());
         }
     }
@@ -57,7 +59,7 @@ public sealed class FunctionSchemaTests
     [DataRow("{\"$ref\":\"#/$defs/absent\"}", typeof(ArgumentException), "Unresolved local schema reference '#/$defs/absent'")]
     public void UnsafeOrUnresolvedSchemaReferences_FailBeforeGeneration(string schema, Type expectedType, string diagnostic)
     {
-        Action create = () => GenericFunctionTests.Request(new() { Tools = [GenericFunctionTests.Function(schema)] });
+        Action create = () => GenericFunctionTests.Request(new ChatOptions { Tools = [GenericFunctionTests.Function(schema)] });
         Exception error = expectedType == typeof(ArgumentException)
             ? Assert.ThrowsExactly<ArgumentException>(create)
             : expectedType == typeof(JsonSchemaException)
@@ -69,10 +71,10 @@ public sealed class FunctionSchemaTests
     [TestMethod]
     public void Compiler_PreservesConstraintsAndBoundsRuleExpansion()
     {
-        LlamaToolProtocol tools = GenericFunctionTests.Request(new() { Tools = [GenericFunctionTests.Function("""{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Z]+$","maxLength":12},"count":{"type":"integer","minimum":1}}}""")] }).Tools!;
+        LlamaToolProtocol tools = GenericFunctionTests.Request(new ChatOptions { Tools = [GenericFunctionTests.Function("""{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Z]+$","maxLength":12},"count":{"type":"integer","minimum":1}}}""")] }).Tools!;
         CollectionAssert.AreEquivalent(new[] { "pattern", "maxLength", "minimum" }, tools.ValidationOnlyConstraints.ToArray());
         string schema = JsonSerializer.Serialize(new { type = "object", properties = Enumerable.Range(0, 1500).ToDictionary(i => "p" + i, _ => new { type = "string" }) });
-        Assert.ThrowsExactly<ArgumentException>(() => GenericFunctionTests.Request(new() { Tools = [GenericFunctionTests.Function(schema)] }));
+        Assert.ThrowsExactly<ArgumentException>(() => GenericFunctionTests.Request(new ChatOptions { Tools = [GenericFunctionTests.Function(schema)] }));
     }
 
     [TestMethod]

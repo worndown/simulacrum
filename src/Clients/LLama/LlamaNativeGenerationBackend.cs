@@ -1,7 +1,7 @@
 using LLama;
 using LLama.Common;
-using LLama.Extensions;
 using LLama.Exceptions;
+using LLama.Extensions;
 using LLama.Native;
 using LLama.Sampling;
 using LLama.Transformers;
@@ -16,21 +16,10 @@ namespace Simulacrum.AI.Clients.LLama;
 /// </remarks>
 internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, ILlamaMediaBackend
 {
-    private readonly MtmdWeights? projector;
     /// <summary>
-    /// The caller-owned model weights used for templates, tokenization, and context creation.
+    /// The reusable batch populated for each native decode call.
     /// </summary>
-    private readonly LLamaWeights weights;
-
-    /// <summary>
-    /// The context settings and text encoding used by the backend.
-    /// </summary>
-    private readonly ModelParams modelParams;
-
-    /// <summary>
-    /// The owned pipeline that selects tokens and maintains sampler state.
-    /// </summary>
-    private readonly ISamplingPipeline samplingPipeline;
+    private readonly LLamaBatch batch = new();
 
     /// <summary>
     /// The incremental decoder that buffers incomplete characters across generated tokens.
@@ -38,9 +27,21 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
     private readonly StreamingTokenDecoder decoder;
 
     /// <summary>
-    /// The reusable batch populated for each native decode call.
+    /// The context settings and text encoding used by the backend.
     /// </summary>
-    private readonly LLamaBatch batch = new();
+    private readonly ModelParams modelParams;
+
+    private readonly MtmdWeights? projector;
+
+    /// <summary>
+    /// The owned pipeline that selects tokens and maintains sampler state.
+    /// </summary>
+    private readonly ISamplingPipeline samplingPipeline;
+
+    /// <summary>
+    /// The caller-owned model weights used for templates, tokenization, and context creation.
+    /// </summary>
+    private readonly LLamaWeights weights;
 
     /// <summary>
     /// The owned native context, or <see langword="null"/> before its first use.
@@ -54,6 +55,7 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
     /// <param name="modelParams">The settings used to create the native context and encode or decode text.</param>
     /// <param name="samplingPipeline">The sampling pipeline whose ownership is transferred to the backend.</param>
     /// <param name="decodeSpecialTokens">Whether generated special tokens are included in decoded text.</param>
+    /// <param name="projector">The optional caller-owned vision projector used for media tokenization and evaluation.</param>
     public LlamaNativeGenerationBackend(LLamaWeights weights, ModelParams modelParams, ISamplingPipeline samplingPipeline, bool decodeSpecialTokens, MtmdWeights? projector = null)
     {
         this.weights = weights;
@@ -76,11 +78,13 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
             if (this.context is null)
             {
                 this.modelParams.ToLlamaContextParams(out LLamaContextParams parameters);
+
                 // IContextParams does not expose this setting; using the native
                 // parameter conversion avoids depending on the native default.
                 parameters.no_perf = false;
                 this.context = SafeLLamaContextHandle.Create(this.weights.NativeHandle, parameters);
             }
+
             return this.context;
         }
     }
@@ -95,72 +99,13 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
     /// </summary>
     public int BatchSize => checked((int)this.Context.BatchSize);
 
+    /// <summary>
+    /// Prepares text, image, or PDF input as a caller-owned prompt for native evaluation.
+    /// </summary>
     public ILlamaPreparedPrompt PreparePrompt(LlamaRequest request, CancellationToken cancellationToken)
         => request.HasPdfs
             ? LlamaPdfPreparedPrompt.Create(request, new LlamaPdfProcessor(request.InputOptions.MaxImagePixels), this.PrepareExpandedPrompt, cancellationToken)
             : this.PrepareExpandedPrompt(request, cancellationToken);
-
-    private ILlamaPreparedPrompt PrepareExpandedPrompt(LlamaRequest request, CancellationToken cancellationToken)
-        => request.HasImages
-            ? LlamaImagePreparedPrompt.Create(this, this, new LlamaImageProcessor(request.InputOptions.MaxImagePixels), request, cancellationToken)
-            : LlamaTextPreparedPrompt.Create(this, request, cancellationToken);
-
-    public string Marker => NativeApi.MtmdDefaultMarker() ?? throw new InvalidOperationException("MTMD media marker is unavailable.");
-    public bool ShouldAddBos => this.weights.Vocab.ShouldAddBOS;
-    public LLamaToken? Bos => this.weights.Vocab.BOS;
-
-    public ILlamaMediaEmbedding CreateEmbedding(ILlamaImage image)
-        => new NativeEmbedding(SafeMtmdEmbed.FromRgbBytes(checked((uint)image.Width), checked((uint)image.Height), image.RgbPixels.Span)
-            ?? throw new InvalidOperationException("MTMD failed to allocate an RGB embedding."));
-
-    public ILlamaMediaChunks Tokenize(string prompt, IReadOnlyList<ILlamaMediaEmbedding> embeddings)
-    {
-        MtmdWeights media = this.projector ?? throw new NotSupportedException("No vision projector is loaded.");
-        SafeMtmdEmbed[] embeds = embeddings.Select(e => ((NativeEmbedding)e).Handle).ToArray();
-        SafeMtmdInputChunks chunks = LlamaMtmdTokenizer.Tokenize(media, prompt, embeds);
-        try { return new NativeChunks(this, chunks); }
-        catch { chunks.Dispose(); throw; }
-    }
-
-    private sealed class NativeEmbedding(SafeMtmdEmbed handle) : ILlamaMediaEmbedding
-    {
-        public SafeMtmdEmbed Handle => handle;
-        public void Dispose() => handle.Dispose();
-    }
-
-    private sealed class NativeChunks : ILlamaMediaChunks
-    {
-        private readonly LlamaNativeGenerationBackend backend;
-        private readonly SafeMtmdInputChunks chunks;
-        public NativeChunks(LlamaNativeGenerationBackend backend, SafeMtmdInputChunks chunks)
-        {
-            this.backend = backend;
-            this.chunks = chunks;
-            this.TokenCount = checked((int)chunks.CountTokens());
-            this.Count = checked((int)chunks.Size);
-            if (this.Count > 0)
-            {
-                using SafeMtmdInputChunk first = SafeMtmdInputChunk.Wrap(chunks.GetChunkPtr(0))!;
-                if (first.Type == SafeMtmdInputChunk.SafeMtmdInputChunkType.Text && first.GetTextTokensSpan().Length > 0)
-                    this.FirstToken = (LLamaToken)first.GetTextTokensSpan()[0];
-            }
-        }
-        public int TokenCount { get; }
-        public int Count { get; }
-        public LLamaToken? FirstToken { get; }
-        public int EvaluateChunk(int index, int position, bool logitsLast)
-        {
-            int result = this.backend.projector!.NativeHandle.EvaluateChunk(this.chunks.GetChunkPtr((ulong)index),
-                this.backend.Context, ref position, seqId: 0, this.backend.BatchSize, logitsLast);
-            if (result != 0) throw new InvalidOperationException($"MTMD chunk {index} evaluation failed (error {result}).");
-            return position;
-        }
-        public void Dispose()
-        {
-            try { this.backend.context?.Synchronize(); }
-            finally { this.chunks.Dispose(); }
-        }
-    }
 
     /// <summary>
     /// Renders the chat history using the model's template and appends an assistant generation prefix.
@@ -194,15 +139,17 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
                     framedResponses.Add((placeholder, content));
                     content = placeholder;
                 }
+
                 templateHistory.AddMessage(message.AuthorRole, content);
             }
         }
+
         string prompt = new PromptTemplateTransformer(this.weights, withAssistant: true).HistoryToText(templateHistory);
         string withoutAssistant = new PromptTemplateTransformer(this.weights, withAssistant: false).HistoryToText(templateHistory);
         prompt = RestoreGptFrames(prompt, framedResponses);
         withoutAssistant = RestoreGptFrames(withoutAssistant, framedResponses);
         string prefix = prompt.StartsWith(withoutAssistant, StringComparison.Ordinal) ? prompt[withoutAssistant.Length..] : string.Empty;
-        return new(prompt, prefix);
+        return new LlamaPrompt(prompt, prefix);
     }
 
     /// <summary>
@@ -237,7 +184,9 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
         this.batch.AddRange(tokens, position, LLamaSeqId.Zero, logitsLast);
         DecodeResult result = this.Context.Decode(this.batch);
         if (result != DecodeResult.Ok)
+        {
             throw new LLamaDecodeError(result);
+        }
     }
 
     /// <summary>
@@ -280,7 +229,7 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
     {
         this.Context.Synchronize();
         LLamaPerfContextTimings timings = this.Context.GetTimings();
-        return new(timings.Loading, timings.PromptEval, timings.Eval, timings.PrompTokensEvaluated, timings.TokensEvaluated);
+        return new LlamaPerformance(timings.Loading, timings.PromptEval, timings.Eval, timings.PrompTokensEvaluated, timings.TokensEvaluated);
     }
 
     /// <summary>
@@ -302,6 +251,47 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
     }
 
     /// <summary>
+    /// Gets the native MTMD marker used to represent media in prompt text.
+    /// </summary>
+    public string Marker => NativeApi.MtmdDefaultMarker() ?? throw new InvalidOperationException("MTMD media marker is unavailable.");
+
+    /// <summary>
+    /// Gets whether the loaded vocabulary requires a beginning-of-sequence token.
+    /// </summary>
+    public bool ShouldAddBos => this.weights.Vocab.ShouldAddBOS;
+
+    /// <summary>
+    /// Gets the loaded vocabulary's beginning-of-sequence token, if defined.
+    /// </summary>
+    public LLamaToken? Bos => this.weights.Vocab.BOS;
+
+    /// <summary>
+    /// Creates a caller-owned native media embedding from decoded RGB image pixels.
+    /// </summary>
+    public ILlamaMediaEmbedding CreateEmbedding(ILlamaImage image)
+        => new NativeEmbedding(SafeMtmdEmbed.FromRgbBytes(checked((uint)image.Width), checked((uint)image.Height), image.RgbPixels.Span)
+                               ?? throw new InvalidOperationException("MTMD failed to allocate an RGB embedding."));
+
+    /// <summary>
+    /// Tokenizes prompt text and native embeddings with the loaded projector into caller-owned chunks.
+    /// </summary>
+    public ILlamaMediaChunks Tokenize(string prompt, IReadOnlyList<ILlamaMediaEmbedding> embeddings)
+    {
+        MtmdWeights media = this.projector ?? throw new NotSupportedException("No vision projector is loaded.");
+        SafeMtmdEmbed[] embeds = embeddings.Select(e => ((NativeEmbedding)e).Handle).ToArray();
+        SafeMtmdInputChunks chunks = LlamaMtmdTokenizer.Tokenize(media, prompt, embeds);
+        try
+        {
+            return new NativeChunks(this, chunks);
+        }
+        catch
+        {
+            chunks.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Replaces template-generated assistant frames containing placeholders with raw GPT-OSS Harmony responses.
     /// </summary>
     /// <param name="prompt">The rendered template text containing the placeholder frames.</param>
@@ -319,23 +309,136 @@ internal sealed class LlamaNativeGenerationBackend : ILlamaGenerationBackend, IL
         {
             int content = prompt.IndexOf(placeholder, StringComparison.Ordinal);
             if (content < 0)
+            {
                 throw new InvalidOperationException("The GPT-OSS template did not preserve the assistant placeholder.");
+            }
+
             int start = prompt.LastIndexOf("<|start|>assistant", content, StringComparison.Ordinal);
             int end = content + placeholder.Length;
             string closingMarker = prompt.AsSpan(end).StartsWith("<|return|>", StringComparison.Ordinal) ? "<|return|>" : "<|end|>";
             if (start < 0 || !prompt.AsSpan(end).StartsWith(closingMarker, StringComparison.Ordinal))
+            {
                 throw new InvalidOperationException("The GPT-OSS template did not render the expected assistant frame.");
+            }
 
             string raw = response;
             int lastFrame = raw.LastIndexOf("<|start|>", StringComparison.Ordinal);
             if (lastFrame >= 0 && !raw.AsSpan(lastFrame).Contains("<|message|>", StringComparison.Ordinal))
+            {
                 raw = lastFrame == 0 ? "<|start|>assistant<|message|>" : raw[..lastFrame];
+            }
+
             // A truncated response may end between Harmony messages. Close its
             // final message once, using the marker supplied by the template.
-            if (raw.EndsWith("<|end|>", StringComparison.Ordinal)) raw = raw[..^7];
-            else if (raw.EndsWith("<|return|>", StringComparison.Ordinal)) raw = raw[..^10];
+            if (raw.EndsWith("<|end|>", StringComparison.Ordinal))
+            {
+                raw = raw[..^7];
+            }
+            else if (raw.EndsWith("<|return|>", StringComparison.Ordinal))
+            {
+                raw = raw[..^10];
+            }
+
             prompt = prompt[..start] + raw + closingMarker + prompt[(end + closingMarker.Length)..];
         }
+
         return prompt;
+    }
+
+    /// <summary>
+    /// Prepares a request whose PDFs have been expanded, choosing text or image prompt processing.
+    /// </summary>
+    private ILlamaPreparedPrompt PrepareExpandedPrompt(LlamaRequest request, CancellationToken cancellationToken)
+        => request.HasImages
+            ? LlamaImagePreparedPrompt.Create(this, this, new LlamaImageProcessor(request.InputOptions.MaxImagePixels), request, cancellationToken)
+            : LlamaTextPreparedPrompt.Create(this, request, cancellationToken);
+
+    /// <summary>
+    /// Owns the native handle for a media embedding.
+    /// </summary>
+    private sealed class NativeEmbedding(SafeMtmdEmbed handle) : ILlamaMediaEmbedding
+    {
+        /// <summary>
+        /// Gets the native media embedding handle.
+        /// </summary>
+        public SafeMtmdEmbed Handle => handle;
+
+        /// <summary>
+        /// Releases the native media embedding.
+        /// </summary>
+        public void Dispose() => handle.Dispose();
+    }
+
+    /// <summary>
+    /// Owns native text and media chunks and evaluates them with the generation backend.
+    /// </summary>
+    private sealed class NativeChunks : ILlamaMediaChunks
+    {
+        private readonly LlamaNativeGenerationBackend backend;
+        private readonly SafeMtmdInputChunks chunks;
+
+        /// <summary>
+        /// Takes ownership of tokenized chunks and records their token count and initial text token.
+        /// </summary>
+        public NativeChunks(LlamaNativeGenerationBackend backend, SafeMtmdInputChunks chunks)
+        {
+            this.backend = backend;
+            this.chunks = chunks;
+            this.TokenCount = checked((int)chunks.CountTokens());
+            this.Count = checked((int)chunks.Size);
+            if (this.Count > 0)
+            {
+                using SafeMtmdInputChunk first = SafeMtmdInputChunk.Wrap(chunks.GetChunkPtr(0))!;
+                if (first.Type == SafeMtmdInputChunk.SafeMtmdInputChunkType.Text && first.GetTextTokensSpan().Length > 0)
+                {
+                    this.FirstToken = (LLamaToken)first.GetTextTokensSpan()[0];
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets the total token usage reported by the native chunks.
+        /// </summary>
+        public int TokenCount { get; }
+
+        /// <summary>
+        /// Gets the number of native chunks.
+        /// </summary>
+        public int Count { get; }
+
+        /// <summary>
+        /// Gets the first text token, or null when the initial chunk has no text tokens.
+        /// </summary>
+        public LLamaToken? FirstToken { get; }
+
+        /// <summary>
+        /// Evaluates a native chunk at the supplied decoder position and returns the updated position.
+        /// </summary>
+        public int EvaluateChunk(int index, int position, bool logitsLast)
+        {
+            int result = this.backend.projector!.NativeHandle.EvaluateChunk(this.chunks.GetChunkPtr((ulong)index),
+                this.backend.Context, ref position, seqId: 0, this.backend.BatchSize, logitsLast);
+            if (result != 0)
+            {
+                throw new InvalidOperationException($"MTMD chunk {index} evaluation failed (error {result}).");
+            }
+
+            return position;
+        }
+
+        /// <summary>
+        /// Waits for pending context work and releases the native chunks.
+        /// </summary>
+        public void Dispose()
+        {
+            try
+            {
+                this.backend.context?.Synchronize();
+            }
+            finally
+            {
+                this.chunks.Dispose();
+            }
+        }
     }
 }

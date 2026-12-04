@@ -18,8 +18,7 @@ public sealed class StoreConcurrencyTests : SqliteStoreTestBase
         await store.UpdateNameAsync(conversation.Id, "First", stale.UpdatedAt);
 
         // Reusing the now-stale token must conflict.
-        await Assert.ThrowsExactlyAsync<ConcurrencyConflictException>(
-            () => store.UpdateNameAsync(conversation.Id, "Second", stale.UpdatedAt));
+        await Assert.ThrowsExactlyAsync<ConcurrencyConflictException>(() => store.UpdateNameAsync(conversation.Id, "Second", stale.UpdatedAt));
     }
 
     [TestMethod]
@@ -27,8 +26,7 @@ public sealed class StoreConcurrencyTests : SqliteStoreTestBase
     {
         SqliteConversationStore store = await this.CreateStoreAsync();
 
-        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(
-            () => store.UpdateNameAsync(Guid.NewGuid(), "Nope", this.Time.GetUtcNow()));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => store.UpdateNameAsync(Guid.NewGuid(), "Nope", this.Time.GetUtcNow()));
     }
 
     [TestMethod]
@@ -41,8 +39,7 @@ public sealed class StoreConcurrencyTests : SqliteStoreTestBase
         ConversationMetadata stale = (await store.GetConversationMetadataAsync(conversation.Id))!;
         await store.UpdateFlagsAsync(conversation.Id, isFavorite: true, isArchived: null, stale.UpdatedAt);
 
-        await Assert.ThrowsExactlyAsync<ConcurrencyConflictException>(
-            () => store.UpdateFlagsAsync(conversation.Id, isFavorite: null, isArchived: true, stale.UpdatedAt));
+        await Assert.ThrowsExactlyAsync<ConcurrencyConflictException>(() => store.UpdateFlagsAsync(conversation.Id, isFavorite: null, isArchived: true, stale.UpdatedAt));
     }
 
     [TestMethod]
@@ -55,8 +52,7 @@ public sealed class StoreConcurrencyTests : SqliteStoreTestBase
         ConversationMetadata stale = (await store.GetConversationMetadataAsync(conversation.Id))!;
         await store.UpdateNameAsync(conversation.Id, "Renamed", stale.UpdatedAt);
 
-        await Assert.ThrowsExactlyAsync<ConcurrencyConflictException>(
-            () => store.DeleteAsync(conversation.Id, stale.UpdatedAt));
+        await Assert.ThrowsExactlyAsync<ConcurrencyConflictException>(() => store.DeleteAsync(conversation.Id, stale.UpdatedAt));
     }
 
     [TestMethod]
@@ -64,8 +60,7 @@ public sealed class StoreConcurrencyTests : SqliteStoreTestBase
     {
         SqliteConversationStore store = await this.CreateStoreAsync();
 
-        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(
-            () => store.DeleteAsync(Guid.NewGuid(), this.Time.GetUtcNow()));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => store.DeleteAsync(Guid.NewGuid(), this.Time.GetUtcNow()));
     }
 
     [TestMethod]
@@ -76,8 +71,7 @@ public sealed class StoreConcurrencyTests : SqliteStoreTestBase
         await store.CreateAsync(conversation);
 
         // Actual next index is 1; asserting 0 simulates a writer that missed a prior append.
-        await Assert.ThrowsExactlyAsync<ConcurrencyConflictException>(
-            () => store.AppendMessagesAsync(conversation.Id, [Build.Assistant("late")], expectedNextOrderIndex: 0));
+        await Assert.ThrowsExactlyAsync<ConcurrencyConflictException>(() => store.AppendMessagesAsync(conversation.Id, [Build.Assistant("late")], expectedNextOrderIndex: 0));
     }
 
     [TestMethod]
@@ -85,8 +79,7 @@ public sealed class StoreConcurrencyTests : SqliteStoreTestBase
     {
         SqliteConversationStore store = await this.CreateStoreAsync();
 
-        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(
-            () => store.AppendMessagesAsync(Guid.NewGuid(), [Build.User("x")], expectedNextOrderIndex: 0));
+        await Assert.ThrowsExactlyAsync<KeyNotFoundException>(() => store.AppendMessagesAsync(Guid.NewGuid(), [Build.User("x")], expectedNextOrderIndex: 0));
     }
 
     [TestMethod]

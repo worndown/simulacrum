@@ -33,15 +33,17 @@ public sealed class StoreMarkdownContractTests : SqliteStoreTestBase
     }
 
     [TestMethod]
-    public async Task PhaseThree_ImportEntryPointsFailExplicitlyWithoutMutatingTheStore()
+    public async Task ImportMissingInputs_ThrowsFilesystemExceptionsWithoutMutatingTheStore()
     {
         using SqliteConversationStore store = await this.CreateStoreAsync();
         IConversationStore contract = store;
         Conversation conversation = this.NewConversation(messages: [Build.User("Keep me")]);
         await store.CreateAsync(conversation);
 
-        await Assert.ThrowsExactlyAsync<NotSupportedException>(() => contract.ImportStoreAsync("unused"));
-        await Assert.ThrowsExactlyAsync<NotSupportedException>(() => contract.ImportConversationAsync("unused.md"));
+        string missingDirectory = Path.Combine(Path.GetTempPath(), $"sim-missing-{Guid.NewGuid():N}");
+        string missingFile = Path.Combine(Path.GetTempPath(), $"sim-missing-{Guid.NewGuid():N}.md");
+        await Assert.ThrowsExactlyAsync<DirectoryNotFoundException>(() => contract.ImportStoreAsync(missingDirectory));
+        await Assert.ThrowsExactlyAsync<FileNotFoundException>(() => contract.ImportConversationAsync(missingFile));
         Assert.AreEqual("Keep me", (await store.GetConversationAsync(conversation.Id))!.Messages.Single().Text);
     }
 }

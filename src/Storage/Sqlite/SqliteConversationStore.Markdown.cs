@@ -123,14 +123,6 @@ public sealed partial class SqliteConversationStore
     }
 
     /// <inheritdoc />
-    /// <remarks>Not yet available; atomic import is planned for phase 3.</remarks>
-    public Task ImportStoreAsync(string path, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        throw new NotSupportedException("Markdown store import is not yet implemented (phase 3).");
-    }
-
-    /// <inheritdoc />
     public async Task ExportConversationAsync(
         Guid id,
         string filename,
@@ -167,14 +159,6 @@ public sealed partial class SqliteConversationStore
         {
             File.Delete(stagedFilename);
         }
-    }
-
-    /// <inheritdoc />
-    /// <remarks>Not yet available; atomic import is planned for phase 3.</remarks>
-    public Task<Guid> ImportConversationAsync(string filename, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        throw new NotSupportedException("Markdown conversation import is not yet implemented (phase 3).");
     }
 
     private static ConversationData ToExportData(ConversationEntity entity)

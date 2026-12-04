@@ -96,6 +96,52 @@ public interface IConversationStore
     Task CreateAsync(Conversation conversation, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Exports the folder hierarchy and conversations as readable Markdown with encoded,
+    /// lossless metadata. Usage history and execution journals are excluded.
+    /// </summary>
+    /// <param name="destinationPath">The destination filesystem directory.</param>
+    /// <param name="includeArchived">Whether to include archived conversations.</param>
+    /// <param name="overwrite">Whether to replace matching destination files.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <exception cref="IOException">A target file exists and overwrite is false.</exception>
+    Task ExportStoreAsync(
+        string destinationPath,
+        bool includeArchived,
+        bool overwrite,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically imports a Markdown backup directory, preserving identities, original store
+    /// paths, timestamps, flags, ordered messages, attachments, and empty indexed folders.
+    /// Usage history and execution journals are excluded.
+    /// </summary>
+    /// <exception cref="FormatException">The backup is malformed or inconsistent.</exception>
+    /// <exception cref="NotSupportedException">An encoded schema version is unsupported.</exception>
+    /// <exception cref="InvalidOperationException">A conversation or message ID is duplicated.</exception>
+    Task ImportStoreAsync(string path, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Exports one conversation to the exact supplied filesystem filename as readable Markdown
+    /// with encoded, lossless metadata. Creates missing parent directories.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">The conversation does not exist.</exception>
+    /// <exception cref="IOException">The target file exists and overwrite is false.</exception>
+    Task ExportConversationAsync(
+        Guid id,
+        string filename,
+        bool overwrite = false,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically restores a conversation from its authoritative encoded Markdown payload,
+    /// preserving its original ID and store path, and returns the restored ID.
+    /// </summary>
+    /// <exception cref="FormatException">The export is malformed.</exception>
+    /// <exception cref="NotSupportedException">The encoded schema version is unsupported.</exception>
+    /// <exception cref="InvalidOperationException">A conversation or message ID is duplicated.</exception>
+    Task<Guid> ImportConversationAsync(string filename, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Lists direct child folders, or all descendants when <paramref name="recursive"/> is true,
     /// excluding the requested folder. Returns absolute paths sorted in ascending ordinal order.
     /// A missing folder returns an empty list.

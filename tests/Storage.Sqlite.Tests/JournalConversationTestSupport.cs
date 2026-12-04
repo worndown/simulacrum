@@ -16,6 +16,10 @@ internal sealed class JournalConversationFunction(Func<CancellationToken, ValueT
 // The history and atomic capabilities still use real SQLite; faults target acknowledgement and reads.
 internal sealed class JournalConversationFaultStore(SqliteConversationStore inner) : IConversationStore, IJournaledConversationCommitStore
 {
+    public Task ExportStoreAsync(string destinationPath, bool includeArchived, bool overwrite, CancellationToken cancellationToken = default) => inner.ExportStoreAsync(destinationPath, includeArchived, overwrite, cancellationToken);
+    public Task ImportStoreAsync(string path, CancellationToken cancellationToken = default) => inner.ImportStoreAsync(path, cancellationToken);
+    public Task ExportConversationAsync(Guid id, string filename, bool overwrite = false, CancellationToken cancellationToken = default) => inner.ExportConversationAsync(id, filename, overwrite, cancellationToken);
+    public Task<Guid> ImportConversationAsync(string filename, CancellationToken cancellationToken = default) => inner.ImportConversationAsync(filename, cancellationToken);
     public Exception? BeforeCommit { get; set; }
     public Exception? AfterCommit { get; set; }
     public Exception? UsageError { get; set; }

@@ -7,6 +7,10 @@ namespace Simulacrum.AI.Storage.Sqlite.Tests;
 // A consumer implementing only the public port, without bundled internal capabilities.
 internal sealed class PublicHistoryStore(IConversationStore inner) : IConversationStore
 {
+    public Task ExportStoreAsync(string destinationPath, bool includeArchived, bool overwrite, CancellationToken cancellationToken = default) => inner.ExportStoreAsync(destinationPath, includeArchived, overwrite, cancellationToken);
+    public Task ImportStoreAsync(string path, CancellationToken cancellationToken = default) => inner.ImportStoreAsync(path, cancellationToken);
+    public Task ExportConversationAsync(Guid id, string filename, bool overwrite = false, CancellationToken cancellationToken = default) => inner.ExportConversationAsync(id, filename, overwrite, cancellationToken);
+    public Task<Guid> ImportConversationAsync(string filename, CancellationToken cancellationToken = default) => inner.ImportConversationAsync(filename, cancellationToken);
     public Task RecordUsageAsync(UsageRecord usage, CancellationToken cancellationToken = default) => inner.RecordUsageAsync(usage, cancellationToken);
     public Task<ConversationData?> GetConversationAsync(Guid id, CancellationToken cancellationToken = default) => inner.GetConversationAsync(id, cancellationToken);
     public Task<ConversationMetadata?> GetConversationMetadataAsync(Guid id, CancellationToken cancellationToken = default) => inner.GetConversationMetadataAsync(id, cancellationToken);

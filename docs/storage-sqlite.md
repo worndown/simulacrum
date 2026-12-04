@@ -38,6 +38,16 @@ Each `AIContent` part has a type discriminator and JSON payload; plain text is a
 
 Deleting a conversation cascades to messages, content, and search entries. Usage records and execution evidence have no conversation foreign key and survive conversation/folder deletion until explicitly removed.
 
+## Markdown backup contract (Phase 1)
+
+`IConversationStore` now requires `ExportStoreAsync(destinationPath, includeArchived, overwrite, cancellationToken)` and `ImportStoreAsync(path, cancellationToken)` for directories, plus `ExportConversationAsync(id, filename, overwrite = false, cancellationToken)` and `ImportConversationAsync(filename, cancellationToken)` for individual files. Single-file import returns the restored conversation ID; directory import returns completion only. Custom store implementations must add these four members.
+
+Phase 1 defines the API and an internal provider-independent conversation codec. **SQLite's four entry points currently throw `NotSupportedException`**; filesystem export and atomic import follow in Phases 2 and 3. These APIs require no database migration.
+
+The conversation format contains an escaped single-line title, role headings, quoted user messages, Markdown responses, labelled reasoning, readable tool calls/results, and attachment descriptions. Its one generated trailing comment has the form `<!-- simulacrum-conversation:<base64> -->`. The Base64 decodes to UTF-8 JSON with `version: 1` and a `conversation` containing every `ConversationData` field and the complete ordered `ChatMessage` graph, serialized with `AIJsonUtilities.DefaultOptions`.
+
+IDs, exact store paths, flags, timestamps, application properties, content discriminators, attachment data/references, correlation IDs, and stored replay envelopes remain in that encoded payload. Original message text remains visible, including technical-looking text. The payload is authoritative: editing the visible Markdown does not change the restored conversation. Unsupported versions throw `NotSupportedException`; malformed exports throw `FormatException`. The codec preserves SQLite's durable content contract, which excludes SDK `RawRepresentation` objects and live exceptions. Usage history and execution journals are outside the backup boundary.
+
 ## Paths, search, and concurrency
 
 The [conversation guide](conversations.md#paths-queries-and-mutations) covers paths, queries, and folder operations. SQLite applies folder/flag filters before sorting and paging. Subtree matching uses literal slash-bounded prefixes, so `/a` excludes `/ab` and `%`/`_` have no wildcard meaning.

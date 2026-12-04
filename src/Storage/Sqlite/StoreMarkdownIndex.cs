@@ -3,7 +3,9 @@ using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.Storage.Sqlite;
 
-/// <summary>The authoritative inventory for a directory backup; filenames use forward slashes.</summary>
+/// <summary>
+/// The authoritative inventory for a directory backup; filenames use forward slashes.
+/// </summary>
 internal sealed record StoreMarkdownIndex(int Version, IReadOnlyList<string> Folders, IReadOnlyList<StoreMarkdownIndex.ConversationEntry> Conversations)
 {
     internal const int SchemaVersion = 1;
@@ -27,6 +29,7 @@ internal sealed record StoreMarkdownIndex(int Version, IReadOnlyList<string> Fol
         {
             throw new FormatException("The document has no valid trailing Simulacrum store inventory.");
         }
+
         string payload = document[(footer + FooterPrefix.Length)..^4];
         if (payload.Length == 0 || payload.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not ('+' or '/' or '=')))
         {
@@ -52,6 +55,7 @@ internal sealed record StoreMarkdownIndex(int Version, IReadOnlyList<string> Fol
                     throw new FormatException("The store inventory contains a null folder path.");
                 }
             }
+
             foreach (JsonElement entry in root.GetProperty(JsonName(nameof(Conversations))).EnumerateArray())
             {
                 if (!Guid.TryParse(entry.GetProperty(JsonName(nameof(ConversationEntry.Id))).GetString(), out _) ||
@@ -62,11 +66,12 @@ internal sealed record StoreMarkdownIndex(int Version, IReadOnlyList<string> Fol
                     throw new FormatException("The store inventory contains an invalid conversation entry.");
                 }
             }
+
             return JsonSerializer.Deserialize<StoreMarkdownIndex>(bytes, AIJsonUtilities.DefaultOptions)
-                ?? throw new FormatException("The store inventory is empty.");
+                   ?? throw new FormatException("The store inventory is empty.");
         }
         catch (Exception exception) when (exception is JsonException or ArgumentException or
-                                          InvalidOperationException or KeyNotFoundException)
+                                              InvalidOperationException or KeyNotFoundException)
         {
             throw new FormatException("The store Markdown inventory is malformed.", exception);
         }

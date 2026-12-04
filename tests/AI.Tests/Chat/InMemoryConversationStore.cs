@@ -34,7 +34,9 @@ internal sealed class InMemoryConversationStore : IConversationStore
 
     public int CreateCalls { get; private set; }
 
-    /// <summary>All usage rows recorded so far (turn usage and auto-naming usage), in write order.</summary>
+    /// <summary>
+    /// All usage rows recorded so far (turn usage and auto-naming usage), in write order.
+    /// </summary>
     public IReadOnlyList<UsageRecord> UsageRecords
     {
         get

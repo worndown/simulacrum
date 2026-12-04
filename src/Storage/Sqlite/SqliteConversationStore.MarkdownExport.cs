@@ -35,7 +35,7 @@ public sealed partial class SqliteConversationStore
             {
                 // The first folder read establishes the WAL snapshot. Every subsequent page and
                 // split message/content query stays in this transaction, including empty folders.
-                for (int offset = 0; ; offset += ExportBatchSize)
+                for (int offset = 0;; offset += ExportBatchSize)
                 {
                     List<string> batch = await db.Folders.AsNoTracking().OrderBy(f => f.Path)
                         .Skip(offset).Take(ExportBatchSize).Select(f => f.Path)
@@ -46,12 +46,13 @@ public sealed partial class SqliteConversationStore
                         break;
                     }
                 }
+
                 folders.Sort(StringComparer.Ordinal);
                 directories = MarkdownExportPaths.MapFolders(folders);
 
                 IQueryable<ConversationEntity> conversations = db.Conversations.AsNoTracking()
                     .Where(c => includeArchived || !c.IsArchived);
-                for (int offset = 0; ; offset += ExportBatchSize)
+                for (int offset = 0;; offset += ExportBatchSize)
                 {
                     List<ConversationEntity> batch = await conversations.OrderBy(c => c.Path).ThenBy(c => c.Id)
                         .Skip(offset).Take(ExportBatchSize)
@@ -69,11 +70,13 @@ public sealed partial class SqliteConversationStore
                         files.Add(new StagedExport(stagedFilename, relativeFilename,
                             new StoreMarkdownIndex.ConversationEntry(entity.Id, relativeFilename, Checksum(bytes))));
                     }
+
                     if (batch.Count < ExportBatchSize)
                     {
                         break;
                     }
                 }
+
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
 
@@ -88,6 +91,7 @@ public sealed partial class SqliteConversationStore
                     throw new IOException($"Export directory '{directory}' conflicts with an existing file.");
                 }
             }
+
             PreflightExportFile(Path.Combine(destination, StoreMarkdownIndex.Filename), overwrite);
             foreach (StagedExport file in files)
             {
@@ -103,12 +107,15 @@ public sealed partial class SqliteConversationStore
                 cancellationToken.ThrowIfCancellationRequested();
                 Directory.CreateDirectory(Path.Combine(destination, directory));
             }
+
             foreach (StagedExport file in files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 File.Move(file.StagedFilename, Path.Combine(destination, file.RelativeFilename), overwrite);
             }
+
             cancellationToken.ThrowIfCancellationRequested();
+
             // A published index only references complete files; checksums detect interrupted
             // replacement of an earlier backup. Unlisted stale files are deliberately retained.
             File.Move(stagedIndex, Path.Combine(destination, StoreMarkdownIndex.Filename), overwrite);
@@ -137,12 +144,13 @@ public sealed partial class SqliteConversationStore
         await using (SqliteTransaction transaction = await BeginExportReadTransactionAsync(db, cancellationToken).ConfigureAwait(false))
         {
             ConversationEntity entity = await db.Conversations.AsNoTracking()
-                .Include(c => c.Messages).ThenInclude(m => m.Contents).AsSplitQuery()
-                .FirstOrDefaultAsync(c => c.Id == id, cancellationToken).ConfigureAwait(false)
-                ?? throw new KeyNotFoundException($"Conversation {id} not found.");
+                                            .Include(c => c.Messages).ThenInclude(m => m.Contents).AsSplitQuery()
+                                            .FirstOrDefaultAsync(c => c.Id == id, cancellationToken).ConfigureAwait(false)
+                                        ?? throw new KeyNotFoundException($"Conversation {id} not found.");
             data = ToExportData(entity);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
+
         PreflightExportFile(destination, overwrite);
         string parent = Path.GetDirectoryName(destination)!;
         cancellationToken.ThrowIfCancellationRequested();

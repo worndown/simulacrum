@@ -24,7 +24,9 @@ internal static class ConversationMarkdownCodec
         @"^(?<quote>(?: {0,3}> ?)*)(?:(?<indent> {0,3})(?<list>(?:[-+*]|\d{1,9}[.)]) +))?(?<space> {0,3})(?<fence>`{3,}|~{3,})(?<tail>.*)$",
         RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
-    /// <summary>Encodes every durable conversation field and renders a readable document.</summary>
+    /// <summary>
+    /// Encodes every durable conversation field and renders a readable document.
+    /// </summary>
     public static string Encode(ConversationData conversation)
     {
         ArgumentNullException.ThrowIfNull(conversation);
@@ -70,7 +72,9 @@ internal static class ConversationMarkdownCodec
         return document.ToString();
     }
 
-    /// <summary>Decodes the trailing version-1 payload, ignoring edits to the visible body.</summary>
+    /// <summary>
+    /// Decodes the trailing version-1 payload, ignoring edits to the visible body.
+    /// </summary>
     public static ConversationData Decode(string markdown)
     {
         ArgumentNullException.ThrowIfNull(markdown);
@@ -114,9 +118,9 @@ internal static class ConversationMarkdownCodec
 
             ConversationData conversation = data.Deserialize<ConversationData>(AIJsonUtilities.DefaultOptions)
                 ?? throw new FormatException("The conversation payload is empty.");
-            if (conversation.Path is null || conversation.Messages is null ||
-                conversation.Messages.Any(m => m is null || string.IsNullOrWhiteSpace(m.Role.Value) ||
-                                               m.Contents.Any(c => c is null)))
+            if (conversation.Path is null ||
+                conversation.Messages is null ||
+                conversation.Messages.Any(m => m is null || string.IsNullOrWhiteSpace(m.Role.Value) || m.Contents.Any(c => c is null)))
             {
                 throw new FormatException("The conversation payload contains invalid messages or metadata.");
             }
@@ -366,6 +370,7 @@ internal static class ConversationMarkdownCodec
                         display.Length = lineStart;
                         display.Append(sourceLine.TrimEnd()).Append('\n');
                     }
+
                     continue;
                 }
 
@@ -378,12 +383,14 @@ internal static class ConversationMarkdownCodec
             {
                 continue;
             }
+
             string run = fence.Groups["fence"].Value;
             string tail = fence.Groups["tail"].Value;
             if (run[0] == '`' && tail.Contains('`'))
             {
                 continue;
             }
+
             marker = run[0];
             length = run.Length;
             quoteDepth = fence.Groups["quote"].Value.Count(ch => ch == '>');
@@ -409,11 +416,13 @@ internal static class ConversationMarkdownCodec
                 offset++;
                 spaces++;
             }
+
             if (offset == line.Length || line[offset++] != '>')
             {
                 remainder = "";
                 return false;
             }
+
             if (offset < line.Length && line[offset] == ' ')
             {
                 offset++;
@@ -425,10 +434,12 @@ internal static class ConversationMarkdownCodec
         {
             return true;
         }
+
         if (remainder.Length < listIndent || remainder.Take(listIndent).Any(ch => ch != ' '))
         {
             return false;
         }
+
         remainder = remainder[listIndent..];
         return true;
     }

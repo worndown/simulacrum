@@ -110,7 +110,7 @@ jobs:
         run: |
           ./scripts/Test-StorageSqlitePackage.ps1 -PackagePath "artifacts/pack/Simulacrum.AI.Storage.Sqlite.${{ steps.version.outputs.package_version }}.nupkg" -AiVersion "${{ steps.version.outputs.ai_version }}" -ExpectedPackageVersion "${{ steps.version.outputs.package_version }}" -ExpectedCommit "${{ github.sha }}"
 
-      - name: Validate fresh journal package consumer
+      - name: Validate fresh journal and Markdown backup package consumer
         shell: pwsh
         run: ./scripts/Test-JournalPackageConsumer.ps1
 

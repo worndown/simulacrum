@@ -2,8 +2,12 @@
 
 ## [Unreleased]
 
-- Added the required store and single-conversation Markdown import/export API contracts and an internal version-1 lossless conversation codec.
-- Implemented SQLite directory and single-conversation Markdown export with consistent batched snapshots, portable filenames, empty folder preservation, archive filtering, staged overwrite-safe publication, and a checksum inventory published last. Import entry points remain planned for Phase 3.
+- Added required `IConversationStore.ExportStoreAsync`, `ImportStoreAsync`, `ExportConversationAsync`, and `ImportConversationAsync` members. Custom store implementations and forwarding wrappers must implement these APIs.
+- Added readable Markdown backups with an authoritative encoded payload preserving conversation metadata, original IDs and paths, ordered messages, attachments, reasoning, tool content, and opaque application properties and replay data. Editing the visible Markdown does not change restored data; usage history and execution journals are excluded.
+- Implemented SQLite directory and single-conversation export with consistent batched snapshots, portable filenames, empty folder preservation, archive filtering, staged overwrite-safe publication, and a checksum inventory published last.
+- Implemented atomic SQLite restore from individual files, indexed backups, and loose Markdown directories. Imports preserve original identities, restore missing folders and search data, ignore unlisted stale files in indexed backups, validate checksums and safe paths, reject duplicate IDs, and roll back completely on cancellation or failure. No database migration is required.
+- Expanded codec and SQLite coverage for export/import/reopen round trips, provider replay, naming collisions, concurrent snapshots, overwrite behavior, malformed inputs, and rollback after writes. Added checked Markdown fixtures with Markdig rendering coverage and packed-package backup/restore verification in pull-request and publishing workflows.
+- Raised the SQLite package's default minimum `Simulacrum.AI` dependency to **1.6.0** for the Markdown APIs and codec, and documented coordinated package delivery and backup boundaries.
 - Added `IConversationStore.CompactAsync` and SQLite `VACUUM` support to reclaim unused storage without changing persisted data.
 
 ## [1.5.6] - 2026-12-06

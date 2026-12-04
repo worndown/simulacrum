@@ -89,7 +89,7 @@ jobs:
         shell: pwsh
         run: ./scripts/Test-OpenAIResponsesPackage.ps1 -PackagePath "artifacts/pack/Simulacrum.AI.${{ steps.version.outputs.package_version }}.nupkg"
 
-      - name: Validate fresh journal package consumer
+      - name: Validate fresh journal and Markdown backup package consumer
         shell: pwsh
         run: ./scripts/Test-JournalPackageConsumer.ps1
 

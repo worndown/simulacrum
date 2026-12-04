@@ -6,8 +6,8 @@ $runId = [Guid]::NewGuid().ToString('N')
 $artifacts = Join-Path $repository "artifacts/journal-package-consumer/$runId"
 $packDirectory = Join-Path $artifacts 'pack'
 # Unique local-only versions exercise the deliberate release-time dependency override without publishing.
-$aiVersion = "1.5.0-acceptance-$runId"
-$storageVersion = "1.3.0-acceptance-$runId"
+$aiVersion = "1.6.0-acceptance-$runId"
+$storageVersion = "1.4.0-acceptance-$runId"
 $buildVersionProperties = @("/p:SimulacrumAiVersion=$aiVersion", "/p:StoragePackageVersion=$storageVersion")
 function Invoke-Dotnet([string[]]$Arguments) {
     & dotnet @Arguments
@@ -29,5 +29,5 @@ try {
     Invoke-Dotnet -Arguments (@('restore', $consumer, '--configfile', $configuration) + $versionProperties)
     & "$PSScriptRoot/Test-Package.ps1" -PackagePath "$packDirectory/Simulacrum.AI.$aiVersion.nupkg" -ExpectedPackageVersion $aiVersion -AssetsFile 'tests/JournalPackageConsumer/obj/project.assets.json'
     Invoke-Dotnet -Arguments (@('run', '--project', $consumer, '-c', 'Release', '--no-restore') + $versionProperties)
-    Write-Output "Fresh journal package consumer passed. Evidence: $artifacts"
+    Write-Output "Fresh journal and Markdown backup package consumer passed. Evidence: $artifacts"
 } finally { Pop-Location }

@@ -31,6 +31,7 @@ internal static class MarkdownExportPaths
                     segments[item.Key] = NormalizeSegment(item.Value, "folder", FolderSegmentLimit - CollisionSuffixLength) + "--" + suffix;
                 }
             }
+
             HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
             foreach ((string original, string segment) in segments.OrderBy(p => p.Key, StringComparer.Ordinal))
             {
@@ -38,10 +39,12 @@ internal static class MarkdownExportPaths
                 {
                     throw new IOException($"Folder '{original}' still collides after filesystem normalization.");
                 }
+
                 string parent = result[siblings.Key];
                 result.Add(original, parent.Length == 0 ? segment : parent + "/" + segment);
             }
         }
+
         return result;
     }
 
@@ -70,16 +73,22 @@ internal static class MarkdownExportPaths
         {
             normalized.Append(ch < ' ' || "<>:\"/\\|?*".Contains(ch) ? '_' : ch);
         }
+        
         string segment = Truncate(normalized.ToString().TrimEnd(' ', '.'), limit).TrimEnd(' ', '.');
         if (segment.Length == 0)
         {
             return fallback;
         }
+
         string stem = segment.Split('.')[0].TrimEnd(' ');
-        if (stem.Equals("CON", StringComparison.OrdinalIgnoreCase) || stem.Equals("PRN", StringComparison.OrdinalIgnoreCase) ||
-            stem.Equals("AUX", StringComparison.OrdinalIgnoreCase) || stem.Equals("NUL", StringComparison.OrdinalIgnoreCase) ||
-            stem.Equals("CONIN$", StringComparison.OrdinalIgnoreCase) || stem.Equals("CONOUT$", StringComparison.OrdinalIgnoreCase) ||
-            (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase)) &&
+        if (stem.Equals("CON", StringComparison.OrdinalIgnoreCase) ||
+            stem.Equals("PRN", StringComparison.OrdinalIgnoreCase) ||
+            stem.Equals("AUX", StringComparison.OrdinalIgnoreCase) ||
+            stem.Equals("NUL", StringComparison.OrdinalIgnoreCase) ||
+            stem.Equals("CONIN$", StringComparison.OrdinalIgnoreCase) ||
+            stem.Equals("CONOUT$", StringComparison.OrdinalIgnoreCase) ||
+            (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) ||
+                                  stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase)) &&
              "123456789¹²³".Contains(stem[3])))
         {
             segment = "_" + Truncate(segment, limit - 1).TrimEnd(' ', '.');

@@ -11,6 +11,7 @@
     <PackageVersion Include="LLamaSharp" Version="0.30.0" />
     <PackageVersion Include="LLamaSharp.Backend.Cpu" Version="0.30.0" />
     <PackageVersion Include="LLamaSharp.Backend.Cuda13" Version="0.30.0" />
+    <PackageVersion Include="Markdig" Version="0.44.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="[10.0.15]" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="[10.0.15]" />
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="11.0.1" />

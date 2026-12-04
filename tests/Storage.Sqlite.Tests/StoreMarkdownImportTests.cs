@@ -8,6 +8,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Querying;
+using Simulacrum.AI.Core.Execution;
+using Simulacrum.AI.Execution;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
 
@@ -396,6 +398,10 @@ public sealed class StoreMarkdownImportTests : SqliteStoreTestBase
         Conversation existing = this.NewConversation("retained", [Build.User("retained searchable")], path: "/retained");
         await destination.CreateAsync(existing);
         await destination.RecordUsageAsync(new UsageRecord { ConversationId = existing.Id, InputTokens = 5 });
+        DateTimeOffset now = this.Time.GetUtcNow();
+        await ((IToolExecutionJournalStore)destination).BeginTurnAsync(new BeginExecutionTurn(
+            new JournaledTurnIdentity(Guid.NewGuid(), null, "retained-owner"), ExecutionPersistenceMode.Raw, null,
+            new TurnTranscriptSnapshot(1, 0, now, [Build.User("retained execution evidence")], [], []), now));
         Dictionary<string, string> before = await ReadSnapshotAsync(database);
         saved.Armed = kind != "folders";
         folder.Armed = kind == "folders";

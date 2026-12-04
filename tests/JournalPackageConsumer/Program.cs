@@ -46,6 +46,7 @@ try
     try { await legacy.BeginTurnAsync(new(id, new(ChatRole.User, "unsupported")), new ConsumerClient()); throw new InvalidOperationException("Legacy service unexpectedly supports scopes."); }
     catch (NotSupportedException) { }
     if (effects != 4) throw new InvalidOperationException($"Expected four deliberate invocations, observed {effects}.");
+    await MarkdownBackupAcceptance.RunAsync(custom, store, id);
     Console.WriteLine("Packed consumer: automatic, manual streaming, raw capture, review/purge and legacy APIs passed.");
 }
 finally

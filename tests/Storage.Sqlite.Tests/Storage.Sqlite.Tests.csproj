@@ -1,4 +1,4 @@
-﻿<Project Sdk="MSTest.Sdk/4.0.2">
+<Project Sdk="MSTest.Sdk/4.0.2">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Fixtures\MarkdownConversationFixture.cs" Link="Fixtures\MarkdownConversationFixture.cs" />
     <ProjectReference Include="..\..\src\Storage\Sqlite\Sqlite.csproj" />
     <ProjectReference Include="..\..\src\AI\AI.csproj" />
     <ProjectReference Include="..\..\src\Abstractions\Abstractions.csproj" />

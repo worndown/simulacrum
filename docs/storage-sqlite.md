@@ -38,15 +38,23 @@ Each `AIContent` part has a type discriminator and JSON payload; plain text is a
 
 Deleting a conversation cascades to messages, content, and search entries. Usage records and execution evidence have no conversation foreign key and survive conversation/folder deletion until explicitly removed.
 
-## Markdown backup export
+## Markdown backup and restore
 
 `IConversationStore` now requires `ExportStoreAsync(destinationPath, includeArchived, overwrite, cancellationToken)` and `ImportStoreAsync(path, cancellationToken)` for directories, plus `ExportConversationAsync(id, filename, overwrite = false, cancellationToken)` and `ImportConversationAsync(filename, cancellationToken)` for individual files. Single-file import returns the restored conversation ID; directory import returns completion only. Custom store implementations must add these four members.
 
-SQLite implements directory and single-file export. **The two import entry points currently throw `NotSupportedException`**; atomic import follows in Phase 3. These APIs require no database migration.
+SQLite implements all four operations without a chat client or a new database migration. Imports preserve original identities and commit atomically; import into a fresh store for a complete restore, or into a store whose conversation and message IDs do not overlap the backup.
 
 ```csharp
 await store.ExportStoreAsync("backup", includeArchived: false, overwrite: false);
 await store.ExportConversationAsync(conversationId, "exports/my-conversation.md");
+
+using SqliteConversationStore restored = await SqliteConversationStoreFactory.CreateAsync("restored.db");
+await restored.ImportStoreAsync("backup");
+
+// Restore an individual file into another store and load its original conversation ID.
+using SqliteConversationStore single = await SqliteConversationStoreFactory.CreateAsync("single.db");
+Guid restoredId = await single.ImportConversationAsync("exports/my-conversation.md");
+ConversationData? conversation = await single.GetConversationAsync(restoredId);
 ```
 
 Directory export reads all folders and selected conversations in bounded batches from one SQLite read transaction. It preserves empty folders and the hierarchy even when archived conversations are excluded. Root conversations are written directly in the destination. Generated filenames use `<normalized-title>--<guid>.md`, with `conversation` for empty titles and a 100-character title limit. Folder segments have a 120-character limit. Both use portable Windows-compatible names; colliding sibling folders, including case-only collisions, receive deterministic 12-character SHA-256 suffixes derived from their original paths. Encoded conversation metadata keeps those paths exactly.
@@ -58,6 +66,12 @@ Exports create missing directories, stage complete files on the destination volu
 The conversation format contains an escaped single-line title, role headings, quoted user messages, Markdown responses, labelled reasoning, readable tool calls/results, and attachment descriptions. Its one generated trailing comment has the form `<!-- simulacrum-conversation:<base64> -->`. The Base64 decodes to UTF-8 JSON with `version: 1` and a `conversation` containing every `ConversationData` field and the complete ordered `ChatMessage` graph, serialized with `AIJsonUtilities.DefaultOptions`.
 
 IDs, exact store paths, flags, timestamps, application properties, content discriminators, attachment data/references, correlation IDs, and stored replay envelopes remain in that encoded payload. Original message text remains visible, including technical-looking text. The payload is authoritative: editing the visible Markdown does not change the restored conversation. Unsupported versions throw `NotSupportedException`; malformed exports throw `FormatException`. The codec preserves SQLite's durable content contract, which excludes SDK `RawRepresentation` objects and live exceptions. Usage history and execution journals are outside the backup boundary.
+
+Directory import uses the index when present, verifying every referenced file and checksum and ignoring unlisted files. This excludes stale exports after conversations have been renamed, moved, or archived. Keep the index with the backup: without it, import recursively reads every `.md` file in stable relative-path order, and each must be a valid Simulacrum conversation export. An empty directory without an index is a successful no-op. A complete indexed backup can be moved elsewhere; store paths come from encoded metadata, independently of current file placement. Indexed empty folders are restored even if their physical directories are absent.
+
+All input is validated before writes. Import rejects invalid canonical store paths, inventory paths outside the root or through nested symlinks/junctions, and duplicate conversation or message IDs within the input or already in the destination. Duplicate IDs throw `InvalidOperationException` identifying the ID and source. Missing files/directories retain standard filesystem exceptions. Existing folders are reused and missing ancestors are created. Conversations, content, folders, and search updates commit in one SQLite write transaction; cancellation or any failure rolls back the complete import, including failures after writes. Existing destination usage and execution journals are retained.
+
+Embedded `DataContent` bytes are included; URI and hosted-file attachments preserve their references without fetching external content. The encoded footer is Base64 JSON, not encryption, and may contain private application properties and provider replay data. These are conversation backups, not full database backups: usage records, execution-journal tables, and external attachment services require separate retention if needed.
 
 ## Paths, search, and concurrency
 
@@ -99,10 +113,11 @@ Custom `IConversationStore` implementations must also implement `CompactAsync`.
 
 ## Packaging and versioning
 
-The two packages publish and version independently. `StoragePackageVersion` controls the SQLite package/DLL version; `SimulacrumAiVersion` controls the AI build and minimum emitted dependency. The project's default AI dependency is **1.5.4**.
+The two packages publish and version independently. `StoragePackageVersion` controls the SQLite package/DLL version; `SimulacrumAiVersion` controls the AI build and minimum emitted dependency. The project's default AI dependency is **1.6.0**, the release containing the required Markdown APIs and internal codec. Prepare both packages from the same source and publish that AI release before the SQLite release; an older AI dependency lacks the contract this SQLite build needs. Chatterbox adoption follows package publication.
 
 ```bash
-dotnet pack src/Storage/Sqlite/Sqlite.csproj -c Release -o artifacts/pack /p:StoragePackageVersion=1.3.4 /p:SimulacrumAiVersion=1.7.2
+dotnet pack src/AI/AI.csproj -c Release -o artifacts/pack /p:SimulacrumAiVersion=1.6.0
+dotnet pack src/Storage/Sqlite/Sqlite.csproj -c Release -o artifacts/pack /p:StoragePackageVersion=1.4.0 /p:SimulacrumAiVersion=1.6.0
 ```
 
 Use both properties consistently during restore/build/test/pack, especially with `--no-build`. NuGet's bare dependency version is a lower bound, not an exact pin; a newer AI package is allowed but not automatically selected. See [release versions](packages.md#release-versions) for DLL metadata and the shared publishing policy.
@@ -141,4 +156,6 @@ dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj -c Release
 ./scripts/Test-JournalPackageConsumer.ps1
 ```
 
-The offline suite covers CRUD/content replay, search, folders, concurrency/cancellation, migrations, and service/journal durability, including forced process exit/restart. The package-consumer script verifies journal APIs against freshly packed NuGet packages and runs during publishing or through the manual **Verify journal packages** workflow. [Live integration tests](https://github.com/worndown/simulacrum/blob/master/tests/Integration.Tests/README.md) require their documented cloud credentials or native models.
+The offline suite covers CRUD/content replay, search, folders, concurrency/cancellation, migrations, and service/journal durability, including forced process exit/restart. Markdown tests cover full export/import/reopen round trips, backup boundaries, naming collisions, archived filtering, snapshots under concurrent mutation, overwrite/stale-file behavior, malformed/checksum/duplicate inputs, and rollback after actual writes. The AI suite renders the checked [all-roles fixture](https://github.com/worndown/simulacrum/blob/master/tests/AI.Tests/Fixtures/Markdown/all-roles.md) with Markdig, verifying headings, quotes, lists, tables, links, and fence boundaries; it writes a browser-viewable HTML document under its output directory's `TestResults/markdown/` for visual inspection.
+
+The package-consumer script verifies journal APIs and directory/single-file Markdown backup/restore through a custom forwarding store against freshly packed NuGet packages. It runs in pull-request verification, both publish workflows, and the manual **Verify journal packages** workflow. [Live integration tests](https://github.com/worndown/simulacrum/blob/master/tests/Integration.Tests/README.md) require their documented cloud credentials or native models.

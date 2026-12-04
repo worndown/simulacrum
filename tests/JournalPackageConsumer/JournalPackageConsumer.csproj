@@ -14,5 +14,6 @@
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <Compile Include="../Storage.Sqlite.Tests/JournalGuideExamples.cs" Link="JournalGuideExamples.cs" />
     <Compile Include="../Storage.Sqlite.Tests/PublicHistoryStore.cs" Link="PublicHistoryStore.cs" />
+    <Compile Include="../Fixtures/MarkdownConversationFixture.cs" Link="MarkdownConversationFixture.cs" />
   </ItemGroup>
 </Project>

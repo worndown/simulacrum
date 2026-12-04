@@ -34,6 +34,7 @@ internal static class MarkdownImportPaths
             current = Path.Combine(current, segment);
             RejectLink(current, File.GetAttributes(current));
         }
+
         return filename;
     }
 
@@ -59,6 +60,7 @@ internal static class MarkdownImportPaths
                 }
             }
         }
+
         files.Sort(StringComparer.Ordinal);
         return files;
     }

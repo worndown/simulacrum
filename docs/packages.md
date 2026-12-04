@@ -195,7 +195,11 @@ The **Verify** pull-request workflow runs the Core, AI, Chat, and SQLite suites 
 
 Tests load the nearest `.env` above their output directory, or an existing file selected by `SIMULACRUM_TEST_ENV_FILE`. File entries overwrite process environment values, including empty values; omit entries that should retain existing values.
 
-Package verification scripts, run from the repository root:
+Run package verification scripts from the repository root using PowerShell 7 (`pwsh`). The OpenAI Responses check requires PowerShell 7.3 or later for its hashing APIs:
+
+```powershell
+pwsh -NoProfile -File ./scripts/Test-OpenAIResponsesPackage.ps1 -PackagePath "artifacts/pack/Simulacrum.AI.1.7.2.nupkg"
+```
 
 - [Test-Package.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-Package.ps1): main package assemblies, symbols, documentation, and dependencies
 - [Test-StorageSqlitePackage.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-StorageSqlitePackage.ps1): SQLite layout, documentation, and dependency boundary

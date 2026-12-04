@@ -1,3 +1,5 @@
+#requires -Version 7.3
+# SHA256.HashData(Stream) requires .NET 7, provided by PowerShell 7.3 and later.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$PackagePath

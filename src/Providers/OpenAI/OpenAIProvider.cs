@@ -147,6 +147,7 @@ internal class OpenAIProvider : AIProvider, IAIProvider
         }
 
         Dictionary<string, IModelInfo> registeredModels = ModelRegistry.OpenAI.AllModels
+            .Concat(ModelRegistry.OpenAI.AllEmbeddingModels)
             .ToDictionary(model => model.Id, StringComparer.Ordinal);
         List<IModelInfo> supportedModels = [];
         foreach (OpenAIModel model in response.Data)

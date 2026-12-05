@@ -109,7 +109,7 @@ internal class GoogleProvider : AIProvider, IAIProvider
     /// <summary>
     /// Converts supported SDK metadata, filling missing capabilities from an exact registry match.
     /// </summary>
-    internal static ModelInfo? ConvertModelInfo(Model source)
+    internal static IModelInfo? ConvertModelInfo(Model source)
     {
         try
         {
@@ -121,6 +121,25 @@ internal class GoogleProvider : AIProvider, IAIProvider
             }
 
             ArgumentException.ThrowIfNullOrWhiteSpace(id);
+            if (source.SupportedActions?.Contains("embedContent", StringComparer.Ordinal) == true)
+            {
+                IEmbeddingModelInfo? embedding = ModelRegistry.Google.AllEmbeddingModels.FirstOrDefault(model =>
+                    string.Equals(model.Id, id, StringComparison.Ordinal));
+                if (embedding is null)
+                {
+                    Trace.TraceWarning("Skipping Google embedding model '{0}': missing registered dimensions.", id);
+                    return null;
+                }
+
+                return new EmbeddingModelInfo(
+                    ModelPublishers.Google,
+                    id,
+                    string.IsNullOrWhiteSpace(source.DisplayName) ? id : source.DisplayName,
+                    source.InputTokenLimit ?? embedding.ContextLength,
+                    embedding.DefaultDimensions,
+                    embedding.SupportsDimensionReduction);
+            }
+
             if (id.Contains("preview", StringComparison.Ordinal) ||
                 id.Contains("embedding", StringComparison.Ordinal) ||
                 source.SupportedActions?.Contains("generateContent", StringComparer.Ordinal) != true)

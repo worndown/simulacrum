@@ -262,6 +262,21 @@ Keep cloud cache envelope version 1 and its raw-response payloads. Updated decod
 - Cover Google prefix normalization, action detection, token-limit fallback, missing dimensions, and pagination.
 - Extend existing credential-isolation, cancellation, refresh-failure, and warm-cache tests.
 
+**Phase 3 completion and validation**
+
+- Added separate OpenAI and Google `AllEmbeddingModels` registries with the four seed definitions above. Existing `AllModels` collections remain chat-only, including Azure's registry-backed catalog.
+- OpenAI resolves returned IDs against both registries with exact ordinal matching and preserves their response order within each catalog. Unknown IDs are omitted; malformed responses retain the existing failure behavior and preserve both previous catalogs and the cache.
+- Google normalizes the leading `models/` prefix and classifies `embedContent` before chat actions. Embedding dimensions and reduction support require an exact registry match; supplied input limits take precedence over registry defaults. Unknown dimensions, invalid input limits, and missing IDs are traced and skipped. Existing chat conversion and preview filtering remain in place.
+- Scripted tests cover mixed and embedding-only results, exact ID/action matching, display names, input-limit fallback, invalid metadata, pagination, catalog replacement, retained snapshots, credential isolation, cancellation, and refresh failures. Cold and warm paths produce equivalent metadata. Seeded version-1 cloud caches expose the registered embeddings without a network request or cache rewrite; cache envelopes and raw-response payload formats remain unchanged.
+- Validation passed with no failures or skips: **320 targeted core/provider/embedding/compatibility tests**, **4,587 offline solution tests**, and **811 offline LLaMA tests**. Both Release builds and the unchanged legacy source compatibility build completed with zero warnings and errors. The frozen compatibility DLL tests and fresh journal package-consumer verification passed; no package was published.
+- Reproduce the targeted Phase 3 gate after the solution restore/build steps above. Full offline solution, LLaMA, and package-consumer commands remain under final validation.
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build --no-restore --filter "FullyQualifiedName~CloudEmbeddingRegistryTests|FullyQualifiedName~EmbeddingCatalogTests|FullyQualifiedName~EmbeddingProviderStubTests|FullyQualifiedName~EmbeddingContractTests|FullyQualifiedName~EmbeddingModelInfoTests|FullyQualifiedName~EmbeddingCompatibilityFixtureTests|FullyQualifiedName~ModelInfoTests|FullyQualifiedName~ModelCatalogCacheTests|FullyQualifiedName~Providers"
+```
+
+LLaMA embedding discovery and cache upgrades remain in Phases 4–5. Embedding generator factories remain immediate exception stubs; working generation is deferred.
+
 ### Phase 4 — Add LLaMA classification and configuration
 
 **Work**

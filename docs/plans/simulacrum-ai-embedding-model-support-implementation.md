@@ -1,0 +1,339 @@
+# Simulacrum.AI embedding model support: implementation plan
+
+## Finalized high-level plan
+
+This milestone adds embedding contracts, populated model catalogs, and generator factory stubs for OpenAI, Google, and LLaMA. Working embedding generation is deferred.
+
+The agreed design is:
+
+- Keep `IAIProvider` as the entry point and `SupportedModels` as the chat catalog.
+- Add a separate embedding catalog and use Microsoft's `IEmbeddingGenerator<string, Embedding<float>>`.
+- Preserve existing implementations through default members on existing interfaces and an unchanged `ModelInfo` constructor.
+- Discover local embedding models from reliable GGUF metadata, with explicit configuration for ambiguous files.
+- Assign each built-in model to one operation in this milestone. Reserve combined operations and reranking for future work.
+- Accept cloud model IDs through the string factory overload. Require discovered model metadata for LLaMA.
+- Preserve existing LLaMA chat discovery after excluding identified encoders, embedding models, rerankers, and projectors.
+
+**Document delivery:** Update [the high-level draft](simulacrum-ai-embedding-model-support.md) and maintain this expanded plan as [simulacrum-ai-embedding-model-support-implementation.md](simulacrum-ai-embedding-model-support-implementation.md).
+
+## Public contracts and metadata
+
+### Provider API
+
+Add these members to `IAIProvider`:
+
+```csharp
+IReadOnlyList<IEmbeddingModelInfo> SupportedEmbeddingModels { get; }
+
+IEmbeddingGenerator<string, Embedding<float>>
+    GetEmbeddingGenerator(string modelId);
+
+IEmbeddingGenerator<string, Embedding<float>>
+    GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo);
+
+IEmbeddingGenerator<string, Embedding<float>>
+    GetEmbeddingGenerator(
+        IEmbeddingModelInfo modelInfo,
+        LLamaEmbeddingOptions options);
+```
+
+The catalog defaults to an empty collection. Each factory member defaults to throwing `NotSupportedException`.
+
+Built-in providers use this behavior:
+
+| Provider | String overload | Metadata overload | LLaMA options overload |
+|---|---|---|---|
+| OpenAI | `NotImplementedException` | `NotImplementedException` | `NotSupportedException` |
+| Google | `NotImplementedException` | `NotImplementedException` | `NotSupportedException` |
+| LLaMA | `NotSupportedException` | `NotImplementedException` | `NotImplementedException` |
+| Azure, Anthropic, DeepSeek, OpenRouter | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` |
+
+Supporting providers explicitly implement their stubs. Stubs throw immediately without resolving IDs, constructing SDK generators, loading weights, or validating runtime settings.
+
+Cloud IDs retain their exact request identifier. Google discovery continues removing the leading `models/` prefix. Factory creation by cloud ID will remain independent of catalog completeness when generation is implemented.
+
+### Model information
+
+Add:
+
+```csharp
+[Flags]
+public enum ModelOperations
+{
+    None = 0,
+    Chat = 1,
+    Embeddings = 2,
+    Reranking = 4
+}
+```
+
+Add `Operations => ModelOperations.Chat` to `IModelInfo`. Expose the same property on concrete `ModelInfo` without changing its constructor or validation.
+
+Add `IEmbeddingModelInfo : IModelInfo` with:
+
+```csharp
+int DefaultDimensions { get; }
+bool SupportsDimensionReduction { get; }
+```
+
+Its default implementation of the inherited `IModelInfo.Operations` returns `Embeddings`, including when accessed through `IModelInfo`.
+
+Add a sealed `EmbeddingModelInfo` implementation in the Core namespace with this constructor:
+
+```csharp
+EmbeddingModelInfo(
+    string publisher,
+    string id,
+    string name,
+    int contextLength,
+    int defaultDimensions,
+    bool supportsDimensionReduction = false,
+    IReadOnlyDictionary<string, object>? properties = null);
+```
+
+Its invariants are:
+
+- Positive `ContextLength` and `DefaultDimensions`; nonblank publisher and ID.
+- `Operations = Embeddings`, `MaxTokens = 0`, `Features = None`, and reasoning is `None`.
+- Text input and vector output. Add `Modalities.Vector = 64`, preserving all existing enum values.
+- Identity uses the existing publisher-and-ID comparer. Operations, dimensions, and display metadata do not affect equality or hashing.
+- Supplied properties are copied into a read-only dictionary.
+- Requested dimensions use Microsoft's existing `EmbeddingGenerationOptions.Dimensions`.
+
+### Local execution options
+
+Add a public sealed `LLamaEmbeddingOptions` record containing:
+
+| Property | Type | Default |
+|---|---|---|
+| `ContextSize` | `int?` | `null` |
+| `GpuLayerCount` | `int` | `-1` |
+| `BatchSize` | `int?` | `null` |
+| `MicroBatchSize` | `int?` | `null` |
+| `Pooling` | `LLamaEmbeddingPooling` | `Auto` |
+| `Attention` | `LLamaEmbeddingAttention` | `Auto` |
+| `Normalize` | `bool` | `true` |
+
+Define pooling values `Auto`, `Mean`, `Cls`, and `Last`; attention values `Auto`, `Causal`, and `NonCausal`. Keep LLamaSharp types out of these public contracts.
+
+Document that null sizes inherit model/runtime settings, explicit sizes must be positive, and GPU layers use the existing `-1`/`0`/positive convention. Normalization means L2 normalization when generation is implemented.
+
+The intended generation contract is one vector per input string. Per-token pooling and rank pooling are outside that contract.
+
+## Implementation phases and gates
+
+### Phase 0 — Record decisions and compatibility baseline
+
+**Work**
+
+- Finalize the high-level document and save the implementation document at the paths above.
+- Record the selected scope, provider exception matrix, discovery rules, and deferred generation work.
+- Before changing contracts, build a small compatibility fixture against the existing abstractions. It must implement the original `IAIProvider` and `IModelInfo` members without embedding additions.
+
+**Acceptance criteria**
+
+- Both documents agree on the milestone and public behavior.
+- A pre-change fixture is available for checking previously compiled implementations against the updated assembly.
+
+**Validation**
+
+- Review the documents for contradictory claims about working generation.
+- Preserve the existing targeted test baseline: **89 core/provider tests and 68 LLaMA discovery/cache tests passed** during this review.
+
+### Phase 1 — Add contracts and model types
+
+**Work**
+
+- Add the operation enum, embedding interface, vector modality, embedding model implementation, and typed local options.
+- Add default implementations only to new members on existing interfaces.
+- Keep the existing `ModelInfo` constructor signature and positive token-limit validation.
+
+**Acceptance criteria**
+
+- Legacy source implementations compile without adding embedding members.
+- Legacy models report `Chat`; embedding implementations report `Embeddings` through both specialized and base interfaces.
+- Embedding metadata rejects invalid dimensions and context lengths.
+- Existing equality and enum behavior remain compatible.
+
+**Validation**
+
+- Test default interface dispatch using minimal third-party implementations.
+- Test metadata invariants and equality across concrete and external implementations.
+- Load the pre-change compatibility fixture with the updated abstractions and exercise the new default members.
+
+### Phase 2 — Add catalog publication and provider stubs
+
+**Work**
+
+- Let the internal catalog/cache decoding path carry chat and embedding descriptors together.
+- Partition descriptors into the two public catalogs by operation.
+- Publish both collections through one immutable internal snapshot, using the existing refresh gate.
+- Preserve the public/protected `SupportedModels` accessors. Updating chat entries after LLaMA client verification must preserve the embedding collection.
+- Add factory stubs according to the exception matrix.
+
+**Acceptance criteria**
+
+- Provider initialization and refresh populate both catalogs through the same lifecycle.
+- Previously returned collections remain unchanged after refresh.
+- Cancellation or failed enumeration leaves both published catalogs and the previous cache intact.
+- Providers outside this milestone retain empty embedding catalogs.
+- Stub calls make no embedding requests and initialize no native resources.
+
+**Validation**
+
+- Test catalog partitioning, replacement, empty results, cancellation, and enumeration failure.
+- Test every provider/overload combination in the exception matrix.
+- Verify that LLaMA chat capability updates preserve embedding entries.
+
+### Phase 3 — Add cloud embedding discovery
+
+**Work**
+
+Add separate `AllEmbeddingModels` registry collections. Keep existing `AllModels` collections chat-only, including their use by Azure.
+
+Seed these definitions:
+
+| Publisher | Model ID | Default dimensions | Input token limit | Dimension reduction |
+|---|---|---:|---:|---|
+| OpenAI | `text-embedding-3-small` | 1536 | 8192 | Yes |
+| OpenAI | `text-embedding-3-large` | 3072 | 8192 | Yes |
+| OpenAI | `text-embedding-ada-002` | 1536 | 8192 | No |
+| Google | `gemini-embedding-001` | 3072 | 2048 | Yes |
+
+For OpenAI, resolve enumerated IDs against both registries using exact ordinal matches. Include only models returned by the provider; preserve response order and existing malformed-response behavior.
+
+For Google, route models advertising `embedContent` through embedding conversion. Use API input limits when supplied and registry limits otherwise. Dimensions and reduction support come from an exact registry match. Embedding classification takes precedence when multiple actions are advertised.
+
+Skip embedding entries with unknown or invalid required metadata and trace the reason. Other Google models retain the existing chat conversion and preview filtering.
+
+Keep cloud cache envelope version 1 and its raw-response payloads. Updated decoders reconstruct both catalogs from existing cached responses.
+
+**Acceptance criteria**
+
+- Embedding models appear only in `SupportedEmbeddingModels`.
+- Display names never replace request IDs.
+- Unknown dimensions never become invented catalog values.
+- Cold enumeration and warm cache loading produce equivalent metadata.
+- Existing cloud caches can expose newly registered embedding models without another network request.
+
+**Validation**
+
+- Use scripted responses containing mixed chat, embedding, unknown, and invalid models.
+- Cover Google prefix normalization, action detection, token-limit fallback, missing dimensions, and pagination.
+- Extend existing credential-isolation, cancellation, refresh-failure, and warm-cache tests.
+
+### Phase 4 — Add LLaMA classification and configuration
+
+**Work**
+
+Retain these additional GGUF keys through managed metadata reading:
+
+- `<arch>.embedding_length`
+- `<arch>.embedding_length_out`
+- `<arch>.pooling_type`
+- `<arch>.attention.causal`
+
+Add nullable `Operations` and `EmbeddingDimensions` fields to `LLamaModelOptions` and the existing schema-version-1 sidecar. Sidecar operations use string enum names. Programmatic non-null fields override sidecar fields individually.
+
+Accept `None`, `Chat`, or `Embeddings`. Reject reranking, combined flags, undefined values, and nonpositive dimension overrides. Overrides must identify readable, non-projector GGUF files.
+
+Use these classification rules:
+
+1. Exclude projectors from both catalogs.
+2. Exclude rank-pooling models from both catalogs. Explicit chat or embedding overrides for them fail with a configuration error.
+3. Automatically identify `bert`, `nomic-bert`, and `jina-bert-v2` as embedding models when they have positive context length, known positive dimensions, and sequence pooling: mean, CLS, or last.
+4. Keep recognized encoder models without sufficient embedding metadata out of the chat catalog.
+5. Allow explicit `Embeddings` configuration for ambiguous models, including decoder-based embedding models. Require positive context length and dimensions.
+6. Preserve the existing positive-context chat fallback for remaining files. Native chat creation continues verifying decoder compatibility.
+7. `None` excludes the model.
+
+Resolve dimensions from the explicit override first, then `embedding_length_out` when present, then `embedding_length`. An invalid declared output width must not silently fall back to hidden width.
+
+Classify operations before chat-specific tool/profile/projector configuration. Automatic projector pairing counts only eligible chat models.
+
+Embedding descriptors reuse existing publisher, name, quantization, architecture, and file-path conventions. Preserve resolved options and retained embedding metadata in read-only properties. Local dimension reduction defaults to false.
+
+**Acceptance criteria**
+
+- Discovery remains metadata-only and works with fixtures containing no tensors or vocabulary.
+- Hidden width alone never classifies a model as an embedding model.
+- Embedding-only directories produce an empty chat catalog and a populated embedding catalog.
+- Duplicate filename IDs remain distinguishable by their existing file-path metadata.
+- Invalid explicit configuration fails with the affected path identified.
+- Adding an embedding model beside a chat model does not disrupt valid projector pairing.
+
+**Validation**
+
+- Extend GGUF fixtures for pooled encoders, output widths, causal attention, rank pooling, and decoder embedding overrides.
+- Test sidecar/programmatic precedence, exclusion, invalid flags, missing dimensions, and overflowed metadata.
+- Retain existing reader bounds, malformed-file, projector, and chat discovery tests.
+
+### Phase 5 — Upgrade local cache restoration
+
+**Work**
+
+- Increment the LLaMA metadata snapshot version from 2 to 3.
+- Store the retained embedding metadata and resolved operation configuration.
+- Restore both model kinds through the same classification and construction rules used by cold discovery.
+- Include new override fields in cache scope identity.
+- Preserve existing model, sidecar, and projector file-manifest validation.
+
+**Acceptance criteria**
+
+- Version-2 snapshots trigger rediscovery because they lack the required metadata.
+- Version-3 warm loading restores both catalogs without reading GGUF contents.
+- Changing model metadata, sidecars, or overrides invalidates the appropriate snapshot.
+- Catalog snapshots contain discovery information rather than runtime-verified capabilities.
+
+**Validation**
+
+- Test old-version invalidation and cold/warm equivalence.
+- Test operation changes moving a file between catalogs, dimension changes, case-only renames, additions/removals, and independent override scopes.
+- Verify failed rediscovery preserves the previous cache.
+
+### Phase 6 — Document and validate the package
+
+**Work**
+
+- Add an embeddings guide and include it in the unified package.
+- Update the README, LLaMA guide, and changelog with catalog usage and configuration examples.
+- State clearly that generator factories are stubs in this milestone.
+- Add explicit offline LLaMA restore/build/test steps to the Verify workflow. Keep native and local-fixture tests outside the default offline run.
+- Build and consume a local prerelease package without publishing it.
+
+**Acceptance criteria**
+
+- Documentation describes the delivered behavior and exception matrix accurately.
+- A fresh package consumer can reference every new public type and Microsoft embedding interface.
+- The package continues bundling the required assemblies and dependencies.
+- CI exercises the new cloud, contract, and LLaMA discovery/cache tests without credentials or model weights.
+
+**Validation**
+
+- Run the existing offline solution checks and package-consumer verification.
+- Run the LLaMA project with its offline run settings.
+- Compile a temporary package consumer that implements legacy interfaces, constructs embedding metadata/options, and exercises default unsupported behavior.
+
+## Final validation and boundaries
+
+Run from the repository root:
+
+```powershell
+dotnet restore Simulacrum.Tests.slnx
+dotnet build Simulacrum.Tests.slnx -c Release --no-restore
+dotnet test Simulacrum.Tests.slnx -c Release --no-build --no-restore
+
+dotnet restore tests/LLama.Tests/LLama.Tests.csproj
+dotnet build tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --settings tests/LLama.Tests/offline.runsettings
+
+./scripts/Test-JournalPackageConsumer.ps1
+```
+
+The milestone is complete when all phase acceptance criteria pass, both planning documents are saved, offline CI covers the new behavior, and a fresh package consumer validates the API.
+
+Catalogs contain models with known, valid metadata; they are not exhaustive provider inventories. The initial Google registry targets the text-only `gemini-embedding-001` model.
+
+Working generators, runtime normalization, dimension-request enforcement, multimodal embedding inputs, dual-operation built-in models, reranking execution, and retrieval storage remain follow-up work. Future generators must uphold one vector per input string and the Microsoft interface's concurrency contract.
+
+Cloud seed metadata was checked against the [OpenAI embeddings guide](https://platform.openai.com/docs/guides/embeddings) and [Google's model documentation](https://ai.google.dev/gemini-api/docs/models/gemini-embedding-001). The installed LLamaSharp 0.30.0 documentation confirms its Microsoft embedding interface implementation and distinguishes sequence, per-token, and rank pooling.

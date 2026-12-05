@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+- Added separate `SupportedEmbeddingModels` catalogs for OpenAI, Google, and metadata-only local LLaMA discovery. Chat catalogs and existing `AllModels` registries remain chat-only; new `AllEmbeddingModels` registries define three OpenAI models and `gemini-embedding-001`.
+- Added `ModelOperations`, `IEmbeddingModelInfo`, immutable `EmbeddingModelInfo`, `Modalities.Vector`, and `LLamaEmbeddingOptions` with pooling and attention enums. Existing model/provider implementations retain default chat/unsupported behavior without new required members or a changed `ModelInfo` constructor.
+- Added `LLamaModelOptions.Operations` and `EmbeddingDimensions`, including schema-version-1 sidecar configuration. Pooled encoders and explicitly configured embeddings populate only the embedding catalog; projectors, rank pooling, and incomplete encoders are excluded. Version-3 local snapshots restore both catalogs and invalidate version-2 metadata.
+- Added embedding factory signatures using Microsoft's `IEmbeddingGenerator<string, Embedding<float>>`. **Factories are immediate exception stubs; vector generation is deferred.** OpenAI/Google ID and metadata overloads throw `NotImplementedException`; their local-options overload throws `NotSupportedException`. LLaMA's ID overload throws `NotSupportedException`, and its metadata overloads throw `NotImplementedException`. Other providers throw `NotSupportedException` for every overload.
+- Added the packaged [embeddings guide](docs/embeddings.md), local configuration examples, explicit offline LLaMA CI checks, and fresh prerelease-package API/legacy compatibility verification without credentials, model weights, or publishing.
+
 ## [1.6.0] - 2026-12-04
 
 - Added required `IConversationStore.ExportStoreAsync`, `ImportStoreAsync`, `ExportConversationAsync`, and `ImportConversationAsync` members. Custom store implementations and forwarding wrappers must implement these APIs.

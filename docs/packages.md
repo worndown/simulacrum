@@ -72,7 +72,7 @@ Direct construction does not discover models. Compatibility, including tools and
 
 ### Model discovery
 
-`SupportedModels` is ready when provider creation returns. Creation loads a valid disk cache or synchronously waits for discovery; initialization failures propagate. Initialize cloud providers outside latency-sensitive request paths.
+`SupportedModels` (chat) and `SupportedEmbeddingModels` are ready when provider creation returns. Creation loads a valid disk cache or synchronously waits for discovery; initialization failures propagate. Initialize cloud providers outside latency-sensitive request paths. OpenAI, Google, and local LLaMA populate embedding catalogs; embedding generator factories are stubs. See the [embeddings guide](embeddings.md) for metadata, configuration, and the exception matrix.
 
 ```csharp
 using Microsoft.Extensions.AI;
@@ -86,13 +86,13 @@ IModelInfo selected = provider.SupportedModels.Single(m => m.Id == "gpt-5.4-mini
 using IChatClient client = provider.GetChatClient(selected);
 ```
 
-`IModelInfo` describes token limits, modalities, function support (`Features.Functions`), reasoning, and additional properties. `ModelRegistry` supplies optional definitions grouped by publisher, independently of the discovered catalog.
+`IModelInfo` describes operations, token limits, modalities, function support (`Features.Functions`), reasoning, and additional properties. `ModelRegistry` supplies optional definitions grouped by publisher, independently of the discovered catalog. `AllModels` collections remain chat-only; OpenAI and Google also have separate `AllEmbeddingModels` collections.
 
 | Provider | Catalog rules |
 | --- | --- |
-| OpenAI | Calls `/v1/models`; keeps exact IDs in `ModelRegistry.OpenAI`, which supplies capabilities |
+| OpenAI | Calls `/v1/models`; matches exact IDs against the chat and embedding registries, which supply capabilities and dimensions, and publishes separate catalogs |
 | Anthropic | Lists all pages of active models; supplied capabilities must support adaptive thinking. Exact registry matches fill missing capabilities and limits; insufficient metadata is omitted |
-| Google | Lists all pages; removes `models/`, excludes preview/embedding models and those without `generateContent`. API limits/thinking metadata take precedence over registry fallbacks; missing limits cause omission |
+| Google | Lists all pages; removes `models/` and classifies `embedContent` as embeddings before chat actions, requiring exact registry dimensions. Other entries use chat conversion, excluding previews and models without `generateContent`. API limits/thinking metadata take precedence over registry fallbacks; missing required metadata causes omission |
 | DeepSeek | Calls `/models`; uses API metadata with no registry fallback. Missing IDs or positive token limits fail discovery |
 | OpenRouter | Calls `/api/v1/models` with pagination; maps API metadata and excludes `:batch`, `:free`, and IDs starting with `~` |
 | Azure | Uses `ModelRegistry.OpenAI.AllModels`; no remote discovery |
@@ -107,7 +107,7 @@ Model identity compares publisher case-insensitively and request ID ordinally. `
 Caches live under `Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Simulacrum.AI", "Models")`, or `%LOCALAPPDATA%\Simulacrum.AI\Models` on Windows. Files use `<provider>-<scope-hash>.models.json`; cloud scopes hash endpoint and credentials without storing credential fields.
 
 - A valid cache, including an empty catalog, skips discovery. Cloud caches have no automatic expiry or refresh.
-- `await provider.RefreshModelsAsync(cancellationToken)` replaces the catalog on success. Failed or cancelled refreshes preserve the previous catalog and cache. Re-read `SupportedModels`; returned lists are snapshots.
+- `await provider.RefreshModelsAsync(cancellationToken)` replaces both catalogs on success. Failed or cancelled refreshes preserve the previous catalogs and cache. Re-read `SupportedModels` and `SupportedEmbeddingModels`; returned lists are snapshots.
 - Missing, unreadable, corrupt, or incompatible caches trigger discovery. Cache-write failures do not block a successfully discovered catalog. Cache path and TTL are not publicly configurable.
 - Cache loading reapplies current metadata conversion rules. Azure resolves cached registry IDs against current definitions. Local file/configuration changes invalidate LLama caches; see the [LLama guide](llama.md#model-discovery-and-caching).
 

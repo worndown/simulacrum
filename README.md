@@ -9,6 +9,8 @@ Simulacrum.AI gives .NET applications one `Microsoft.Extensions.AI.IChatClient` 
 
 Messages, streaming, and function-calling contracts are shared; supported capabilities vary by model and provider.
 
+OpenAI, Google, and local LLaMA providers also expose embedding model catalogs through `SupportedEmbeddingModels`. Embedding generator factories are stubs in this milestone; vector generation is deferred. See the [embeddings guide](docs/embeddings.md).
+
 ## Quick Start
 
 Requires the [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) and an OpenAI API key with access to `gpt-5.4-mini`.
@@ -44,6 +46,15 @@ await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(mes
 
 Choose models from `provider.SupportedModels`, use a `ModelRegistry` definition, or supply a `ModelInfo`. Provider creation loads a cached catalog or waits for discovery, which can make network calls. Call `await provider.RefreshModelsAsync()` to refresh it. See [provider setup, discovery, and caching](docs/packages.md#supported-providers), including Azure deployment configuration.
 
+Browse embedding metadata separately:
+
+```csharp
+foreach (IEmbeddingModelInfo model in provider.SupportedEmbeddingModels)
+{
+    Console.WriteLine($"{model.Id}: {model.DefaultDimensions} dimensions, {model.ContextLength} input tokens");
+}
+```
+
 ## Providers And Clients
 
 Providers discover models and create configured clients. `Provider` identifies the host; `IModelInfo.Publisher` identifies the model developer. Clients implement OpenAI Responses, Chat Completions, Anthropic Messages, Gemini `generateContent`, or local LLama inference. Compatible hosts can reuse the cloud protocol clients; see [providers and clients](docs/packages.md#providers-and-clients) for endpoints and direct construction.
@@ -62,6 +73,7 @@ SQLite supports directory and single-conversation Markdown [backup and restore](
 ## Documentation
 
 - [Packages, provider setup, model discovery, and Azure](docs/packages.md)
+- [Embedding catalogs, metadata, and factory stubs](docs/embeddings.md)
 - [Conversations, tools, paths, and queries](docs/conversations.md)
 - [SQLite storage and migrations](docs/storage-sqlite.md)
 - [Tool-execution journaling and review](docs/tool-execution-journal.md)

@@ -375,7 +375,7 @@ dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-rest
 dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "FullyQualifiedName~EmbeddingModelCacheTests|FullyQualifiedName~EmbeddingDiscoveryTests|FullyQualifiedName~GgufMetadataReaderTests|FullyQualifiedName~DiscoveryTests|FullyQualifiedName~ModelCacheTests"
 ```
 
-Usage documentation and offline CI changes remain Phase 6. Embedding generator factories remain immediate exception stubs; working generation is deferred.
+Phase 5 leaves usage documentation and offline CI changes to Phase 6 below. Embedding generator factories remain immediate exception stubs; working generation is deferred.
 
 ### Phase 6 — Document and validate the package
 
@@ -399,6 +399,21 @@ Usage documentation and offline CI changes remain Phase 6. Embedding generator f
 - Run the existing offline solution checks and package-consumer verification.
 - Run the LLaMA project with its offline run settings.
 - Compile a temporary package consumer that implements legacy interfaces, constructs embedding metadata/options, and exercises default unsupported behavior.
+
+**Phase 6 completion and validation**
+
+- Added the [embeddings guide](../embeddings.md) with catalog usage, cloud seed definitions and conversion rules, metadata/compatibility behavior, the exact provider exception matrix, and future local execution-option defaults. The README, package guide, LLaMA guide, and unreleased changelog describe the delivered catalogs and explicitly state that generator factories are immediate exception stubs. Local examples cover sidecar and programmatic operation/dimension overrides, precedence, classification, and version-3 cache restoration. Corrected the LLaMA publisher description to match organization-based discovery.
+- Both packages include the new guide, preserving relative documentation links from their bundled LLaMA guide. The unified package validator requires `docs/embeddings.md` and continues verifying all six bundled assemblies, their matching release versions, symbols, declared dependencies, and restored native dependency assets without repacking native content.
+- The Verify workflow now restores, builds, and tests `LLama.Tests.csproj` explicitly with its offline run settings, alongside the existing offline solution tests. The settings select `TestCategory=Unit` and enable native/model/network guards; native and local-fixture tests remain opt-in. Dependency restore can use NuGet, but test execution needs no cloud credentials or model weights.
+- Added [fresh embedding package-consumer verification](../../scripts/Test-EmbeddingPackageConsumer.ps1). It packs a unique local prerelease or consumes an explicitly supplied local package, copies a standalone consumer and the unchanged original-member fixture source into a new artifact directory, and restores only NuGet references. The consumer compiles every new public embedding type and Microsoft's embedding interface/options through a single `Simulacrum.AI` reference; checks legacy defaults, metadata, registries, and factory exceptions; and exercises metadata-only cold/warm discovery through `AIProviderFactory`. Exclusive locks on all GGUF/sidecar inputs verify warm restoration without content reads. The existing journal package check runs this consumer against the same freshly packed AI package.
+- Validation passed with no failures or skips: **4,587 offline solution tests** and **913 offline LLaMA tests**. Both Release builds completed with zero warnings and errors. The standalone embedding prerelease pack/consumer and the complete journal/Markdown/embedding package-consumer workflow passed, including assembly/symbol/documentation/dependency and native-asset validation. Frozen binary compatibility tests passed in the solution run; the fresh consumer compiled the legacy source against the packaged abstractions. No package was published.
+- Reproduce Phase 6 with the final validation commands below. To run the embedding package check independently:
+
+```powershell
+./scripts/Test-EmbeddingPackageConsumer.ps1
+```
+
+Phases 0–6 and their acceptance gates are complete. Working embedding generation and the other deferred items below remain follow-up work.
 
 ## Final validation and boundaries
 

@@ -1,0 +1,48 @@
+[CmdletBinding()]
+param(
+    [string]$PackagePath,
+    [string]$ExpectedPackageVersion
+)
+$ErrorActionPreference = 'Stop'
+if ([bool]$PackagePath -ne [bool]$ExpectedPackageVersion) {
+    throw 'Supply both PackagePath and ExpectedPackageVersion to consume an existing local package, or neither to pack one.'
+}
+if ($PackagePath) { $PackagePath = (Resolve-Path -LiteralPath $PackagePath).Path }
+$repository = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$runId = [Guid]::NewGuid().ToString('N')
+$artifacts = Join-Path $repository "artifacts/embedding-package-consumer/$runId"
+$consumerDirectory = Join-Path $artifacts 'consumer'
+$packDirectory = Join-Path $artifacts 'pack'
+function Invoke-Dotnet([string[]]$Arguments) {
+    & dotnet @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "dotnet $($Arguments -join ' ') failed ($LASTEXITCODE)." }
+}
+Push-Location -LiteralPath $repository
+try {
+    New-Item -ItemType Directory -Path $consumerDirectory -Force | Out-Null
+    if (-not $PackagePath) {
+        # A unique prerelease avoids stale package resolution. No package is published.
+        $ExpectedPackageVersion = "1.6.0-embedding-acceptance-$runId"
+        New-Item -ItemType Directory -Path $packDirectory -Force | Out-Null
+        Invoke-Dotnet -Arguments @('pack', 'src/AI/AI.csproj', '-c', 'Release', '-o', $packDirectory,
+            "/p:SimulacrumAiVersion=$ExpectedPackageVersion", '/p:TreatWarningsAsErrors=true')
+        $PackagePath = Join-Path $packDirectory "Simulacrum.AI.$ExpectedPackageVersion.nupkg"
+    }
+    $feedDirectory = Split-Path -Parent $PackagePath
+    Copy-Item -LiteralPath 'tests/EmbeddingPackageConsumer/EmbeddingPackageConsumer.csproj',
+        'tests/EmbeddingPackageConsumer/Program.cs', 'tests/EmbeddingCompatibilityFixture/LegacyImplementations.cs' `
+        -Destination $consumerDirectory
+    $configuration = Join-Path $consumerDirectory 'NuGet.Config'
+    $escapedFeed = [System.Security.SecurityElement]::Escape($feedDirectory)
+    "<configuration><packageSources><clear /><add key='acceptance' value='$escapedFeed' /><add key='nuget' value='https://api.nuget.org/v3/index.json' /></packageSources></configuration>" |
+        Set-Content -LiteralPath $configuration -Encoding utf8
+    $consumer = Join-Path $consumerDirectory 'EmbeddingPackageConsumer.csproj'
+    $versionProperty = "/p:SimulacrumPackageVersion=$ExpectedPackageVersion"
+    Invoke-Dotnet -Arguments @('restore', $consumer, '--configfile', $configuration, $versionProperty)
+    & "$PSScriptRoot/Test-Package.ps1" -PackagePath $PackagePath -ExpectedPackageVersion $ExpectedPackageVersion `
+        -AssetsFile (Join-Path $consumerDirectory 'obj/project.assets.json')
+    Invoke-Dotnet -Arguments @('build', $consumer, '-c', 'Release', '--no-restore', $versionProperty, '/p:TreatWarningsAsErrors=true')
+    Invoke-Dotnet -Arguments @('run', '--project', $consumer, '-c', 'Release', '--no-build', '--no-restore',
+        $versionProperty, '--', (Join-Path $artifacts 'fixtures'))
+    Write-Output "Fresh embedding package validation passed. Evidence: $artifacts"
+} finally { Pop-Location }

@@ -323,6 +323,21 @@ Embedding descriptors reuse existing publisher, name, quantization, architecture
 - Test sidecar/programmatic precedence, exclusion, invalid flags, missing dimensions, and overflowed metadata.
 - Retain existing reader bounds, malformed-file, projector, and chat discovery tests.
 
+**Phase 4 completion and validation**
+
+- Managed GGUF reading retains architecture-specific hidden/output embedding widths, pooling, and causal-attention metadata without reading tensors or vocabulary. Declared invalid output widths, including overflowed values and arrays, do not fall back to hidden width.
+- Added nullable operation and dimension overrides to `LLamaModelOptions` and the schema-version-1 sidecar. Sidecar operations require string enum names, and non-null programmatic fields override sidecar fields independently. Unsupported operations, nonpositive dimensions, unreadable/projector targets, and missing required embedding metadata fail with the affected model or sidecar path identified, including missing targets in empty directories.
+- Discovery classifies operations before resolving chat settings. Pooled `bert`, `nomic-bert`, and `jina-bert-v2` models populate only the embedding catalog; incomplete encoders and rank-pooling models are excluded. Explicit embedding configuration supports ambiguous and decoder models with positive context and dimensions. `None` excludes a readable model, and the remaining positive-context chat fallback and native decoder verification are preserved.
+- Automatic projector pairing counts only eligible chat models. Embedding descriptors preserve the existing publisher, filename ID, name, quantization, architecture, and canonical file-path conventions, plus resolved options and retained embedding metadata in read-only properties. Duplicate IDs remain distinguishable by file path; local dimension reduction defaults to false.
+- The existing cache decoder now constructs either published model kind and rejects entries lacking resolved operation classification, so provider recreation cannot restore an encoder as chat. The metadata snapshot version remains 2; the formal version-3 migration and expanded cache validation gate remain Phase 5. Generator factories remain immediate exception stubs.
+- Added **71 offline embedding discovery tests** covering classification, overrides, sidecars, malformed and overflowed metadata, projector pairing, immutable snapshots, successful operation changes, and failed refresh preservation. Existing managed-reader, malformed-file, projector, chat-discovery, and cache tests remain passing.
+- Validation passed with no failures or skips: **140 targeted LLaMA discovery/reader/cache tests**, **4,587 offline solution tests**, and **882 offline LLaMA tests**. Both Release builds and the unchanged legacy source compatibility build completed with zero warnings and errors; the frozen compatibility DLL tests passed as part of the solution run. Fresh journal package-consumer verification passed, and an additional temporary consumer of that local prerelease package verified the new public override fields, metadata-only discovery through `AIProviderFactory`, vector metadata, and the deferred factory stub. No package was published.
+- Reproduce the targeted Phase 4 gate after the LLaMA restore/build steps under final validation:
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --filter "FullyQualifiedName~EmbeddingDiscoveryTests|FullyQualifiedName~GgufMetadataReaderTests|FullyQualifiedName~DiscoveryTests|FullyQualifiedName~ModelCacheTests"
+```
+
 ### Phase 5 — Upgrade local cache restoration
 
 **Work**

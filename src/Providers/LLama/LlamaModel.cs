@@ -1,4 +1,5 @@
 ﻿using System.Collections.ObjectModel;
+using System.Globalization;
 using LLama.Native;
 using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Core;
@@ -10,6 +11,92 @@ namespace Simulacrum.AI.Providers.LLama;
 /// </summary>
 internal static class LlamaModel
 {
+    /// <summary>
+    /// Selects one operation using managed metadata and explicit configuration, without native loading.
+    /// </summary>
+    internal static LLamaModelOptions Classify(GgufModelFile model, LLamaModelOptions options)
+    {
+        if (options.Operations is { } operation && operation is not
+            (ModelOperations.None or ModelOperations.Chat or ModelOperations.Embeddings))
+        {
+            throw LlamaConfiguration.Error(model.Path, "operations must be None, Chat, or Embeddings; combined flags and reranking are unsupported.");
+        }
+
+        if (options.EmbeddingDimensions is <= 0)
+        {
+            throw LlamaConfiguration.Error(model.Path, "embeddingDimensions must be positive.");
+        }
+
+        if (model.IsProjector)
+        {
+            if (options.Operations is not null || options.EmbeddingDimensions is not null)
+            {
+                throw LlamaConfiguration.Error(model.Path, "Operation and dimension overrides require a non-projector GGUF.");
+            }
+
+            return options with { Operations = ModelOperations.None };
+        }
+
+        if (options.Operations == ModelOperations.None)
+        {
+            return options;
+        }
+
+        string arch = model.Metadata.GetValueOrDefault("general.architecture") ?? string.Empty;
+        int contextLength = LlamaModelCapabilities.ReadContextLength(model.Metadata, arch);
+        int pooling = ReadInteger(model.Metadata.GetValueOrDefault($"{arch}.pooling_type"));
+        // GGUF sequence pooling: 1 = mean, 2 = CLS, 3 = last; 4 = rank.
+        if (pooling == 4)
+        {
+            if (options.Operations is ModelOperations.Chat or ModelOperations.Embeddings)
+            {
+                throw LlamaConfiguration.Error(model.Path, "Rank pooling cannot be configured for chat or one-vector-per-input embeddings.");
+            }
+
+            return options with { Operations = ModelOperations.None };
+        }
+
+        int dimensions = options.EmbeddingDimensions ?? ReadInteger(
+            model.Metadata.TryGetValue($"{arch}.embedding_length_out", out string? outputWidth)
+                ? outputWidth
+                : model.Metadata.GetValueOrDefault($"{arch}.embedding_length"));
+
+        if (options.Operations is ModelOperations.Chat or ModelOperations.Embeddings)
+        {
+            if (string.IsNullOrWhiteSpace(arch) || contextLength <= 0)
+            {
+                throw LlamaConfiguration.Error(model.Path, "An explicit operation requires an architecture and positive context length.");
+            }
+
+            if (options.Operations == ModelOperations.Embeddings)
+            {
+                if (dimensions <= 0)
+                {
+                    throw LlamaConfiguration.Error(model.Path, "Embeddings require known positive dimensions; configure embeddingDimensions or valid GGUF embedding width metadata.");
+                }
+
+                return options with { EmbeddingDimensions = dimensions };
+            }
+
+            return options;
+        }
+
+        bool encoder = arch is "bert" or "nomic-bert" or "jina-bert-v2";
+        ModelOperations resolved = string.IsNullOrWhiteSpace(arch) || contextLength <= 0
+            ? ModelOperations.None
+            : encoder
+                ? dimensions > 0 && pooling is 1 or 2 or 3 ? ModelOperations.Embeddings : ModelOperations.None
+                : ModelOperations.Chat;
+        return options with
+        {
+            Operations = resolved,
+            EmbeddingDimensions = resolved == ModelOperations.Embeddings ? dimensions : options.EmbeddingDimensions
+        };
+    }
+
+    private static int ReadInteger(string? value) =>
+        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int result) ? result : 0;
+
     /// <summary>
     /// Creates model information with metadata-based capability reports without loading native model weights.
     /// </summary>
@@ -32,6 +119,29 @@ internal static class LlamaModel
         if (prefix >= 0)
         {
             label = label[(prefix + "MOSTLY_".Length)..];
+        }
+
+        string publisher = metadata.GetValueOrDefault("general.organization") ??
+                           metadata.GetValueOrDefault("general.base_model.0.organization") ?? ModelPublishers.Unknown;
+        Dictionary<string, object> properties = new()
+        {
+            ["arch"] = arch,
+            ["path"] = model.Path,
+            ["llama.options"] = configuration.Options
+        };
+        foreach (string suffix in new[] { "embedding_length", "embedding_length_out", "pooling_type", "attention.causal" })
+        {
+            string key = $"{arch}.{suffix}";
+            if (metadata.TryGetValue(key, out string? retained))
+            {
+                properties[key] = retained;
+            }
+        }
+
+        if (configuration.Options.Operations == ModelOperations.Embeddings)
+        {
+            return new EmbeddingModelInfo(publisher, id, $"{name} : {label}", contextLength,
+                configuration.Options.EmbeddingDimensions!.Value, properties: properties);
         }
 
         List<LLamaCapabilityEvidence> imageEvidence = [];
@@ -116,30 +226,13 @@ internal static class LlamaModel
                                 : "No implemented tool profile selected; template keywords do not verify tool-training quality.")
                 ]));
 
-        Dictionary<string, object> properties = new()
-        {
-            ["arch"] = arch,
-            ["path"] = model.Path,
-            ["llama.capabilities"] = report,
-            ["llama.options"] = configuration.Options,
-            ["llama.input_options"] = input
-        };
+        properties["llama.capabilities"] = report;
+        properties["llama.input_options"] = input;
 
         properties[LlamaToolProfile.TemplateKey] = metadata.GetValueOrDefault("tokenizer.chat_template") ?? string.Empty;
         if (toolProfile is not null)
         {
             properties[LlamaToolProfile.ProfileKey] = toolProfile.Id;
-        }
-
-        string publisher = ModelPublishers.Unknown;
-        if (metadata.TryGetValue("general.organization", out string? value1))
-        {
-            publisher = value1;
-        }
-        else if (metadata.TryGetValue("general.base_model.0.organization", out string? value2))
-
-        {
-            publisher = value2;
         }
 
         return new ModelInfo(

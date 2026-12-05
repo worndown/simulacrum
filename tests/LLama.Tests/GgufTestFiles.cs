@@ -51,7 +51,8 @@ internal sealed class GgufTestFiles : IDisposable
     }
 
     internal string Model(string relativePath = "model.gguf", string? name = "Test Model", uint? fileType = 32,
-        string? template = "{{ messages }}", string architecture = "llama", int contextLength = 4096)
+        string? template = "{{ messages }}", string architecture = "llama", int contextLength = 4096,
+        params GgufEntry[] additionalMetadata)
     {
         List<GgufEntry> entries = [String("general.architecture", architecture), Int(architecture + ".context_length", contextLength)];
         if (name is not null)
@@ -69,7 +70,21 @@ internal sealed class GgufTestFiles : IDisposable
             entries.Add(String("tokenizer.chat_template", template));
         }
 
+        entries.AddRange(additionalMetadata);
         return this.Write(relativePath, entries.ToArray());
+    }
+
+    internal string Embedding(string relativePath = "embedding.gguf", string architecture = "bert",
+        int contextLength = 512, int? dimensions = 768, int? outputDimensions = null,
+        int? pooling = 1, bool? causal = false)
+    {
+        List<GgufEntry> entries = [];
+        if (dimensions is { } width) entries.Add(Int($"{architecture}.embedding_length", width));
+        if (outputDimensions is { } output) entries.Add(Int($"{architecture}.embedding_length_out", output));
+        if (pooling is { } type) entries.Add(Int($"{architecture}.pooling_type", type));
+        if (causal is { } attention) entries.Add(Bool($"{architecture}.attention.causal", attention));
+        return this.Model(relativePath, template: null, architecture: architecture,
+            contextLength: contextLength, additionalMetadata: entries.ToArray());
     }
 
     internal string Projector(string relativePath = "projector.gguf", bool vision = true, bool audio = false) =>

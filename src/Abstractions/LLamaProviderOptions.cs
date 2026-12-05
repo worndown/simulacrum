@@ -27,6 +27,18 @@ public sealed record LLamaProviderOptions
 public sealed record LLamaModelOptions
 {
     /// <summary>
+    /// Selects None, Chat, or Embeddings; null uses metadata classification.
+    /// Combined operations and reranking are not supported.
+    /// </summary>
+    public ModelOperations? Operations { get; init; }
+
+    /// <summary>
+    /// Positive embedding vector width; null uses the declared output or hidden width.
+    /// This setting alone does not identify an embedding model.
+    /// </summary>
+    public int? EmbeddingDimensions { get; init; }
+
+    /// <summary>
     /// Projector GGUF path; relative programmatic paths use the model directory.
     /// </summary>
     public string? ProjectorPath { get; init; }

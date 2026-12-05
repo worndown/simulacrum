@@ -96,13 +96,11 @@ internal static class LlamaConfiguration
     }
 
     /// <summary>
-    /// Resolves and validates model options, preferring programmatic overrides over sidecar settings and defaults.
+    /// Resolves operation configuration before any chat-specific validation or projector selection.
     /// </summary>
-    public static LlamaModelConfiguration Resolve(
+    public static LlamaModelConfiguration Classify(
         GgufModelFile model,
-        string directory,
-        LLamaModelOptions? programmatic,
-        IReadOnlyList<GgufModelFile> files)
+        LLamaModelOptions? programmatic)
     {
         string sidecarPath = model.Path + ".simulacrum.json";
         Sidecar? sidecar = ReadSidecar(sidecarPath);
@@ -113,6 +111,42 @@ internal static class LlamaConfiguration
                 ? $"sidecar '{sidecarPath}'"
                 : null;
 
+        bool? enableVision = programmatic?.EnableVision ?? sidecar?.EnableVision;
+        string? visionSource = programmatic?.EnableVision is not null
+            ? "programmatic override"
+            : sidecar?.EnableVision is not null
+                ? $"sidecar '{sidecarPath}'"
+                : null;
+        string profile = programmatic?.ToolProfile ?? sidecar?.ToolProfile ?? "auto";
+        string toolSource = programmatic?.ToolProfile is not null
+            ? "programmatic override"
+            : sidecar?.ToolProfile is not null
+                ? $"sidecar '{sidecarPath}'"
+                : "default";
+
+        LLamaModelOptions options = LlamaModel.Classify(model, new LLamaModelOptions
+        {
+            Operations = programmatic?.Operations ?? sidecar?.Operations,
+            EmbeddingDimensions = programmatic?.EmbeddingDimensions ?? sidecar?.EmbeddingDimensions,
+            ProjectorPath = projectorPath,
+            ToolProfile = profile,
+            EnableVision = enableVision
+        });
+        return new LlamaModelConfiguration(options, null, projectorSource, toolSource, visionSource);
+    }
+
+    /// <summary>
+    /// Resolves chat settings after classification, counting only eligible chat models for automatic pairing.
+    /// </summary>
+    public static LlamaModelConfiguration ResolveChat(
+        GgufModelFile model,
+        string directory,
+        LlamaModelConfiguration configuration,
+        IReadOnlyList<GgufModelFile> files,
+        IReadOnlyList<GgufModelFile> chatModels)
+    {
+        string? projectorPath = configuration.Options.ProjectorPath;
+        string? projectorSource = configuration.ProjectorSource;
         GgufModelFile? projector = null;
         if (projectorPath is not null)
         {
@@ -121,9 +155,9 @@ internal static class LlamaConfiguration
                 throw Error(model.Path, "projectorPath must be a nonblank GGUF path.");
             }
 
-            projectorPath = CanonicalPath(projectorPath, programmatic?.ProjectorPath is not null
+            projectorPath = CanonicalPath(projectorPath, projectorSource == "programmatic override"
                 ? directory
-                : Path.GetDirectoryName(sidecarPath)!);
+                : Path.GetDirectoryName(model.Path)!);
 
             projector = files.FirstOrDefault(f => PathComparer.Equals(f.Path, projectorPath));
             if (projector is null)
@@ -148,7 +182,7 @@ internal static class LlamaConfiguration
             string modelDirectory = Path.GetDirectoryName(model.Path)!;
             GgufModelFile[] siblings = files.Where(f => PathComparer.Equals(Path.GetDirectoryName(f.Path), modelDirectory)).ToArray();
             GgufModelFile[] projectors = siblings.Where(f => f is { IsProjector: true, HasVision: true }).ToArray();
-            if (siblings.Count(f => !f.IsProjector && LlamaModelCapabilities.IsTextModel(f.Metadata)) == 1 && projectors.Length == 1)
+            if (chatModels.Count(f => PathComparer.Equals(Path.GetDirectoryName(f.Path), modelDirectory)) == 1 && projectors.Length == 1)
             {
                 projectorPath = projectors[0].Path;
                 projector = projectors[0];
@@ -156,45 +190,29 @@ internal static class LlamaConfiguration
             }
         }
 
-        bool? enableVision = programmatic?.EnableVision ?? sidecar?.EnableVision;
-        string? visionSource = programmatic?.EnableVision is not null
-            ? "programmatic override"
-            : sidecar?.EnableVision is not null
-                ? $"sidecar '{sidecarPath}'"
-                : null;
-
-        if (enableVision == true && projectorPath is null)
+        if (configuration.Options.EnableVision == true && projectorPath is null)
         {
             throw Error(model.Path, "enableVision=true requires projectorPath or exactly one text model and one vision projector in the same directory. Configure projectorPath explicitly for ambiguous directories.");
         }
 
-        string profile = programmatic?.ToolProfile ?? sidecar?.ToolProfile ?? "auto";
-        string toolSource = programmatic?.ToolProfile is not null
-            ? "programmatic override"
-            : sidecar?.ToolProfile is not null
-                ? $"sidecar '{sidecarPath}'"
-                : "default";
-
         try
         {
-            _ = LlamaToolProfile.Select(profile, model.Metadata);
+            _ = LlamaToolProfile.Select(configuration.Options.ToolProfile!, model.Metadata);
         }
         catch (InvalidOperationException exception)
         {
             throw Error(model.Path, exception.Message);
         }
 
-        return new LlamaModelConfiguration(
-            new LLamaModelOptions
+        return configuration with
+        {
+            Options = configuration.Options with
             {
-                ProjectorPath = projectorPath,
-                ToolProfile = profile,
-                EnableVision = enableVision
+                ProjectorPath = projectorPath
             },
-            projector,
-            projectorSource,
-            toolSource,
-            visionSource);
+            Projector = projector,
+            ProjectorSource = projectorSource
+        };
     }
 
     /// <summary>
@@ -220,6 +238,7 @@ internal static class LlamaConfiguration
                 new JsonSerializerOptions
                 {
                     PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                    Converters = { new JsonStringEnumConverter<ModelOperations>(allowIntegerValues: false) },
                     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
                     MaxDepth = 16
                 }) ?? throw new InvalidDataException("Sidecar must contain a JSON object.");
@@ -240,7 +259,7 @@ internal static class LlamaConfiguration
     /// <summary>
     /// Creates a configuration error that identifies the affected model path.
     /// </summary>
-    private static InvalidOperationException Error(string modelPath, string message) =>
+    internal static InvalidOperationException Error(string modelPath, string message) =>
         new($"Invalid LLaMA configuration for '{modelPath}': {message}");
 
     /// <summary>
@@ -252,6 +271,16 @@ internal static class LlamaConfiguration
         /// Gets the sidecar schema version, which must be 1.
         /// </summary>
         public int? SchemaVersion { get; init; }
+
+        /// <summary>
+        /// Gets the operation override, expressed as a string enum name in JSON.
+        /// </summary>
+        public ModelOperations? Operations { get; init; }
+
+        /// <summary>
+        /// Gets a positive explicit embedding vector width.
+        /// </summary>
+        public int? EmbeddingDimensions { get; init; }
 
         /// <summary>
         /// Gets the projector path, resolved relative to the sidecar's directory.

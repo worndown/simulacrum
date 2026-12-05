@@ -136,7 +136,9 @@ internal sealed class LlamaCatalogCache
                 string.IsNullOrWhiteSpace(model.Model.Path) || !Path.IsPathFullyQualified(model.Model.Path) ||
                 model.Configuration is null || model.Configuration.Options is null ||
                 (model.Configuration.Projector is { } projector && (projector.Metadata is null || string.IsNullOrWhiteSpace(projector.Path))) ||
-                model.Configuration.Options.ToolProfile is null || !LlamaModelCapabilities.IsTextModel(model.Model.Metadata)))
+                model.Configuration.Options.ToolProfile is null ||
+                model.Configuration.Options.Operations is not (ModelOperations.Chat or ModelOperations.Embeddings) ||
+                LlamaModel.Classify(model.Model, model.Configuration.Options) != model.Configuration.Options))
         {
             throw new JsonException("Invalid local model snapshot.");
         }

@@ -148,7 +148,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Discovers local text models, resolves their configurations, and builds a metadata-only cache payload.
+    /// Classifies local models, resolves eligible chat settings, and builds a metadata-only cache payload.
     /// </summary>
     private ModelCatalog EnumerateModels(CancellationToken cancellationToken)
     {
@@ -160,6 +160,14 @@ internal class LLamaProvider : AIProvider, IAIProvider
 
         IReadOnlyDictionary<string, LLamaModelOptions> overrides = this.options.ModelOverrides;
         string[] paths = this.modelCatalogCache.ModelPaths();
+        foreach (string path in overrides.Keys)
+        {
+            if (!paths.Contains(path, LlamaConfiguration.PathComparer))
+            {
+                throw LlamaConfiguration.Error(path, "Overrides must identify a readable, non-projector GGUF in the models directory.");
+            }
+        }
+
         if (paths.Length == 0)
         {
             throw new InvalidOperationException("No local LLaMA models found in the specified directory.");
@@ -180,21 +188,41 @@ internal class LLamaProvider : AIProvider, IAIProvider
             }
         }
 
-        GgufModelFile[] models = files.Where(f => !f.IsProjector && LlamaModelCapabilities.IsTextModel(f.Metadata)).ToArray();
         foreach (string path in overrides.Keys)
         {
-            if (!models.Any(m => LlamaConfiguration.PathComparer.Equals(m.Path, path)))
+            if (!files.Any(m => !m.IsProjector && LlamaConfiguration.PathComparer.Equals(m.Path, path)))
             {
-                throw new InvalidOperationException($"LLaMA override '{path}' does not identify a discoverable text-model GGUF. Check its path and metadata.");
+                throw new InvalidOperationException($"LLaMA override '{path}' must identify a readable, non-projector GGUF. Check its path and metadata.");
             }
         }
 
-        List<IModelInfo> catalog = [];
-        List<LlamaCatalogCache.CachedModel> cachedModels = [];
-        foreach (GgufModelFile model in models)
+        List<LlamaCatalogCache.CachedModel> classified = [];
+        foreach (GgufModelFile file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            LlamaModelConfiguration configuration = LlamaConfiguration.Resolve(model, directory, overrides.GetValueOrDefault(model.Path), files);
+            classified.Add(new LlamaCatalogCache.CachedModel(file,
+                LlamaConfiguration.Classify(file, overrides.GetValueOrDefault(file.Path))));
+        }
+
+        GgufModelFile[] chatModels = classified.Where(m => m.Configuration.Options.Operations == ModelOperations.Chat)
+            .Select(m => m.Model).ToArray();
+        List<IModelInfo> catalog = [];
+        List<LlamaCatalogCache.CachedModel> cachedModels = [];
+        foreach (LlamaCatalogCache.CachedModel entry in classified)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            GgufModelFile model = entry.Model;
+            LlamaModelConfiguration configuration = entry.Configuration;
+            if (configuration.Options.Operations == ModelOperations.None)
+            {
+                continue;
+            }
+
+            if (configuration.Options.Operations == ModelOperations.Chat)
+            {
+                configuration = LlamaConfiguration.ResolveChat(model, directory, configuration, files, chatModels);
+            }
+
             catalog.Add(LlamaModel.Discover(model, configuration, this.options.Input with { }));
             cachedModels.Add(new LlamaCatalogCache.CachedModel(model, configuration));
         }

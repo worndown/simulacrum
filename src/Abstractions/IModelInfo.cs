@@ -21,6 +21,11 @@ public interface IModelInfo : IEquatable<IModelInfo>
     public string Id { get; }
 
     /// <summary>
+    /// Gets the supported operations. Existing model implementations default to chat.
+    /// </summary>
+    public ModelOperations Operations => ModelOperations.Chat;
+
+    /// <summary>
     /// An upper bound on how many tokens the model may generate in a single response. 
     /// </summary>
     public int MaxTokens { get; }
@@ -91,6 +96,11 @@ public enum Modalities
     /// File attachments.
     /// </summary>
     File = 32,
+
+    /// <summary>
+    /// Embedding vectors.
+    /// </summary>
+    Vector = 64,
 }
 
 /// <summary>

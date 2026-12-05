@@ -3,7 +3,7 @@
 namespace Simulacrum.AI;
 
 /// <summary>
-/// Discovers supported models and creates chat clients configured for this provider's models.
+/// Discovers supported models and creates clients configured for this provider's models.
 /// </summary>
 /// <remarks>
 /// Cloud discovery uses the provider's default base URI through its SDK or the internal REST client.
@@ -20,6 +20,40 @@ public interface IAIProvider : IDisposable
     /// Gets the model catalog initialized during provider creation from cached data or model enumeration.
     /// </summary>
     IReadOnlyList<IModelInfo> SupportedModels { get; }
+
+    /// <summary>
+    /// Gets the embedding model catalog. Providers without embedding support return an empty collection.
+    /// </summary>
+    IReadOnlyList<IEmbeddingModelInfo> SupportedEmbeddingModels => Array.Empty<IEmbeddingModelInfo>();
+
+    /// <summary>
+    /// Creates an embedding generator for the specified request identifier.
+    /// </summary>
+    /// <param name="modelId">Model identifier sent unchanged to the hosting service.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    /// <exception cref="NotSupportedException">The provider does not support this factory overload.</exception>
+    IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(string modelId)
+        => throw new NotSupportedException("Embedding generation by model identifier is not supported by this provider.");
+
+    /// <summary>
+    /// Creates an embedding generator for the specified model.
+    /// </summary>
+    /// <param name="modelInfo">Embedding model information.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    /// <exception cref="NotSupportedException">The provider does not support this factory overload.</exception>
+    IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+        => throw new NotSupportedException("Embedding generation is not supported by this provider.");
+
+    /// <summary>
+    /// Creates a local LLaMA embedding generator with the specified execution options.
+    /// </summary>
+    /// <param name="modelInfo">Discovered embedding model information.</param>
+    /// <param name="options">Local embedding execution options.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    /// <exception cref="NotSupportedException">The provider does not support this factory overload.</exception>
+    IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
+        IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
+        => throw new NotSupportedException("Local embedding execution options are not supported by this provider.");
 
     /// <summary>
     /// Enumerates models and updates the cached catalog asynchronously.

@@ -38,6 +38,22 @@ public sealed class EmbeddingCompatibilityFixtureTests
     }
 
     [TestMethod]
+    public void FrozenImplementations_DispatchNewDefaultEmbeddingMembers()
+    {
+        Assembly assembly = LoadFixture();
+        Type providerType = assembly.GetType("Simulacrum.AI.EmbeddingCompatibilityFixture.LegacyProvider", throwOnError: true)!;
+        using IAIProvider provider = (IAIProvider)Activator.CreateInstance(providerType)!;
+        IModelInfo legacyModel = provider.SupportedModels[0];
+        IEmbeddingModelInfo embeddingModel = new EmbeddingModelInfo("Compatibility", "embedding", "Embedding", 8192, 1536);
+
+        Assert.AreEqual(ModelOperations.Chat, legacyModel.Operations);
+        Assert.HasCount(0, provider.SupportedEmbeddingModels);
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator("embedding"));
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(embeddingModel));
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(embeddingModel, new LLamaEmbeddingOptions()));
+    }
+
+    [TestMethod]
     public async Task FrozenImplementations_LoadWithCurrentAbstractionsAndDispatchLegacyMembers()
     {
         Assembly assembly = LoadFixture();

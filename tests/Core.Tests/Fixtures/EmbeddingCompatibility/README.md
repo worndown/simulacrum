@@ -29,10 +29,10 @@ dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build --no-restor
 
 The [fixture tests](../../EmbeddingCompatibilityFixtureTests.cs) verify the artifact
 hash, absence of embedding implementations, assignability to the current interfaces,
-legacy member dispatch, and existing default chat overloads. In Phase 1, extend these
-tests to exercise `IModelInfo.Operations`, the empty embedding catalog, and all three
-default unsupported embedding factories on the same frozen implementation types.
-Those new members do not exist in Phase 0.
+legacy member dispatch, and existing default chat overloads. The Phase 1 tests also
+exercise `IModelInfo.Operations`, the empty embedding catalog, and all three default
+unsupported embedding factories on the same frozen implementation types. These
+members are supplied by the updated abstractions, not by the frozen DLL.
 
 To check legacy **source** compatibility separately, build the fixture project:
 

@@ -169,6 +169,23 @@ The intended generation contract is one vector per input string. Per-token pooli
 - Test metadata invariants and equality across concrete and external implementations.
 - Load the pre-change compatibility fixture with the updated abstractions and exercise the new default members.
 
+**Phase 1 completion and validation**
+
+- Added the embedding contracts, operation flags, vector modality, immutable embedding metadata, and typed local execution options. The existing `ModelInfo` constructor and positive token-limit validation remain unchanged.
+- Minimal source implementations verify legacy chat defaults and specialized embedding defaults through both interfaces. The unchanged fixture source builds against the new abstractions, and the frozen Phase 0 DLL dispatches all new default members without recompilation.
+- Metadata tests cover invalid publisher/ID values, nonpositive input limits and dimensions, property copying/read-only access, exact request IDs, and identity across chat, embedding, and external implementations. Enum tests preserve existing numeric values.
+- Validation passed with no failures or skips: **130 targeted core/provider/embedding/compatibility tests**, **4,536 offline solution tests**, and **809 offline LLaMA tests**. The legacy source compatibility build and fresh journal package-consumer verification also passed. Release builds completed with zero warnings and errors after resolving test analyzer warnings.
+- Reproduce the targeted Phase 1 gate with the following command after the restore/build steps below; the full offline solution, LLaMA, and package-consumer commands are listed under final validation.
+
+```powershell
+dotnet restore Simulacrum.Tests.slnx
+dotnet build Simulacrum.Tests.slnx -c Release --no-restore
+dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build --no-restore --filter "FullyQualifiedName~EmbeddingContractTests|FullyQualifiedName~EmbeddingModelInfoTests|FullyQualifiedName~EmbeddingCompatibilityFixtureTests|FullyQualifiedName~ModelInfoTests|FullyQualifiedName~ModelCatalogCacheTests|FullyQualifiedName~Providers.OpenAI|FullyQualifiedName~Providers.Google"
+dotnet build tests/EmbeddingCompatibilityFixture/EmbeddingCompatibilityFixture.csproj -c Release
+```
+
+Catalog publication, provider-specific factory stubs, discovery, and working generation remain outside Phase 1. The new default factory members immediately throw `NotSupportedException`.
+
 ### Phase 2 — Add catalog publication and provider stubs
 
 **Work**

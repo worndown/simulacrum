@@ -126,7 +126,7 @@ Apply these local classification rules before chat-specific tool/profile/project
 
 Resolve dimensions from an explicit override, then declared output width, then hidden width. An invalid declared output width must not silently fall back to hidden width. Embedding descriptors reuse existing publisher, name, quantization, architecture, and file-path conventions, preserve resolved options and retained metadata in read-only properties, and default dimension reduction to false. Duplicate filename IDs retain file-path metadata. Automatic projector pairing counts only eligible chat models.
 
-Upgrade the LLaMA metadata snapshot from version 2 to 3, retaining embedding metadata and resolved operation configuration. Old snapshots trigger rediscovery. Cold and warm restoration share classification rules; warm version-3 loading avoids reading GGUF contents. Include new overrides in cache scope identity and preserve existing model, sidecar, and projector manifest validation. Snapshots hold discovery metadata rather than runtime-verified capabilities.
+The LLaMA metadata snapshot now uses version 3, retaining embedding metadata and resolved operation configuration. Version-2 snapshots trigger rediscovery. Cold and warm restoration share classification rules; warm version-3 loading avoids reading GGUF and sidecar contents. New overrides participate in cache scope identity, and existing model, sidecar, and projector manifest validation is preserved. Snapshots hold discovery metadata rather than runtime-verified capabilities. Phase 5 is implemented and validated; the [implementation plan](simulacrum-ai-embedding-model-support-implementation.md) records the completed acceptance checks and reproducible validation commands.
 
 ## Delivery phases and deferred work
 

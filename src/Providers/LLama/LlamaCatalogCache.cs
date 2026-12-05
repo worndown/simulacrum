@@ -10,8 +10,8 @@ namespace Simulacrum.AI.Providers.LLama;
 /// </summary>
 internal sealed class LlamaCatalogCache
 {
-    // Older snapshots discarded general.author and must be rediscovered.
-    private const int MetadataVersion = 2;
+    // Rediscover older snapshots that may lack embedding metadata and resolved operations.
+    private const int MetadataVersion = 3;
 
     private static readonly EnumerationOptions Enumeration = new()
     {
@@ -34,6 +34,7 @@ internal sealed class LlamaCatalogCache
                 .Select(pair => new
                 {
                     path = ScopePath(pair.Key),
+                    // Serialize all override fields, including operations and embedding dimensions.
                     options = pair.Value with
                     {
                         ProjectorPath = pair.Value.ProjectorPath is { } path &&

@@ -14,7 +14,7 @@ The agreed design is:
 - Accept cloud model IDs through the string factory overload. Require discovered model metadata for LLaMA.
 - Preserve existing LLaMA chat discovery after excluding identified encoders, embedding models, rerankers, and projectors.
 
-**Document delivery:** Update [the high-level draft](simulacrum-ai-embedding-model-support.md) and maintain this expanded plan as [simulacrum-ai-embedding-model-support-implementation.md](simulacrum-ai-embedding-model-support-implementation.md).
+**Document delivery:** Maintain the [finalized high-level plan](simulacrum-ai-embedding-model-support.md) and this expanded [implementation plan](simulacrum-ai-embedding-model-support-implementation.md).
 
 ## Public contracts and metadata
 
@@ -139,6 +139,14 @@ The intended generation contract is one vector per input string. Per-token pooli
 
 - Review the documents for contradictory claims about working generation.
 - Preserve the existing targeted test baseline: **89 core/provider tests and 68 LLaMA discovery/cache tests passed** during this review.
+
+**Phase 0 artifacts and recorded baseline**
+
+- The finalized high-level plan records the same catalog-and-stub milestone, provider exception matrix, discovery/cache rules, compatibility decisions, and deferred generation work as this implementation plan. Phase 0 does not add embedding contracts or working generation.
+- The [fixture source project](../../tests/EmbeddingCompatibilityFixture/EmbeddingCompatibilityFixture.csproj) was built against the unchanged abstractions at commit `07ffff80aa2be463c278c479d7720ddea69ae392`. Its original-member implementations are preserved as a frozen DLL in [the compatibility fixture directory](../../tests/Core.Tests/Fixtures/EmbeddingCompatibility/README.md).
+- The [baseline manifest](../../tests/Core.Tests/Fixtures/EmbeddingCompatibility/baseline.json) records artifact and source hashes, assembly identities, SDK, and dependency version. Normal test builds copy the frozen implementation DLL and resolve its dependencies to the current abstractions; they do not rebuild the fixture or load an old abstractions copy.
+- The [fixture tests](../../tests/Core.Tests/EmbeddingCompatibilityFixtureTests.cs) verify the frozen artifact and legacy dispatch, including existing default interface members. Phase 1 will extend them to exercise the new default members on the same previously compiled types.
+- The documented targeted commands passed with **89 core/provider tests and 68 LLaMA discovery/cache tests**, with no failures or skips. The two fixture tests are additional to this preserved baseline. See the fixture README for the exact filters and source/binary compatibility workflow.
 
 ### Phase 1 — Add contracts and model types
 

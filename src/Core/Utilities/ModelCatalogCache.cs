@@ -212,8 +212,8 @@ internal sealed class ModelCatalogCache
 }
 
 /// <summary>
-/// Contains the decoded model definitions and their cacheable JSON payload.
+/// Contains chat and embedding discovery descriptors and their cacheable JSON payload.
 /// </summary>
-/// <param name="Models">The decoded model definitions.</param>
+/// <param name="Models">The decoded descriptors, partitioned by operation when published.</param>
 /// <param name="Payload">The JSON payload to persist in the model cache.</param>
 internal sealed record ModelCatalog(IReadOnlyList<IModelInfo> Models, JsonElement Payload);

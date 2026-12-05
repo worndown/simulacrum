@@ -10,6 +10,7 @@ public abstract class AIProvider
     private readonly bool loadedModelCache;
     private readonly ModelCatalogCache? modelCache;
     private readonly SemaphoreSlim refreshGate = new(1, 1);
+    private ModelCatalogSnapshot catalogSnapshot = ModelCatalogSnapshot.Empty;
 
     /// <summary>
     /// Initializes a new instance of the AIProvider class.
@@ -30,7 +31,7 @@ public abstract class AIProvider
         this.loadedModelCache = modelCache.TryLoad(out IReadOnlyList<IModelInfo> models);
         if (this.loadedModelCache)
         {
-            this.SupportedModels = models;
+            this.catalogSnapshot = ModelCatalogSnapshot.Create(models);
         }
     }
 
@@ -40,9 +41,19 @@ public abstract class AIProvider
     public Provider Type { get; }
 
     /// <summary>
-    /// Returns list of supported models.
+    /// Returns an immutable snapshot of supported chat models.
     /// </summary>
-    public IReadOnlyList<IModelInfo> SupportedModels { get; protected set; } = [];
+    public IReadOnlyList<IModelInfo> SupportedModels
+    {
+        get => Volatile.Read(ref this.catalogSnapshot).Models;
+        protected set => this.UpdateChatModels(_ => value);
+    }
+
+    /// <summary>
+    /// Returns an immutable snapshot of supported embedding models.
+    /// </summary>
+    public IReadOnlyList<IEmbeddingModelInfo> SupportedEmbeddingModels
+        => Volatile.Read(ref this.catalogSnapshot).EmbeddingModels;
 
     /// <summary>
     /// Throws if the model's publisher does not match the expected publisher.
@@ -106,14 +117,34 @@ public abstract class AIProvider
     }
 
     /// <summary>
+    /// Serializes chat capability updates with refreshes and preserves embedding entries.
+    /// </summary>
+    internal void UpdateChatModels(Func<IReadOnlyList<IModelInfo>, IReadOnlyList<IModelInfo>> update)
+    {
+        this.refreshGate.Wait();
+        try
+        {
+            ModelCatalogSnapshot current = this.catalogSnapshot;
+            Volatile.Write(ref this.catalogSnapshot, current.WithModels(update(current.Models)));
+        }
+        finally
+        {
+            this.refreshGate.Release();
+        }
+    }
+
+    /// <summary>
     /// Stores and publishes a catalog after checking for cancellation.
     /// </summary>
     private void PublishCatalog(ModelCatalog catalog, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // Fully enumerate and copy both collections before committing any state.
+        ModelCatalogSnapshot snapshot = ModelCatalogSnapshot.Create(catalog.Models);
+        cancellationToken.ThrowIfCancellationRequested();
 
         // Commit and publish together: cancellation cannot leave disk and memory out of sync.
         this.modelCache?.Store(catalog.Payload);
-        this.SupportedModels = catalog.Models;
+        Volatile.Write(ref this.catalogSnapshot, snapshot);
     }
 }

@@ -11,7 +11,6 @@ namespace Simulacrum.AI.Providers.LLama;
 internal class LLamaProvider : AIProvider, IAIProvider
 {
     public const string ModelsPathEnvVar = "LLAMA_MODELS_PATH";
-    private readonly Lock catalogGate = new();
     private readonly Func<IModelInfo, int, int, LLamaChatClient> createClient;
     private readonly LlamaCatalogCache modelCatalogCache;
     private readonly LLamaProviderOptions options;
@@ -97,6 +96,25 @@ internal class LLamaProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
+    /// Local embedding factories require discovered metadata rather than a model identifier.
+    /// </summary>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(string modelId)
+        => throw new NotSupportedException("Local embedding generation requires discovered model metadata.");
+
+    /// <summary>
+    /// Embedding generation is deferred; this stub does not load model weights.
+    /// </summary>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+        => throw new NotImplementedException("LLaMA embedding generation is not implemented.");
+
+    /// <summary>
+    /// Embedding generation is deferred; this stub does not validate options or load model weights.
+    /// </summary>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
+        IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
+        => throw new NotImplementedException("LLaMA embedding generation is not implemented.");
+
+    /// <summary>
     /// Creates a chat client using the model's context length and the default GPU offload setting.
     /// </summary>
     public IChatClient GetChatClient(IModelInfo modelInfo) => this.GetChatClient(modelInfo, modelInfo.ContextLength);
@@ -112,22 +130,18 @@ internal class LLamaProvider : AIProvider, IAIProvider
     public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
-        ArgumentNullException.ThrowIfNull(modelInfo);
 
         LLamaChatClient client = this.createClient(modelInfo, contextSize, gpuLayerCount);
         IModelInfo effective = client.ModelInfo;
         if (effective.Properties?.GetValueOrDefault("path") is string path)
         {
-            lock (this.catalogGate)
-            {
-                // Replace the list and its entry, preserving previously returned snapshots.
-                this.SupportedModels = Array.AsReadOnly(
-                    this.SupportedModels.Select(model =>
-                        model.Properties?.GetValueOrDefault("path") is string modelPath &&
-                        LlamaConfiguration.PathComparer.Equals(modelPath, path)
-                            ? effective
-                            : model).ToArray());
-            }
+            // Replace chat entries under the refresh gate, preserving both old snapshots and embeddings.
+            this.UpdateChatModels(models => Array.AsReadOnly(
+                models.Select(model =>
+                    model.Properties?.GetValueOrDefault("path") is string modelPath &&
+                    LlamaConfiguration.PathComparer.Equals(modelPath, path)
+                        ? effective
+                        : model).ToArray()));
         }
 
         return client;

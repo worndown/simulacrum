@@ -210,6 +210,21 @@ Catalog publication, provider-specific factory stubs, discovery, and working gen
 - Test every provider/overload combination in the exception matrix.
 - Verify that LLaMA chat capability updates preserve embedding entries.
 
+**Phase 2 completion and validation**
+
+- The shared discovery/cache path carries chat and embedding descriptors together. Initialization from enumeration or an existing cache partitions descriptors by operation and publishes both read-only collections through one immutable internal snapshot.
+- Refreshes fully enumerate and copy the new collections before committing the cache and snapshot. Tests cover replacement, empty and single-operation results, retained prior collections, mutable discovery inputs, enumeration failure, cancellation before publication and during partitioning, and cancellation while waiting for the refresh gate.
+- The public getter and protected setter for `SupportedModels` remain available. Chat capability updates use the same refresh gate and preserve the embedding collection; an offline LLaMA client test verifies this through both the concrete provider and `IAIProvider`, while retaining discovery-only cache contents.
+- OpenAI, Google, and LLaMA explicitly implement the factory exception matrix. All seven providers are tested with uncatalogued identifiers, unrelated metadata, null arguments, and invalid local settings. Stub calls make no requests and invoke no native client factory. Azure, Anthropic, DeepSeek, and OpenRouter retain empty embedding catalogs through initialization and refresh.
+- Validation passed with no failures or skips: **292 targeted core/provider/embedding/compatibility tests**, **4,559 offline solution tests**, and **811 offline LLaMA tests**. Both Release builds and the unchanged legacy source compatibility build completed with zero warnings and errors. The frozen compatibility DLL tests and fresh journal package-consumer verification passed; no package was published.
+- Reproduce the targeted Phase 2 gate after the solution restore/build steps above. The complete offline solution, LLaMA, and package-consumer commands remain under final validation.
+
+```powershell
+dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build --no-restore --filter "FullyQualifiedName~EmbeddingCatalogTests|FullyQualifiedName~EmbeddingProviderStubTests|FullyQualifiedName~EmbeddingContractTests|FullyQualifiedName~EmbeddingModelInfoTests|FullyQualifiedName~EmbeddingCompatibilityFixtureTests|FullyQualifiedName~ModelInfoTests|FullyQualifiedName~ModelCatalogCacheTests|FullyQualifiedName~Providers"
+```
+
+Cloud and local embedding discovery remain in Phases 3–5. Phase 2 supplies catalog publication infrastructure and generator stubs; it does not yet populate built-in embedding catalogs from cloud responses or GGUF metadata, or implement embedding generation.
+
 ### Phase 3 — Add cloud embedding discovery
 
 **Work**

@@ -44,7 +44,7 @@ internal static class LlamaModel
 
         string arch = model.Metadata.GetValueOrDefault("general.architecture") ?? string.Empty;
         int contextLength = LlamaModelCapabilities.ReadContextLength(model.Metadata, arch);
-        int pooling = ReadInteger(model.Metadata.GetValueOrDefault($"{arch}.pooling_type"));
+        (bool declared, int? pooling) = ReadPooling(model.Metadata, arch);
         // GGUF sequence pooling: 1 = mean, 2 = CLS, 3 = last; 4 = rank.
         if (pooling == 4)
         {
@@ -82,11 +82,22 @@ internal static class LlamaModel
         }
 
         bool encoder = arch is "bert" or "nomic-bert" or "jina-bert-v2";
-        ModelOperations resolved = string.IsNullOrWhiteSpace(arch) || contextLength <= 0
-            ? ModelOperations.None
-            : encoder
-                ? dimensions > 0 && pooling is 1 or 2 or 3 ? ModelOperations.Embeddings : ModelOperations.None
-                : ModelOperations.Chat;
+        bool embeddingName = HasEmbeddingNameHint(model.Metadata.GetValueOrDefault("general.name")) ||
+                             HasEmbeddingNameHint(model.Metadata.GetValueOrDefault("general.basename")) ||
+                             HasEmbeddingNameHint(Path.GetFileNameWithoutExtension(model.Path));
+        ModelOperations resolved;
+        if (string.IsNullOrWhiteSpace(arch) || contextLength <= 0 || (declared && pooling is null))
+        {
+            resolved = ModelOperations.None;
+        }
+        else if (pooling is 1 or 2 or 3)
+        {
+            resolved = dimensions > 0 ? ModelOperations.Embeddings : ModelOperations.None;
+        }
+        else
+        {
+            resolved = encoder || embeddingName ? ModelOperations.None : ModelOperations.Chat;
+        }
         return options with
         {
             Operations = resolved,
@@ -96,6 +107,42 @@ internal static class LlamaModel
 
     private static int ReadInteger(string? value) =>
         int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int result) ? result : 0;
+
+    private static (bool Declared, int? Value) ReadPooling(IReadOnlyDictionary<string, string> metadata, string arch)
+    {
+        if (!metadata.TryGetValue($"{arch}.pooling_type", out string? value))
+        {
+            return (false, null);
+        }
+
+        return (true, int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pooling) &&
+                      pooling is >= 0 and <= 4 ? pooling : null);
+    }
+
+    private static bool HasEmbeddingNameHint(string? name)
+    {
+        ReadOnlySpan<char> value = name.AsSpan();
+        int start = 0;
+        for (int i = 0; i <= value.Length; i++)
+        {
+            if (i < value.Length && char.IsLetterOrDigit(value[i]))
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> token = value[start..i];
+            if (token.Equals("embed", StringComparison.OrdinalIgnoreCase) ||
+                token.Equals("embedding", StringComparison.OrdinalIgnoreCase) ||
+                token.Equals("embeddings", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            start = i + 1;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Creates model information with metadata-based capability reports without loading native model weights.

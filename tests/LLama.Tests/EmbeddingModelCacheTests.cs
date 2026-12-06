@@ -12,8 +12,10 @@ public sealed class EmbeddingModelCacheTests
     [DataRow("bert", 1, false)]
     [DataRow("nomic-bert", 2, false)]
     [DataRow("jina-bert-v2", 3, false)]
+    [DataRow("qwen3", 3, false)]
+    [DataRow("mistral3", 1, false)]
     [DataRow("llama", 3, true)]
-    public void Version3WarmLoading_RestoresBothCatalogsWithoutReadingInputs(string architecture, int pooling, bool explicitOperation)
+    public void Version4WarmLoading_RestoresBothCatalogsWithoutReadingInputs(string architecture, int pooling, bool explicitOperation)
     {
         using GgufTestFiles files = new();
         using GgufTestFiles projectors = new();
@@ -49,7 +51,7 @@ public sealed class EmbeddingModelCacheTests
         DateTime lastWrite = File.GetLastWriteTimeUtc(cachePath);
         JsonNode envelope = JsonNode.Parse(previous)!;
         Assert.AreEqual(1, envelope["version"]!.GetValue<int>());
-        Assert.AreEqual(3, envelope["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(4, envelope["payload"]!["version"]!.GetValue<int>());
 
         // Deny content access to every GGUF, sidecar, and the external projector.
         List<FileStream> locks = Directory.GetFiles(files.DirectoryPath, "*.gguf", SearchOption.AllDirectories)
@@ -111,12 +113,45 @@ public sealed class EmbeddingModelCacheTests
         using LLamaProvider restored = Create(files);
         AssertEquivalentCatalogs(cold, restored);
         Assert.AreEqual(384, restored.SupportedEmbeddingModels.Single().DefaultDimensions);
-        Assert.AreEqual(3, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(4, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
         AssertWarmCatalog(files, restored);
     }
 
     [TestMethod]
-    [DataRow("operation")]
+    public void Version3Snapshot_WithDecoderResolvedAsChatForcesRediscoveryDespiteUnchangedFiles()
+    {
+        using GgufTestFiles files = new();
+        files.Model();
+        string decoder = files.Embedding("decoder.gguf", architecture: "qwen3", dimensions: 1024, pooling: 3);
+        using LLamaProvider cold = Create(files);
+        Assert.HasCount(1, cold.SupportedModels);
+        Assert.HasCount(1, cold.SupportedEmbeddingModels);
+        string cachePath = CachePath(files);
+        JsonNode envelope = JsonNode.Parse(File.ReadAllText(cachePath))!;
+        envelope["payload"]!["version"] = 3;
+        JsonNode staleDecoder = envelope["payload"]!["models"]!.AsArray()
+            .Single(entry => entry!["model"]!["path"]!.GetValue<string>() == decoder)!;
+        JsonObject options = staleDecoder["configuration"]!["options"]!.AsObject();
+        options["operations"] = (int)ModelOperations.Chat;
+        options.Remove("embeddingDimensions");
+        // Resolved operations restore as explicit choices; only the version bump invalidates this stale chat.
+        JsonSerializerOptions serialization = new(JsonSerializerDefaults.Web);
+        LLamaModelOptions staleOptions = options.Deserialize<LLamaModelOptions>(serialization)!;
+        GgufModelFile staleModel = staleDecoder["model"]!.Deserialize<GgufModelFile>(serialization)!;
+        Assert.AreEqual(ModelOperations.Chat, staleOptions.Operations);
+        Assert.AreEqual(staleOptions, LlamaModel.Classify(staleModel, staleOptions));
+        File.WriteAllText(cachePath, envelope.ToJsonString());
+        using LLamaProvider restored = Create(files);
+        AssertEquivalentCatalogs(cold, restored);
+        Assert.AreEqual(decoder, restored.SupportedEmbeddingModels.Single().Properties!["path"]);
+        Assert.AreEqual(1024, restored.SupportedEmbeddingModels.Single().DefaultDimensions);
+        Assert.AreEqual(1, JsonNode.Parse(File.ReadAllText(cachePath))!["version"]!.GetValue<int>());
+        Assert.AreEqual(4, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
+        AssertWarmCatalog(files, restored);
+    }
+
+    [TestMethod]
+    [DataRow("architecture")]
     [DataRow("output-width")]
     [DataRow("hidden-width")]
     [DataRow("context-length")]
@@ -133,7 +168,7 @@ public sealed class EmbeddingModelCacheTests
         string previous = File.ReadAllText(CachePath(files));
         switch (change)
         {
-            case "operation": files.Embedding(architecture: "llama"); break;
+            case "architecture": files.Embedding(architecture: "llama"); break;
             case "output-width": files.Embedding(outputDimensions: 384); break;
             case "hidden-width": files.Embedding(dimensions: 256); break;
             case "context-length": files.Embedding(contextLength: 1024); break;
@@ -146,8 +181,8 @@ public sealed class EmbeddingModelCacheTests
         File.SetLastWriteTimeUtc(path, lastWrite.AddSeconds(2));
         using LLamaProvider second = Create(files);
         Assert.AreNotEqual(previous, File.ReadAllText(CachePath(files)));
-        Assert.HasCount(change == "operation" ? 2 : 1, second.SupportedModels);
-        if (change is "operation" or "pooling" or "invalid-output-width")
+        Assert.HasCount(1, second.SupportedModels);
+        if (change is "pooling" or "invalid-output-width")
         {
             Assert.IsEmpty(second.SupportedEmbeddingModels);
         }
@@ -156,7 +191,9 @@ public sealed class EmbeddingModelCacheTests
             IEmbeddingModelInfo embedding = second.SupportedEmbeddingModels.Single();
             Assert.AreEqual(change == "output-width" ? 384 : change == "hidden-width" ? 256 : 768, embedding.DefaultDimensions);
             Assert.AreEqual(change == "context-length" ? 1024 : 512, embedding.ContextLength);
-            Assert.AreEqual(change == "causal-attention" ? "True" : "False", embedding.Properties!["bert.attention.causal"]);
+            string architecture = change == "architecture" ? "llama" : "bert";
+            Assert.AreEqual(architecture, embedding.Properties!["arch"]);
+            Assert.AreEqual(change == "causal-attention" ? "True" : "False", embedding.Properties[$"{architecture}.attention.causal"]);
         }
 
         Assert.AreEqual(768, first.SupportedEmbeddingModels.Single().DefaultDimensions);
@@ -193,7 +230,7 @@ public sealed class EmbeddingModelCacheTests
         string? operation, int? dimensions)
     {
         using GgufTestFiles files = new();
-        // Decoder embeddings require explicit configuration; removing it restores chat discovery.
+        // Removing a sidecar restores automatic decoder embedding classification and hidden width.
         string path = files.Embedding(architecture: "llama", pooling: 3);
         if (initialOperation is not null) WriteSidecar(path, initialOperation, initialDimensions);
         using LLamaProvider first = Create(files);
@@ -211,11 +248,11 @@ public sealed class EmbeddingModelCacheTests
 
         using LLamaProvider second = Create(files);
         Assert.AreNotEqual(previous, File.ReadAllText(CachePath(files)));
-        Assert.HasCount(operation is null or "Chat" ? 1 : 0, second.SupportedModels);
-        Assert.HasCount(operation == "Embeddings" ? 1 : 0, second.SupportedEmbeddingModels);
-        if (operation == "Embeddings")
+        Assert.HasCount(operation == "Chat" ? 1 : 0, second.SupportedModels);
+        Assert.HasCount(operation is null or "Embeddings" ? 1 : 0, second.SupportedEmbeddingModels);
+        if (operation is null or "Embeddings")
         {
-            Assert.AreEqual(dimensions, second.SupportedEmbeddingModels.Single().DefaultDimensions);
+            Assert.AreEqual(dimensions ?? 768, second.SupportedEmbeddingModels.Single().DefaultDimensions);
         }
 
         AssertWarmCatalog(files, second);
@@ -318,6 +355,7 @@ public sealed class EmbeddingModelCacheTests
     [TestMethod]
     [DataRow(2)]
     [DataRow(3)]
+    [DataRow(4)]
     public void FailedRediscovery_PreservesPreviousSnapshot(int version)
     {
         using GgufTestFiles files = new();

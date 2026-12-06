@@ -78,6 +78,7 @@ Directory.CreateDirectory(fixtures);
 string chatPath = WriteGguf("chat.gguf", "llama", 4096);
 string encoderPath = WriteGguf("encoder.gguf", "bert", 512, hiddenWidth: 768, outputWidth: 384, pooling: 1);
 string decoderPath = WriteGguf("decoder.gguf", "llama", 2048, hiddenWidth: 1024);
+string automaticDecoderPath = WriteGguf("pooled-decoder.gguf", "qwen3", 32768, hiddenWidth: 1024, pooling: 3);
 string sidecarPath = decoderPath + ".simulacrum.json";
 File.WriteAllText(sidecarPath, """{"schemaVersion":1,"operations":"Embeddings","embeddingDimensions":256}""");
 LLamaProviderOptions discovery = new()
@@ -91,15 +92,21 @@ LLamaProviderOptions discovery = new()
 };
 using IAIProvider cold = AIProviderFactory.Default.CreateLLamaProvider(discovery);
 Check(cold.SupportedModels.Single().Id == "chat", "Packaged chat discovery");
-Check(cold.SupportedEmbeddingModels.Count == 2, "Packaged embedding discovery");
+Check(cold.SupportedEmbeddingModels.Count == 3, "Packaged embedding discovery");
 IEmbeddingModelInfo encoder = cold.SupportedEmbeddingModels.Single(model => model.Id == "encoder");
 IEmbeddingModelInfo decoder = cold.SupportedEmbeddingModels.Single(model => model.Id == "decoder");
+IEmbeddingModelInfo automaticDecoder = cold.SupportedEmbeddingModels.Single(model => model.Id == "pooled-decoder");
 Check(encoder.DefaultDimensions == 384 && encoder.ContextLength == 512 &&
       !encoder.SupportsDimensionReduction && (string)encoder.Properties!["path"] == encoderPath,
     "Automatic encoder/output width discovery");
 Check(decoder.DefaultDimensions == 128 &&
       ((LLamaModelOptions)decoder.Properties!["llama.options"]).Operations == ModelOperations.Embeddings,
     "Sidecar/programmatic precedence");
+Check(automaticDecoder.DefaultDimensions == 1024 && automaticDecoder.ContextLength == 32768 &&
+      (string)automaticDecoder.Properties!["qwen3.pooling_type"] == "3" &&
+      !automaticDecoder.Properties.ContainsKey("qwen3.embedding_length_out") &&
+      ((LLamaModelOptions)automaticDecoder.Properties["llama.options"]).Operations == ModelOperations.Embeddings,
+    "Automatic decoder/hidden width discovery without operation overrides");
 Check((string)encoder.Properties!["bert.embedding_length"] == "768" &&
       (string)encoder.Properties["bert.attention.causal"] == "False", "Retained GGUF metadata");
 ExpectException<NotSupportedException>(() => cold.GetEmbeddingGenerator("encoder"));
@@ -111,7 +118,7 @@ ExpectException<NotImplementedException>(() => cold.GetEmbeddingGenerator(encode
 List<FileStream> locks = [];
 try
 {
-    foreach (string path in new[] { chatPath, encoderPath, decoderPath, sidecarPath })
+    foreach (string path in new[] { chatPath, encoderPath, decoderPath, automaticDecoderPath, sidecarPath })
         locks.Add(new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None));
     using IAIProvider warm = AIProviderFactory.Default.CreateLLamaProvider(discovery);
     Check(warm.SupportedModels.Single().Id == "chat", "Warm chat restoration");

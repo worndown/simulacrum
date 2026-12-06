@@ -66,7 +66,7 @@ with the loaded client, `/history` prints the transcript, and `/exit` ends the s
 `SupportedModels` and `SupportedEmbeddingModels` are initialized during provider creation from a valid disk snapshot
 or a recursive scan of the configured directory. Discovery reads GGUF metadata without
 loading native libraries or weights. Classification excludes projectors, rank-pooling
-models, and incomplete encoders from both catalogs and puts identified embedding models
+models, and incomplete embedding candidates from both catalogs and puts identified embedding models
 only in `SupportedEmbeddingModels`.
 IDs are filenames without `.gguf`; names and quantization labels come from metadata.
 Publisher comes from `general.organization`, then `general.base_model.0.organization`,
@@ -80,13 +80,29 @@ Snapshots use the [shared catalog cache](packages.md#catalog-caching), scoped to
 ## Embedding models
 
 Embedding discovery reads GGUF architecture, context length, `embedding_length`,
-`embedding_length_out`, `pooling_type`, and `attention.causal` metadata. The `bert`,
-`nomic-bert`, and `jina-bert-v2` architectures automatically enter the embedding
-catalog only with positive context length, known positive dimensions, and sequence
-pooling (mean, CLS, or last). Hidden width alone does not classify a model as an
-embedding model. Incomplete recognized encoders stay out of the chat catalog.
+`embedding_length_out`, `pooling_type`, `general.name`, and `general.basename` metadata.
+Any architecture, including decoder embeddings such as Qwen3-Embedding (`qwen3`)
+and Nemotron-3-Embed (`mistral3`), automatically enters the embedding catalog with
+positive context length, known positive dimensions, and sequence pooling:
 
-For ambiguous files, including decoder-based embedding models, explicitly select
+| `<arch>.pooling_type` | Automatic classification |
+|---|---|
+| `1` (mean), `2` (CLS), `3` (last) | Embeddings with valid dimensions; otherwise excluded |
+| `4` (rank) | Excluded |
+| Malformed, overflowing, negative, array-valued, or unknown | Excluded |
+| Absent or `0` (no pooling) | Chat fallback unless an encoder architecture or embedding name hint applies |
+
+The recognized encoders are `bert`, `nomic-bert`, and `jina-bert-v2`. Name hints
+match the complete tokens `embed`, `embedding`, or `embeddings`, ignoring case,
+in `general.name`, `general.basename`, or the filename without its extension.
+Non-letter/digit characters delimit tokens; incidental substrings such as `embedded`
+do not match. Parent directories and base-model names do not supply hints. Encoders
+and name-hinted files without sequence pooling stay out of both catalogs until an
+operation override is supplied. Missing architecture or nonpositive context length
+also excludes automatic candidates. Hidden width alone does not classify embeddings;
+neither `attention.causal` nor a chat template changes the pooling decision.
+
+For ambiguous files, including name-hinted models without pooling, explicitly select
 `Embeddings` in `<model-file>.gguf.simulacrum.json`:
 
 ```json
@@ -142,8 +158,9 @@ An embedding-only directory has an empty chat catalog. Embedding descriptors ret
 read-only properties. Local dimension reduction defaults to false. Chat capability
 updates preserve the embedding collection, and previous catalog snapshots remain unchanged.
 
-The local metadata snapshot is version 3 inside the existing version-1 cache envelope.
-Version-2 snapshots trigger rediscovery. Valid version-3 warm loading restores both
+The local metadata snapshot is version 4 inside the existing version-1 cache envelope.
+Older snapshots, including version 3 with pooled decoders resolved as chat, trigger
+rediscovery even when files are unchanged. Valid version-4 warm loading restores both
 catalogs without reading GGUF or sidecar contents; operation/dimension overrides
 participate in cache scope identity. Failed refreshes preserve the previous cache
 and both catalogs.

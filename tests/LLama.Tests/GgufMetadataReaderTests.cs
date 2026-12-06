@@ -15,6 +15,7 @@ public sealed class GgufMetadataReaderTests
         using MemoryStream stream = new();
         WriteMetadata(stream, [
             String("general.architecture", "llama"), String("general.name", "模型 🦙"),
+            String("general.basename", "Model-Embedding"),
             String("general.author", "Example Developer"), UInt("general.file_type", 32), Int("llama.context_length", 4096), Bool("clip.has_vision_encoder", true),
             Int("llama.embedding_length", 4096), UInt("llama.embedding_length_out", 1024),
             Int("llama.pooling_type", 3), Bool("llama.attention.causal", true),
@@ -26,6 +27,7 @@ public sealed class GgufMetadataReaderTests
         IReadOnlyDictionary<string, string> metadata = GgufMetadataReader.Read(stream);
         Assert.AreEqual(metadataEnd, stream.Position);
         Assert.AreEqual("模型 🦙", metadata["general.name"]);
+        Assert.AreEqual("Model-Embedding", metadata["general.basename"]);
         Assert.AreEqual("Example Developer", metadata["general.author"]);
         Assert.AreEqual("32", metadata["general.file_type"]);
         Assert.AreEqual("4096", metadata["llama.context_length"]);
@@ -77,6 +79,33 @@ public sealed class GgufMetadataReaderTests
         IReadOnlyDictionary<string, string> result = GgufMetadataReader.Read(stream);
         Assert.HasCount(1, result);
         Assert.AreEqual("llama", result["general.architecture"]);
+        Assert.IsLessThan(1024L, stream.BytesRead);
+    }
+
+    [TestMethod]
+    [DataRow("llama.embedding_length_out")]
+    [DataRow("llama.pooling_type")]
+    public void ClassificationArrays_RetainInvalidDeclarationsWithoutReadingTheirContents(string key)
+    {
+        using ReadCountingStream stream = new();
+        const int count = 8_000_000;
+        WriteMetadata(stream,
+        [
+            new GgufEntry(key, 9, writer =>
+            {
+                writer.Write(4u);
+                writer.Write((ulong)count);
+                writer.BaseStream.Seek(count * 4L, SeekOrigin.Current);
+            }),
+            String("general.basename", "after-array")
+        ]);
+        long metadataEnd = stream.Position;
+        stream.WriteByte(0xff);
+        stream.Position = 0;
+        IReadOnlyDictionary<string, string> result = GgufMetadataReader.Read(stream);
+        Assert.AreEqual(string.Empty, result[key]);
+        Assert.AreEqual("after-array", result["general.basename"]);
+        Assert.AreEqual(metadataEnd, stream.Position);
         Assert.IsLessThan(1024L, stream.BytesRead);
     }
 

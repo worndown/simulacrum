@@ -75,6 +75,30 @@ public sealed class EmbeddingDiscoveryTests
     }
 
     [TestMethod]
+    [DataRow("qwen3")]
+    [DataRow("mistral3")]
+    [DataRow("unfamiliar")]
+    public void IncompletePooledDecoders_NeverFallBackToChat(string architecture)
+    {
+        using GgufTestFiles files = new();
+        files.Embedding("missing-width.gguf", architecture, dimensions: null);
+        files.Embedding("zero-width.gguf", architecture, dimensions: 0);
+        files.Embedding("negative-width.gguf", architecture, dimensions: -1);
+        files.Embedding("zero-context.gguf", architecture, contextLength: 0);
+        files.Embedding("negative-context.gguf", architecture, contextLength: -1);
+        files.Write("missing-context.gguf", String("general.architecture", architecture),
+            Int($"{architecture}.embedding_length", 768), Int($"{architecture}.pooling_type", 1));
+        files.Write("missing-architecture.gguf", Int($"{architecture}.context_length", 512),
+            Int($"{architecture}.embedding_length", 768), Int($"{architecture}.pooling_type", 1));
+        using LLamaProvider provider = Create(files);
+        Assert.IsEmpty(provider.SupportedModels);
+        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        using LLamaProvider dimensionsOnly = Create(files, new LLamaModelOptions { EmbeddingDimensions = 256 }, "missing-width.gguf");
+        Assert.IsEmpty(dimensionsOnly.SupportedModels);
+        Assert.AreEqual(256, dimensionsOnly.SupportedEmbeddingModels.Single().DefaultDimensions);
+    }
+
+    [TestMethod]
     [DataRow("0")]
     [DataRow("-1")]
     [DataRow("2147483648")]
@@ -85,8 +109,8 @@ public sealed class EmbeddingDiscoveryTests
     public void InvalidDeclaredOutputWidth_DoesNotFallBackToHiddenWidth(string width)
     {
         using GgufTestFiles files = new();
-        files.Model(architecture: "bert", additionalMetadata:
-        [Int("bert.embedding_length", 768), String("bert.embedding_length_out", width), Int("bert.pooling_type", 1)]);
+        files.Model(architecture: "qwen3", additionalMetadata:
+        [Int("qwen3.embedding_length", 768), String("qwen3.embedding_length_out", width), Int("qwen3.pooling_type", 1)]);
         using LLamaProvider provider = Create(files);
         Assert.IsEmpty(provider.SupportedModels);
         Assert.IsEmpty(provider.SupportedEmbeddingModels);
@@ -105,10 +129,10 @@ public sealed class EmbeddingDiscoveryTests
     public void ArrayOutputWidth_IsAnInvalidDeclarationDespiteValidHiddenWidth()
     {
         using GgufTestFiles files = new();
-        files.Model(architecture: "bert", additionalMetadata:
+        files.Model(architecture: "qwen3", additionalMetadata:
         [
-            Int("bert.embedding_length", 768), Int("bert.pooling_type", 1),
-            new GgufEntry("bert.embedding_length_out", 9, writer =>
+            Int("qwen3.embedding_length", 768), Int("qwen3.pooling_type", 1),
+            new GgufEntry("qwen3.embedding_length_out", 9, writer =>
             {
                 writer.Write(4u);
                 writer.Write(1UL);
@@ -121,16 +145,16 @@ public sealed class EmbeddingDiscoveryTests
     }
 
     [TestMethod]
-    [DataRow("bert.context_length")]
-    [DataRow("bert.embedding_length")]
-    [DataRow("bert.embedding_length_out")]
-    [DataRow("bert.pooling_type")]
+    [DataRow("qwen3.context_length")]
+    [DataRow("qwen3.embedding_length")]
+    [DataRow("qwen3.embedding_length_out")]
+    [DataRow("qwen3.pooling_type")]
     public void OverflowedNumericMetadata_IsNotTruncatedOrInferred(string key)
     {
         using GgufTestFiles files = new();
         GgufEntry[] entries =
-        [String("general.architecture", "bert"), Int("bert.context_length", 512),
-            Int("bert.embedding_length", 768), Int("bert.pooling_type", 1)];
+        [String("general.architecture", "qwen3"), Int("qwen3.context_length", 512),
+            Int("qwen3.embedding_length", 768), Int("qwen3.pooling_type", 1)];
         files.Write("overflow.gguf", entries.Where(e => e.Key != key)
             .Append(new GgufEntry(key, 10, writer => writer.Write(ulong.MaxValue))).ToArray());
         using LLamaProvider provider = Create(files);
@@ -139,22 +163,189 @@ public sealed class EmbeddingDiscoveryTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
-    public void DecoderWidthsAndPooling_RetainChatFallbackUnlessExplicitlyConfigured(bool causal)
+    [DataRow("llama", 1, true)]
+    [DataRow("llama", 2, false)]
+    [DataRow("llama", 3, null)]
+    [DataRow("unfamiliar", 1, null)]
+    [DataRow("unfamiliar", 2, true)]
+    [DataRow("unfamiliar", 3, false)]
+    public void SequencePooling_ClassifiesAnyArchitectureRegardlessOfNameTemplateOrCausality(
+        string architecture, int pooling, bool? causal)
     {
         using GgufTestFiles files = new();
-        files.Embedding("model.gguf", architecture: "llama", causal: causal);
+        List<GgufEntry> entries = [Int($"{architecture}.embedding_length", 768), Int($"{architecture}.pooling_type", pooling)];
+        if (causal is { } attention) entries.Add(Bool($"{architecture}.attention.causal", attention));
+        files.Model(architecture: architecture, additionalMetadata: entries.ToArray());
+        using LLamaProvider automatic = Create(files);
+        Assert.IsEmpty(automatic.SupportedModels);
+        IEmbeddingModelInfo model = automatic.SupportedEmbeddingModels.Single();
+        Assert.AreEqual(768, model.DefaultDimensions);
+        if (causal is not null) Assert.AreEqual(causal.ToString(), model.Properties![$"{architecture}.attention.causal"]);
+        else Assert.IsFalse(model.Properties!.ContainsKey($"{architecture}.attention.causal"));
+        using LLamaProvider dimensionsOnly = Create(files, new LLamaModelOptions { EmbeddingDimensions = 256 });
+        Assert.IsEmpty(dimensionsOnly.SupportedModels);
+        Assert.AreEqual(256, dimensionsOnly.SupportedEmbeddingModels.Single().DefaultDimensions);
+        using LLamaProvider explicitChat = Create(files, new LLamaModelOptions { Operations = ModelOperations.Chat });
+        Assert.HasCount(1, explicitChat.SupportedModels);
+        Assert.IsEmpty(explicitChat.SupportedEmbeddingModels);
+    }
+
+    [TestMethod]
+    [DataRow("Nemotron-3-Embed-1B", "mistral3", 1, 2048)]
+    [DataRow("Nemotron-3-Embed-8B", "mistral3", 1, 4096)]
+    [DataRow("Qwen3-Embedding-0.6B", "qwen3", 3, 1024)]
+    [DataRow("Qwen3-Embedding-4B", "qwen3", 3, 2560)]
+    [DataRow("Qwen3-Embedding-8B", "qwen3", 3, 4096)]
+    public void LocalDecoderEmbeddingMetadata_ResolvesHiddenWidthWithoutOverrides(
+        string name, string architecture, int pooling, int dimensions)
+    {
+        using GgufTestFiles files = new();
+        files.Model(name + ".gguf", name: name, template: null, architecture: architecture,
+            additionalMetadata: [Int($"{architecture}.embedding_length", dimensions), Int($"{architecture}.pooling_type", pooling)]);
+        using LLamaProvider provider = Create(files);
+        Assert.IsEmpty(provider.SupportedModels);
+        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single();
+        Assert.AreEqual(dimensions, model.DefaultDimensions);
+        Assert.AreEqual(dimensions, Options(model).EmbeddingDimensions);
+        Assert.IsFalse(model.Properties!.ContainsKey($"{architecture}.embedding_length_out"));
+    }
+
+    [TestMethod]
+    [DataRow(null, true)]
+    [DataRow(0, false)]
+    [DataRow(null, null)]
+    [DataRow(0, null)]
+    public void OrdinaryDecoders_HiddenWidthAndDimensionsAloneRetainChatFallback(int? pooling, bool? causal)
+    {
+        using GgufTestFiles files = new();
+        files.Embedding("model.gguf", architecture: "qwen3", pooling: pooling, causal: causal);
         using LLamaProvider automatic = Create(files);
         Assert.AreEqual(ModelOperations.Chat, automatic.SupportedModels.Single().Operations);
-        Assert.AreEqual(causal.ToString(), automatic.SupportedModels.Single().Properties!["llama.attention.causal"]);
         Assert.IsEmpty(automatic.SupportedEmbeddingModels);
         using LLamaProvider dimensionsOnly = Create(files, new LLamaModelOptions { EmbeddingDimensions = 256 });
         Assert.HasCount(1, dimensionsOnly.SupportedModels);
         Assert.IsEmpty(dimensionsOnly.SupportedEmbeddingModels);
-        using LLamaProvider explicitEmbedding = Create(files, new LLamaModelOptions { Operations = ModelOperations.Embeddings });
-        Assert.IsEmpty(explicitEmbedding.SupportedModels);
-        Assert.AreEqual(768, explicitEmbedding.SupportedEmbeddingModels.Single().DefaultDimensions);
+    }
+
+    [TestMethod]
+    [DataRow("-1")]
+    [DataRow("5")]
+    [DataRow("99")]
+    [DataRow("2147483648")]
+    [DataRow("18446744073709551615")]
+    [DataRow("1.5")]
+    [DataRow("invalid")]
+    [DataRow("")]
+    public void InvalidDeclaredPooling_NeverFallsBackToChatButAllowsExplicitOperations(string pooling)
+    {
+        using GgufTestFiles files = new();
+        files.Model(additionalMetadata: [Int("llama.embedding_length", 768), String("llama.pooling_type", pooling)]);
+        using LLamaProvider automatic = Create(files);
+        Assert.IsEmpty(automatic.SupportedModels);
+        Assert.IsEmpty(automatic.SupportedEmbeddingModels);
+        foreach (ModelOperations operation in new[] { ModelOperations.Chat, ModelOperations.Embeddings })
+        {
+            using LLamaProvider overridden = Create(files, new LLamaModelOptions { Operations = operation });
+            Assert.HasCount(operation == ModelOperations.Chat ? 1 : 0, overridden.SupportedModels);
+            Assert.HasCount(operation == ModelOperations.Embeddings ? 1 : 0, overridden.SupportedEmbeddingModels);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(6u)]
+    [DataRow(12u)]
+    [DataRow(9u)]
+    public void FractionalAndArrayPooling_AreInvalidDeclarations(uint type)
+    {
+        using GgufTestFiles files = new();
+        files.Model(additionalMetadata:
+        [
+            Int("llama.embedding_length", 768), new GgufEntry("llama.pooling_type", type, writer =>
+            {
+                if (type == 6) writer.Write(1.5f);
+                else if (type == 12) writer.Write(1.5);
+                else
+                {
+                    writer.Write(4u);
+                    writer.Write(1UL);
+                    writer.Write(1u);
+                }
+            })
+        ]);
+        using LLamaProvider provider = Create(files);
+        Assert.IsEmpty(provider.SupportedModels);
+        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+    }
+
+    [TestMethod]
+    [DataRow("name", "embed", true)]
+    [DataRow("name", "Model_EMBEDDING-v1", true)]
+    [DataRow("name", "Model / Embeddings (v1)", true)]
+    [DataRow("basename", "embedding", true)]
+    [DataRow("basename", "Model.Embed.v1", true)]
+    [DataRow("basename", "模型 EMBEDDINGS 🦙", true)]
+    [DataRow("filename", "EMBED", true)]
+    [DataRow("filename", "Model-Embedding-Q8_0", true)]
+    [DataRow("filename", "Model_embeddings_v1", true)]
+    [DataRow("name", "embedded", false)]
+    [DataRow("basename", "MyEmbeddingModel", false)]
+    [DataRow("filename", "embeddings2", false)]
+    [DataRow("name", "preembed", false)]
+    [DataRow("basename", "embedding模型", false)]
+    public void EmbeddingNameHints_MatchIndependentDelimitedTokens(string source, string hint, bool excluded)
+    {
+        using GgufTestFiles files = new();
+        foreach (int? pooling in new int?[] { null, 0 })
+        {
+            List<GgufEntry> entries = [Int("llama.embedding_length", 768)];
+            if (source == "basename") entries.Add(String("general.basename", hint));
+            if (pooling is { } type) entries.Add(Int("llama.pooling_type", type));
+            files.Model(source == "filename" ? hint + ".gguf" : "model.gguf",
+                name: source == "name" ? hint : "Ordinary Model", additionalMetadata: entries.ToArray());
+            using LLamaProvider provider = Create(files);
+            Assert.HasCount(excluded ? 0 : 1, provider.SupportedModels);
+            Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        }
+    }
+
+    [TestMethod]
+    public void ParentDirectoriesAndBaseModelNames_DoNotSupplyEmbeddingHints()
+    {
+        using GgufTestFiles files = new();
+        files.Model("embedding/embeddings/embed/model.gguf", additionalMetadata:
+        [String("general.base_model.0.name", "Embedding"), String("general.base_model.0.basename", "Embed"),
+            Int("llama.embedding_length", 768)]);
+        using LLamaProvider provider = Create(files);
+        Assert.HasCount(1, provider.SupportedModels);
+        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        IReadOnlyDictionary<string, string> metadata = new Dictionary<string, string>
+        {
+            ["general.architecture"] = "llama", ["llama.context_length"] = "512",
+            ["general.base_model.0.name"] = "Embedding", ["general.base_model.0.basename"] = "Embed"
+        };
+        Assert.AreEqual(ModelOperations.Chat, LlamaModel.Classify(new GgufModelFile("model.gguf", metadata), new()).Operations);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(0)]
+    public void NameOnlyHints_RequireOperationOverridesEvenWithDimensionOverrides(int? pooling)
+    {
+        using GgufTestFiles files = new();
+        string path = files.Embedding("Qwen-Embedding.gguf", architecture: "qwen3", pooling: pooling);
+        using LLamaProvider automatic = Create(files, new LLamaModelOptions { EmbeddingDimensions = 256 }, path);
+        Assert.IsEmpty(automatic.SupportedModels);
+        Assert.IsEmpty(automatic.SupportedEmbeddingModels);
+        foreach (ModelOperations operation in new[] { ModelOperations.Chat, ModelOperations.Embeddings })
+        {
+            using LLamaProvider overridden = Create(files, new LLamaModelOptions { Operations = operation }, path);
+            Assert.HasCount(operation == ModelOperations.Chat ? 1 : 0, overridden.SupportedModels);
+            Assert.HasCount(operation == ModelOperations.Embeddings ? 1 : 0, overridden.SupportedEmbeddingModels);
+            File.WriteAllText(path + ".simulacrum.json", $$"""{"schemaVersion":1,"operations":"{{operation}}"}""");
+            using LLamaProvider sidecar = Create(files);
+            Assert.HasCount(overridden.SupportedModels.Count, sidecar.SupportedModels);
+            Assert.HasCount(overridden.SupportedEmbeddingModels.Count, sidecar.SupportedEmbeddingModels);
+        }
     }
 
     [TestMethod]
@@ -369,12 +560,13 @@ public sealed class EmbeddingDiscoveryTests
     {
         using GgufTestFiles files = new();
         files.Model();
-        string embedding = files.Embedding();
+        string embedding = files.Embedding("decoder.gguf", architecture: "mistral3", dimensions: 2048);
+        string secondEmbedding = files.Embedding("qwen.gguf", architecture: "qwen3", dimensions: 1024, pooling: 3);
         string incomplete = files.Embedding("incomplete.gguf", pooling: null);
         string excluded = files.Model("excluded.gguf");
         files.Embedding("rank.gguf", pooling: 4);
         string projector = files.Projector();
-        foreach (string path in new[] { embedding, incomplete, excluded })
+        foreach (string path in new[] { embedding, secondEmbedding, incomplete, excluded })
         {
             File.WriteAllText(path + ".simulacrum.json",
                 $$"""{"schemaVersion":1,"toolProfile":"unimplemented","projectorPath":"missing.gguf","enableVision":true{{(path == excluded ? ",\"operations\":\"None\"" : "")}}}""");
@@ -382,7 +574,8 @@ public sealed class EmbeddingDiscoveryTests
 
         using LLamaProvider provider = Create(files);
         Assert.AreEqual(projector, Options(provider.SupportedModels.Single()).ProjectorPath);
-        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single();
+        Assert.HasCount(2, provider.SupportedEmbeddingModels);
+        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == embedding);
         Assert.AreEqual("unimplemented", Options(model).ToolProfile);
         Assert.AreEqual("missing.gguf", Options(model).ProjectorPath);
         Assert.IsTrue(Options(model).EnableVision);

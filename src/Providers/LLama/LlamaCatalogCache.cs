@@ -10,8 +10,8 @@ namespace Simulacrum.AI.Providers.LLama;
 /// </summary>
 internal sealed class LlamaCatalogCache
 {
-    // Rediscover older snapshots that may lack embedding metadata and resolved operations.
-    private const int MetadataVersion = 3;
+    // Rediscover older snapshots that may have resolved pooled decoder embeddings as chat.
+    private const int MetadataVersion = 4;
 
     private static readonly EnumerationOptions Enumeration = new()
     {

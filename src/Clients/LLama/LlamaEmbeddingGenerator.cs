@@ -14,6 +14,9 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     private readonly LLamaWeights? weights;
     private readonly LLamaEmbedder? embedder;
     private readonly Func<string, CancellationToken, Task<IReadOnlyList<float[]>>> getEmbeddings;
+    private readonly Func<string, int> countTokens;
+    private readonly uint contextSize;
+    private readonly uint batchSize;
     private readonly SemaphoreSlim sync = new(1);
 
     /// <summary>
@@ -34,6 +37,8 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
         : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Provider.LLama)
     {
         ExecutionParameters execution = ValidateOptions(modelInfo, options);
+        this.contextSize = execution.ContextSize;
+        this.batchSize = execution.ResolvedBatchSize;
         ModelParams parameters = new(execution.ModelPath)
         {
             GpuLayerCount = execution.GpuLayerCount,
@@ -56,6 +61,8 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
         this.weights = LLamaWeights.LoadFromFile(parameters);
         try
         {
+            this.countTokens = value => this.weights.Tokenize(value, true, true, parameters.Encoding).Length;
+
             // LLamaEmbedder disposes its initial context before returning from its constructor.
             // Inspect the effective native pooling while this temporary context is still alive.
             using (LLamaContext context = this.weights.CreateContext(parameters))
@@ -78,10 +85,18 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// </summary>
     internal LlamaEmbeddingGenerator(
         Func<string, CancellationToken, Task<IReadOnlyList<float[]>>> getEmbeddings,
-        IEmbeddingModelInfo modelInfo)
+        IEmbeddingModelInfo modelInfo,
+        Func<string, int> countTokens,
+        uint contextSize,
+        uint batchSize)
         : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Provider.LLama)
     {
         this.getEmbeddings = getEmbeddings ?? throw new ArgumentNullException(nameof(getEmbeddings));
+        this.countTokens = countTokens ?? throw new ArgumentNullException(nameof(countTokens));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextSize);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
+        this.contextSize = contextSize;
+        this.batchSize = batchSize;
     }
 
     /// <summary>
@@ -105,16 +120,29 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
             throw new ArgumentException($"Invalid number of dimensions. Model {this.ModelInfo.Id} has embedding length {this.ModelInfo.DefaultDimensions}.");
         }
 
-        int inputLength = 0;
+        int inputTokens = 0;
         List<Embedding<float>> embeddings = new();
 
         await this.sync.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
+            int inputIndex = 0;
             foreach (string value in values)
             {
-                inputLength += value.Length;
+                cancellationToken.ThrowIfCancellationRequested();
+                int tokenCount = this.countTokens(value);
+                if (tokenCount > this.contextSize)
+                {
+                    throw new ArgumentException($"Input at index {inputIndex} has {tokenCount} tokens, longer than the context window of {this.contextSize} tokens.", nameof(values));
+                }
+
+                if (tokenCount > this.batchSize)
+                {
+                    throw new ArgumentException($"Input at index {inputIndex} has {tokenCount} tokens, exceeding the batch limit of {this.batchSize} tokens. Increase BatchSize and MicroBatchSize together, subject to the configured context limit of {this.contextSize} tokens.", nameof(values));
+                }
+
+                inputTokens += tokenCount;
                 IReadOnlyList<float[]> embedding = await this.getEmbeddings(value, cancellationToken).ConfigureAwait(false);
                 if (embedding.Count != 1)
                 {
@@ -127,6 +155,7 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
                 }
 
                 embeddings.Add(new Embedding<float>(vector));
+                inputIndex++;
             }
         }
         finally
@@ -134,8 +163,6 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
             this.sync.Release();
         }
 
-        // Approximate number of tokens
-        int inputTokens = (int)(inputLength / 3.5);
         return new GeneratedEmbeddings<Embedding<float>>(embeddings)
         {
             Usage = new UsageDetails

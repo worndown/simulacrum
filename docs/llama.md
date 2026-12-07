@@ -172,6 +172,10 @@ configures context, GPU layers, batch sizes, pooling, and attention. Invalid opt
 unequal resolved batch sizes, and `Normalize = false` fail before native initialization.
 Null context uses the model context length; null batch sizes independently retain
 the SDK defaults, currently 512 each. Effective pooling must be Mean, CLS, or Last.
+Every input, including special tokens, must fit within both the configured context
+and one resolved batch, including causal decoders using Last pooling. A larger context
+alone retains the default 512-token input limit; increase both batch sizes together
+to accept longer inputs, subject to the configured context limit.
 See the [embeddings guide](embeddings.md#local-discovery-and-execution-options) for
 defaults and the complete provider exception matrix.
 

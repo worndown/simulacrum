@@ -169,13 +169,36 @@ the other at its SDK default of 512 and is rejected. Unequal resolved batches an
 `Normalize = false` throw `NotSupportedException` before native initialization or
 weight loading. The public options contain no LLamaSharp types.
 
+Every local input must fit in both the configured context and one resolved batch:
+`maximum input tokens = min(ContextSize, BatchSize)`, after resolving null defaults.
+Token counts use the model tokenizer and include special tokens. This limit applies
+to all pooling and attention modes, including causal decoders using `Last` pooling.
+For example, with a model context of at least 2048 tokens:
+
+```csharp
+// A larger context alone still accepts at most 512 tokens per input.
+LLamaEmbeddingOptions largerContext = new() { ContextSize = 2048 };
+// Raising both batch sizes accepts up to 1024 tokens per input.
+LLamaEmbeddingOptions largerInputs = largerContext with
+{
+    BatchSize = 1024,
+    MicroBatchSize = 1024
+};
+```
+
+Inputs exceeding either limit throw `ArgumentException` with parameter name
+`values`, the input index, token count, and limit. Context overflow is checked first.
+Batch overflow can be resolved by increasing `BatchSize` and `MicroBatchSize` together,
+subject to the configured context limit. Inputs are processed in order; an offending
+input is rejected before embedding, and a failed request returns no partial result.
+
 `Auto` pooling and attention map to native `Unspecified` settings. A temporary live
 context verifies that effective pooling is `Mean`, `CLS`, or `Last`. Per-token, rank,
 and unknown pooling are rejected; a model that inherits per-token pooling needs an
 explicit supported sequence-pooling option. Each input must return exactly one
 vector with `DefaultDimensions` components, or generation throws
 `InvalidOperationException`. The SDK normalizes each vector once. Requests on a
-generator are serialized, and inputs exceeding the configured context are rejected.
+generator are serialized, including token counting and input-limit validation.
 
 ## Offline validation
 

@@ -18,6 +18,7 @@ public sealed class EmbeddingGeneratorConcurrencyTests
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ConcurrentQueue<string> calls = new();
+        ConcurrentQueue<string> tokenized = new();
         using LlamaEmbeddingGenerator generator = new(async (value, token) =>
         {
             calls.Enqueue(value);
@@ -28,7 +29,11 @@ public sealed class EmbeddingGeneratorConcurrencyTests
             }
 
             return [new[] { value == "first" ? 1f : 2f }];
-        }, Model);
+        }, Model, value =>
+        {
+            tokenized.Enqueue(value);
+            return 1;
+        }, 512, 512);
 
         Task<GeneratedEmbeddings<Embedding<float>>> first = generator.GenerateAsync(["first"]);
         Task<GeneratedEmbeddings<Embedding<float>>>? second = null;
@@ -37,6 +42,7 @@ public sealed class EmbeddingGeneratorConcurrencyTests
             await entered.Task.WaitAsync(TestTimeout);
             second = generator.GenerateAsync(["second"]);
             CollectionAssert.AreEqual(new[] { "first" }, calls.ToArray());
+            CollectionAssert.AreEqual(new[] { "first" }, tokenized.ToArray());
             Assert.IsFalse(second.IsCompleted, "The second request must wait while the first embedding operation is active.");
         }
         finally
@@ -52,6 +58,7 @@ public sealed class EmbeddingGeneratorConcurrencyTests
         GeneratedEmbeddings<Embedding<float>> firstResult = await first;
         GeneratedEmbeddings<Embedding<float>> secondResult = await second!;
         CollectionAssert.AreEqual(new[] { "first", "second" }, calls.ToArray());
+        CollectionAssert.AreEqual(new[] { "first", "second" }, tokenized.ToArray());
         Assert.HasCount(1, firstResult);
         Assert.HasCount(1, secondResult);
         Assert.AreEqual(1f, firstResult[0].Vector.Span[0]);
@@ -64,6 +71,7 @@ public sealed class EmbeddingGeneratorConcurrencyTests
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ConcurrentQueue<string> calls = new();
+        ConcurrentQueue<string> tokenized = new();
         using LlamaEmbeddingGenerator generator = new(async (value, token) =>
         {
             calls.Enqueue(value);
@@ -74,7 +82,11 @@ public sealed class EmbeddingGeneratorConcurrencyTests
             }
 
             return [new[] { value == "first" ? 1f : 3f }];
-        }, Model);
+        }, Model, value =>
+        {
+            tokenized.Enqueue(value);
+            return 1;
+        }, 512, 512);
         using CancellationTokenSource cancellation = new();
 
         Task<GeneratedEmbeddings<Embedding<float>>> first = generator.GenerateAsync(["first"]);
@@ -89,6 +101,7 @@ public sealed class EmbeddingGeneratorConcurrencyTests
 
             third = generator.GenerateAsync(["third"]);
             CollectionAssert.AreEqual(new[] { "first" }, calls.ToArray());
+            CollectionAssert.AreEqual(new[] { "first" }, tokenized.ToArray());
             Assert.IsFalse(first.IsCompleted, "Cancelling the queued request must not affect the active request.");
             Assert.IsFalse(third.IsCompleted, "Cancelling a waiter must not release the active request's permit.");
         }
@@ -105,6 +118,7 @@ public sealed class EmbeddingGeneratorConcurrencyTests
         GeneratedEmbeddings<Embedding<float>> firstResult = await first;
         GeneratedEmbeddings<Embedding<float>> thirdResult = await third!;
         CollectionAssert.AreEqual(new[] { "first", "third" }, calls.ToArray());
+        CollectionAssert.AreEqual(new[] { "first", "third" }, tokenized.ToArray());
         Assert.HasCount(1, firstResult);
         Assert.HasCount(1, thirdResult);
         Assert.AreEqual(1f, firstResult[0].Vector.Span[0]);
@@ -126,7 +140,7 @@ public sealed class EmbeddingGeneratorConcurrencyTests
             }
 
             return [new[] { 2f }];
-        }, Model);
+        }, Model, value => value.Length, 512, 512);
 
         InvalidOperationException actual = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => generator.GenerateAsync(["fail"]).WaitAsync(TestTimeout));
@@ -136,5 +150,36 @@ public sealed class EmbeddingGeneratorConcurrencyTests
         CollectionAssert.AreEqual(new[] { "fail", "success" }, calls.ToArray());
         Assert.HasCount(1, result);
         Assert.AreEqual(2f, result[0].Vector.Span[0]);
+    }
+
+    [TestMethod]
+    public async Task CancellationBetweenInputs_StopsBeforeTokenizationAndReleasesPermit()
+    {
+        using CancellationTokenSource cancellation = new();
+        List<string> calls = [];
+        List<string> tokenized = [];
+        using LlamaEmbeddingGenerator generator = new((value, _) =>
+        {
+            calls.Add(value);
+            if (value == "first")
+            {
+                cancellation.Cancel();
+            }
+
+            return Task.FromResult<IReadOnlyList<float[]>>([new float[1]]);
+        }, Model, value =>
+        {
+            tokenized.Add(value);
+            return 1;
+        }, 512, 512);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            () => generator.GenerateAsync(["first", "second"], cancellationToken: cancellation.Token));
+
+        CollectionAssert.AreEqual(new[] { "first" }, tokenized);
+        CollectionAssert.AreEqual(new[] { "first" }, calls);
+        Assert.HasCount(1, await generator.GenerateAsync(["recovery"]).WaitAsync(TestTimeout));
+        CollectionAssert.AreEqual(new[] { "first", "recovery" }, tokenized);
+        CollectionAssert.AreEqual(new[] { "first", "recovery" }, calls);
     }
 }

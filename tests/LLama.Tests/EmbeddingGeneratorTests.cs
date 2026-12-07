@@ -186,7 +186,7 @@ public sealed class EmbeddingGeneratorTests
         {
             calls.Add(value);
             return Task.FromResult<IReadOnlyList<float[]>>([value == "first" ? [3f, 4f, 0f] : [0f, 0f, 2f]]);
-        }, Model);
+        }, Model, value => value.Length, 4096, 512);
 
         GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync(["first", "second"]);
         CollectionAssert.AreEqual(new[] { "first", "second" }, calls);
@@ -202,7 +202,8 @@ public sealed class EmbeddingGeneratorTests
     public async Task UnexpectedVectorCount_IsRejectedAndReleasesPermit(int vectorCount)
     {
         using LlamaEmbeddingGenerator generator = new((value, _) => Task.FromResult<IReadOnlyList<float[]>>(
-            value == "invalid" ? Enumerable.Range(0, vectorCount).Select(_ => new float[3]).ToArray() : [new float[3]]), Model);
+            value == "invalid" ? Enumerable.Range(0, vectorCount).Select(_ => new float[3]).ToArray() : [new float[3]]),
+            Model, value => value.Length, 4096, 512);
 
         InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => generator.GenerateAsync(["invalid"]));
@@ -217,11 +218,178 @@ public sealed class EmbeddingGeneratorTests
     public async Task UnexpectedVectorWidth_IsRejectedAndReleasesPermit(int dimensions)
     {
         using LlamaEmbeddingGenerator generator = new((value, _) => Task.FromResult<IReadOnlyList<float[]>>(
-            [new float[value == "invalid" ? dimensions : 3]]), Model);
+            [new float[value == "invalid" ? dimensions : 3]]), Model, value => value.Length, 4096, 512);
 
         InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => generator.GenerateAsync(["invalid"]));
         StringAssert.Contains(exception.Message, $"with {dimensions} dimensions; expected 3");
         Assert.HasCount(1, await generator.GenerateAsync(["valid"]).WaitAsync(TimeSpan.FromSeconds(10)));
     }
+
+    [TestMethod]
+    [DataRow(1024, 512, 511)]
+    [DataRow(1024, 512, 512)]
+    [DataRow(256, 512, 255)]
+    [DataRow(256, 512, 256)]
+    public async Task InputsWithinContextAndBatchLimits_AreEmbedded(int contextSize, int batchSize, int tokenCount)
+    {
+        List<string> calls = [];
+        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, _ => tokenCount, (uint)contextSize, (uint)batchSize);
+
+        GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync(["input"]);
+
+        CollectionAssert.AreEqual(new[] { "input" }, calls);
+        Assert.HasCount(1, result);
+    }
+
+    [TestMethod]
+    [DataRow(1024, 512, 513, "batch limit of 512")]
+    [DataRow(256, 512, 257, "longer than the context window of 256")]
+    [DataRow(256, 64, 257, "longer than the context window of 256")]
+    public async Task OversizedInput_IsRejectedBeforeEmbeddingAndReleasesPermit(
+        int contextSize, int batchSize, int tokenCount, string expectedMessage)
+    {
+        List<string> calls = [];
+        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(
+            calls, value => value == "oversized" ? tokenCount : 1, (uint)contextSize, (uint)batchSize);
+
+        ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => generator.GenerateAsync(["oversized"]));
+
+        Assert.AreEqual("values", exception.ParamName);
+        StringAssert.Contains(exception.Message, "index 0");
+        StringAssert.Contains(exception.Message, $"{tokenCount} tokens");
+        StringAssert.Contains(exception.Message, expectedMessage);
+        if (tokenCount <= contextSize)
+        {
+            StringAssert.Contains(exception.Message, "Increase BatchSize and MicroBatchSize together");
+            StringAssert.Contains(exception.Message, $"configured context limit of {contextSize}");
+        }
+
+        Assert.HasCount(0, calls);
+        Assert.HasCount(1, await generator.GenerateAsync(["valid"]).WaitAsync(TimeSpan.FromSeconds(10)));
+        CollectionAssert.AreEqual(new[] { "valid" }, calls);
+    }
+
+    [TestMethod]
+    [DataRow(2048)]
+    [DataRow(4096)]
+    public async Task LargerContextWithDefaultBatches_StillRejectsInputsAbove512Tokens(int contextSize)
+    {
+        LlamaEmbeddingGenerator.ExecutionParameters parameters = LlamaEmbeddingGenerator.ValidateOptions(
+            Model, new() { ContextSize = contextSize });
+        List<string> calls = [];
+        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, _ => 513, parameters.ContextSize, parameters.ResolvedBatchSize);
+
+        ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => generator.GenerateAsync(["input"]));
+
+        StringAssert.Contains(exception.Message, "batch limit of 512");
+        Assert.HasCount(0, calls);
+    }
+
+    [TestMethod]
+    public async Task LargerEqualBatches_AcceptPreviouslyRejectedInput()
+    {
+        LlamaEmbeddingGenerator.ExecutionParameters defaults = LlamaEmbeddingGenerator.ValidateOptions(Model, null);
+        LlamaEmbeddingGenerator.ExecutionParameters larger = LlamaEmbeddingGenerator.ValidateOptions(
+            Model, new() { BatchSize = 1024, MicroBatchSize = 1024 });
+        List<string> calls = [];
+        using LlamaEmbeddingGenerator defaultGenerator = CreateRecordingGenerator(calls, _ => 600, defaults.ContextSize, defaults.ResolvedBatchSize);
+        using LlamaEmbeddingGenerator largerGenerator = CreateRecordingGenerator(calls, _ => 600, larger.ContextSize, larger.ResolvedBatchSize);
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => defaultGenerator.GenerateAsync(["input"]));
+        Assert.HasCount(0, calls);
+        Assert.HasCount(1, await largerGenerator.GenerateAsync(["input"]));
+        CollectionAssert.AreEqual(new[] { "input" }, calls);
+    }
+
+    [TestMethod]
+    [DataRow(64)]
+    [DataRow(65)]
+    public async Task CausalAttentionAndLastPooling_ObeySingleBatchLimit(int tokenCount)
+    {
+        LlamaEmbeddingGenerator.ExecutionParameters parameters = LlamaEmbeddingGenerator.ValidateOptions(Model, new()
+        {
+            ContextSize = 1024,
+            BatchSize = 64,
+            MicroBatchSize = 64,
+            Attention = LLamaEmbeddingAttention.Causal,
+            Pooling = LLamaEmbeddingPooling.Last
+        });
+        LlamaEmbeddingGenerator.ValidateSequencePooling(parameters.PoolingType);
+        Assert.AreEqual(LLamaAttentionType.Causal, parameters.AttentionType);
+        List<string> calls = [];
+        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, _ => tokenCount, parameters.ContextSize, parameters.ResolvedBatchSize);
+
+        if (tokenCount == 64)
+        {
+            Assert.HasCount(1, await generator.GenerateAsync(["input"]));
+            CollectionAssert.AreEqual(new[] { "input" }, calls);
+        }
+        else
+        {
+            ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
+                () => generator.GenerateAsync(["input"]));
+            StringAssert.Contains(exception.Message, "batch limit of 64");
+            Assert.HasCount(0, calls);
+        }
+    }
+
+    [TestMethod]
+    public async Task MultipleInputs_StopBeforeEmbeddingOffendingInputAndReturnNoPartialResult()
+    {
+        List<string> calls = [];
+        List<string> tokenized = [];
+        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, value =>
+        {
+            tokenized.Add(value);
+            return value == "oversized" ? 513 : 512;
+        }, 1024, 512);
+
+        ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
+            () => generator.GenerateAsync(["first", "oversized", "third"]));
+
+        Assert.AreEqual("values", exception.ParamName);
+        StringAssert.Contains(exception.Message, "index 1");
+        StringAssert.Contains(exception.Message, "513 tokens");
+        CollectionAssert.AreEqual(new[] { "first", "oversized" }, tokenized);
+        CollectionAssert.AreEqual(new[] { "first" }, calls);
+    }
+
+    [TestMethod]
+    [DataRow(2)]
+    [DataRow(3)]
+    [DataRow(4)]
+    public async Task RequestedDimensions_MustMatchModelBeforeTokenizationOrEmbedding(int dimensions)
+    {
+        List<string> calls = [];
+        int tokenizations = 0;
+        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, _ =>
+        {
+            tokenizations++;
+            return 1;
+        }, 4096, 512);
+        EmbeddingGenerationOptions options = new() { Dimensions = dimensions };
+
+        if (dimensions == Model.DefaultDimensions)
+        {
+            Assert.HasCount(1, await generator.GenerateAsync(["input"], options));
+            Assert.AreEqual(1, tokenizations);
+            CollectionAssert.AreEqual(new[] { "input" }, calls);
+        }
+        else
+        {
+            await Assert.ThrowsExactlyAsync<ArgumentException>(() => generator.GenerateAsync(["input"], options));
+            Assert.AreEqual(0, tokenizations);
+            Assert.HasCount(0, calls);
+        }
+    }
+
+    private static LlamaEmbeddingGenerator CreateRecordingGenerator(
+        List<string> calls, Func<string, int> countTokens, uint contextSize, uint batchSize) => new((value, _) =>
+        {
+            calls.Add(value);
+            return Task.FromResult<IReadOnlyList<float[]>>([new float[Model.DefaultDimensions]]);
+        }, Model, countTokens, contextSize, batchSize);
 }

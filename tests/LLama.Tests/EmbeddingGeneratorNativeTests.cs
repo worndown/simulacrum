@@ -1,4 +1,6 @@
+using LLama;
 using LLama.Common;
+using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Providers.LLama;
@@ -10,12 +12,12 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class EmbeddingGeneratorNativeTests
 {
     [TestMethod]
-    public async Task CompleteEmbeddingModel_ProducesNormalizedSequenceVectorsAndRejectsContextOverflow()
+    public async Task CompleteEncoderModel_RejectsBatchAndContextOverflowAndMatchesFullBatchReference()
     {
         string? modelPath = Environment.GetEnvironmentVariable("LLAMA_EMBEDDING_MODEL_PATH");
         if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
         {
-            Assert.Inconclusive("Set LLAMA_EMBEDDING_MODEL_PATH to an available complete sequence-pooling embedding GGUF. Models are not downloaded.");
+            Assert.Inconclusive("Set LLAMA_EMBEDDING_MODEL_PATH to an available complete encoder-only embedding GGUF. Models are not downloaded.");
         }
 
         modelPath = Path.GetFullPath(modelPath);
@@ -23,41 +25,111 @@ public sealed class EmbeddingGeneratorNativeTests
         {
             ModelsDirectoryPath = Path.GetDirectoryName(modelPath)
         });
+
         IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(
             candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));
 
         // Guard the defaults used by model-free validation against changes to the pinned SDK.
         LlamaEmbeddingGenerator.ExecutionParameters defaults = LlamaEmbeddingGenerator.ValidateOptions(model, null);
-        ModelParams sdkDefaults = new(modelPath);
-        Assert.AreEqual(sdkDefaults.BatchSize, defaults.ResolvedBatchSize);
-        Assert.AreEqual(sdkDefaults.UBatchSize, defaults.ResolvedUBatchSize);
+        ModelParams parameters = new(modelPath);
+        Assert.AreEqual(parameters.BatchSize, defaults.ResolvedBatchSize);
+        Assert.AreEqual(parameters.UBatchSize, defaults.ResolvedUBatchSize);
+        parameters.ContextSize = 256;
+        parameters.GpuLayerCount = 0;
+        parameters.BatchSize = 256;
+        parameters.UBatchSize = 256;
+        parameters.Embeddings = true;
+        parameters.PoolingType = LLamaPoolingType.Mean;
+        parameters.AttentionType = LLamaAttentionType.NonCausal;
 
-        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, new()
+        using LLamaWeights weights = LLamaWeights.LoadFromFile(parameters);
+        string longInput = CreateInputAboveTokenLimit(weights, parameters, 64);
+        int longInputTokens = weights.Tokenize(longInput, true, true, parameters.Encoding).Length;
+        Assert.IsGreaterThan(64, longInputTokens);
+        Assert.IsLessThanOrEqualTo(256, longInputTokens);
+        string oversized = CreateInputAboveTokenLimit(weights, parameters, 256);
+        int oversizedTokens = weights.Tokenize(oversized, true, true, parameters.Encoding).Length;
+        Assert.IsGreaterThan(256, oversizedTokens);
+
+        LLamaEmbeddingOptions options = new()
         {
             ContextSize = 256,
             GpuLayerCount = 0,
+            BatchSize = 64,
+            MicroBatchSize = 64,
+            Pooling = LLamaEmbeddingPooling.Mean,
+            Attention = LLamaEmbeddingAttention.NonCausal
+        };
+
+        using (IEmbeddingGenerator<string, Embedding<float>> smallBatchGenerator = provider.GetEmbeddingGenerator(model, options))
+        {
+            ArgumentException batchException = await Assert.ThrowsExactlyAsync<ArgumentException>(
+                () => smallBatchGenerator.GenerateAsync([longInput]));
+            Assert.AreEqual("values", batchException.ParamName);
+            StringAssert.Contains(batchException.Message, "index 0");
+            StringAssert.Contains(batchException.Message, $"{longInputTokens} tokens");
+            StringAssert.Contains(batchException.Message, "batch limit of 64");
+            AssertNormalizedVector(model, (await smallBatchGenerator.GenerateAsync(["Hello embeddings."]))[0]);
+
+            ArgumentException contextException = await Assert.ThrowsExactlyAsync<ArgumentException>(
+                () => smallBatchGenerator.GenerateAsync([oversized]));
+            Assert.AreEqual("values", contextException.ParamName);
+            StringAssert.Contains(contextException.Message, $"{oversizedTokens} tokens");
+            StringAssert.Contains(contextException.Message, "longer than the context window of 256");
+            Assert.HasCount(1, await smallBatchGenerator.GenerateAsync(["Still works after overflow."]));
+        }
+
+        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, options with
+        {
             BatchSize = 256,
             MicroBatchSize = 256,
         });
-        GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync(["Hello embeddings.", "A second input."]);
+
+        GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync([longInput, "A second input."]);
         Assert.HasCount(2, result);
         foreach (Embedding<float> embedding in result)
         {
-            Assert.AreEqual(model.DefaultDimensions, embedding.Vector.Length);
-            double squaredNorm = 0;
-            foreach (float component in embedding.Vector.ToArray())
-            {
-                Assert.IsTrue(float.IsFinite(component));
-                squaredNorm += (double)component * component;
-            }
-
-            Assert.AreEqual(1d, Math.Sqrt(squaredNorm), 0.00001d);
+            AssertNormalizedVector(model, embedding);
         }
 
-        string oversized = string.Concat(Enumerable.Repeat("hello ", 1024));
+        using LLamaEmbedder reference = new(weights, parameters);
+        IReadOnlyList<float[]> referenceVectors = await reference.GetEmbeddings(longInput);
+        Assert.HasCount(1, referenceVectors);
+        float[] actual = result[0].Vector.ToArray();
+        Assert.HasCount(model.DefaultDimensions, referenceVectors[0]);
+        for (int i = 0; i < actual.Length; i++)
+        {
+            Assert.IsTrue(float.IsFinite(referenceVectors[0][i]));
+            Assert.AreEqual(referenceVectors[0][i], actual[i], 0.00001f, $"Embedding component {i} differs from the full-batch LLamaSharp reference.");
+        }
+
         ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
             () => generator.GenerateAsync([oversized]));
         StringAssert.Contains(exception.Message, "longer than the context window");
         Assert.HasCount(1, await generator.GenerateAsync(["Still works after overflow."]));
+    }
+
+    private static string CreateInputAboveTokenLimit(LLamaWeights weights, ModelParams parameters, int tokenLimit)
+    {
+        string input = "hello";
+        while (weights.Tokenize(input, true, true, parameters.Encoding).Length <= tokenLimit)
+        {
+            input += " hello";
+        }
+
+        return input;
+    }
+
+    private static void AssertNormalizedVector(IEmbeddingModelInfo model, Embedding<float> embedding)
+    {
+        Assert.AreEqual(model.DefaultDimensions, embedding.Vector.Length);
+        double squaredNorm = 0;
+        foreach (float component in embedding.Vector.ToArray())
+        {
+            Assert.IsTrue(float.IsFinite(component));
+            squaredNorm += (double)component * component;
+        }
+
+        Assert.AreEqual(1d, Math.Sqrt(squaredNorm), 0.00001d);
     }
 }

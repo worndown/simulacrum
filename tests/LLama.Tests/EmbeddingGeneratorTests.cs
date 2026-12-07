@@ -240,6 +240,9 @@ public sealed class EmbeddingGeneratorTests
 
         CollectionAssert.AreEqual(new[] { "input" }, calls);
         Assert.HasCount(1, result);
+        Assert.IsNotNull(result.Usage);
+        Assert.AreEqual((long)tokenCount, result.Usage.InputTokenCount);
+        Assert.AreEqual((long)tokenCount, result.Usage.TotalTokenCount);
     }
 
     [TestMethod]
@@ -307,6 +310,7 @@ public sealed class EmbeddingGeneratorTests
     [TestMethod]
     [DataRow(64)]
     [DataRow(65)]
+    [DataRow(1025)]
     public async Task CausalAttentionAndLastPooling_ObeySingleBatchLimit(int tokenCount)
     {
         LlamaEmbeddingGenerator.ExecutionParameters parameters = LlamaEmbeddingGenerator.ValidateOptions(Model, new()
@@ -331,20 +335,25 @@ public sealed class EmbeddingGeneratorTests
         {
             ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
                 () => generator.GenerateAsync(["input"]));
-            StringAssert.Contains(exception.Message, "batch limit of 64");
+            StringAssert.Contains(exception.Message, tokenCount > parameters.ContextSize
+                ? "longer than the context window of 1024"
+                : "batch limit of 64");
             Assert.HasCount(0, calls);
         }
     }
 
     [TestMethod]
-    public async Task MultipleInputs_StopBeforeEmbeddingOffendingInputAndReturnNoPartialResult()
+    [DataRow(513, "batch limit of 512")]
+    [DataRow(1025, "longer than the context window of 1024")]
+    public async Task MultipleInputs_StopBeforeEmbeddingOffendingInputAndReturnNoPartialResult(
+        int oversizedTokens, string expectedMessage)
     {
         List<string> calls = [];
         List<string> tokenized = [];
         using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, value =>
         {
             tokenized.Add(value);
-            return value == "oversized" ? 513 : 512;
+            return value == "oversized" ? oversizedTokens : 512;
         }, 1024, 512);
 
         ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
@@ -352,9 +361,43 @@ public sealed class EmbeddingGeneratorTests
 
         Assert.AreEqual("values", exception.ParamName);
         StringAssert.Contains(exception.Message, "index 1");
-        StringAssert.Contains(exception.Message, "513 tokens");
+        StringAssert.Contains(exception.Message, $"{oversizedTokens} tokens");
+        StringAssert.Contains(exception.Message, expectedMessage);
         CollectionAssert.AreEqual(new[] { "first", "oversized" }, tokenized);
         CollectionAssert.AreEqual(new[] { "first" }, calls);
+    }
+
+    [TestMethod]
+    public async Task MultipleInputs_ApplyLimitsIndependentlyAndSumActualTokenCounts()
+    {
+        List<string> calls = [];
+        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(
+            calls, value => value == "first" ? 511 : 512, 512, 512);
+
+        GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync(["first", "second"]);
+
+        CollectionAssert.AreEqual(new[] { "first", "second" }, calls);
+        Assert.HasCount(2, result);
+        Assert.IsNotNull(result.Usage);
+        Assert.AreEqual(1023L, result.Usage.InputTokenCount);
+        Assert.AreEqual(1023L, result.Usage.TotalTokenCount);
+    }
+
+    [TestMethod]
+    public async Task TokenizationFailure_PropagatesWithoutEmbeddingAndReleasesPermit()
+    {
+        InvalidOperationException failure = new("Tokenization failed.");
+        List<string> calls = [];
+        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(
+            calls, value => value == "invalid" ? throw failure : 1, 512, 512);
+
+        InvalidOperationException actual = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => generator.GenerateAsync(["invalid"]));
+
+        Assert.AreSame(failure, actual);
+        Assert.HasCount(0, calls);
+        Assert.HasCount(1, await generator.GenerateAsync(["valid"]).WaitAsync(TimeSpan.FromSeconds(10)));
+        CollectionAssert.AreEqual(new[] { "valid" }, calls);
     }
 
     [TestMethod]

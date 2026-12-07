@@ -153,6 +153,56 @@ public sealed class EmbeddingGeneratorConcurrencyTests
     }
 
     [TestMethod]
+    public async Task CancellationDuringEmbedding_ReleasesPermitForQueuedRequest()
+    {
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConcurrentQueue<string> calls = new();
+        ConcurrentQueue<string> tokenized = new();
+        using LlamaEmbeddingGenerator generator = new(async (value, token) =>
+        {
+            calls.Enqueue(value);
+            if (value == "cancelled")
+            {
+                entered.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
+
+            return [new[] { 2f }];
+        }, Model, value =>
+        {
+            tokenized.Enqueue(value);
+            return 1;
+        }, 512, 512);
+        using CancellationTokenSource cancellation = new();
+        Task<GeneratedEmbeddings<Embedding<float>>> cancelled = generator.GenerateAsync(
+            ["cancelled", "unreached"], cancellationToken: cancellation.Token);
+        Task<GeneratedEmbeddings<Embedding<float>>>? queued = null;
+        try
+        {
+            await entered.Task.WaitAsync(TestTimeout);
+            queued = generator.GenerateAsync(["queued"]);
+            Assert.IsFalse(queued.IsCompleted);
+            CollectionAssert.AreEqual(new[] { "cancelled" }, tokenized.ToArray());
+            CollectionAssert.AreEqual(new[] { "cancelled" }, calls.ToArray());
+        }
+        finally
+        {
+            cancellation.Cancel();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => cancelled.WaitAsync(TestTimeout));
+            if (queued is not null)
+            {
+                await queued.WaitAsync(TestTimeout);
+            }
+        }
+
+        GeneratedEmbeddings<Embedding<float>> result = await queued!;
+        CollectionAssert.AreEqual(new[] { "cancelled", "queued" }, tokenized.ToArray());
+        CollectionAssert.AreEqual(new[] { "cancelled", "queued" }, calls.ToArray());
+        Assert.HasCount(1, result);
+        Assert.AreEqual(2f, result[0].Vector.Span[0]);
+    }
+
+    [TestMethod]
     public async Task CancellationBetweenInputs_StopsBeforeTokenizationAndReleasesPermit()
     {
         using CancellationTokenSource cancellation = new();

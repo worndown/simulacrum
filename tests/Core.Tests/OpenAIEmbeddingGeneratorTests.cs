@@ -81,7 +81,7 @@ public sealed class OpenAIEmbeddingGeneratorTests
         CollectionAssert.AreEqual(second, result[1].Vector.ToArray());
         Assert.IsNotNull(result.Usage);
         Assert.AreEqual(7L, result.Usage.InputTokenCount);
-        Assert.AreEqual(7L, result.Usage.TotalTokenCount);
+        Assert.AreEqual(11L, result.Usage.TotalTokenCount);
     }
 
     [TestMethod]
@@ -101,6 +101,30 @@ public sealed class OpenAIEmbeddingGeneratorTests
         StringAssert.Contains(exception.Message, model.Id);
         StringAssert.Contains(exception.Message, model.DefaultDimensions.ToString());
         Assert.IsEmpty(handler.Requests);
+    }
+
+    [TestMethod]
+    public async Task RejectedDimensions_DoNotPreventSubsequentValidRequest()
+    {
+        IEmbeddingModelInfo model = ModelRegistry.OpenAI.TextEmbeddingAda002;
+        float[] vector = new float[model.DefaultDimensions];
+        vector[0] = 0.25f;
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Response(model, vector));
+        using HttpClient http = new(handler);
+        using OpenAIEmbeddingGenerator generator = Generator(http, model);
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => generator.GenerateAsync(
+            [Inputs[0]], new() { Dimensions = 512 }));
+        Assert.IsEmpty(handler.Requests);
+
+        GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync(
+            [Inputs[0]], new() { Dimensions = model.DefaultDimensions });
+
+        Assert.HasCount(1, handler.Requests);
+        using JsonDocument body = JsonDocument.Parse(handler.Requests[0].Body!);
+        Assert.IsFalse(body.RootElement.TryGetProperty("dimensions", out _));
+        Assert.HasCount(1, result);
+        CollectionAssert.AreEqual(vector, result[0].Vector.ToArray());
     }
 
     [TestMethod]
@@ -169,6 +193,6 @@ public sealed class OpenAIEmbeddingGeneratorTests
                 index,
                 embedding = Convert.ToBase64String(MemoryMarshal.AsBytes(vector.AsSpan()))
             }),
-            usage = new { prompt_tokens = 7, total_tokens = 7 }
+            usage = new { prompt_tokens = 7, total_tokens = 11 }
         });
 }

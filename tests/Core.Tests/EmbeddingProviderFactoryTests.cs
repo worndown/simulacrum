@@ -41,6 +41,7 @@ public sealed class EmbeddingProviderFactoryTests
             : ModelRegistry.OpenAI.AllEmbeddingModels;
         IEmbeddingModelInfo uncatalogued = new EmbeddingModelInfo(
             registered[0].Publisher, "uncatalogued-id", "Embedding", 8192, 1536);
+        IReadOnlyList<IEmbeddingModelInfo> previousCatalog = provider.SupportedEmbeddingModels;
 
         foreach (IEmbeddingModelInfo model in registered.Append(uncatalogued))
         {
@@ -61,6 +62,15 @@ public sealed class EmbeddingProviderFactoryTests
         await provider.RefreshModelsAsync();
         Assert.HasCount(0, provider.SupportedEmbeddingModels);
         Assert.AreEqual(type == Provider.Azure ? 0 : requests + 1, handler.Requests.Count);
+        Assert.HasCount(emptyCatalog ? 0 : 1, previousCatalog);
+
+        int refreshedRequests = handler.Requests.Count;
+        foreach (IEmbeddingModelInfo model in previousCatalog.Concat(registered).Append(uncatalogued))
+        {
+            using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model);
+            Assert.AreSame(model, generator.GetService(typeof(IEmbeddingModelInfo)));
+            Assert.AreEqual(refreshedRequests, handler.Requests.Count);
+        }
     }
 
     [TestMethod]

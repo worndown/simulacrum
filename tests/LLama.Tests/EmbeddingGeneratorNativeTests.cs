@@ -50,6 +50,9 @@ public sealed class EmbeddingGeneratorNativeTests
         string oversized = CreateInputAboveTokenLimit(weights, parameters, 256);
         int oversizedTokens = weights.Tokenize(oversized, true, true, parameters.Encoding).Length;
         Assert.IsGreaterThan(256, oversizedTokens);
+        const string shortInput = "Hello embeddings.";
+        int shortInputTokens = weights.Tokenize(shortInput, true, true, parameters.Encoding).Length;
+        Assert.IsLessThanOrEqualTo(64, shortInputTokens);
 
         LLamaEmbeddingOptions options = new()
         {
@@ -69,14 +72,14 @@ public sealed class EmbeddingGeneratorNativeTests
             StringAssert.Contains(batchException.Message, "index 0");
             StringAssert.Contains(batchException.Message, $"{longInputTokens} tokens");
             StringAssert.Contains(batchException.Message, "batch limit of 64");
-            AssertNormalizedVector(model, (await smallBatchGenerator.GenerateAsync(["Hello embeddings."]))[0]);
+            AssertNormalizedVector(model, (await smallBatchGenerator.GenerateAsync([shortInput]))[0]);
 
             ArgumentException contextException = await Assert.ThrowsExactlyAsync<ArgumentException>(
                 () => smallBatchGenerator.GenerateAsync([oversized]));
             Assert.AreEqual("values", contextException.ParamName);
             StringAssert.Contains(contextException.Message, $"{oversizedTokens} tokens");
             StringAssert.Contains(contextException.Message, "longer than the context window of 256");
-            Assert.HasCount(1, await smallBatchGenerator.GenerateAsync(["Still works after overflow."]));
+            AssertNormalizedVector(model, (await smallBatchGenerator.GenerateAsync([shortInput]))[0]);
         }
 
         using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, options with
@@ -85,8 +88,11 @@ public sealed class EmbeddingGeneratorNativeTests
             MicroBatchSize = 256,
         });
 
-        GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync([longInput, "A second input."]);
+        GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync([longInput, shortInput]);
         Assert.HasCount(2, result);
+        Assert.IsNotNull(result.Usage);
+        Assert.AreEqual((long)longInputTokens + shortInputTokens, result.Usage.InputTokenCount);
+        Assert.AreEqual((long)longInputTokens + shortInputTokens, result.Usage.TotalTokenCount);
         foreach (Embedding<float> embedding in result)
         {
             AssertNormalizedVector(model, embedding);
@@ -106,7 +112,7 @@ public sealed class EmbeddingGeneratorNativeTests
         ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
             () => generator.GenerateAsync([oversized]));
         StringAssert.Contains(exception.Message, "longer than the context window");
-        Assert.HasCount(1, await generator.GenerateAsync(["Still works after overflow."]));
+        AssertNormalizedVector(model, (await generator.GenerateAsync([shortInput]))[0]);
     }
 
     private static string CreateInputAboveTokenLimit(LLamaWeights weights, ModelParams parameters, int tokenLimit)

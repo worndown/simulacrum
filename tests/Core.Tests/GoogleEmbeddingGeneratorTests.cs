@@ -78,16 +78,24 @@ public sealed class GoogleEmbeddingGeneratorTests
     }
 
     [TestMethod]
-    public async Task HttpFailure_PropagatesSdkExceptionWithoutRetry()
+    [DataRow(400)]
+    [DataRow(503)]
+    public async Task HttpFailure_PropagatesSdkExceptionWithoutRetry(int statusCode)
     {
+        string error = JsonSerializer.Serialize(new
+        {
+            error = new { code = statusCode, message = "embedding request failed", status = statusCode == 400 ? "INVALID_ARGUMENT" : "UNAVAILABLE" }
+        });
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(
-            ScriptedHttpHandler.JsonResponse(GoogleTestSupport.Error, HttpStatusCode.ServiceUnavailable)));
+            ScriptedHttpHandler.JsonResponse(error, (HttpStatusCode)statusCode)));
         using GoogleEmbeddingGenerator generator = new(
             GoogleTestSupport.Factory(handler)(), ModelRegistry.Google.GeminiEmbedding001);
 
-        ServerError failure = await Assert.ThrowsExactlyAsync<ServerError>(() => generator.GenerateAsync(Inputs));
+        Exception failure = statusCode == 400
+            ? await Assert.ThrowsExactlyAsync<ClientError>(() => generator.GenerateAsync(Inputs))
+            : await Assert.ThrowsExactlyAsync<ServerError>(() => generator.GenerateAsync(Inputs));
 
-        StringAssert.Contains(failure.Message, "unavailable");
+        StringAssert.Contains(failure.Message, "embedding request failed");
         Assert.HasCount(1, handler.Requests);
     }
 

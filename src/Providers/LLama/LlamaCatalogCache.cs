@@ -10,8 +10,8 @@ namespace Simulacrum.AI.Providers.LLama;
 /// </summary>
 internal sealed class LlamaCatalogCache
 {
-    // Older snapshots discarded general.author and must be rediscovered.
-    private const int MetadataVersion = 2;
+    // Rediscover older snapshots that may have resolved pooled decoder embeddings as chat.
+    private const int MetadataVersion = 4;
 
     private static readonly EnumerationOptions Enumeration = new()
     {
@@ -34,6 +34,7 @@ internal sealed class LlamaCatalogCache
                 .Select(pair => new
                 {
                     path = ScopePath(pair.Key),
+                    // Serialize all override fields, including operations and embedding dimensions.
                     options = pair.Value with
                     {
                         ProjectorPath = pair.Value.ProjectorPath is { } path &&
@@ -136,7 +137,9 @@ internal sealed class LlamaCatalogCache
                 string.IsNullOrWhiteSpace(model.Model.Path) || !Path.IsPathFullyQualified(model.Model.Path) ||
                 model.Configuration is null || model.Configuration.Options is null ||
                 (model.Configuration.Projector is { } projector && (projector.Metadata is null || string.IsNullOrWhiteSpace(projector.Path))) ||
-                model.Configuration.Options.ToolProfile is null || !LlamaModelCapabilities.IsTextModel(model.Model.Metadata)))
+                model.Configuration.Options.ToolProfile is null ||
+                model.Configuration.Options.Operations is not (ModelOperations.Chat or ModelOperations.Embeddings) ||
+                LlamaModel.Classify(model.Model, model.Configuration.Options) != model.Configuration.Options))
         {
             throw new JsonException("Invalid local model snapshot.");
         }

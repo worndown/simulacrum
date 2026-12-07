@@ -59,7 +59,23 @@ public partial class ModelRegistry
             reasoning: ReasoningCapabilities.Gemini4);
 
         /// <summary>
-        /// Gets all built-in Google model definitions.
+        /// The built-in definition of gemini-embedding-001.
+        /// </summary>
+        public static readonly IEmbeddingModelInfo GeminiEmbedding001 = new EmbeddingModelInfo(
+            ModelPublishers.Google,
+            "gemini-embedding-001", "Gemini Embedding 001",
+            2048, 3072, supportsDimensionReduction: true);
+
+        /// <summary>
+        /// Gets all built-in Google embedding model definitions.
+        /// </summary>
+        public static IReadOnlyList<IEmbeddingModelInfo> AllEmbeddingModels =>
+        [
+            GeminiEmbedding001
+        ];
+
+        /// <summary>
+        /// Gets all built-in Google chat model definitions.
         /// </summary>
         public static IReadOnlyList<IModelInfo> AllModels =>
         [

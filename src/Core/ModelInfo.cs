@@ -73,6 +73,11 @@ public sealed class ModelInfo : IModelInfo
     public string Name { get; }
 
     /// <summary>
+    /// Gets the supported operation.
+    /// </summary>
+    public ModelOperations Operations => ModelOperations.Chat;
+
+    /// <summary>
     /// Gets an upper bound on how many tokens the model may generate in a single response. 
     /// </summary>
     public int MaxTokens { get; }

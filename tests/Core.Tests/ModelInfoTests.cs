@@ -81,6 +81,8 @@ public sealed class ModelInfoTests
         Assert.AreEqual(ModelPublishers.OpenAI, modelInfo.Publisher);
         Assert.AreEqual("gpt-5", modelInfo.Id);
         Assert.AreEqual("GPT-5", modelInfo.Name);
+        Assert.AreEqual(ModelOperations.Chat, modelInfo.Operations);
+        Assert.AreEqual(ModelOperations.Chat, ((IModelInfo)modelInfo).Operations);
         Assert.AreEqual(4096, modelInfo.MaxTokens);
         Assert.AreEqual(8192, modelInfo.ContextLength);
         Assert.AreEqual(Features.None, modelInfo.Features);
@@ -171,6 +173,15 @@ public sealed class ModelInfoTests
     }
 
     #endregion
+
+    [TestMethod]
+    public void Operations_LegacySourceImplementationDefaultsToChat()
+    {
+        IModelInfo model = new TestModelInfo("Publisher", "chat", "Model", 1, 1,
+            Features.None, Modalities.Text, Modalities.Text);
+
+        Assert.AreEqual(ModelOperations.Chat, model.Operations);
+    }
 
     #region Equality Tests
 

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <!-- Copied to a fresh directory by Test-EmbeddingPackageConsumer.ps1, outside the solutions.
+       The script also copies the original-member compatibility fixture source alongside Program.cs. -->
+  <ItemGroup>
+    <PackageReference Include="Simulacrum.AI" Version="$(SimulacrumPackageVersion)" />
+  </ItemGroup>
+</Project>

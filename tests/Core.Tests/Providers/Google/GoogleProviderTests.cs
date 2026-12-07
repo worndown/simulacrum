@@ -16,6 +16,89 @@ namespace Simulacrum.AI.Core.Tests.Providers.Google;
 public sealed class GoogleProviderTests
 {
     [TestMethod]
+    [DataRow("models/gemini-embedding-001", 1024)]
+    [DataRow("gemini-embedding-001", 4096)]
+    [DataRow("models/gemini-embedding-001", null)]
+    public void EmbeddingConversion_UsesExactRegistryDimensionsAndApiInputLimit(string name, int? inputTokenLimit)
+    {
+        IEmbeddingModelInfo registered = ModelRegistry.Google.GeminiEmbedding001;
+        Model source = EmbeddingSource() with { Name = name, InputTokenLimit = inputTokenLimit };
+        IEmbeddingModelInfo model = (IEmbeddingModelInfo)GoogleProvider.ConvertModelInfo(source)!;
+
+        Assert.AreEqual(ModelPublishers.Google, model.Publisher);
+        Assert.AreEqual("gemini-embedding-001", model.Id);
+        Assert.AreEqual("Cloud embedding", model.Name);
+        Assert.AreEqual(inputTokenLimit ?? 2048, model.ContextLength);
+        Assert.AreEqual(registered.DefaultDimensions, model.DefaultDimensions);
+        Assert.IsTrue(model.SupportsDimensionReduction);
+        Assert.AreEqual(ModelOperations.Embeddings, model.Operations);
+        Assert.AreEqual(0, model.MaxTokens);
+        Assert.AreEqual(Features.None, model.Features);
+        Assert.AreEqual(Modalities.Text, model.InputModality);
+        Assert.AreEqual(Modalities.Vector, model.OutputModality);
+        Assert.AreSame(ReasoningCapabilities.None, model.Reasoning);
+    }
+
+    [TestMethod]
+    public void EmbeddingConversion_TakesPrecedenceOverChatAndIgnoresChatCapabilities()
+    {
+        Model source = Source("gemini-embedding-001") with
+        {
+            SupportedActions = ["generateContent", "embedContent", "countTokens"], OutputTokenLimit = 0
+        };
+        IModelInfo model = GoogleProvider.ConvertModelInfo(source)!;
+        Assert.IsInstanceOfType<IEmbeddingModelInfo>(model);
+        Assert.AreEqual(0, model.MaxTokens);
+        Assert.AreEqual(Features.None, model.Features);
+        Assert.AreSame(ReasoningCapabilities.None, model.Reasoning);
+
+        // An unknown embedding must not fall through to chat when dimensions are absent.
+        Assert.IsNull(GoogleProvider.ConvertModelInfo(source with { Name = "models/unknown", OutputTokenLimit = 8192 }));
+        Assert.IsNull(GoogleProvider.ConvertModelInfo(source with { Name = "models/gemini-4-hydrogen", OutputTokenLimit = 8192 }));
+    }
+
+    [TestMethod]
+    [DataRow("generateContent")]
+    [DataRow("countTokens")]
+    [DataRow("EmbedContent")]
+    [DataRow("embedcontent")]
+    [DataRow(null)]
+    public void EmbeddingConversion_RequiresExactAdvertisedAction(string? action)
+    {
+        Model source = EmbeddingSource() with { SupportedActions = action is null ? null : [action] };
+        Assert.IsNull(GoogleProvider.ConvertModelInfo(source));
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(" ")]
+    public void EmbeddingConversion_MissingDisplayNameFallsBackToRequestId(string? displayName)
+    {
+        IModelInfo model = GoogleProvider.ConvertModelInfo(EmbeddingSource() with { DisplayName = displayName })!;
+        Assert.AreEqual("gemini-embedding-001", model.Id);
+        Assert.AreEqual(model.Id, model.Name);
+    }
+
+    [TestMethod]
+    [DataRow("models/GEMINI-EMBEDDING-001")]
+    [DataRow("models/gemini-embedding-001-preview")]
+    [DataRow("models/models/gemini-embedding-001")]
+    [DataRow("models/unknown-embedding")]
+    [DataRow("models/gemini-embedding-001 ")]
+    public void EmbeddingConversion_UnknownDimensionsAreSkippedEvenWithValidApiLimits(string name)
+    {
+        Assert.IsNull(GoogleProvider.ConvertModelInfo(EmbeddingSource() with { Name = name, InputTokenLimit = 2048 }));
+    }
+
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(-1)]
+    public void EmbeddingConversion_InvalidApiInputLimitDoesNotUseRegistryFallback(int inputTokenLimit)
+    {
+        Assert.IsNull(GoogleProvider.ConvertModelInfo(EmbeddingSource() with { InputTokenLimit = inputTokenLimit }));
+    }
+
+    [TestMethod]
     [DataRow("gemini-3.8-flash")]
     [DataRow("gemini-4-hydrogen")]
     public void Conversion_UsesApiMetadataAndRegistryCapabilities(string id)
@@ -94,28 +177,60 @@ public sealed class GoogleProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             Page("next", Source("first"), Source("model-preview"), Source("model-embedding"),
                 Source("count-only") with { SupportedActions = ["countTokens"] },
-                Source("no-actions") with { SupportedActions = null }),
-            Page("last"), Page(Source("second") with { Name = "second" }),
-            Page(Source("replacement")), Page());
+                Source("no-actions") with { SupportedActions = null },
+                EmbeddingSource() with { InputTokenLimit = 1024, DisplayName = "First embedding" }),
+            Page("last", EmbeddingSource("unknown-embedding"), Source("unknown-dual-action") with
+            {
+                SupportedActions = ["embedContent", "generateContent"]
+            }),
+            Page(Source("second") with { Name = "second" }, EmbeddingSource() with
+            {
+                Name = "gemini-embedding-001", DisplayName = "Second embedding",
+                SupportedActions = ["generateContent", "embedContent"]
+            }),
+            Page(Source("replacement")), Page(EmbeddingSource()), Page());
         List<TrackingHttpClient> clients = [];
         using GoogleProvider provider = new("test-key", directory.Path, Factory(handler, clients));
         CollectionAssert.AreEqual(new[] { "first", "second" }, provider.SupportedModels.Select(model => model.Id).ToArray());
+        CollectionAssert.AreEqual(new[] { "First embedding", "Second embedding" },
+            provider.SupportedEmbeddingModels.Select(model => model.Name).ToArray());
+        Assert.AreEqual(1024, provider.SupportedEmbeddingModels[0].ContextLength);
+        Assert.AreEqual(2048, provider.SupportedEmbeddingModels[1].ContextLength);
         Assert.HasCount(3, handler.Requests);
         Assert.AreEqual(HttpMethod.Get, handler.Requests[0].Method);
         Assert.AreEqual("/v1/models", handler.Requests[0].Uri!.AbsolutePath);
         StringAssert.Contains(handler.Requests[0].Uri!.Query, "pageSize=50");
         StringAssert.Contains(handler.Requests[1].Uri!.Query, "pageToken=next");
         StringAssert.Contains(handler.Requests[2].Uri!.Query, "pageToken=last");
+        using (GoogleProvider warm = new("test-key", directory.Path, OfflineFactory))
+        {
+            CollectionAssert.AreEqual(provider.SupportedModels.Select(model => model.Id).ToArray(),
+                warm.SupportedModels.Select(model => model.Id).ToArray());
+            CollectionAssert.AreEqual(provider.SupportedEmbeddingModels.Select(model => model.Name).ToArray(),
+                warm.SupportedEmbeddingModels.Select(model => model.Name).ToArray());
+            CollectionAssert.AreEqual(provider.SupportedEmbeddingModels.Select(model => model.ContextLength).ToArray(),
+                warm.SupportedEmbeddingModels.Select(model => model.ContextLength).ToArray());
+        }
+
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
+        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = provider.SupportedEmbeddingModels;
         await provider.RefreshModelsAsync(CancellationToken.None);
         Assert.AreEqual("replacement", provider.SupportedModels.Single().Id);
         Assert.HasCount(2, original);
+        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        Assert.HasCount(2, originalEmbeddings);
+        Assert.AreEqual("First embedding", originalEmbeddings[0].Name);
         await provider.RefreshModelsAsync(CancellationToken.None);
         Assert.IsEmpty(provider.SupportedModels);
+        Assert.AreEqual("gemini-embedding-001", provider.SupportedEmbeddingModels.Single().Id);
+        await provider.RefreshModelsAsync(CancellationToken.None);
+        Assert.IsEmpty(provider.SupportedModels);
+        Assert.IsEmpty(provider.SupportedEmbeddingModels);
         using GoogleProvider restored = new("test-key", directory.Path, OfflineFactory);
         Assert.IsEmpty(restored.SupportedModels);
-        Assert.HasCount(5, handler.Requests);
-        Assert.HasCount(3, clients);
+        Assert.IsEmpty(restored.SupportedEmbeddingModels);
+        Assert.HasCount(6, handler.Requests);
+        Assert.HasCount(4, clients);
         Assert.IsTrue(clients.All(client => client.Disposed));
     }
 
@@ -127,7 +242,10 @@ public sealed class GoogleProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(
             Source("first"), Source("zero-output") with { OutputTokenLimit = 0 },
             Source("negative-input") with { InputTokenLimit = -1 }, Source() with { Name = "models/ " },
-            Source() with { Name = null }, Source("last")));
+            Source() with { Name = null }, Source("last"),
+            EmbeddingSource("unknown-embedding"), EmbeddingSource() with { InputTokenLimit = 0 },
+            EmbeddingSource() with { InputTokenLimit = -1 }, EmbeddingSource() with { Name = "models/ " },
+            EmbeddingSource() with { Name = null }, EmbeddingSource()));
         using StringWriter warnings = new();
         using TextWriterTraceListener listener = new(warnings);
         Trace.Listeners.Add(listener);
@@ -135,9 +253,13 @@ public sealed class GoogleProviderTests
         {
             using GoogleProvider provider = new("test-key", directory.Path, Factory(handler));
             CollectionAssert.AreEqual(new[] { "first", "last" }, provider.SupportedModels.Select(model => model.Id).ToArray());
+            Assert.AreEqual("gemini-embedding-001", provider.SupportedEmbeddingModels.Single().Id);
             StringAssert.Contains(warnings.ToString(), "Skipping Google model 'models/zero-output'");
             StringAssert.Contains(warnings.ToString(), "Skipping Google model 'models/negative-input'");
             StringAssert.Contains(warnings.ToString(), "Missing model ID.");
+            StringAssert.Contains(warnings.ToString(), "Skipping Google embedding model 'unknown-embedding': missing registered dimensions.");
+            StringAssert.Contains(warnings.ToString(), "Skipping Google model 'models/gemini-embedding-001'");
+            StringAssert.Contains(warnings.ToString(), "contextLength");
             Assert.DoesNotContain("test-key", warnings.ToString());
         }
         finally
@@ -151,16 +273,18 @@ public sealed class GoogleProviderTests
     {
         using ModelCacheTestDirectory directory = new();
         ModelCatalogCache cache = GoogleProvider.CreateModelCache("test-key", directory.Path);
-        Seed(cache, Source("original"));
+        Seed(cache, Source("original"), EmbeddingSource());
         int requests = 0;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
-            ? ScriptedHttpHandler.JsonResponse(Page("next", Source("partial")))
+            ? ScriptedHttpHandler.JsonResponse(Page("next", Source("partial"), EmbeddingSource() with { InputTokenLimit = 512 }))
             : ScriptedHttpHandler.JsonResponse(Error, HttpStatusCode.ServiceUnavailable)));
         using GoogleProvider provider = new("test-key", directory.Path, Factory(handler));
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
+        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = provider.SupportedEmbeddingModels;
         string previous = File.ReadAllText(cache.FilePath!);
         await Assert.ThrowsAsync<ServerError>(() => provider.RefreshModelsAsync(CancellationToken.None));
         Assert.AreSame(original, provider.SupportedModels);
+        Assert.AreSame(originalEmbeddings, provider.SupportedEmbeddingModels);
         Assert.AreEqual(previous, File.ReadAllText(cache.FilePath!));
         Assert.HasCount(2, handler.Requests);
     }
@@ -170,14 +294,14 @@ public sealed class GoogleProviderTests
     {
         using ModelCacheTestDirectory directory = new();
         ModelCatalogCache cache = GoogleProvider.CreateModelCache("test-key", directory.Path);
-        Seed(cache, Source("original"));
+        Seed(cache, Source("original"), EmbeddingSource());
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
         using ScriptedHttpHandler handler = new(async (_, token) =>
         {
             if (++requests == 1)
             {
-                return ScriptedHttpHandler.JsonResponse(Page("next", Source("partial")));
+                return ScriptedHttpHandler.JsonResponse(Page("next", Source("partial"), EmbeddingSource() with { InputTokenLimit = 512 }));
             }
 
             started.TrySetResult();
@@ -186,6 +310,7 @@ public sealed class GoogleProviderTests
         });
         using GoogleProvider provider = new("test-key", directory.Path, Factory(handler));
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
+        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = provider.SupportedEmbeddingModels;
         string previous = File.ReadAllText(cache.FilePath!);
         using CancellationTokenSource cancellation = new();
         Task refresh = provider.RefreshModelsAsync(cancellation.Token);
@@ -195,6 +320,7 @@ public sealed class GoogleProviderTests
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => refresh.WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.AreSame(original, provider.SupportedModels);
+            Assert.AreSame(originalEmbeddings, provider.SupportedEmbeddingModels);
             Assert.AreEqual(previous, File.ReadAllText(cache.FilePath!));
             Assert.HasCount(2, handler.Requests);
         }

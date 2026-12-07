@@ -11,7 +11,6 @@ namespace Simulacrum.AI.Providers.LLama;
 internal class LLamaProvider : AIProvider, IAIProvider
 {
     public const string ModelsPathEnvVar = "LLAMA_MODELS_PATH";
-    private readonly Lock catalogGate = new();
     private readonly Func<IModelInfo, int, int, LLamaChatClient> createClient;
     private readonly LlamaCatalogCache modelCatalogCache;
     private readonly LLamaProviderOptions options;
@@ -112,29 +111,47 @@ internal class LLamaProvider : AIProvider, IAIProvider
     public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
-        ArgumentNullException.ThrowIfNull(modelInfo);
 
         LLamaChatClient client = this.createClient(modelInfo, contextSize, gpuLayerCount);
         IModelInfo effective = client.ModelInfo;
         if (effective.Properties?.GetValueOrDefault("path") is string path)
         {
-            lock (this.catalogGate)
-            {
-                // Replace the list and its entry, preserving previously returned snapshots.
-                this.SupportedModels = Array.AsReadOnly(
-                    this.SupportedModels.Select(model =>
-                        model.Properties?.GetValueOrDefault("path") is string modelPath &&
-                        LlamaConfiguration.PathComparer.Equals(modelPath, path)
-                            ? effective
-                            : model).ToArray());
-            }
+            // Replace chat entries under the refresh gate, preserving both old snapshots and embeddings.
+            this.UpdateChatModels(models => Array.AsReadOnly(
+                models.Select(model =>
+                    model.Properties?.GetValueOrDefault("path") is string modelPath &&
+                    LlamaConfiguration.PathComparer.Equals(modelPath, path)
+                        ? effective
+                        : model).ToArray()));
         }
 
         return client;
     }
 
     /// <summary>
-    /// Discovers local text models, resolves their configurations, and builds a metadata-only cache payload.
+    /// Creates an embedding generator for the specified model.
+    /// </summary>
+    /// <param name="modelInfo">Embedding model information.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    {
+        return new LlamaEmbeddingGenerator(modelInfo, null);
+    }
+
+    /// <summary>
+    /// Creates a local LLaMA embedding generator with the specified execution options.
+    /// </summary>
+    /// <param name="modelInfo">Discovered embedding model information.</param>
+    /// <param name="options">Local embedding execution options.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
+        IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
+    {
+        return new LlamaEmbeddingGenerator(modelInfo, options);
+    }
+
+    /// <summary>
+    /// Classifies local models, resolves eligible chat settings, and builds a metadata-only cache payload.
     /// </summary>
     private ModelCatalog EnumerateModels(CancellationToken cancellationToken)
     {
@@ -146,6 +163,14 @@ internal class LLamaProvider : AIProvider, IAIProvider
 
         IReadOnlyDictionary<string, LLamaModelOptions> overrides = this.options.ModelOverrides;
         string[] paths = this.modelCatalogCache.ModelPaths();
+        foreach (string path in overrides.Keys)
+        {
+            if (!paths.Contains(path, LlamaConfiguration.PathComparer))
+            {
+                throw LlamaConfiguration.Error(path, "Overrides must identify a readable, non-projector GGUF in the models directory.");
+            }
+        }
+
         if (paths.Length == 0)
         {
             throw new InvalidOperationException("No local LLaMA models found in the specified directory.");
@@ -166,21 +191,41 @@ internal class LLamaProvider : AIProvider, IAIProvider
             }
         }
 
-        GgufModelFile[] models = files.Where(f => !f.IsProjector && LlamaModelCapabilities.IsTextModel(f.Metadata)).ToArray();
         foreach (string path in overrides.Keys)
         {
-            if (!models.Any(m => LlamaConfiguration.PathComparer.Equals(m.Path, path)))
+            if (!files.Any(m => !m.IsProjector && LlamaConfiguration.PathComparer.Equals(m.Path, path)))
             {
-                throw new InvalidOperationException($"LLaMA override '{path}' does not identify a discoverable text-model GGUF. Check its path and metadata.");
+                throw new InvalidOperationException($"LLaMA override '{path}' must identify a readable, non-projector GGUF. Check its path and metadata.");
             }
         }
 
-        List<IModelInfo> catalog = [];
-        List<LlamaCatalogCache.CachedModel> cachedModels = [];
-        foreach (GgufModelFile model in models)
+        List<LlamaCatalogCache.CachedModel> classified = [];
+        foreach (GgufModelFile file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            LlamaModelConfiguration configuration = LlamaConfiguration.Resolve(model, directory, overrides.GetValueOrDefault(model.Path), files);
+            classified.Add(new LlamaCatalogCache.CachedModel(file,
+                LlamaConfiguration.Classify(file, overrides.GetValueOrDefault(file.Path))));
+        }
+
+        GgufModelFile[] chatModels = classified.Where(m => m.Configuration.Options.Operations == ModelOperations.Chat)
+            .Select(m => m.Model).ToArray();
+        List<IModelInfo> catalog = [];
+        List<LlamaCatalogCache.CachedModel> cachedModels = [];
+        foreach (LlamaCatalogCache.CachedModel entry in classified)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            GgufModelFile model = entry.Model;
+            LlamaModelConfiguration configuration = entry.Configuration;
+            if (configuration.Options.Operations == ModelOperations.None)
+            {
+                continue;
+            }
+
+            if (configuration.Options.Operations == ModelOperations.Chat)
+            {
+                configuration = LlamaConfiguration.ResolveChat(model, directory, configuration, files, chatModels);
+            }
+
             catalog.Add(LlamaModel.Discover(model, configuration, this.options.Input with { }));
             cachedModels.Add(new LlamaCatalogCache.CachedModel(model, configuration));
         }

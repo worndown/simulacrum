@@ -63,16 +63,121 @@ with the loaded client, `/history` prints the transcript, and `/exit` ends the s
 
 ## Model discovery and caching
 
-`SupportedModels` is initialized during provider creation from a valid disk snapshot
+`SupportedModels` and `SupportedEmbeddingModels` are initialized during provider creation from a valid disk snapshot
 or a recursive scan of the configured directory. Discovery reads GGUF metadata without
-loading native libraries or weights and excludes projectors from the chat-model catalog.
+loading native libraries or weights. Classification excludes projectors, rank-pooling
+models, and incomplete embedding candidates from both catalogs and puts identified embedding models
+only in `SupportedEmbeddingModels`.
 IDs are filenames without `.gguf`; names and quantization labels come from metadata.
-Publisher comes from `general.author` when present, otherwise `ModelPublishers.Unknown`.
+Publisher comes from `general.organization`, then `general.base_model.0.organization`,
+otherwise `ModelPublishers.Unknown`.
 Malformed or unsupported files are skipped. Use `Properties["path"]` to distinguish
 models with duplicate IDs. The configured directory must exist even when using a cache;
 a scan with no GGUF files throws.
 
 Snapshots use the [shared catalog cache](packages.md#catalog-caching), scoped to the model directory, overrides, and input options. File presence, casing, size, or timestamp changes in models, sidecars, and configured projectors trigger rediscovery at provider creation. IDs preserve filename casing. The cache contains metadata, not weights or runtime-verified capabilities, and does not watch files during use. Call `await provider.RefreshModelsAsync()` to rescan; client creation separately loads weights and verifies capabilities.
+
+## Embedding models
+
+Embedding discovery reads GGUF architecture, context length, `embedding_length`,
+`embedding_length_out`, `pooling_type`, `general.name`, and `general.basename` metadata.
+Any architecture, including decoder embeddings such as Qwen3-Embedding (`qwen3`)
+and Nemotron-3-Embed (`mistral3`), automatically enters the embedding catalog with
+positive context length, known positive dimensions, and sequence pooling:
+
+| `<arch>.pooling_type` | Automatic classification |
+|---|---|
+| `1` (mean), `2` (CLS), `3` (last) | Embeddings with valid dimensions; otherwise excluded |
+| `4` (rank) | Excluded |
+| Malformed, overflowing, negative, array-valued, or unknown | Excluded |
+| Absent or `0` (no pooling) | Chat fallback unless an encoder architecture or embedding name hint applies |
+
+The recognized encoders are `bert`, `nomic-bert`, and `jina-bert-v2`. Name hints
+match the complete tokens `embed`, `embedding`, or `embeddings`, ignoring case,
+in `general.name`, `general.basename`, or the filename without its extension.
+Non-letter/digit characters delimit tokens; incidental substrings such as `embedded`
+do not match. Parent directories and base-model names do not supply hints. Encoders
+and name-hinted files without sequence pooling stay out of both catalogs until an
+operation override is supplied. Missing architecture or nonpositive context length
+also excludes automatic candidates. Hidden width alone does not classify embeddings;
+neither `attention.causal` nor a chat template changes the pooling decision.
+
+For ambiguous files, including name-hinted models without pooling, explicitly select
+`Embeddings` in `<model-file>.gguf.simulacrum.json`:
+
+```json
+{
+  "schemaVersion": 1,
+  "operations": "Embeddings",
+  "embeddingDimensions": 768
+}
+```
+
+The equivalent programmatic override and catalog usage are:
+
+```csharp
+using Simulacrum.AI;
+
+using IAIProvider embeddings = AIProviderFactory.Default.CreateLLamaProvider(new()
+{
+    ModelsDirectoryPath = @"E:\Models",
+    ModelOverrides = new Dictionary<string, LLamaModelOptions>
+    {
+        [@"embed\model.gguf"] = new()
+        {
+            Operations = ModelOperations.Embeddings,
+            EmbeddingDimensions = 768
+        }
+    }
+});
+foreach (IEmbeddingModelInfo model in embeddings.SupportedEmbeddingModels)
+{
+    Console.WriteLine($"{model.Properties!["path"]}: {model.DefaultDimensions} dimensions");
+}
+```
+
+Non-null programmatic fields override sidecar fields independently. Operation values
+must be `None`, `Chat`, or `Embeddings`; sidecars require string enum names. `None`
+excludes the file. Combined flags, reranking, nonpositive dimension overrides, and
+overrides targeting unreadable or projector files fail with the affected path
+identified. Rank-pooling models are excluded; explicitly configuring them for chat
+or embeddings also fails. Explicit embedding configuration requires a GGUF
+architecture, positive context length, and known positive dimensions.
+
+Dimensions resolve from `EmbeddingDimensions`, then a declared
+`<arch>.embedding_length_out`, then `<arch>.embedding_length`. An invalid declared
+output width never silently falls back to hidden width. A dimension override by
+itself does not change operation classification. Remaining eligible files retain
+the positive-context chat fallback; native chat creation verifies decoder compatibility.
+Classification precedes chat tool/profile/projector settings, and automatic projector
+pairing counts only eligible chat models.
+
+An embedding-only directory has an empty chat catalog. Embedding descriptors retain
+`Properties["arch"]`, `Properties["path"]`, resolved `LLamaModelOptions` in
+`Properties["llama.options"]`, and the retained architecture-specific metadata in
+read-only properties. Local dimension reduction defaults to false. Chat capability
+updates preserve the embedding collection, and previous catalog snapshots remain unchanged.
+
+The local metadata snapshot is version 4 inside the existing version-1 cache envelope.
+Older snapshots, including version 3 with pooled decoders resolved as chat, trigger
+rediscovery even when files are unchanged. Valid version-4 warm loading restores both
+catalogs without reading GGUF or sidecar contents; operation/dimension overrides
+participate in cache scope identity. Failed refreshes preserve the previous cache
+and both catalogs.
+
+LLaMA embedding generators require discovered metadata, including the model path.
+Both metadata overloads load
+weights and produce one normalized sequence vector per input. `LLamaEmbeddingOptions`
+configures context, GPU layers, batch sizes, pooling, and attention. Invalid options,
+unequal resolved batch sizes, and `Normalize = false` fail before native initialization.
+Null context uses the model context length; null batch sizes independently retain
+the SDK defaults, currently 512 each. Effective pooling must be Mean, CLS, or Last.
+Every input, including special tokens, must fit within both the configured context
+and one resolved batch, including causal decoders using Last pooling. A larger context
+alone retains the default 512-token input limit; increase both batch sizes together
+to accept longer inputs, subject to the configured context limit.
+See the [embeddings guide](embeddings.md#local-discovery-and-execution-options) for
+defaults and the complete provider exception matrix.
 
 ## Model configuration and capabilities
 

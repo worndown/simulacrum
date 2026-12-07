@@ -129,6 +129,7 @@ public sealed class ModelCacheTests
         using GgufTestFiles models = new();
         using GgufTestFiles projectors = new();
         models.Model();
+        models.Embedding();
         string projector = projectors.Projector();
         LLamaProviderOptions options = new()
         {
@@ -136,9 +137,14 @@ public sealed class ModelCacheTests
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ProjectorPath = projector } }
         };
         using LLamaProvider first = new(options, models.CacheDirectory);
+        string cachePath = Directory.GetFiles(models.CacheDirectory, "*.models.json").Single();
+        string previous = File.ReadAllText(cachePath);
         projectors.Projector(vision: false);
         File.SetLastWriteTimeUtc(projector, DateTime.UtcNow.AddSeconds(10));
         Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaProvider(options, models.CacheDirectory));
+        Assert.AreEqual(previous, File.ReadAllText(cachePath));
+        Assert.HasCount(1, first.SupportedModels);
+        Assert.HasCount(1, first.SupportedEmbeddingModels);
     }
 
     [TestMethod]
@@ -183,15 +189,24 @@ public sealed class ModelCacheTests
     public void RuntimeVerifiedCapabilities_AreNotPersisted()
     {
         using GgufTestFiles files = new();
-        files.Model();
+        string modelPath = files.Model();
+        string embedding = files.Embedding(outputDimensions: 384);
         LLamaProviderOptions options = new() { ModelsDirectoryPath = files.DirectoryPath };
         using LLamaProvider first = new(options, (model, context, layers) => new LLamaChatClient(
             LlamaModelCapabilities.VerifyText(model, new LlamaLoadedModelChecks(new Dictionary<string, string> { ["general.architecture"] = "llama" },
                 8192, false, true, false, true)), context, _ => new ScriptedBackend()), files.CacheDirectory);
+        string cachePath = Directory.GetFiles(files.CacheDirectory, "*.models.json").Single();
+        string previous = File.ReadAllText(cachePath);
         using IChatClient client = first.GetChatClient(first.SupportedModels.Single(), 2048);
         Assert.AreEqual(LLamaVerificationStatus.Verified, ((LLamaCapabilityReport)first.SupportedModels.Single().Properties!["llama.capabilities"]).Text.Verification);
+        Assert.AreEqual(previous, File.ReadAllText(cachePath));
+        using FileStream lockedModel = new(modelPath, FileMode.Open, FileAccess.Read, FileShare.None);
+        using FileStream lockedEmbedding = new(embedding, FileMode.Open, FileAccess.Read, FileShare.None);
         using LLamaProvider second = new(options, files.CacheDirectory);
         Assert.AreEqual(4096, second.SupportedModels.Single().ContextLength);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, ((LLamaCapabilityReport)second.SupportedModels.Single().Properties!["llama.capabilities"]).Text.Verification);
+        Assert.AreEqual(384, second.SupportedEmbeddingModels.Single().DefaultDimensions);
+        Assert.AreEqual(ModelOperations.Embeddings, ((LLamaModelOptions)second.SupportedEmbeddingModels.Single().Properties!["llama.options"]).Operations);
+        Assert.AreEqual(previous, File.ReadAllText(cachePath));
     }
 }

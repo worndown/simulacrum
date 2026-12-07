@@ -9,7 +9,7 @@ namespace Simulacrum.AI.Core.Tests.Providers.OpenAI;
 [TestCategory("Unit")]
 public sealed class OpenAIModelCacheTests
 {
-    private const string Response = """{ "data": [{"id":"gpt-5.4","future_field":{"value":true}}], "future_root":42 }""";
+    private const string Response = """{ "data": [{"id":"gpt-5.4","future_field":{"value":true}},{"id":"text-embedding-3-large"},{"id":"unknown-embedding"},{"id":"text-embedding-ada-002"},{"id":"text-embedding-3-small"}], "future_root":42 }""";
 
     [TestMethod]
     public void Creation_CachesOriginalJsonAndSubsequentCreationWorksOffline()
@@ -20,6 +20,7 @@ public sealed class OpenAIModelCacheTests
         using OpenAIProvider first = new("test-key", http, cache.Path);
         Assert.AreSame(ModelRegistry.OpenAI.Gpt54, first.SupportedModels.Single());
         using JsonDocument file = JsonDocument.Parse(File.ReadAllText(Directory.GetFiles(cache.Path).Single()));
+        Assert.AreEqual(1, file.RootElement.GetProperty("version").GetInt32());
         Assert.AreEqual(Response, file.RootElement.GetProperty("payload").GetProperty("responses")[0].GetString());
         Assert.DoesNotContain("test-key", file.RootElement.GetRawText());
 
@@ -27,6 +28,13 @@ public sealed class OpenAIModelCacheTests
         using HttpClient offlineHttp = new(offline);
         using OpenAIProvider second = new("test-key", offlineHttp, cache.Path);
         Assert.AreSame(ModelRegistry.OpenAI.Gpt54, second.SupportedModels.Single());
+        CollectionAssert.AreEqual(new[] { "text-embedding-3-large", "text-embedding-ada-002", "text-embedding-3-small" },
+            first.SupportedEmbeddingModels.Select(model => model.Id).ToArray());
+        for (int i = 0; i < first.SupportedEmbeddingModels.Count; i++)
+        {
+            // Both paths resolve to the same immutable registry metadata.
+            Assert.AreSame(first.SupportedEmbeddingModels[i], second.SupportedEmbeddingModels[i]);
+        }
         Assert.HasCount(1, handler.Requests);
         Assert.IsEmpty(offline.Requests);
     }
@@ -40,7 +48,54 @@ public sealed class OpenAIModelCacheTests
         using OpenAIProvider first = new("test-key", http, cache.Path);
         using OpenAIProvider second = new("test-key", http, cache.Path);
         Assert.IsEmpty(second.SupportedModels);
+        Assert.IsEmpty(second.SupportedEmbeddingModels);
         Assert.HasCount(1, handler.Requests);
+    }
+
+    [TestMethod]
+    public void Version1Cache_ExposesRegisteredEmbeddingsWithoutAnotherRequestOrRewrite()
+    {
+        using ModelCacheTestDirectory directory = new();
+        string path = OpenAIProvider.CreateModelCache("test-key", directory.Path).FilePath!;
+        string cached = JsonSerializer.Serialize(new
+        {
+            version = 1, provider = Provider.OpenAI, payload = new { responses = new[] { Response } }
+        });
+        File.WriteAllText(path, cached);
+        DateTime marker = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(path, marker);
+        using ScriptedHttpHandler offline = ScriptedHttpHandler.ForJson();
+        using HttpClient http = new(offline);
+        using OpenAIProvider provider = new("test-key", http, directory.Path);
+
+        Assert.AreSame(ModelRegistry.OpenAI.Gpt54, provider.SupportedModels.Single());
+        CollectionAssert.AreEqual(new[] { "text-embedding-3-large", "text-embedding-ada-002", "text-embedding-3-small" },
+            provider.SupportedEmbeddingModels.Select(model => model.Id).ToArray());
+        Assert.IsEmpty(offline.Requests);
+        Assert.AreEqual(cached, File.ReadAllText(path));
+        Assert.AreEqual(marker, File.GetLastWriteTimeUtc(path));
+    }
+
+    [TestMethod]
+    public void EmbeddingCache_IsolatesCredentialsAndIncludesOnlyAccountModels()
+    {
+        using ModelCacheTestDirectory directory = new();
+        directory.SeedResponses(OpenAIProvider.CreateModelCache("first-key", directory.Path),
+            """{"data":[{"id":"text-embedding-3-small"}]}""");
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"data":[{"id":"text-embedding-3-large"}]}""");
+        using HttpClient http = new(handler);
+        using OpenAIProvider second = new("second-key", http, directory.Path);
+        using ScriptedHttpHandler offline = ScriptedHttpHandler.ForJson();
+        using HttpClient offlineHttp = new(offline);
+        using OpenAIProvider first = new("first-key", offlineHttp, directory.Path);
+
+        Assert.IsEmpty(first.SupportedModels);
+        Assert.IsEmpty(second.SupportedModels);
+        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Small, first.SupportedEmbeddingModels.Single());
+        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Large, second.SupportedEmbeddingModels.Single());
+        Assert.HasCount(1, handler.Requests);
+        Assert.AreEqual("Bearer second-key", handler.Requests[0].Authorization);
+        Assert.IsEmpty(offline.Requests);
     }
 
     [TestMethod]
@@ -77,6 +132,7 @@ public sealed class OpenAIModelCacheTests
         using HttpClient http = new(handler);
         using OpenAIProvider provider = new("test-key", http, cache.Path);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
+        IReadOnlyList<IEmbeddingModelInfo> previousEmbeddings = provider.SupportedEmbeddingModels;
         string path = Directory.GetFiles(cache.Path).Single();
         string original = File.ReadAllText(path);
         await Assert.ThrowsAsync<JsonException>(() => provider.RefreshModelsAsync(CancellationToken.None));
@@ -84,6 +140,7 @@ public sealed class OpenAIModelCacheTests
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => provider.RefreshModelsAsync(cancellation.Token));
         Assert.AreSame(previous, provider.SupportedModels);
+        Assert.AreSame(previousEmbeddings, provider.SupportedEmbeddingModels);
         Assert.AreEqual(original, File.ReadAllText(path));
         Assert.IsEmpty(Directory.GetFiles(cache.Path, "*.tmp"));
     }
@@ -97,7 +154,8 @@ public sealed class OpenAIModelCacheTests
         }
 
         using ModelCacheTestDirectory cache = new();
-        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Response, """{"data":[{"id":"gpt-5.5"}]}""");
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Response,
+            """{"data":[{"id":"gpt-5.5"},{"id":"text-embedding-3-large"}]}""");
         using HttpClient http = new(handler);
         using OpenAIProvider provider = new("test-key", http, cache.Path);
         string path = Directory.GetFiles(cache.Path).Single();
@@ -108,6 +166,7 @@ public sealed class OpenAIModelCacheTests
         }
 
         Assert.AreSame(ModelRegistry.OpenAI.Gpt55, provider.SupportedModels.Single());
+        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Large, provider.SupportedEmbeddingModels.Single());
         Assert.AreEqual(previous, File.ReadAllText(path));
     }
 
@@ -130,8 +189,8 @@ public sealed class OpenAIModelCacheTests
             return ScriptedHttpHandler.JsonResponse(number switch
             {
                 1 => Response,
-                2 => """{"data":[{"id":"gpt-5.5"}]}""",
-                _ => """{"data":[{"id":"gpt-6.1-sol"}]}"""
+                2 => """{"data":[{"id":"gpt-5.5"},{"id":"text-embedding-3-large"}]}""",
+                _ => """{"data":[{"id":"gpt-6.1-sol"},{"id":"text-embedding-ada-002"}]}"""
             });
         });
         using HttpClient http = new(handler);
@@ -145,8 +204,10 @@ public sealed class OpenAIModelCacheTests
             release.TrySetResult();
             await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.AreSame(ModelRegistry.OpenAI.Gpt61Sol, provider.SupportedModels.Single());
+            Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, provider.SupportedEmbeddingModels.Single());
             using OpenAIProvider restored = new("test-key", http, cache.Path);
             Assert.AreSame(ModelRegistry.OpenAI.Gpt61Sol, restored.SupportedModels.Single());
+            Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, restored.SupportedEmbeddingModels.Single());
             Assert.HasCount(3, handler.Requests);
         }
         finally

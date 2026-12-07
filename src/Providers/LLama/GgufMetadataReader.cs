@@ -74,6 +74,12 @@ internal static class GgufMetadataReader
                 if (type == 9)
                 {
                     SkipArray();
+                    // Preserve invalid declarations so classification cannot fall back to hidden width or chat.
+                    if (keep && (key.EndsWith(".embedding_length_out", StringComparison.Ordinal) ||
+                                 key.EndsWith(".pooling_type", StringComparison.Ordinal)))
+                    {
+                        value = string.Empty;
+                    }
                 }
                 else if (type == 8)
                 {
@@ -225,8 +231,12 @@ internal static class GgufMetadataReader
     /// Determines whether a metadata key is needed for model discovery or capability inference.
     /// </summary>
     private static bool IsRelevant(string key)
-        => key is "general.architecture" or "general.name" or "general.author" or "general.type" or "general.file_type" or
+        => key is "general.architecture" or "general.name" or "general.basename" or "general.author" or "general.type" or "general.file_type" or
                "tokenizer.chat_template" or "clip.has_vision_encoder" or "clip.has_audio_encoder" ||
            key.EndsWith(".context_length", StringComparison.Ordinal) ||
+           key.EndsWith(".embedding_length", StringComparison.Ordinal) ||
+           key.EndsWith(".embedding_length_out", StringComparison.Ordinal) ||
+           key.EndsWith(".pooling_type", StringComparison.Ordinal) ||
+           key.EndsWith(".attention.causal", StringComparison.Ordinal) ||
            key.EndsWith(".organization", StringComparison.Ordinal);
 }

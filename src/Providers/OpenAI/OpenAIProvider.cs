@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.OpenAI.Embeddings;
 using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
@@ -98,6 +99,18 @@ internal class OpenAIProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
+    /// Creates an embedding generator for the specified model.
+    /// </summary>
+    /// <param name="modelInfo">Embedding model information.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    {
+        ArgumentNullException.ThrowIfNull(modelInfo);
+
+        return new OpenAIEmbeddingGenerator(this.apiKey, modelInfo);
+    }
+
+    /// <summary>
     /// Creates a model catalog cache backed by the OpenAI provider.
     /// </summary>
     internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
@@ -128,6 +141,7 @@ internal class OpenAIProvider : AIProvider, IAIProvider
         }
 
         Dictionary<string, IModelInfo> registeredModels = ModelRegistry.OpenAI.AllModels
+            .Concat(ModelRegistry.OpenAI.AllEmbeddingModels)
             .ToDictionary(model => model.Id, StringComparer.Ordinal);
         List<IModelInfo> supportedModels = [];
         foreach (OpenAIModel model in response.Data)

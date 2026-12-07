@@ -3,6 +3,7 @@ using System.Text.Json;
 using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.Google.Embeddings;
 using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
@@ -77,6 +78,17 @@ internal class GoogleProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
+    /// Creates an embedding generator for the specified model.
+    /// </summary>
+    /// <param name="modelInfo">Embedding model information.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    {
+        EnsureModelPublisher(modelInfo, ModelPublishers.Google);
+        return new GoogleEmbeddingGenerator(this.apiKey, modelInfo);
+    }
+
+    /// <summary>
     /// Creates a credential-scoped cache that restores SDK model metadata.
     /// </summary>
     internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
@@ -90,7 +102,7 @@ internal class GoogleProvider : AIProvider, IAIProvider
     /// <summary>
     /// Converts supported SDK metadata, filling missing capabilities from an exact registry match.
     /// </summary>
-    internal static ModelInfo? ConvertModelInfo(Model source)
+    internal static IModelInfo? ConvertModelInfo(Model source)
     {
         try
         {
@@ -102,6 +114,25 @@ internal class GoogleProvider : AIProvider, IAIProvider
             }
 
             ArgumentException.ThrowIfNullOrWhiteSpace(id);
+            if (source.SupportedActions?.Contains("embedContent", StringComparer.Ordinal) == true)
+            {
+                IEmbeddingModelInfo? embedding = ModelRegistry.Google.AllEmbeddingModels.FirstOrDefault(model =>
+                    string.Equals(model.Id, id, StringComparison.Ordinal));
+                if (embedding is null)
+                {
+                    Trace.TraceWarning("Skipping Google embedding model '{0}': missing registered dimensions.", id);
+                    return null;
+                }
+
+                return new EmbeddingModelInfo(
+                    ModelPublishers.Google,
+                    id,
+                    string.IsNullOrWhiteSpace(source.DisplayName) ? id : source.DisplayName,
+                    source.InputTokenLimit ?? embedding.ContextLength,
+                    embedding.DefaultDimensions,
+                    embedding.SupportsDimensionReduction);
+            }
+
             if (id.Contains("preview", StringComparison.Ordinal) ||
                 id.Contains("embedding", StringComparison.Ordinal) ||
                 source.SupportedActions?.Contains("generateContent", StringComparer.Ordinal) != true)

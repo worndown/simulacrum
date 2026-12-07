@@ -47,6 +47,13 @@ internal static class GoogleTestSupport
         Thinking = true
     };
 
+    internal static Model EmbeddingSource(string id = "gemini-embedding-001") => new()
+    {
+        Name = "models/" + id,
+        DisplayName = "Cloud embedding",
+        SupportedActions = ["embedContent"]
+    };
+
     internal static string Page(params Model[] models) => Page(null, models);
 
     internal static string Page(string? nextPageToken, params Model[] models)

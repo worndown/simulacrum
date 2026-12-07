@@ -29,5 +29,6 @@ try {
     Invoke-Dotnet -Arguments (@('restore', $consumer, '--configfile', $configuration) + $versionProperties)
     & "$PSScriptRoot/Test-Package.ps1" -PackagePath "$packDirectory/Simulacrum.AI.$aiVersion.nupkg" -ExpectedPackageVersion $aiVersion -AssetsFile 'tests/JournalPackageConsumer/obj/project.assets.json'
     Invoke-Dotnet -Arguments (@('run', '--project', $consumer, '-c', 'Release', '--no-restore') + $versionProperties)
-    Write-Output "Fresh journal and Markdown backup package consumer passed. Evidence: $artifacts"
+    & "$PSScriptRoot/Test-EmbeddingPackageConsumer.ps1" -PackagePath "$packDirectory/Simulacrum.AI.$aiVersion.nupkg" -ExpectedPackageVersion $aiVersion
+    Write-Output "Fresh journal, Markdown backup, and embedding package consumers passed. Evidence: $artifacts"
 } finally { Pop-Location }

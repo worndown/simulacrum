@@ -6,10 +6,12 @@ fixture provenance, and regeneration.
 
 ## Offline tests
 
-After restoring dependencies, run the model-free suite with native-model/network guards:
+Run the model-free suite with native-model/network guards, as the Verify workflow does:
 
 ```powershell
-dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore --filter "TestCategory=Unit" --settings tests/LLama.Tests/offline.runsettings
+dotnet restore tests/LLama.Tests/LLama.Tests.csproj
+dotnet build tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --settings tests/LLama.Tests/offline.runsettings
 ```
 
 The guards reject llama.cpp/MTMD initialization and default `HttpClient` requests and
@@ -17,7 +19,26 @@ replace test-process model paths and cloud credentials. No model or GPU is neede
 image/PDF processor tests use the packaged SkiaSharp/PDFium libraries. Combined replay
 tests use temporary SQLite databases.
 
+The settings select only `TestCategory=Unit`, including embedding discovery/cache
+tests with metadata-only GGUF fixtures, execution-option, token-limit, and output-contract
+checks, and embedding concurrency/cancellation regressions. Native and local-fixture tests stay outside
+the default offline run. Restore can access NuGet; the tests need no credentials or weights.
+
 ## Native tests
+
+To verify normalized sequence embeddings, batch/context overflow, recovery, and a direct
+LLamaSharp full-batch reference with an existing complete encoder-only embedding GGUF, run:
+
+```powershell
+$env:LLAMA_EMBEDDING_MODEL_PATH = 'E:\Models\embedding\model.gguf'
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~EmbeddingGeneratorNativeTests"
+```
+
+This check uses CPU weights, Mean pooling, NonCausal attention, and a 256-token context.
+Equal batch and micro-batch sizes of 64 reject an input whose actual tokenizer count
+exceeds 64 but fits the context; sizes of 256 accept it and match the full-batch
+reference within `1e-5` per component. It skips when the model path is absent; it does
+not download models, and a skip leaves native verification outstanding.
 
 Set `LLAMA_MODELS_PATH` to a directory containing the test models, then run:
 
@@ -55,6 +76,16 @@ Optional acquisition helpers verify the downloaded Qwen fixtures:
 ```
 
 ## Fresh package acceptance
+
+Validate embedding contracts, legacy interface defaults, and cold/warm metadata-only
+discovery from a unique local prerelease package and a fresh consumer:
+
+```powershell
+./scripts/Test-EmbeddingPackageConsumer.ps1
+```
+
+The [embeddings guide](../../docs/embeddings.md) describes this check. The journal
+package verification also runs it against the same packed AI package in Verify CI.
 
 On Windows x64, check package assemblies, symbols, documentation, dependencies, and
 native assets without loading models:

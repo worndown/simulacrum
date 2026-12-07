@@ -13,6 +13,16 @@ public class GoogleEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
     private readonly IEmbeddingGenerator<string, Embedding<float>> generator;
 
     /// <summary>
+    /// Initializes the Google adapter with an SDK client owned by the adapter and model information.
+    /// </summary>
+    internal GoogleEmbeddingGenerator(Client client, IEmbeddingModelInfo modelInfo)
+        : base(modelInfo, Provider.Google)
+    {
+        this.client = client ?? throw new ArgumentNullException(nameof(client));
+        this.generator = this.client.AsIEmbeddingGenerator(this.ModelInfo.Id);
+    }
+
+    /// <summary>
     /// Initializes a new instance of the EmbeddingClientBase class.
     /// </summary>
     /// <param name="apiKey">Gemini API key.</param>

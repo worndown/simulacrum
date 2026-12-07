@@ -105,6 +105,8 @@ internal class OpenAIProvider : AIProvider, IAIProvider
     /// <returns>An embedding generator that produces one vector per input string.</returns>
     public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
     {
+        ArgumentNullException.ThrowIfNull(modelInfo);
+
         return new OpenAIEmbeddingGenerator(this.apiKey, modelInfo);
     }
 

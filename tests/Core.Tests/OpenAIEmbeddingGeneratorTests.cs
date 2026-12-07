@@ -1,5 +1,6 @@
 using System.ClientModel;
 using System.ClientModel.Primitives;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
@@ -100,6 +101,52 @@ public sealed class OpenAIEmbeddingGeneratorTests
         StringAssert.Contains(exception.Message, model.Id);
         StringAssert.Contains(exception.Message, model.DefaultDimensions.ToString());
         Assert.IsEmpty(handler.Requests);
+    }
+
+    [TestMethod]
+    [DataRow(400)]
+    [DataRow(503)]
+    public async Task HttpFailure_PropagatesSdkExceptionWithoutRetry(int statusCode)
+    {
+        const string error = """{"error":{"message":"embedding request failed","type":"server_error","code":"test_error"}}""";
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(
+            ScriptedHttpHandler.JsonResponse(error, (HttpStatusCode)statusCode)));
+        using HttpClient http = new(handler);
+        using OpenAIEmbeddingGenerator generator = Generator(http, ModelRegistry.OpenAI.TextEmbedding3Small);
+
+        ClientResultException failure = await Assert.ThrowsExactlyAsync<ClientResultException>(
+            () => generator.GenerateAsync(Inputs));
+
+        Assert.AreEqual(statusCode, failure.Status);
+        StringAssert.Contains(failure.Message, "embedding request failed");
+        Assert.HasCount(1, handler.Requests);
+    }
+
+    [TestMethod]
+    public async Task Cancellation_StopsBlockedSdkRequest()
+    {
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ScriptedHttpHandler handler = new(async (_, token) =>
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return ScriptedHttpHandler.JsonResponse("{}");
+        });
+        using HttpClient http = new(handler);
+        using OpenAIEmbeddingGenerator generator = Generator(http, ModelRegistry.OpenAI.TextEmbedding3Small);
+        using CancellationTokenSource cancellation = new();
+        Task pending = generator.GenerateAsync(Inputs, cancellationToken: cancellation.Token);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            cancellation.Cancel();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.HasCount(1, handler.Requests);
+        }
+        finally
+        {
+            cancellation.Cancel();
+        }
     }
 
     private static OpenAIEmbeddingGenerator Generator(HttpClient http, IEmbeddingModelInfo model)

@@ -13,6 +13,15 @@ public class OpenAIEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
 {
     private readonly EmbeddingClient client;
 
+    /// <summary>
+    /// Initializes the embedding adapter with an OpenAI embedding client and model information.
+    /// </summary>
+    internal OpenAIEmbeddingGenerator(EmbeddingClient client, IEmbeddingModelInfo modelInfo)
+        : base(modelInfo, Provider.OpenAI)
+    {
+        this.client = client ?? throw new ArgumentNullException(nameof(client));
+    }
+
     public OpenAIEmbeddingGenerator(string apiKey, IEmbeddingModelInfo modelInfo)
         : base(modelInfo, Provider.OpenAI)
     {
@@ -70,23 +79,23 @@ public class OpenAIEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
     /// <returns>OpenAI embedding generation options.</returns>
     private OpenAIEmbeddingGenerationOptions? ConvertOptions(EmbeddingGenerationOptions? options)
     {
-        // Settings explicit dimension value is only supported for models supporting dimension reduction.
-        if (!this.ModelInfo.SupportsDimensionReduction || options?.Dimensions is null)
+        if (options?.Dimensions is not { } dimensions)
         {
             return null;
         }
 
-        if (options.Dimensions > this.ModelInfo.DefaultDimensions)
+        if (dimensions > this.ModelInfo.DefaultDimensions ||
+            (!this.ModelInfo.SupportsDimensionReduction && dimensions != this.ModelInfo.DefaultDimensions))
         {
-            throw new ArgumentException($"Invalid number of dimensions {options.Dimensions}. Model {this.ModelInfo.Id} supports {this.ModelInfo.DefaultDimensions} dimensions.");
+            throw new ArgumentException(
+                $"Invalid number of dimensions {dimensions}. Model {this.ModelInfo.Id} supports {this.ModelInfo.DefaultDimensions} dimensions.",
+                nameof(options));
         }
 
-        if (options.Dimensions <= 0)
-        {
-            throw new ArgumentException($"Invalid dimension value {options.Dimensions}.");
-        }
-
-        return new OpenAIEmbeddingGenerationOptions { Dimensions = options.Dimensions };
+        // Fixed-width models accept their default width, but the SDK parameter must be omitted.
+        return this.ModelInfo.SupportsDimensionReduction
+            ? new OpenAIEmbeddingGenerationOptions { Dimensions = dimensions }
+            : null;
     }
 
     /// <summary>

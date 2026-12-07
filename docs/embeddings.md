@@ -97,9 +97,9 @@ validation are unchanged.
 requests for local generators must match the model's advertised width.
 
 Existing provider implementations need no new members: `IAIProvider` defaults to
-an empty embedding catalog and `NotSupportedException` for both embedding
-factory overloads. Existing source implementations and a frozen pre-change binary
-are covered by compatibility checks.
+an empty embedding catalog and `NotSupportedException` for both metadata-based
+embedding factory overloads. Existing source implementations and a frozen pre-change
+binary are covered by compatibility checks.
 
 ## Factory behavior
 
@@ -218,9 +218,12 @@ copied consumer without publishing:
 
 The standalone embedding check validates the bundled assemblies, symbols,
 documentation, dependencies, legacy interface defaults, Microsoft embedding types,
-registries, and cold/warm GGUF discovery using metadata-only fixtures. The journal
-check runs the same embedding consumer against its freshly packed AI package as
-well as the journal and Markdown backup consumer.
+the two metadata factory overloads, registries, and cold/warm GGUF discovery using
+metadata-only fixtures. Local factory checks verify missing-path and execution-option
+validation before native initialization: zero context size, unequal batch sizes, and
+disabled normalization are rejected. These fixtures contain no native-loadable weights.
+The journal check runs the same embedding consumer against its freshly packed AI
+package as well as the journal and Markdown backup consumer.
 
 Multimodal embedding inputs, dual-operation built-in models, reranking execution, and retrieval storage
 remain follow-up work.

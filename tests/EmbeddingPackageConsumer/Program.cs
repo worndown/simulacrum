@@ -39,7 +39,7 @@ LLamaEmbeddingOptions execution = new()
     ContextSize = 512,
     GpuLayerCount = 0,
     BatchSize = 512,
-    MicroBatchSize = 128,
+    MicroBatchSize = 512,
     Pooling = LLamaEmbeddingPooling.Mean,
     Attention = LLamaEmbeddingAttention.NonCausal,
     Normalize = true
@@ -57,9 +57,8 @@ Check((int)ModelOperations.None == 0 && (int)ModelOperations.Chat == 1 &&
 EmbeddingGenerationOptions requested = new() { Dimensions = 512 };
 Embedding<float> vector = new(new float[] { 1, 0 });
 Check(requested.Dimensions == 512 && vector.Vector.Length == 2, "Microsoft embedding metadata");
-Func<string, IEmbeddingGenerator<string, Embedding<float>>> factory = legacy.GetEmbeddingGenerator;
-ExpectException<NotSupportedException>(() => factory("uncatalogued-id"));
-ExpectException<NotSupportedException>(() => legacy.GetEmbeddingGenerator(specialized));
+Func<IEmbeddingModelInfo, IEmbeddingGenerator<string, Embedding<float>>> factory = legacy.GetEmbeddingGenerator;
+ExpectException<NotSupportedException>(() => factory(specialized));
 ExpectException<NotSupportedException>(() => legacy.GetEmbeddingGenerator(specialized, execution));
 
 Check(ModelRegistry.OpenAI.AllEmbeddingModels.Select(model => model.Id).SequenceEqual(
@@ -109,10 +108,16 @@ Check(automaticDecoder.DefaultDimensions == 1024 && automaticDecoder.ContextLeng
     "Automatic decoder/hidden width discovery without operation overrides");
 Check((string)encoder.Properties!["bert.embedding_length"] == "768" &&
       (string)encoder.Properties["bert.attention.causal"] == "False", "Retained GGUF metadata");
-ExpectException<NotSupportedException>(() => cold.GetEmbeddingGenerator("encoder"));
-ExpectException<NotImplementedException>(() => cold.GetEmbeddingGenerator(encoder));
-ExpectException<NotImplementedException>(() => cold.GetEmbeddingGenerator(encoder, execution));
-ExpectException<NotImplementedException>(() => cold.GetEmbeddingGenerator(encoder, execution with { ContextSize = 0 }));
+// Bind both public metadata signatures and exercise validation before native initialization.
+Func<IEmbeddingModelInfo, IEmbeddingGenerator<string, Embedding<float>>> localFactory = cold.GetEmbeddingGenerator;
+Func<IEmbeddingModelInfo, LLamaEmbeddingOptions, IEmbeddingGenerator<string, Embedding<float>>> localOptionsFactory =
+    cold.GetEmbeddingGenerator;
+EmbeddingModelInfo withoutPath = new(encoder.Publisher, encoder.Id, encoder.Name,
+    encoder.ContextLength, encoder.DefaultDimensions);
+ExpectException<InvalidOperationException>(() => localFactory(withoutPath));
+ExpectException<ArgumentOutOfRangeException>(() => localOptionsFactory(encoder, execution with { ContextSize = 0 }));
+ExpectException<NotSupportedException>(() => localOptionsFactory(encoder, execution with { MicroBatchSize = 128 }));
+ExpectException<NotSupportedException>(() => localOptionsFactory(encoder, execution with { Normalize = false }));
 
 // On Windows, denying all input reads makes rediscovery fail: success proves warm cache restoration.
 List<FileStream> locks = [];
@@ -131,7 +136,7 @@ finally
     foreach (FileStream stream in locks) stream.Dispose();
 }
 
-Console.WriteLine("Fresh embedding package consumer passed: public API, legacy defaults, registries, stubs, and cold/warm GGUF discovery.");
+Console.WriteLine("Fresh embedding package consumer passed: public API, two metadata factory overloads, execution validation, legacy defaults, registries, and cold/warm GGUF discovery.");
 
 string WriteGguf(string filename, string architecture, int context, int? hiddenWidth = null, int? outputWidth = null, int? pooling = null)
 {

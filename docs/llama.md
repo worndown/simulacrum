@@ -165,10 +165,13 @@ catalogs without reading GGUF or sidecar contents; operation/dimension overrides
 participate in cache scope identity. Failed refreshes preserve the previous cache
 and both catalogs.
 
-**Embedding generator factories are stubs.** LLaMA's string overload throws
-`NotSupportedException`; both metadata overloads throw `NotImplementedException`
-without loading weights or validating execution settings. `LLamaEmbeddingOptions`
-describes future context, GPU, batch, pooling, attention, and normalization settings.
+LLaMA embedding generators require discovered metadata, including the model path.
+Both metadata overloads load
+weights and produce one normalized sequence vector per input. `LLamaEmbeddingOptions`
+configures context, GPU layers, batch sizes, pooling, and attention. Invalid options,
+unequal resolved batch sizes, and `Normalize = false` fail before native initialization.
+Null context uses the model context length; null batch sizes independently retain
+the SDK defaults, currently 512 each. Effective pooling must be Mean, CLS, or Last.
 See the [embeddings guide](embeddings.md#local-discovery-and-execution-options) for
 defaults and the complete provider exception matrix.
 

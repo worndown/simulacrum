@@ -1,8 +1,8 @@
 # Embedding model catalogs
 
 Simulacrum.AI discovers embedding models for OpenAI, Google, and local LLaMA GGUF
-files. This milestone delivers catalogs, metadata, configuration, and factory
-contracts. **Embedding generator factories are stubs and cannot generate vectors.**
+files. Catalogs expose the metadata and configuration used to create embedding
+generators, including local normalized sequence embeddings.
 
 Install `Simulacrum.AI` to reference both the Simulacrum types and Microsoft's
 `IEmbeddingGenerator<string, Embedding<float>>` interface. No separate Simulacrum
@@ -94,45 +94,36 @@ validation are unchanged.
 
 `DefaultDimensions` describes the normal vector width. Microsoft's existing
 `EmbeddingGenerationOptions.Dimensions` expresses a requested width. Dimension
-requests are not executed or enforced in this milestone.
+requests for local generators must match the model's advertised width.
 
 Existing provider implementations need no new members: `IAIProvider` defaults to
-an empty embedding catalog and `NotSupportedException` for all three embedding
+an empty embedding catalog and `NotSupportedException` for both embedding
 factory overloads. Existing source implementations and a frozen pre-change binary
 are covered by compatibility checks.
 
-## Factory behavior in this milestone
+## Factory behavior
 
 All factory overloads return the Microsoft
-`IEmbeddingGenerator<string, Embedding<float>>` type in their signatures, but
-currently throw immediately:
+`IEmbeddingGenerator<string, Embedding<float>>` type and accept embedding metadata:
 
-| Provider | `GetEmbeddingGenerator(string)` | `GetEmbeddingGenerator(IEmbeddingModelInfo)` | Metadata + `LLamaEmbeddingOptions` |
-|---|---|---|---|
-| OpenAI | `NotImplementedException` | `NotImplementedException` | `NotSupportedException` |
-| Google | `NotImplementedException` | `NotImplementedException` | `NotSupportedException` |
-| LLaMA | `NotSupportedException` | `NotImplementedException` | `NotImplementedException` |
-| Azure, Anthropic, DeepSeek, OpenRouter | `NotSupportedException` | `NotSupportedException` | `NotSupportedException` |
+| Provider | `GetEmbeddingGenerator(IEmbeddingModelInfo)` | Metadata + `LLamaEmbeddingOptions` |
+|---|---|---|
+| OpenAI, Google, Azure | Creates a generator | `NotSupportedException` |
+| LLaMA | Creates a generator with default execution settings | Creates a generator with validated execution settings |
+| Anthropic, DeepSeek, OpenRouter | `NotSupportedException` | `NotSupportedException` |
 
-For an initialized OpenAI provider, this call demonstrates the stub:
+For an initialized OpenAI provider, create a generator from registered metadata:
 
 ```csharp
-try
-{
-    using IEmbeddingGenerator<string, Embedding<float>> generator =
-        provider.GetEmbeddingGenerator("text-embedding-3-small");
-}
-catch (NotImplementedException)
-{
-    Console.WriteLine("Embedding generation is deferred.");
-}
+using IEmbeddingGenerator<string, Embedding<float>> generator =
+    provider.GetEmbeddingGenerator(ModelRegistry.OpenAI.TextEmbedding3Small);
+GeneratedEmbeddings<Embedding<float>> vectors = await generator.GenerateAsync(["Hello"]);
 ```
 
-Stubs perform no ID lookup, embedding requests, SDK generator construction, weight
-loading, or execution-setting validation. Provider creation can still perform
-discovery. When generation is implemented, cloud creation by ID will remain
-independent of catalog completeness; LLaMA will require discovered metadata,
-including the model file path.
+Provider creation can perform discovery. Cloud generators accept model metadata
+independently of catalog completeness. LLaMA requires discovered metadata, including
+the model file path, validates execution settings, and loads local weights during
+generator construction.
 
 ## Local discovery and execution options
 
@@ -143,7 +134,7 @@ Discovery is metadata-only and needs no native model loading. Use the existing
 reduction defaults to false.
 
 `LLamaModelOptions.Operations` and `EmbeddingDimensions` configure **discovery**.
-`LLamaEmbeddingOptions` describes future **execution** settings:
+`LLamaEmbeddingOptions` configures local **execution** settings:
 
 ```csharp
 LLamaEmbeddingOptions execution = new()
@@ -151,29 +142,40 @@ LLamaEmbeddingOptions execution = new()
     ContextSize = 512,
     GpuLayerCount = 0,
     BatchSize = 512,
-    MicroBatchSize = 128,
+    MicroBatchSize = 512,
     Pooling = LLamaEmbeddingPooling.Mean,
     Attention = LLamaEmbeddingAttention.NonCausal,
     Normalize = true
 };
-// provider.GetEmbeddingGenerator(discoveredModel, execution) currently throws
-// NotImplementedException for LLaMA.
+using IEmbeddingGenerator<string, Embedding<float>> generator =
+    provider.GetEmbeddingGenerator(discoveredModel, execution);
+GeneratedEmbeddings<Embedding<float>> vectors = await generator.GenerateAsync(["Hello"]);
 ```
 
-| Property | Default | Intended meaning when generation is implemented |
+| Property | Default | Execution behavior |
 |---|---|---|
-| `ContextSize` | `null` | Maximum input context in tokens |
+| `ContextSize` | `null` | Maximum input context in tokens; null uses the model context length |
 | `GpuLayerCount` | `-1` | All layers on GPU; `0` for CPU or a positive layer count |
-| `BatchSize` | `null` | Logical batch size |
-| `MicroBatchSize` | `null` | Physical micro-batch size |
-| `Pooling` | `Auto` | Inherit settings; explicit values: `Mean`, `Cls`, `Last` |
-| `Attention` | `Auto` | Inherit settings; explicit values: `Causal`, `NonCausal` |
-| `Normalize` | `true` | L2-normalize each output vector |
+| `BatchSize` | `null` | Logical batch size; null retains the SDK default, currently 512 |
+| `MicroBatchSize` | `null` | Physical micro-batch size; null independently retains the SDK default, currently 512 |
+| `Pooling` | `Auto` | Inherit native settings; explicit values: `Mean`, `Cls`, `Last` |
+| `Attention` | `Auto` | Inherit native settings; explicit values: `Causal`, `NonCausal` |
+| `Normalize` | `true` | Use the SDK's L2 normalization; false is unsupported |
 
-Null sizes inherit model/runtime settings; explicit sizes must be positive when
-generation is implemented. The public options contain no LLamaSharp types. The
-intended contract is one vector per input string; per-token and rank pooling are
-outside it.
+Explicit sizes must be positive, context size must not exceed the advertised model
+context length, GPU layer count must be at least -1, and enum values must be recognized.
+Resolved batch and micro-batch sizes must be equal: setting only one to 128 leaves
+the other at its SDK default of 512 and is rejected. Unequal resolved batches and
+`Normalize = false` throw `NotSupportedException` before native initialization or
+weight loading. The public options contain no LLamaSharp types.
+
+`Auto` pooling and attention map to native `Unspecified` settings. A temporary live
+context verifies that effective pooling is `Mean`, `CLS`, or `Last`. Per-token, rank,
+and unknown pooling are rejected; a model that inherits per-token pooling needs an
+explicit supported sequence-pooling option. Each input must return exactly one
+vector with `DefaultDimensions` components, or generation throws
+`InvalidOperationException`. The SDK normalizes each vector once. Requests on a
+generator are serialized, and inputs exceeding the configured context are rejected.
 
 ## Offline validation
 
@@ -197,6 +199,5 @@ registries, and cold/warm GGUF discovery using metadata-only fixtures. The journ
 check runs the same embedding consumer against its freshly packed AI package as
 well as the journal and Markdown backup consumer.
 
-Working generators, normalization, dimension enforcement, multimodal embedding
-inputs, dual-operation built-in models, reranking execution, and retrieval storage
+Multimodal embedding inputs, dual-operation built-in models, reranking execution, and retrieval storage
 remain follow-up work.

@@ -1,6 +1,7 @@
 ﻿using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Clients.OpenAI.Completions;
+using Simulacrum.AI.Clients.OpenAI.Embeddings;
 using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
@@ -115,6 +116,19 @@ internal class AzureProvider : AIProvider, IAIProvider
         }
 
         throw new NotSupportedException($"Azure has no configured chat protocol for publisher '{modelInfo.Publisher}'.");
+    }
+
+    /// <summary>
+    /// Creates an embedding generator for the specified model.
+    /// </summary>
+    /// <param name="modelInfo">Embedding model information.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    {
+        ArgumentNullException.ThrowIfNull(modelInfo);
+
+        // At the moment we only support OpenAI models hosted in Azure
+        return new OpenAIEmbeddingGenerator(new Uri(this.endpoint, "openai/v1/"), this.apiKey, modelInfo, Provider.Azure);
     }
 
     /// <summary>

@@ -96,25 +96,6 @@ internal class LLamaProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Local embedding factories require discovered metadata rather than a model identifier.
-    /// </summary>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(string modelId)
-        => throw new NotSupportedException("Local embedding generation requires discovered model metadata.");
-
-    /// <summary>
-    /// Embedding generation is deferred; this stub does not load model weights.
-    /// </summary>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
-        => throw new NotImplementedException("LLaMA embedding generation is not implemented.");
-
-    /// <summary>
-    /// Embedding generation is deferred; this stub does not validate options or load model weights.
-    /// </summary>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
-        IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
-        => throw new NotImplementedException("LLaMA embedding generation is not implemented.");
-
-    /// <summary>
     /// Creates a chat client using the model's context length and the default GPU offload setting.
     /// </summary>
     public IChatClient GetChatClient(IModelInfo modelInfo) => this.GetChatClient(modelInfo, modelInfo.ContextLength);
@@ -145,6 +126,28 @@ internal class LLamaProvider : AIProvider, IAIProvider
         }
 
         return client;
+    }
+
+    /// <summary>
+    /// Creates an embedding generator for the specified model.
+    /// </summary>
+    /// <param name="modelInfo">Embedding model information.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    {
+        return new LlamaEmbeddingGenerator(modelInfo, null);
+    }
+
+    /// <summary>
+    /// Creates a local LLaMA embedding generator with the specified execution options.
+    /// </summary>
+    /// <param name="modelInfo">Discovered embedding model information.</param>
+    /// <param name="options">Local embedding execution options.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
+        IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
+    {
+        return new LlamaEmbeddingGenerator(modelInfo, options);
     }
 
     /// <summary>

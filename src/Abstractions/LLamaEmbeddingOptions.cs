@@ -1,16 +1,19 @@
 namespace Simulacrum.AI;
 
 /// <summary>
-/// Execution settings for local embedding generation when generation is implemented.
+/// Execution settings for local embedding generation.
 /// </summary>
 /// <remarks>
 /// Generation produces one vector per input string. Per-token pooling and rank pooling are outside this contract.
-/// Null sizes inherit model or runtime settings; explicit sizes must be positive.
+/// A null context size uses the model context length. Null batch and micro-batch sizes independently
+/// retain SDK defaults, currently 512 each. Explicit sizes must be positive, and context size must
+/// not exceed the model context length. Resolved batch sizes must be equal. Only normalized output is supported.
 /// </remarks>
 public sealed record LLamaEmbeddingOptions
 {
     /// <summary>
-    /// Maximum input context size in tokens. Null inherits model or runtime settings; explicit values must be positive.
+    /// Maximum input context size in tokens. Null uses the model context length; explicit values must be positive
+    /// and must not exceed that length. Inputs exceeding the configured context are rejected.
     /// </summary>
     public int? ContextSize { get; init; }
 
@@ -20,17 +23,20 @@ public sealed record LLamaEmbeddingOptions
     public int GpuLayerCount { get; init; } = -1;
 
     /// <summary>
-    /// Logical batch size. Null inherits model or runtime settings; explicit values must be positive.
+    /// Logical batch size. Null retains the SDK default, currently 512. Explicit values must be positive.
+    /// The resolved value must equal the resolved micro-batch size.
     /// </summary>
     public int? BatchSize { get; init; }
 
     /// <summary>
-    /// Physical micro-batch size. Null inherits model or runtime settings; explicit values must be positive.
+    /// Physical micro-batch size. Null retains the SDK default, currently 512. Explicit values must be positive.
+    /// The resolved value must equal the resolved logical batch size.
     /// </summary>
     public int? MicroBatchSize { get; init; }
 
     /// <summary>
-    /// Sequence pooling method. Auto inherits model or runtime settings.
+    /// Sequence pooling method. Auto inherits native settings, which must resolve to Mean, Cls, or Last.
+    /// Models that resolve to per-token pooling require an explicit supported sequence-pooling method.
     /// </summary>
     public LLamaEmbeddingPooling Pooling { get; init; } = LLamaEmbeddingPooling.Auto;
 
@@ -40,7 +46,8 @@ public sealed record LLamaEmbeddingOptions
     public LLamaEmbeddingAttention Attention { get; init; } = LLamaEmbeddingAttention.Auto;
 
     /// <summary>
-    /// Whether to apply L2 normalization to each output vector when generation is implemented.
+    /// Whether to L2-normalize each output vector. Only true is supported because the SDK always normalizes output.
+    /// False is rejected with NotSupportedException before native initialization.
     /// </summary>
     public bool Normalize { get; init; } = true;
 }

@@ -48,7 +48,6 @@ public sealed class EmbeddingCompatibilityFixtureTests
 
         Assert.AreEqual(ModelOperations.Chat, legacyModel.Operations);
         Assert.HasCount(0, provider.SupportedEmbeddingModels);
-        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator("embedding"));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(embeddingModel));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(embeddingModel, new LLamaEmbeddingOptions()));
     }

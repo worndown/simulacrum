@@ -12,7 +12,7 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class EmbeddingProviderTests
 {
     [TestMethod]
-    public void Factories_FollowExceptionMatrixWithoutLoadingWeightsOrValidatingArguments()
+    public void Factories_ValidateEmbeddingSettingsWithoutCreatingChatClientOrLoadingWeights()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -21,7 +21,7 @@ public sealed class EmbeddingProviderTests
             (_, _, _) =>
             {
                 clientCreations++;
-                throw new AssertFailedException("Embedding stubs must not create a native client.");
+                throw new AssertFailedException("Embedding factories must not create a chat client.");
             }, files.CacheDirectory);
         IAIProvider provider = concrete;
         IEmbeddingModelInfo model = new EmbeddingModelInfo("Unrelated publisher", "missing-path", "Embedding", 1, 1);
@@ -31,16 +31,12 @@ public sealed class EmbeddingProviderTests
             Pooling = (LLamaEmbeddingPooling)int.MaxValue, Attention = (LLamaEmbeddingAttention)int.MaxValue
         };
         Assert.HasCount(0, provider.SupportedEmbeddingModels);
-        foreach (string? id in new[] { "unknown-model", "", null })
-        {
-            Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(id!));
-        }
 
-        Assert.ThrowsExactly<NotImplementedException>(() => provider.GetEmbeddingGenerator(model));
-        Assert.ThrowsExactly<NotImplementedException>(() => provider.GetEmbeddingGenerator((IEmbeddingModelInfo)null!));
-        Assert.ThrowsExactly<NotImplementedException>(() => provider.GetEmbeddingGenerator(model, new LLamaEmbeddingOptions()));
-        Assert.ThrowsExactly<NotImplementedException>(() => provider.GetEmbeddingGenerator(model, invalidOptions));
-        Assert.ThrowsExactly<NotImplementedException>(() => provider.GetEmbeddingGenerator(null!, null!));
+        Assert.ThrowsExactly<InvalidOperationException>(() => provider.GetEmbeddingGenerator(model));
+        Assert.ThrowsExactly<ArgumentNullException>(() => provider.GetEmbeddingGenerator((IEmbeddingModelInfo)null!));
+        Assert.ThrowsExactly<InvalidOperationException>(() => provider.GetEmbeddingGenerator(model, new LLamaEmbeddingOptions()));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => provider.GetEmbeddingGenerator(model, invalidOptions));
+        Assert.ThrowsExactly<ArgumentNullException>(() => provider.GetEmbeddingGenerator(null!, null!));
         Assert.AreEqual(0, clientCreations);
     }
 

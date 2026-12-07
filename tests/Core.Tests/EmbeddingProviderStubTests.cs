@@ -45,12 +45,7 @@ public sealed class EmbeddingProviderStubTests
             ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0,
             Pooling = (LLamaEmbeddingPooling)int.MaxValue, Attention = (LLamaEmbeddingAttention)int.MaxValue
         };
-        bool supported = type is Provider.OpenAI or Provider.Google;
-
-        foreach (string? id in new[] { "uncatalogued-id", "", null })
-        {
-            AssertFactoryException(() => provider.GetEmbeddingGenerator(id!), supported);
-        }
+        bool supported = type is Provider.OpenAI or Provider.Google or Provider.Azure;
 
         AssertFactoryException(() => provider.GetEmbeddingGenerator(model), supported);
         AssertFactoryException(() => provider.GetEmbeddingGenerator((IEmbeddingModelInfo)null!), supported);

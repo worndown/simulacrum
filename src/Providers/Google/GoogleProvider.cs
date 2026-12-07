@@ -3,6 +3,7 @@ using System.Text.Json;
 using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.Google.Embeddings;
 using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
@@ -66,25 +67,6 @@ internal class GoogleProvider : AIProvider, IAIProvider
         => this.RefreshModelCatalogAsync(this.EnumerateModelsAsync, cancellationToken);
 
     /// <summary>
-    /// Embedding generation is deferred; this stub does not resolve identifiers or make requests.
-    /// </summary>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(string modelId)
-        => throw new NotImplementedException("Google embedding generation is not implemented.");
-
-    /// <summary>
-    /// Embedding generation is deferred; this stub does not construct an SDK generator.
-    /// </summary>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
-        => throw new NotImplementedException("Google embedding generation is not implemented.");
-
-    /// <summary>
-    /// Local execution options are unsupported by this cloud provider.
-    /// </summary>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
-        IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
-        => throw new NotSupportedException("Local embedding execution options are not supported by Google.");
-
-    /// <summary>
     /// Gets chat client for the specified model.
     /// </summary>
     /// <param name="modelInfo">Model information.</param>
@@ -93,6 +75,17 @@ internal class GoogleProvider : AIProvider, IAIProvider
     {
         EnsureModelPublisher(modelInfo, ModelPublishers.Google);
         return new GoogleInteractionsChatClient(this.apiKey, modelInfo);
+    }
+
+    /// <summary>
+    /// Creates an embedding generator for the specified model.
+    /// </summary>
+    /// <param name="modelInfo">Embedding model information.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    {
+        EnsureModelPublisher(modelInfo, ModelPublishers.Google);
+        return new GoogleEmbeddingGenerator(this.apiKey, modelInfo);
     }
 
     /// <summary>

@@ -20,10 +20,22 @@ image/PDF processor tests use the packaged SkiaSharp/PDFium libraries. Combined 
 tests use temporary SQLite databases.
 
 The settings select only `TestCategory=Unit`, including embedding discovery/cache
-tests with metadata-only GGUF fixtures. Native and local-fixture tests stay outside
+tests with metadata-only GGUF fixtures, execution-option and output-contract checks,
+and all three embedding concurrency regressions. Native and local-fixture tests stay outside
 the default offline run. Restore can access NuGet; the tests need no credentials or weights.
 
 ## Native tests
+
+To verify normalized sequence embeddings, configured context overflow, and recovery
+with an existing complete sequence-pooling embedding GGUF, run:
+
+```powershell
+$env:LLAMA_EMBEDDING_MODEL_PATH = 'E:\Models\embedding\model.gguf'
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~EmbeddingGeneratorNativeTests"
+```
+
+This check uses CPU weights and a 256-token context with equal 256-token batch and
+micro-batch sizes. It skips when the model path is absent; it does not download models.
 
 Set `LLAMA_MODELS_PATH` to a directory containing the test models, then run:
 

@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Clients.OpenAI.Embeddings;
 using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
@@ -73,25 +74,6 @@ internal class OpenAIProvider : AIProvider, IAIProvider
         => this.RefreshModelCatalogAsync(this.EnumerateModelsAsync, cancellationToken);
 
     /// <summary>
-    /// Embedding generation is deferred; this stub does not resolve identifiers or make requests.
-    /// </summary>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(string modelId)
-        => throw new NotImplementedException("OpenAI embedding generation is not implemented.");
-
-    /// <summary>
-    /// Embedding generation is deferred; this stub does not construct an SDK generator.
-    /// </summary>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
-        => throw new NotImplementedException("OpenAI embedding generation is not implemented.");
-
-    /// <summary>
-    /// Local execution options are unsupported by this cloud provider.
-    /// </summary>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
-        IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
-        => throw new NotSupportedException("Local embedding execution options are not supported by OpenAI.");
-
-    /// <summary>
     /// Gets chat client for the specified model.
     /// </summary>
     /// <param name="modelInfo">Model information.</param>
@@ -114,6 +96,16 @@ internal class OpenAIProvider : AIProvider, IAIProvider
     public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize)
     {
         throw new NotSupportedException("This method is intended for local LLaMA models only.");
+    }
+
+    /// <summary>
+    /// Creates an embedding generator for the specified model.
+    /// </summary>
+    /// <param name="modelInfo">Embedding model information.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    {
+        return new OpenAIEmbeddingGenerator(this.apiKey, modelInfo);
     }
 
     /// <summary>

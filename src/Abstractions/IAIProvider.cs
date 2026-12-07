@@ -27,35 +27,6 @@ public interface IAIProvider : IDisposable
     IReadOnlyList<IEmbeddingModelInfo> SupportedEmbeddingModels => Array.Empty<IEmbeddingModelInfo>();
 
     /// <summary>
-    /// Creates an embedding generator for the specified request identifier.
-    /// </summary>
-    /// <param name="modelId">Model identifier sent unchanged to the hosting service.</param>
-    /// <returns>An embedding generator that produces one vector per input string.</returns>
-    /// <exception cref="NotSupportedException">The provider does not support this factory overload.</exception>
-    IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(string modelId)
-        => throw new NotSupportedException("Embedding generation by model identifier is not supported by this provider.");
-
-    /// <summary>
-    /// Creates an embedding generator for the specified model.
-    /// </summary>
-    /// <param name="modelInfo">Embedding model information.</param>
-    /// <returns>An embedding generator that produces one vector per input string.</returns>
-    /// <exception cref="NotSupportedException">The provider does not support this factory overload.</exception>
-    IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
-        => throw new NotSupportedException("Embedding generation is not supported by this provider.");
-
-    /// <summary>
-    /// Creates a local LLaMA embedding generator with the specified execution options.
-    /// </summary>
-    /// <param name="modelInfo">Discovered embedding model information.</param>
-    /// <param name="options">Local embedding execution options.</param>
-    /// <returns>An embedding generator that produces one vector per input string.</returns>
-    /// <exception cref="NotSupportedException">The provider does not support this factory overload.</exception>
-    IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
-        IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
-        => throw new NotSupportedException("Local embedding execution options are not supported by this provider.");
-
-    /// <summary>
     /// Enumerates models and updates the cached catalog asynchronously.
     /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation.</param>
@@ -90,6 +61,24 @@ public interface IAIProvider : IDisposable
     /// <returns>A ready to use chat client.</returns>
     IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
         => throw new NotSupportedException("GPU offload configuration is only supported for local LLaMA models.");
+
+    /// <summary>
+    /// Creates an embedding generator for the specified model.
+    /// </summary>
+    /// <param name="modelInfo">Embedding model information.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+        => throw new NotSupportedException("Embedding generation is not supported by this provider.");
+
+    /// <summary>
+    /// Creates a local LLaMA embedding generator with the specified execution options.
+    /// </summary>
+    /// <param name="modelInfo">Discovered embedding model information.</param>
+    /// <param name="options">Local embedding execution options.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
+        IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
+        => throw new NotSupportedException("Local embedding execution options are not supported by this provider.");
 }
 
 /// <summary>

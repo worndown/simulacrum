@@ -13,7 +13,6 @@ public sealed class EmbeddingContractTests
         IEmbeddingModelInfo model = new EmbeddingModelInfo("Publisher", "embedding", "Model", 1, 1);
 
         Assert.HasCount(0, provider.SupportedEmbeddingModels);
-        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator("unknown-model"));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(model));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(model, new LLamaEmbeddingOptions()));
         Assert.HasCount(0, provider.SupportedModels);
@@ -30,8 +29,6 @@ public sealed class EmbeddingContractTests
             Attention = (LLamaEmbeddingAttention)int.MaxValue
         };
 
-        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator((string)null!));
-        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(""));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator((IEmbeddingModelInfo)null!));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(null!, options));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(null!, null!));

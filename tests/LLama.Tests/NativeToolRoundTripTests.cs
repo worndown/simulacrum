@@ -101,11 +101,11 @@ public sealed class NativeToolRoundTripTests
             }
             catch (SimulacrumChatException exception)
             {
-                Console.WriteLine($"Rejected {profile} raw: {exception.Data[LlamaConverter.RawResponseProperty]}");
+                Console.WriteLine($"Rejected {profile} raw: {exception.Data[LLamaConverter.RawResponseProperty]}");
                 throw;
             }
 
-            Console.WriteLine($"{profile} {(streaming ? "stream" : "response")} {options.ToolMode}: {response.Messages[0].RawRepresentation ?? response.Messages[0].AdditionalProperties?.GetValueOrDefault(LlamaConverter.RawResponseProperty)}; usage {response.Usage?.InputTokenCount}/{response.Usage?.OutputTokenCount}; finish {response.FinishReason}");
+            Console.WriteLine($"{profile} {(streaming ? "stream" : "response")} {options.ToolMode}: {response.Messages[0].RawRepresentation ?? response.Messages[0].AdditionalProperties?.GetValueOrDefault(LLamaConverter.RawResponseProperty)}; usage {response.Usage?.InputTokenCount}/{response.Usage?.OutputTokenCount}; finish {response.FinishReason}");
             return response;
         }
     }

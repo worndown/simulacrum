@@ -6,7 +6,7 @@ using Simulacrum.AI.Core;
 
 namespace Simulacrum.AI.LLama.Tests;
 
-internal sealed class ScriptedProjector : ILlamaProjector
+internal sealed class ScriptedProjector : ILLamaProjector
 {
     public Action? OnDispose { get; init; }
     public int DisposeCalls { get; private set; }
@@ -20,7 +20,7 @@ internal sealed class ScriptedProjector : ILlamaProjector
     }
 }
 
-internal sealed class ScriptedMediaBackend : ILlamaMediaBackend
+internal sealed class ScriptedMediaBackend : ILLamaMediaBackend
 {
     public ScriptedMediaChunks Chunks { get; init; } = new();
     public List<string> Lifetime { get; } = [];
@@ -32,14 +32,14 @@ internal sealed class ScriptedMediaBackend : ILlamaMediaBackend
     public bool ShouldAddBos { get; init; }
     public LLamaToken? Bos { get; init; } = (LLamaToken)1;
 
-    public ILlamaMediaEmbedding CreateEmbedding(ILlamaImage image)
+    public ILLamaMediaEmbedding CreateEmbedding(ILLamaImage image)
     {
         this.Pixels.Add(image.RgbPixels.ToArray());
         this.OnEmbedding?.Invoke();
         return new Embedding(this, this.Pixels.Count);
     }
 
-    public ILlamaMediaChunks Tokenize(string prompt, IReadOnlyList<ILlamaMediaEmbedding> embeddings)
+    public ILLamaMediaChunks Tokenize(string prompt, IReadOnlyList<ILLamaMediaEmbedding> embeddings)
     {
         this.Prompt = prompt;
         Assert.HasCount(this.Pixels.Count, embeddings);
@@ -47,13 +47,13 @@ internal sealed class ScriptedMediaBackend : ILlamaMediaBackend
         return this.Chunks;
     }
 
-    private sealed class Embedding(ScriptedMediaBackend owner, int index) : ILlamaMediaEmbedding
+    private sealed class Embedding(ScriptedMediaBackend owner, int index) : ILLamaMediaEmbedding
     {
         public void Dispose() => owner.Lifetime.Add($"embedding-{index}");
     }
 }
 
-internal sealed class ScriptedMediaChunks : ILlamaMediaChunks
+internal sealed class ScriptedMediaChunks : ILLamaMediaChunks
 {
     public int[] PositionIncrements { get; init; } = [10, 2, 3];
     public Action<int>? OnEvaluate { get; init; }
@@ -81,7 +81,7 @@ internal sealed class ScriptedMediaChunks : ILlamaMediaChunks
 
 internal static class ImageTestSupport
 {
-    internal static LlamaPrompt Format(ChatHistory history) => new(string.Join("\n", history.Messages.Select(m => m.Content)), "assistant");
+    internal static LLamaPrompt Format(ChatHistory history) => new(string.Join("\n", history.Messages.Select(m => m.Content)), "assistant");
 
     internal static IModelInfo Model(LLamaInputOptions? input = null)
     {
@@ -89,7 +89,7 @@ internal static class ImageTestSupport
         model = new ModelInfo(model.Publisher, model.Id, model.Name, model.MaxTokens, model.ContextLength,
             model.Features, model.InputModality, model.OutputModality,
             new Dictionary<string, object> { ["llama.input_options"] = input ?? new LLamaInputOptions() });
-        return LlamaModelCapabilities.VerifyImages(model, new ScriptedProjector());
+        return LLamaModelCapabilities.VerifyImages(model, new ScriptedProjector());
     }
 
     internal static ChatMessage Message(params AIContent[] contents) => new(ChatRole.User, contents.ToList());

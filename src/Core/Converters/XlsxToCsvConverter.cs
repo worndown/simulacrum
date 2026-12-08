@@ -392,7 +392,7 @@ internal class XlsxToCsvConverter
 /// <summary>
 /// Represents workbook sheet.
 /// </summary>
-public record Sheet
+internal record Sheet
 {
     /// <summary>
     /// Gets or sets sheet name.

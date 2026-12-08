@@ -10,6 +10,34 @@ public partial class ModelRegistry
     /// </summary>
     public static class OpenAI
     {
+        #region Embedding models
+
+        /// <summary>
+        /// The built-in definition of text-embedding-ada-002.
+        /// </summary>
+        public static readonly IEmbeddingModelInfo TextEmbeddingAda002 = new EmbeddingModelInfo(
+            ModelPublishers.OpenAI,
+            "text-embedding-ada-002", "Text Embedding Ada 002",
+            8192, 1536);
+
+        /// <summary>
+        /// The built-in definition of text-embedding-3-small.
+        /// </summary>
+        public static readonly IEmbeddingModelInfo TextEmbedding3Small = new EmbeddingModelInfo(
+            ModelPublishers.OpenAI,
+            "text-embedding-3-small", "Text Embedding 3 Small",
+            8192, 1536, supportsDimensionReduction: true);
+
+        /// <summary>
+        /// The built-in definition of text-embedding-3-large.
+        /// </summary>
+        public static readonly IEmbeddingModelInfo TextEmbedding3Large = new EmbeddingModelInfo(
+            ModelPublishers.OpenAI,
+            "text-embedding-3-large", "Text Embedding 3 Large",
+            8192, 3072, supportsDimensionReduction: true);
+
+        #endregion
+
         /// <summary>
         /// The built-in definition of GPT-5.4 nano.
         /// </summary>
@@ -169,38 +197,18 @@ public partial class ModelRegistry
             Modalities.Text,
             reasoning: ReasoningCapabilities.MandatoryMax);
 
-        /// <summary>
-        /// The built-in definition of text-embedding-3-small.
-        /// </summary>
-        public static readonly IEmbeddingModelInfo TextEmbedding3Small = new EmbeddingModelInfo(
-            ModelPublishers.OpenAI,
-            "text-embedding-3-small", "Text Embedding 3 Small",
-            8192, 1536, supportsDimensionReduction: true);
+        
 
-        /// <summary>
-        /// The built-in definition of text-embedding-3-large.
-        /// </summary>
-        public static readonly IEmbeddingModelInfo TextEmbedding3Large = new EmbeddingModelInfo(
-            ModelPublishers.OpenAI,
-            "text-embedding-3-large", "Text Embedding 3 Large",
-            8192, 3072, supportsDimensionReduction: true);
-
-        /// <summary>
-        /// The built-in definition of text-embedding-ada-002.
-        /// </summary>
-        public static readonly IEmbeddingModelInfo TextEmbeddingAda002 = new EmbeddingModelInfo(
-            ModelPublishers.OpenAI,
-            "text-embedding-ada-002", "Text Embedding Ada 002",
-            8192, 1536);
+        
 
         /// <summary>
         /// Gets all built-in OpenAI embedding model definitions.
         /// </summary>
         public static IReadOnlyList<IEmbeddingModelInfo> AllEmbeddingModels =>
         [
+            TextEmbeddingAda002,
             TextEmbedding3Small,
-            TextEmbedding3Large,
-            TextEmbeddingAda002
+            TextEmbedding3Large
         ];
 
         /// <summary>

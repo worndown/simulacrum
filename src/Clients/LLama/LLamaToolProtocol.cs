@@ -10,7 +10,7 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <param name="Name">The unique function name exposed to the model.</param>
 /// <param name="Description">The function description exposed to the model.</param>
 /// <param name="Schema">The snapshotted JSON schema for named function arguments.</param>
-internal sealed record LlamaFunction(string Name, string Description, JsonElement Schema);
+internal sealed record LLamaFunction(string Name, string Description, JsonElement Schema);
 
 /// <summary>
 /// Contains a historical function call's correlation identifier, name, and snapshotted JSON arguments.
@@ -18,7 +18,7 @@ internal sealed record LlamaFunction(string Name, string Description, JsonElemen
 /// <param name="CallId">The identifier correlating the historical call with its result.</param>
 /// <param name="Name">The name of the requested function.</param>
 /// <param name="Arguments">The snapshotted JSON arguments for the call.</param>
-internal sealed record LlamaFunctionCallPart(string CallId, string Name, JsonElement Arguments) : LlamaRequestPart;
+internal sealed record LLamaFunctionCallPart(string CallId, string Name, JsonElement Arguments) : LLamaRequestPart;
 
 /// <summary>
 /// Contains a correlated function result, its optional JSON value, and an error indicator.
@@ -27,28 +27,30 @@ internal sealed record LlamaFunctionCallPart(string CallId, string Name, JsonEle
 /// <param name="Name">The name of the function that produced the result.</param>
 /// <param name="Result">The snapshotted JSON value, or null when following typed parts carry the result.</param>
 /// <param name="IsError">Whether the historical function result represents a failure.</param>
-internal sealed record LlamaFunctionResultPart(string CallId, string Name, JsonElement? Result, bool IsError) : LlamaRequestPart;
+internal sealed record LLamaFunctionResultPart(string CallId, string Name, JsonElement? Result, bool IsError) : LLamaRequestPart;
 
-/// <summary>Provider-owned function protocol. Holds declarations only, never invocable functions.</summary>
-internal sealed class LlamaToolProtocol
+/// <summary>
+/// Provider-owned function protocol. Holds declarations only, never invocable functions.
+/// </summary>
+internal sealed class LLamaToolProtocol
 {
     internal const string GrammarKey = "llama.internal.tool_grammar";
 
     /// <summary>
     /// Initializes the protocol with a profile, function declarations, and requested tool selection limits.
     /// </summary>
-    private LlamaToolProtocol(LlamaToolProfile profile, IReadOnlyList<LlamaFunction> functions, ChatToolMode mode, bool multiple)
+    private LLamaToolProtocol(LLamaToolProfile profile, IReadOnlyList<LLamaFunction> functions, ChatToolMode mode, bool multiple)
         => (this.Profile, this.Functions, this.Mode, this.AllowMultiple) = (profile, functions, mode, multiple);
 
     /// <summary>
     /// Gets the selected tool protocol profile.
     /// </summary>
-    internal LlamaToolProfile Profile { get; }
+    internal LLamaToolProfile Profile { get; }
 
     /// <summary>
     /// Gets the snapshotted function declarations available to the model.
     /// </summary>
-    internal IReadOnlyList<LlamaFunction> Functions { get; }
+    internal IReadOnlyList<LLamaFunction> Functions { get; }
 
     /// <summary>
     /// Gets the requested tool selection mode.
@@ -98,20 +100,20 @@ internal sealed class LlamaToolProtocol
     /// <summary>
     /// Determines whether the model has a selected tool profile.
     /// </summary>
-    internal static bool IsEnabled(IModelInfo model) => LlamaToolProfile.Get(model) is not null;
+    internal static bool IsEnabled(IModelInfo model) => LLamaToolProfile.Get(model) is not null;
 
     /// <summary>
     /// Snapshots and validates function declarations and tool modes for the model's selected profile.
     /// </summary>
-    internal static LlamaToolProtocol? Create(IModelInfo model, ChatOptions? options)
+    internal static LLamaToolProtocol? Create(IModelInfo model, ChatOptions? options)
     {
-        LlamaToolProfile? profile = LlamaToolProfile.Get(model);
+        LLamaToolProfile? profile = LLamaToolProfile.Get(model);
         if (profile is null)
         {
             return null;
         }
 
-        List<LlamaFunction> functions = [];
+        List<LLamaFunction> functions = [];
         HashSet<string> names = new(StringComparer.Ordinal);
         foreach (AITool tool in options?.Tools ?? [])
         {
@@ -125,7 +127,7 @@ internal sealed class LlamaToolProtocol
                 throw new ArgumentException($"Function names must be nonblank and unique: '{function.Name}'.", nameof(options));
             }
 
-            if (profile.IsNative && !LlamaNativeToolRenderer.IsIdentifier(function.Name))
+            if (profile.IsNative && !LLamaNativeToolRenderer.IsIdentifier(function.Name))
             {
                 throw new ArgumentException($"Native function names must be protocol-safe identifiers: '{function.Name}'.", nameof(options));
             }
@@ -133,8 +135,8 @@ internal sealed class LlamaToolProtocol
             JsonElement schema = function.JsonSchema.ValueKind == JsonValueKind.Undefined
                 ? JsonSerializer.SerializeToElement(new { type = "object", properties = new { }, additionalProperties = false })
                 : function.JsonSchema.Clone();
-            LlamaJsonGrammar.ValidateSchema(schema);
-            functions.Add(new LlamaFunction(function.Name, function.Description, schema));
+            LLamaJsonGrammar.ValidateSchema(schema);
+            functions.Add(new LLamaFunction(function.Name, function.Description, schema));
         }
 
         ChatToolMode mode = options?.ToolMode ?? ChatToolMode.Auto;
@@ -143,7 +145,7 @@ internal sealed class LlamaToolProtocol
             throw new NotSupportedException($"The {profile.Id} template supports one function call per turn. Set AllowMultipleToolCalls=false or leave it unspecified.");
         }
 
-        LlamaToolProtocol protocol = new(profile, functions.AsReadOnly(), mode, profile.SupportsMultiple && options?.AllowMultipleToolCalls != false);
+        LLamaToolProtocol protocol = new(profile, functions.AsReadOnly(), mode, profile.SupportsMultiple && options?.AllowMultipleToolCalls != false);
         if (protocol.Required && (functions.Count == 0 ||
                                   (protocol.RequiredName is { } required && !names.Contains(required))))
         {
@@ -185,7 +187,7 @@ internal sealed class LlamaToolProtocol
     /// </summary>
     internal void Compile()
     {
-        LlamaJsonGrammar grammar = new();
+        LLamaJsonGrammar grammar = new();
         string compiled = grammar.Compile(this);
         this.Grammar = !this.Profile.IsNative || this.Required ? compiled : string.Empty;
         this.ValidationOnlyConstraints = Array.AsReadOnly(grammar.ValidationOnlyConstraints.Order(StringComparer.Ordinal).ToArray());
@@ -200,7 +202,7 @@ internal sealed class LlamaToolProtocol
         {
             if (this.Profile.IsNative)
             {
-                return LlamaNativeToolParser.Parse(this, raw, model, responseId, assistantPrefix);
+                return LLamaNativeToolParser.Parse(this, raw, model, responseId, assistantPrefix);
             }
 
             using JsonDocument document = JsonDocument.Parse(raw);
@@ -251,7 +253,7 @@ internal sealed class LlamaToolProtocol
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         {
             SimulacrumChatException error = new(model, $"Invalid {this.Profile.Id} function response: {exception.Message}", exception, Provider.LLama);
-            error.Data[LlamaConverter.RawResponseProperty] = raw;
+            error.Data[LLamaConverter.RawResponseProperty] = raw;
             throw error;
         }
     }
@@ -271,7 +273,7 @@ internal sealed class LlamaToolProtocol
             throw new JsonException("This profile/request supports at most one function call per turn.");
         }
 
-        LlamaFunction function = this.Functions.FirstOrDefault(f => f.Name == name)
+        LLamaFunction function = this.Functions.FirstOrDefault(f => f.Name == name)
                                  ?? throw new JsonException($"Unknown generated function '{name}'.");
         if (this.RequiredName is { } required && name != required)
         {

@@ -7,7 +7,7 @@ namespace Simulacrum.AI.LLama.Tests;
 /// Models media ownership and deliberately independent usage, KV consumption, and positions.
 /// The injected processors exercise the same boundaries that native attachment preparation will use.
 /// </summary>
-internal sealed class ScriptedPreparedPrompt : ILlamaPreparedPrompt
+internal sealed class ScriptedPreparedPrompt : ILLamaPreparedPrompt
 {
     private readonly List<IDisposable> resources = [];
     public int NextPosition { get; init; } = 100;
@@ -69,8 +69,8 @@ internal sealed class ScriptedPreparedPrompt : ILlamaPreparedPrompt
     }
 
     public void PrepareMedia(
-        IEnumerable<ScriptedMediaInput> inputs, ILlamaImageProcessor imageProcessor,
-        ILlamaPdfProcessor pdfProcessor, CancellationToken cancellationToken)
+        IEnumerable<ScriptedMediaInput> inputs, ILLamaImageProcessor imageProcessor,
+        ILLamaPdfProcessor pdfProcessor, CancellationToken cancellationToken)
     {
         try
         {
@@ -84,7 +84,7 @@ internal sealed class ScriptedPreparedPrompt : ILlamaPreparedPrompt
                     continue;
                 }
 
-                ILlamaPdfDocument document = pdfProcessor.Open(input.Data, cancellationToken);
+                ILLamaPdfDocument document = pdfProcessor.Open(input.Data, cancellationToken);
                 this.resources.Add(document);
                 cancellationToken.ThrowIfCancellationRequested();
                 for (int page = 1; page <= document.PageCount; page++)
@@ -106,7 +106,7 @@ internal sealed class ScriptedPreparedPrompt : ILlamaPreparedPrompt
         }
     }
 
-    private void OwnImage(ILlamaImage image)
+    private void OwnImage(ILLamaImage image)
     {
         this.resources.Add(image);
         this.ImageCount++;
@@ -115,21 +115,21 @@ internal sealed class ScriptedPreparedPrompt : ILlamaPreparedPrompt
 
 internal sealed record ScriptedMediaInput(ReadOnlyMemory<byte> Data, bool IsPdf = false);
 
-internal sealed class ScriptedImageProcessor : ILlamaImageProcessor
+internal sealed class ScriptedImageProcessor : ILLamaImageProcessor
 {
-    public Func<ReadOnlyMemory<byte>, CancellationToken, ILlamaImage> OnDecode { get; init; }
+    public Func<ReadOnlyMemory<byte>, CancellationToken, ILLamaImage> OnDecode { get; init; }
         = (_, _) => new ScriptedImage();
 
     public int Calls { get; private set; }
 
-    public ILlamaImage Decode(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+    public ILLamaImage Decode(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
         this.Calls++;
         return this.OnDecode(data, cancellationToken);
     }
 }
 
-internal sealed class ScriptedImage : ILlamaImage
+internal sealed class ScriptedImage : ILLamaImage
 {
     public Action? OnDispose { get; init; }
     public int DisposeCalls { get; private set; }
@@ -144,24 +144,24 @@ internal sealed class ScriptedImage : ILlamaImage
     }
 }
 
-internal sealed class ScriptedPdfProcessor : ILlamaPdfProcessor
+internal sealed class ScriptedPdfProcessor : ILLamaPdfProcessor
 {
-    public Func<ReadOnlyMemory<byte>, CancellationToken, ILlamaPdfDocument> OnOpen { get; init; }
+    public Func<ReadOnlyMemory<byte>, CancellationToken, ILLamaPdfDocument> OnOpen { get; init; }
         = (_, _) => new ScriptedPdfDocument();
 
     public int Calls { get; private set; }
 
-    public ILlamaPdfDocument Open(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+    public ILLamaPdfDocument Open(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
         this.Calls++;
         return this.OnOpen(data, cancellationToken);
     }
 }
 
-internal sealed class ScriptedPdfDocument : ILlamaPdfDocument
+internal sealed class ScriptedPdfDocument : ILLamaPdfDocument
 {
     public Func<int, CancellationToken, string> OnExtract { get; init; } = (page, _) => $"Page {page}";
-    public Func<int, CancellationToken, ILlamaImage> OnRender { get; init; } = (_, _) => new ScriptedImage();
+    public Func<int, CancellationToken, ILLamaImage> OnRender { get; init; } = (_, _) => new ScriptedImage();
     public Action? OnDispose { get; init; }
     public int DisposeCalls { get; private set; }
     public List<int> ExtractedPages { get; } = [];
@@ -174,7 +174,7 @@ internal sealed class ScriptedPdfDocument : ILlamaPdfDocument
         return this.OnExtract(pageNumber, cancellationToken);
     }
 
-    public ILlamaImage RenderPage(int pageNumber, int dpi, int maximumEdge, CancellationToken cancellationToken)
+    public ILLamaImage RenderPage(int pageNumber, int dpi, int maximumEdge, CancellationToken cancellationToken)
     {
         this.RenderedPages.Add((pageNumber, dpi, maximumEdge));
         return this.OnRender(pageNumber, cancellationToken);

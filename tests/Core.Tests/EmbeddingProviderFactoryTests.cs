@@ -151,8 +151,7 @@ public sealed class EmbeddingProviderFactoryTests
             : ModelRegistry.OpenAI.TextEmbedding3Small;
         LLamaEmbeddingOptions invalidOptions = new()
         {
-            ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0,
-            Pooling = (LLamaEmbeddingPooling)int.MaxValue, Attention = (LLamaEmbeddingAttention)int.MaxValue
+            ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0
         };
 
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(model, new LLamaEmbeddingOptions()));

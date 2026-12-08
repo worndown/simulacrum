@@ -26,15 +26,18 @@ the default offline run. Restore can access NuGet; the tests need no credentials
 
 ## Native tests
 
-To verify normalized sequence embeddings, batch/context overflow, recovery, and a direct
-LLamaSharp full-batch reference with an existing complete encoder-only embedding GGUF, run:
+To verify native default resolution, normalized sequence embeddings, batch/context overflow,
+recovery, and a direct LLamaSharp full-batch reference with an existing complete embedding
+GGUF declaring supported sequence pooling (Mean, CLS, or Last), run:
 
 ```powershell
 $env:LLAMA_EMBEDDING_MODEL_PATH = 'E:\Models\embedding\model.gguf'
 dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~EmbeddingGeneratorNativeTests"
 ```
 
-This check uses CPU weights, Mean pooling, NonCausal attention, and a 256-token context.
+This check uses CPU weights, model/native defaults for pooling and attention, and a
+256-token context. It verifies that fresh `ModelParams` leaves both native settings
+`Unspecified` and that effective native pooling matches the fixture's declared pooling.
 Equal batch and micro-batch sizes of 64 reject an input whose actual tokenizer count
 exceeds 64 but fits the context; sizes of 256 accept it and match the full-batch
 reference within `1e-5` per component. It skips when the model path is absent; it does

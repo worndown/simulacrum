@@ -26,12 +26,12 @@ public sealed class PdfInputTests
         backend = new ScriptedBackend
         {
             // Native chat formatting reads each message as a null-terminated string.
-            PromptFormatter = history => new LlamaPrompt(string.Join("\n", history.Messages.Select(message => message.Content.Split('\0')[0])), "assistant"),
-            PromptFactory = (request, token) => LlamaPdfPreparedPrompt.Create(request,
+            PromptFormatter = history => new LLamaPrompt(string.Join("\n", history.Messages.Select(message => message.Content.Split('\0')[0])), "assistant"),
+            PromptFactory = (request, token) => LLamaPdfPreparedPrompt.Create(request,
                 new ScriptedPdfProcessor { OnOpen = (_, _) => document },
                 (expanded, cancellation) => expanded.HasImages
-                    ? LlamaImagePreparedPrompt.Create(backend!, media, new ScriptedImageProcessor(), expanded, cancellation)
-                    : LlamaTextPreparedPrompt.Create(backend!, expanded, cancellation), token)
+                    ? LLamaImagePreparedPrompt.Create(backend!, media, new ScriptedImageProcessor(), expanded, cancellation)
+                    : LLamaTextPreparedPrompt.Create(backend!, expanded, cancellation), token)
         };
         using LLamaChatClient client = new(PdfTestSupport.Model(vision), 4096, _ => backend);
         ChatMessage[] history =
@@ -155,8 +155,8 @@ public sealed class PdfInputTests
     [DataRow(true)]
     public async Task TextOnly_AcceptsSearchablePagesAndRejectsPagesWithoutText(bool streaming)
     {
-        ScriptedBackend success = PdfTestSupport.Backend(new LlamaPdfProcessor(16_000_000));
-        ScriptedBackend failure = PdfTestSupport.Backend(new LlamaPdfProcessor(16_000_000));
+        ScriptedBackend success = PdfTestSupport.Backend(new LLamaPdfProcessor(16_000_000));
+        ScriptedBackend failure = PdfTestSupport.Backend(new LLamaPdfProcessor(16_000_000));
         Queue<ScriptedBackend> queue = new([success, failure]);
         using LLamaChatClient client = new(PdfTestSupport.Model(), 4096, _ => queue.Dequeue());
         await TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(PdfTestSupport.Pdf(new[] { 1 }, PdfTestSupport.Fixture()))]);
@@ -212,7 +212,7 @@ public sealed class PdfInputTests
             "unordered" => new[] { 2, 1 }, "string" => "1,2", "too many" => new[] { 1, 2, 3 },
             _ => JsonDocument.Parse(kind == "json string" ? "[\"1\"]" : "[1.5]").RootElement.Clone()
         };
-        Assert.ThrowsExactly<ArgumentException>(() => LlamaRequest.Create(PdfTestSupport.Model(false, new LLamaInputOptions { MaxPdfPages = 2 }), [ImageTestSupport.Message(PdfTestSupport.Pdf(pages))]));
+        Assert.ThrowsExactly<ArgumentException>(() => LLamaRequest.Create(PdfTestSupport.Model(false, new LLamaInputOptions { MaxPdfPages = 2 }), [ImageTestSupport.Message(PdfTestSupport.Pdf(pages))]));
     }
 
     [TestMethod]
@@ -236,19 +236,19 @@ public sealed class PdfInputTests
         }
 
         DataContent pdf = PdfTestSupport.Pdf(Selection(), bytes);
-        LlamaRequest request = LlamaRequest.Create(PdfTestSupport.Model(), [ImageTestSupport.Message(pdf)]);
+        LLamaRequest request = LLamaRequest.Create(PdfTestSupport.Model(), [ImageTestSupport.Message(pdf)]);
         bytes[0] = 0;
         pages[0] = 2;
         pdf.Name = "changed";
         pdf.AdditionalProperties!["llama.pdf.pages"] = new[] { 4 };
-        LlamaPdfPart snapshot = (LlamaPdfPart)request.Messages[0].Parts[0];
+        LLamaPdfPart snapshot = (LLamaPdfPart)request.Messages[0].Parts[0];
         Assert.AreEqual((byte)42, snapshot.Data.Span[0]);
         Assert.AreEqual("report.pdf", snapshot.Name);
         CollectionAssert.AreEqual(new[] { 1, 3 }, snapshot.Pages!.ToArray());
         Assert.AreEqual(1, enumerations);
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<int>)snapshot.Pages!)[0] = 2);
         JsonElement json = JsonDocument.Parse("[1,3]").RootElement.Clone();
-        LlamaPdfPart fromJson = (LlamaPdfPart)LlamaRequest.Create(PdfTestSupport.Model(), [ImageTestSupport.Message(PdfTestSupport.Pdf(json))]).Messages[0].Parts[0];
+        LLamaPdfPart fromJson = (LLamaPdfPart)LLamaRequest.Create(PdfTestSupport.Model(), [ImageTestSupport.Message(PdfTestSupport.Pdf(json))]).Messages[0].Parts[0];
         CollectionAssert.AreEqual(snapshot.Pages!.ToArray(), fromJson.Pages!.ToArray());
     }
 
@@ -287,7 +287,7 @@ public sealed class PdfInputTests
     [TestMethod]
     public void PdfAndOtherAttachments_ShareTotalByteLimit()
     {
-        SimulacrumChatException exception = Assert.ThrowsExactly<SimulacrumChatException>(() => LlamaRequest.Create(
+        SimulacrumChatException exception = Assert.ThrowsExactly<SimulacrumChatException>(() => LLamaRequest.Create(
             PdfTestSupport.Model(true, new LLamaInputOptions { MaxAttachmentBytes = 1 }), [ImageTestSupport.Message(ImageTestSupport.Image(), PdfTestSupport.Pdf())]));
         StringAssert.Contains(exception.Message, "MaxAttachmentBytes");
     }
@@ -298,7 +298,7 @@ public sealed class PdfInputTests
     public void CapabilityEvidence_DistinguishesTextOnlyFromTextAndImages(bool vision)
     {
         IModelInfo model = PdfTestSupport.Model(vision);
-        LLamaCapabilityReport report = LlamaModelCapabilities.GetReport(model);
+        LLamaCapabilityReport report = LLamaModelCapabilities.GetReport(model);
         Assert.IsTrue(report.Pdf.IsSupported);
         Assert.AreEqual(LLamaVerificationStatus.Verified, report.Pdf.Verification);
         Assert.AreEqual(LLamaEvidenceSource.Provider, report.Pdf.Evidence.Single().Source);

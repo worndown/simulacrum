@@ -32,24 +32,14 @@ ExpectException<ArgumentOutOfRangeException>(() => new EmbeddingModelInfo("Publi
 
 LLamaEmbeddingOptions defaults = new();
 Check(defaults.ContextSize is null && defaults.BatchSize is null && defaults.MicroBatchSize is null &&
-      defaults.GpuLayerCount == -1 && defaults.Pooling == LLamaEmbeddingPooling.Auto &&
-      defaults.Attention == LLamaEmbeddingAttention.Auto && defaults.Normalize, "Execution option defaults");
+      defaults.GpuLayerCount == -1, "Execution option defaults");
 LLamaEmbeddingOptions execution = new()
 {
     ContextSize = 512,
     GpuLayerCount = 0,
     BatchSize = 512,
-    MicroBatchSize = 512,
-    Pooling = LLamaEmbeddingPooling.Mean,
-    Attention = LLamaEmbeddingAttention.NonCausal,
-    Normalize = true
+    MicroBatchSize = 512
 };
-Check(Enum.GetValues<LLamaEmbeddingPooling>().SequenceEqual(
-    [LLamaEmbeddingPooling.Auto, LLamaEmbeddingPooling.Mean, LLamaEmbeddingPooling.Cls, LLamaEmbeddingPooling.Last]),
-    "Public pooling values");
-Check(Enum.GetValues<LLamaEmbeddingAttention>().SequenceEqual(
-    [LLamaEmbeddingAttention.Auto, LLamaEmbeddingAttention.Causal, LLamaEmbeddingAttention.NonCausal]),
-    "Public attention values");
 Check((int)ModelOperations.None == 0 && (int)ModelOperations.Chat == 1 &&
       (int)ModelOperations.Embeddings == 2 && (int)ModelOperations.Reranking == 4, "Public operation values");
 
@@ -62,7 +52,7 @@ ExpectException<NotSupportedException>(() => factory(specialized));
 ExpectException<NotSupportedException>(() => legacy.GetEmbeddingGenerator(specialized, execution));
 
 Check(ModelRegistry.OpenAI.AllEmbeddingModels.Select(model => model.Id).SequenceEqual(
-    ["text-embedding-3-small", "text-embedding-3-large", "text-embedding-ada-002"]), "OpenAI embedding registry");
+    ["text-embedding-ada-002", "text-embedding-3-small", "text-embedding-3-large"]), "OpenAI embedding registry");
 Check(ModelRegistry.OpenAI.TextEmbedding3Small.Equals(embedding), "Publisher/ID identity ignores display metadata");
 Check(ModelRegistry.OpenAI.TextEmbedding3Large.DefaultDimensions == 3072 &&
       !ModelRegistry.OpenAI.TextEmbeddingAda002.SupportsDimensionReduction, "OpenAI registry metadata");
@@ -117,7 +107,6 @@ EmbeddingModelInfo withoutPath = new(encoder.Publisher, encoder.Id, encoder.Name
 ExpectException<InvalidOperationException>(() => localFactory(withoutPath));
 ExpectException<ArgumentOutOfRangeException>(() => localOptionsFactory(encoder, execution with { ContextSize = 0 }));
 ExpectException<NotSupportedException>(() => localOptionsFactory(encoder, execution with { MicroBatchSize = 128 }));
-ExpectException<NotSupportedException>(() => localOptionsFactory(encoder, execution with { Normalize = false }));
 
 // On Windows, denying all input reads makes rediscovery fail: success proves warm cache restoration.
 List<FileStream> locks = [];

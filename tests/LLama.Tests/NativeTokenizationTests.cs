@@ -16,10 +16,10 @@ public sealed class NativeTokenizationTests
     public void GptAssistantHistory_DoesNotNestMessageFrames()
     {
         using LLamaWeights weights = Util.LoadVocabulary("gpt-oss-20b-BF16");
-        using LlamaNativeGenerationBackend backend = new(weights, new ModelParams(""), new DefaultSamplingPipeline(), true);
+        using LLamaNativeGenerationBackend backend = new(weights, new ModelParams(""), new DefaultSamplingPipeline(), true);
         const string raw = "<|start|>assistant<|channel|>analysis<|message|>reason<|end|><|start|>assistant<|channel|>final<|message|>answer";
-        ChatMessage assistant = LlamaConverter.ResponseToChatMessage(raw, LlamaTestSupport.Model("gpt-oss"));
-        ChatHistory history = LlamaConverter.ToChatHistory(LlamaTestSupport.Model("gpt-oss"),
+        ChatMessage assistant = LLamaConverter.ResponseToChatMessage(raw, LlamaTestSupport.Model("gpt-oss"));
+        ChatHistory history = LLamaConverter.ToChatHistory(LlamaTestSupport.Model("gpt-oss"),
             [new ChatMessage(ChatRole.User, "question"), assistant, new ChatMessage(ChatRole.User, "next question")]);
         string prompt = backend.FormatPrompt(history).Text;
         Assert.IsFalse(prompt.Contains("<|message|><|start|>assistant", StringComparison.Ordinal), prompt);
@@ -50,7 +50,7 @@ public sealed class NativeTokenizationTests
         Assert.IsTrue(endOfTurn.IsEndOfGeneration(weights.Vocab));
 
         LLamaToken[] prompt = weights.NativeHandle.Tokenize("<|begin_of_text|>Hello", false, true, Encoding.UTF8);
-        LLamaToken[] normalized = LlamaGeneration.NormalizePromptTokens(prompt, weights.Vocab.ShouldAddBOS, weights.Vocab.BOS);
+        LLamaToken[] normalized = LLamaGeneration.NormalizePromptTokens(prompt, weights.Vocab.ShouldAddBOS, weights.Vocab.BOS);
         Assert.AreEqual(weights.Vocab.BOS!.Value, normalized[0]);
         Assert.AreEqual(1, normalized.Count(t => t == weights.Vocab.BOS.Value));
     }

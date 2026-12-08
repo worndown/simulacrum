@@ -45,7 +45,7 @@ public sealed class DiscoveryTests
 
         using LLamaProvider restored = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
         IModelInfo model = restored.SupportedModels.Single();
-        IModelInfo effective = LlamaModelCapabilities.VerifyText(model, new LlamaLoadedModelChecks(
+        IModelInfo effective = LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(
             new Dictionary<string, string> { ["general.architecture"] = "llama" }, 2048, false, true, false, true));
         Assert.AreEqual(model.Publisher, effective.Publisher);
         Assert.IsTrue(model.Equals(effective));
@@ -367,7 +367,7 @@ public sealed class DiscoveryTests
         files.Model("two/same.gguf");
         using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
             (model, context, layers) => new LLamaChatClient(
-                LlamaModelCapabilities.VerifyText(model, new LlamaLoadedModelChecks(new Dictionary<string, string> { ["general.architecture"] = "llama" },
+                LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(new Dictionary<string, string> { ["general.architecture"] = "llama" },
                     8192, false, true, false, true)), context, _ => new ScriptedBackend()), cacheDirectory: files.CacheDirectory);
         IReadOnlyList<IModelInfo> oldCatalog = provider.SupportedModels;
         IModelInfo original = Find(provider, Path.Combine(files.DirectoryPath, "one/same.gguf"));
@@ -399,9 +399,9 @@ public sealed class DiscoveryTests
     public void FailedRuntimeChecks_DoNotPublishVerifiedCapabilities(bool encoder, bool decoder, bool diffusion, bool template)
     {
         IModelInfo original = LlamaTestSupport.Model();
-        Assert.ThrowsExactly<NotSupportedException>(() => LlamaModelCapabilities.VerifyText(original,
-            new LlamaLoadedModelChecks(new Dictionary<string, string>(), 4096, encoder, decoder, diffusion, template)));
-        Assert.AreEqual(LLamaVerificationStatus.Unverified, LlamaModelCapabilities.GetReport(original).Text.Verification);
+        Assert.ThrowsExactly<NotSupportedException>(() => LLamaModelCapabilities.VerifyText(original,
+            new LLamaLoadedModelChecks(new Dictionary<string, string>(), 4096, encoder, decoder, diffusion, template)));
+        Assert.AreEqual(LLamaVerificationStatus.Unverified, LLamaModelCapabilities.GetReport(original).Text.Verification);
     }
 
     [TestMethod]
@@ -429,7 +429,7 @@ public sealed class DiscoveryTests
     }
 
     private static IModelInfo Find(IAIProvider provider, string path) =>
-        provider.SupportedModels.Single(m => LlamaConfiguration.PathComparer.Equals((string)m.Properties!["path"], Path.GetFullPath(path)));
+        provider.SupportedModels.Single(m => LLamaConfiguration.PathComparer.Equals((string)m.Properties!["path"], Path.GetFullPath(path)));
 
     private static LLamaCapabilityReport Report(IModelInfo model) => (LLamaCapabilityReport)model.Properties!["llama.capabilities"];
     private static LLamaModelOptions Options(IModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];

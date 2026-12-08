@@ -1,3 +1,4 @@
+using System.Globalization;
 using LLama;
 using LLama.Common;
 using LLama.Native;
@@ -12,12 +13,12 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class EmbeddingGeneratorNativeTests
 {
     [TestMethod]
-    public async Task CompleteEncoderModel_RejectsBatchAndContextOverflowAndMatchesFullBatchReference()
+    public async Task CompleteEmbeddingModel_RejectsBatchAndContextOverflowAndMatchesFullBatchReference()
     {
         string? modelPath = Environment.GetEnvironmentVariable("LLAMA_EMBEDDING_MODEL_PATH");
         if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
         {
-            Assert.Inconclusive("Set LLAMA_EMBEDDING_MODEL_PATH to an available complete encoder-only embedding GGUF. Models are not downloaded.");
+            Assert.Inconclusive("Set LLAMA_EMBEDDING_MODEL_PATH to an available complete embedding GGUF with supported sequence pooling. Models are not downloaded.");
         }
 
         modelPath = Path.GetFullPath(modelPath);
@@ -28,21 +29,30 @@ public sealed class EmbeddingGeneratorNativeTests
 
         IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(
             candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));
+        string architecture = (string)model.Properties!["arch"];
+        LLamaPoolingType declaredPooling = (LLamaPoolingType)int.Parse(
+            (string)model.Properties[$"{architecture}.pooling_type"], CultureInfo.InvariantCulture);
 
         // Guard the defaults used by model-free validation against changes to the pinned SDK.
-        LlamaEmbeddingGenerator.ExecutionParameters defaults = LlamaEmbeddingGenerator.ValidateOptions(model, null);
+        LLamaEmbeddingGenerator.ExecutionParameters defaults = LLamaEmbeddingGenerator.ValidateOptions(model, null);
         ModelParams parameters = new(modelPath);
         Assert.AreEqual(parameters.BatchSize, defaults.ResolvedBatchSize);
         Assert.AreEqual(parameters.UBatchSize, defaults.ResolvedUBatchSize);
+        Assert.AreEqual(LLamaPoolingType.Unspecified, parameters.PoolingType);
+        Assert.AreEqual(LLamaAttentionType.Unspecified, parameters.AttentionType);
         parameters.ContextSize = 256;
         parameters.GpuLayerCount = 0;
         parameters.BatchSize = 256;
         parameters.UBatchSize = 256;
         parameters.Embeddings = true;
-        parameters.PoolingType = LLamaPoolingType.Mean;
-        parameters.AttentionType = LLamaAttentionType.NonCausal;
 
         using LLamaWeights weights = LLamaWeights.LoadFromFile(parameters);
+        using (LLamaContext context = weights.CreateContext(parameters))
+        {
+            Assert.AreEqual(declaredPooling, context.NativeHandle.PoolingType);
+            LLamaEmbeddingGenerator.ValidateSequencePooling(context.NativeHandle.PoolingType);
+        }
+
         string longInput = CreateInputAboveTokenLimit(weights, parameters, 64);
         int longInputTokens = weights.Tokenize(longInput, true, true, parameters.Encoding).Length;
         Assert.IsGreaterThan(64, longInputTokens);
@@ -59,9 +69,7 @@ public sealed class EmbeddingGeneratorNativeTests
             ContextSize = 256,
             GpuLayerCount = 0,
             BatchSize = 64,
-            MicroBatchSize = 64,
-            Pooling = LLamaEmbeddingPooling.Mean,
-            Attention = LLamaEmbeddingAttention.NonCausal
+            MicroBatchSize = 64
         };
 
         using (IEmbeddingGenerator<string, Embedding<float>> smallBatchGenerator = provider.GetEmbeddingGenerator(model, options))

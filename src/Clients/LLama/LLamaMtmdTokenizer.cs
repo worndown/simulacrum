@@ -11,7 +11,7 @@ namespace Simulacrum.AI.Clients.LLama;
 /// Its packaged native backend consumes text_len bytes, turning that terminator into a prompt token.
 /// Remove this shim when the upstream binding excludes the terminator.
 /// </summary>
-internal static class LlamaMtmdTokenizer
+internal static class LLamaMtmdTokenizer
 {
     private static readonly Lazy<Binding> Native = new(CreateBinding);
 

@@ -13,7 +13,7 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <param name="HasDecoder">Whether the loaded model has a decoder.</param>
 /// <param name="IsDiffusion">Whether the loaded model uses diffusion.</param>
 /// <param name="TemplateVerified">Whether the loaded model's chat template rendered successfully.</param>
-internal sealed record LlamaLoadedModelChecks(
+internal sealed record LLamaLoadedModelChecks(
     IReadOnlyDictionary<string, string> Metadata,
     int ContextLength,
     bool HasEncoder,
@@ -24,7 +24,7 @@ internal sealed record LlamaLoadedModelChecks(
 /// <summary>
 /// Verifies loaded model capabilities and updates the model information and supporting evidence.
 /// </summary>
-internal static class LlamaModelCapabilities
+internal static class LLamaModelCapabilities
 {
     /// <summary>
     /// Determines whether metadata identifies an architecture with a positive text context length.
@@ -45,7 +45,7 @@ internal static class LlamaModelCapabilities
     /// <summary>
     /// Verifies decoder and template support and produces model information with runtime text and tool evidence.
     /// </summary>
-    internal static IModelInfo VerifyText(IModelInfo discovery, LlamaLoadedModelChecks checks)
+    internal static IModelInfo VerifyText(IModelInfo discovery, LLamaLoadedModelChecks checks)
     {
         if (checks.HasEncoder || !checks.HasDecoder || checks.IsDiffusion)
         {
@@ -71,9 +71,9 @@ internal static class LlamaModelCapabilities
         };
 
         Dictionary<string, object> properties = discovery.Properties?.ToDictionary() ?? [];
-        properties[LlamaToolProfile.TemplateKey] = checks.Metadata.GetValueOrDefault("tokenizer.chat_template") ?? string.Empty;
+        properties[LLamaToolProfile.TemplateKey] = checks.Metadata.GetValueOrDefault("tokenizer.chat_template") ?? string.Empty;
         string selection = (properties.GetValueOrDefault("llama.options") as LLamaModelOptions)?.ToolProfile ?? "auto";
-        LlamaToolProfile? toolProfile = LlamaToolProfile.Select(selection, checks.Metadata);
+        LLamaToolProfile? toolProfile = LLamaToolProfile.Select(selection, checks.Metadata);
         LLamaCapability functions = report.Functions;
 
         report = report with
@@ -93,10 +93,10 @@ internal static class LlamaModelCapabilities
         };
 
         properties["llama.capabilities"] = report;
-        properties.Remove(LlamaToolProfile.ProfileKey);
+        properties.Remove(LLamaToolProfile.ProfileKey);
         if (toolProfile is not null)
         {
-            properties[LlamaToolProfile.ProfileKey] = toolProfile.Id;
+            properties[LLamaToolProfile.ProfileKey] = toolProfile.Id;
         }
 
         if (checks.Metadata.TryGetValue("general.architecture", out string? arch))
@@ -133,7 +133,7 @@ internal static class LlamaModelCapabilities
     /// <summary>
     /// Updates image, PDF, and audio capabilities from the loaded projector and configured input options.
     /// </summary>
-    internal static IModelInfo VerifyImages(IModelInfo model, ILlamaProjector? projector)
+    internal static IModelInfo VerifyImages(IModelInfo model, ILLamaProjector? projector)
     {
         if (projector is not null && !projector.SupportsVision)
         {

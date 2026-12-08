@@ -45,7 +45,7 @@ public sealed class GenericFunctionTests
         Assert.AreEqual(2L, response.Usage!.OutputTokenCount);
         Assert.AreEqual(0, invoked);
         Assert.IsFalse(backendOptions!.Tools![0] is AIFunction);
-        using DefaultSamplingPipeline pipeline = LlamaConverter.CreateSamplingPipeline(new Dictionary<string, string>(), backendOptions);
+        using DefaultSamplingPipeline pipeline = LLamaConverter.CreateSamplingPipeline(new Dictionary<string, string>(), backendOptions);
         Assert.AreEqual(backend.PreparedRequest!.Tools!.Grammar, pipeline.Grammar!.Gbnf);
         Assert.AreSame(function, options.Tools![0]);
     }
@@ -203,7 +203,7 @@ public sealed class GenericFunctionTests
                 [new FunctionResultContent(call.CallId, result)]), options)).Single().Text);
         }
 
-        LlamaFunctionResultPart resultPart = (LlamaFunctionResultPart)final.PreparedRequest!.Messages[^1].Parts[0];
+        LLamaFunctionResultPart resultPart = (LLamaFunctionResultPart)final.PreparedRequest!.Messages[^1].Parts[0];
         Assert.AreEqual(18, resultPart.Result!.Value.GetProperty("temperature").GetInt32());
         StringAssert.Contains(final.FormattedHistory!.Messages[^1].Content, "\"name\":\"weather\"");
     }
@@ -220,9 +220,9 @@ public sealed class GenericFunctionTests
         }, cacheDirectory: files.CacheDirectory);
         IModelInfo discovery = provider.SupportedModels.Single();
         Assert.AreEqual(Features.Functions, discovery.Features);
-        IModelInfo effective = LlamaModelCapabilities.VerifyText(discovery, new LlamaLoadedModelChecks(new Dictionary<string, string>(), 4096, false, true, false, true));
+        IModelInfo effective = LLamaModelCapabilities.VerifyText(discovery, new LLamaLoadedModelChecks(new Dictionary<string, string>(), 4096, false, true, false, true));
         Assert.AreEqual(Features.Functions, effective.Features);
-        LLamaCapability capability = LlamaModelCapabilities.GetReport(effective).Functions;
+        LLamaCapability capability = LLamaModelCapabilities.GetReport(effective).Functions;
         Assert.IsTrue(capability.IsSupported);
         Assert.AreEqual(LLamaSupportState.Unknown, capability.ModelSupport);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, capability.Verification);
@@ -239,8 +239,8 @@ public sealed class GenericFunctionTests
         Assert.AreEqual(value, ((JsonElement)call.Arguments!["count"]!).GetInt64());
         object? result = await function.InvokeAsync(new AIFunctionArguments(call.Arguments));
         Assert.AreEqual(value, ((JsonElement)result!).GetInt64());
-        LlamaRequest replay = LlamaRequest.Create(Model(), [response.Messages[0], FunctionReplayTests.Result(result, call.CallId)]);
-        Assert.AreEqual(value, ((LlamaFunctionCallPart)replay.Messages[0].Parts[0]).Arguments.GetProperty("count").GetInt64());
+        LLamaRequest replay = LLamaRequest.Create(Model(), [response.Messages[0], FunctionReplayTests.Result(result, call.CallId)]);
+        Assert.AreEqual(value, ((LLamaFunctionCallPart)replay.Messages[0].Parts[0]).Arguments.GetProperty("count").GetInt64());
     }
 
     internal static IModelInfo Model(IModelInfo? basic = null)
@@ -260,7 +260,7 @@ public sealed class GenericFunctionTests
     internal static string Envelope(string arguments, string name = "weather")
         => "{\"kind\":\"tool_calls\",\"calls\":[{\"name\":" + JsonSerializer.Serialize(name) + ",\"arguments\":" + arguments + "}]}";
 
-    internal static LlamaRequest Request(ChatOptions options) => LlamaRequest.Create(Model(), [new ChatMessage(ChatRole.User, "question")], options);
+    internal static LLamaRequest Request(ChatOptions options) => LLamaRequest.Create(Model(), [new ChatMessage(ChatRole.User, "question")], options);
 
     private static ChatToolMode? Mode(string name) => name switch
     {

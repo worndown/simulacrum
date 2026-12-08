@@ -56,7 +56,7 @@ public sealed class NativeToolGrammarTests
     public void RequiredNativeGrammars_EnforceFramingNamesAndArgumentShapes(string profile)
     {
         using LLamaWeights weights = Util.LoadVocabulary("Llama-3.2-3B-Instruct-BF16");
-        LlamaRequest request = LlamaRequest.Create(NativeFunctionTests.Model(profile), [new ChatMessage(ChatRole.User, "q")],
+        LLamaRequest request = LLamaRequest.Create(NativeFunctionTests.Model(profile), [new ChatMessage(ChatRole.User, "q")],
             new ChatOptions { Tools = [GenericFunctionTests.Function()], ToolMode = ChatToolMode.RequireSpecific("weather"), AllowMultipleToolCalls = false });
         string grammar = request.Tools!.Grammar;
         string raw = NativeFunctionTests.Call(profile);
@@ -85,7 +85,7 @@ public sealed class NativeToolGrammarTests
         else
         {
             const string schema = """{"type":"object","properties":{"count":{"type":"integer"},"enabled":{"type":"boolean"}},"required":["count","enabled"],"additionalProperties":false}""";
-            grammar = LlamaRequest.Create(NativeFunctionTests.Model(profile), [new ChatMessage(ChatRole.User, "q")], new ChatOptions
+            grammar = LLamaRequest.Create(NativeFunctionTests.Model(profile), [new ChatMessage(ChatRole.User, "q")], new ChatOptions
                 { Tools = [GenericFunctionTests.Function(schema)], ToolMode = ChatToolMode.RequireAny }).Tools!.Grammar;
             const string xml = "<function=weather><parameter=count>42</parameter><parameter=enabled>true</parameter></function></tool_call>";
             Assert.IsTrue(Accepts(weights, grammar, xml));

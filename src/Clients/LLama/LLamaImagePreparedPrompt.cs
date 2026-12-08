@@ -6,12 +6,14 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Owns a media embedding used to tokenize and evaluate a multimodal prompt.
 /// </summary>
-internal interface ILlamaMediaEmbedding : IDisposable
+internal interface ILLamaMediaEmbedding : IDisposable
 {
 }
 
-/// <summary>Owns tokenized media chunks; evaluation returns native decoder positions, not token counts.</summary>
-internal interface ILlamaMediaChunks : IDisposable
+/// <summary>
+/// Owns tokenized media chunks; evaluation returns native decoder positions, not token counts.
+/// </summary>
+internal interface ILLamaMediaChunks : IDisposable
 {
     /// <summary>
     /// Gets the total token usage of the text and media chunks.
@@ -37,7 +39,7 @@ internal interface ILlamaMediaChunks : IDisposable
 /// <summary>
 /// Provides media markers, vocabulary settings, embeddings, and tokenization for multimodal prompts.
 /// </summary>
-internal interface ILlamaMediaBackend
+internal interface ILLamaMediaBackend
 {
     /// <summary>
     /// Gets the reserved marker that represents an image in the rendered prompt.
@@ -57,28 +59,30 @@ internal interface ILlamaMediaBackend
     /// <summary>
     /// Creates a caller-owned media embedding from decoded RGB image pixels.
     /// </summary>
-    ILlamaMediaEmbedding CreateEmbedding(ILlamaImage image);
+    ILLamaMediaEmbedding CreateEmbedding(ILLamaImage image);
 
     /// <summary>
     /// Tokenizes prompt text and ordered embeddings into caller-owned media chunks.
     /// </summary>
-    ILlamaMediaChunks Tokenize(string prompt, IReadOnlyList<ILlamaMediaEmbedding> embeddings);
+    ILLamaMediaChunks Tokenize(string prompt, IReadOnlyList<ILLamaMediaEmbedding> embeddings);
 }
 
-/// <summary>Owns decoded images, explicit embeddings, and MTMD chunks until evaluation finishes.</summary>
-internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
+/// <summary>
+/// Owns decoded images, explicit embeddings, and MTMD chunks until evaluation finishes.
+/// </summary>
+internal sealed class LLamaImagePreparedPrompt : ILLamaPreparedPrompt
 {
-    private readonly ILlamaGenerationBackend backend;
-    private readonly LlamaRequest request;
+    private readonly ILLamaGenerationBackend backend;
+    private readonly LLamaRequest request;
     private readonly List<IDisposable> resources = [];
     private LLamaToken? bosPrefix;
-    private ILlamaMediaChunks chunks = null!;
+    private ILLamaMediaChunks chunks = null!;
     private bool disposed;
 
     /// <summary>
     /// Initializes an image prompt with its generation backend and snapshotted request.
     /// </summary>
-    private LlamaImagePreparedPrompt(ILlamaGenerationBackend backend, LlamaRequest request)
+    private LLamaImagePreparedPrompt(ILLamaGenerationBackend backend, LLamaRequest request)
         => (this.backend, this.request) = (backend, request);
 
     /// <summary>
@@ -164,16 +168,16 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
     /// <summary>
     /// Renders and validates image placeholders, prepares embeddings and chunks, and releases partial resources on failure.
     /// </summary>
-    internal static LlamaImagePreparedPrompt Create(ILlamaGenerationBackend backend, ILlamaMediaBackend media,
-        ILlamaImageProcessor processor, LlamaRequest request, CancellationToken cancellationToken)
+    internal static LLamaImagePreparedPrompt Create(ILLamaGenerationBackend backend, ILLamaMediaBackend media,
+        ILLamaImageProcessor processor, LLamaRequest request, CancellationToken cancellationToken)
     {
-        LlamaImagePreparedPrompt prepared = new(backend, request);
+        LLamaImagePreparedPrompt prepared = new(backend, request);
         string? name = null;
         try
         {
-            List<(LlamaImageRequestPart Image, string Placeholder)> images = [];
+            List<(LLamaImageRequestPart Image, string Placeholder)> images = [];
             cancellationToken.ThrowIfCancellationRequested();
-            LlamaPrompt prompt = LlamaConverter.FormatPrompt(backend, request, image =>
+            LLamaPrompt prompt = LLamaConverter.FormatPrompt(backend, request, image =>
             {
                 string placeholder = "SIMULACRUM_IMAGE_" + Guid.NewGuid().ToString("N");
                 images.Add((image, placeholder));
@@ -200,20 +204,20 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
                 throw new InvalidDataException("The rendered chat contains a reserved MTMD media marker outside a typed image.");
             }
 
-            List<ILlamaMediaEmbedding> embeddings = [];
-            foreach ((LlamaImageRequestPart image, string placeholder) in images)
+            List<ILLamaMediaEmbedding> embeddings = [];
+            foreach ((LLamaImageRequestPart image, string placeholder) in images)
             {
                 name = image.Name;
                 cancellationToken.ThrowIfCancellationRequested();
-                ILlamaImage decoded = image switch
+                ILLamaImage decoded = image switch
                 {
-                    LlamaImagePart encoded => processor.Decode(encoded.Data, cancellationToken),
-                    LlamaRenderedImagePart rendered => rendered.Image,
+                    LLamaImagePart encoded => processor.Decode(encoded.Data, cancellationToken),
+                    LLamaRenderedImagePart rendered => rendered.Image,
                     _ => throw new NotSupportedException($"Unsupported image part: {image.GetType().Name}.")
                 };
 
                 // Rendered pages belong to the outer PDF prompt; embeddings are released before page images.
-                if (image is LlamaImagePart)
+                if (image is LLamaImagePart)
                 {
                     prepared.resources.Add(decoded);
                 }
@@ -229,7 +233,7 @@ internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
                     throw new InvalidDataException("Decoded image must contain exactly three RGB bytes per pixel.");
                 }
 
-                ILlamaMediaEmbedding embed = media.CreateEmbedding(decoded);
+                ILLamaMediaEmbedding embed = media.CreateEmbedding(decoded);
                 prepared.resources.Add(embed);
                 embeddings.Add(embed);
                 cancellationToken.ThrowIfCancellationRequested();

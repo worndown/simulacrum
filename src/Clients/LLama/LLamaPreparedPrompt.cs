@@ -6,17 +6,21 @@ namespace Simulacrum.AI.Clients.LLama;
 /// Owns the resources needed to evaluate a prepared prompt. The generation runner disposes
 /// it before the backend, including on overflow, cancellation, or native failure.
 /// </summary>
-internal interface ILlamaPreparedPrompt : IDisposable
+internal interface ILLamaPreparedPrompt : IDisposable
 {
     /// <summary>
     /// Gets the assistant generation prefix used to interpret generated text.
     /// </summary>
     string AssistantPrefix { get; }
 
-    /// <summary>Input usage, including media embeddings and required special tokens.</summary>
+    /// <summary>
+    /// Input usage, including media embeddings and required special tokens.
+    /// </summary>
     int InputTokenCount { get; }
 
-    /// <summary>Context/KV capacity consumed by the prompt, independently of decoder positions.</summary>
+    /// <summary>
+    /// Context/KV capacity consumed by the prompt, independently of decoder positions.
+    /// </summary>
     int ContextTokenCount { get; }
 
     /// <summary>
@@ -26,16 +30,18 @@ internal interface ILlamaPreparedPrompt : IDisposable
     int Evaluate(CancellationToken cancellationToken);
 }
 
-/// <summary>Adapts existing text tokenization and batching to the prepared-prompt boundary.</summary>
-internal sealed class LlamaTextPreparedPrompt : ILlamaPreparedPrompt
+/// <summary>
+/// Adapts existing text tokenization and batching to the prepared-prompt boundary.
+/// </summary>
+internal sealed class LLamaTextPreparedPrompt : ILLamaPreparedPrompt
 {
-    private readonly ILlamaGenerationBackend backend;
+    private readonly ILLamaGenerationBackend backend;
     private readonly LLamaToken[] tokens;
 
     /// <summary>
     /// Initializes a text prompt with its backend, rendered assistant prefix, and tokenized input.
     /// </summary>
-    private LlamaTextPreparedPrompt(ILlamaGenerationBackend backend, LlamaPrompt prompt, LLamaToken[] tokens)
+    private LLamaTextPreparedPrompt(ILLamaGenerationBackend backend, LLamaPrompt prompt, LLamaToken[] tokens)
     {
         this.backend = backend;
         this.AssistantPrefix = prompt.AssistantPrefix;
@@ -80,19 +86,19 @@ internal sealed class LlamaTextPreparedPrompt : ILlamaPreparedPrompt
     /// </summary>
     public void Dispose()
     {
-    } // Text prompts own no unmanaged resources.
+    }
 
     /// <summary>
     /// Renders and tokenizes a snapshotted text request, checking cancellation during preparation.
     /// </summary>
-    internal static LlamaTextPreparedPrompt Create(
-        ILlamaGenerationBackend backend, LlamaRequest request, CancellationToken cancellationToken)
+    internal static LLamaTextPreparedPrompt Create(
+        ILLamaGenerationBackend backend, LLamaRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        LlamaPrompt prompt = LlamaConverter.FormatPrompt(backend, request);
+        LLamaPrompt prompt = LLamaConverter.FormatPrompt(backend, request);
         cancellationToken.ThrowIfCancellationRequested();
         LLamaToken[] tokens = backend.Tokenize(prompt.Text);
         cancellationToken.ThrowIfCancellationRequested();
-        return new LlamaTextPreparedPrompt(backend, prompt, tokens);
+        return new LLamaTextPreparedPrompt(backend, prompt, tokens);
     }
 }

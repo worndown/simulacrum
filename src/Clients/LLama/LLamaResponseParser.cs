@@ -5,7 +5,7 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Parses answer and reasoning sections, emitting deltas while buffering incomplete framing and whitespace.
 /// </summary>
-internal sealed class LlamaResponseParser
+internal sealed class LLamaResponseParser
 {
     private const string AssistantStart = "<|start|>assistant";
     private const string Channel = "<|channel|>";
@@ -26,13 +26,13 @@ internal sealed class LlamaResponseParser
     /// <summary>
     /// Initializes an incremental response parser using the model's architecture, assistant prefix, and content callbacks.
     /// </summary>
-    public LlamaResponseParser(IModelInfo modelInfo, string assistantPrefix, Action<AIContent> emit, Action<bool>? onSectionCompleted = null)
+    public LLamaResponseParser(IModelInfo modelInfo, string assistantPrefix, Action<AIContent> emit, Action<bool>? onSectionCompleted = null)
     {
         this.assistantPrefix = assistantPrefix;
         this.emit = emit;
         this.onSectionCompleted = onSectionCompleted;
-        string architecture = LlamaConverter.GetArchitecture(modelInfo);
-        this.mode = LlamaConverter.UsesThinkTags(architecture) ? Mode.ThinkStart :
+        string architecture = LLamaConverter.GetArchitecture(modelInfo);
+        this.mode = LLamaConverter.UsesThinkTags(architecture) ? Mode.ThinkStart :
             architecture.Equals("gpt-oss", StringComparison.OrdinalIgnoreCase) ? Mode.GptStart : Mode.Plain;
     }
 

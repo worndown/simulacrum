@@ -326,12 +326,12 @@ public sealed class StreamingGenerationTests
         Assert.IsTrue(updates.All(u => u.Contents.Count > 0));
         Assert.HasCount(1, updates.Where(u => u.RawRepresentation is not null).ToList());
         Assert.AreEqual(expectedRaw, updates[^1].RawRepresentation);
-        Assert.AreEqual(expectedRaw, updates[^1].AdditionalProperties![LlamaConverter.RawResponseProperty]);
+        Assert.AreEqual(expectedRaw, updates[^1].AdditionalProperties![LLamaConverter.RawResponseProperty]);
         ChatResponse response = updates.ToChatResponseWithRawRepresentation();
         Assert.AreEqual("reason", response.Messages[0].ReasoningText);
         Assert.AreEqual("answer", response.Text);
         Assert.AreEqual(expectedRaw, response.Messages[0].RawRepresentation);
-        Assert.AreEqual(expectedRaw, response.Messages[0].AdditionalProperties![LlamaConverter.RawResponseProperty]);
+        Assert.AreEqual(expectedRaw, response.Messages[0].AdditionalProperties![LLamaConverter.RawResponseProperty]);
         Assert.AreEqual(expectedRaw, conversation.Messages[1].RawRepresentation);
         await CollectAsync(conversation.CompleteStreamingAsync(new ChatMessage(ChatRole.User, "follow up")));
         Assert.AreEqual(expectedRaw, second.FormattedHistory!.Messages[1].Content);

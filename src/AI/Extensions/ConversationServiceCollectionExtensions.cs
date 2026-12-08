@@ -14,23 +14,6 @@ namespace Microsoft.Extensions.DependencyInjection;
 public static class ConversationServiceCollectionExtensions
 {
     /// <summary>
-    /// Enables automatic non-streaming execution journaling before applying overrides. Requires a
-    /// conversation backend with atomic history/journal completion, such as AddSqliteConversations.
-    /// Existing facade, time provider and executor registrations are preserved; no store is created.
-    /// </summary>
-    public static IServiceCollection AddToolExecutionJournaling(
-        this IServiceCollection services, Action<ToolExecutionJournalOptions>? configure = null)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        ToolExecutionJournalOptions options = new() { Enabled = true };
-        configure?.Invoke(options);
-        options.Validate();
-        services.AddSingleton(options with { });
-        AddExecutionDefaults(services);
-        return services;
-    }
-
-    /// <summary>
     /// Registers default time, journal options and tool executor services when they are not already registered.
     /// </summary>
     private static void AddExecutionDefaults(IServiceCollection services)
@@ -72,6 +55,22 @@ public static class ConversationServiceCollectionExtensions
                     sp.GetService<ISummarizer>(), sp.GetService<IChatContextBuilder>());
             });
 
+            return services;
+        }
+
+        /// <summary>
+        /// Enables automatic non-streaming execution journaling before applying overrides. Requires a
+        /// conversation backend with atomic history/journal completion, such as AddSqliteConversations.
+        /// Existing facade, time provider and executor registrations are preserved; no store is created.
+        /// </summary>
+        public IServiceCollection AddToolExecutionJournaling(Action<ToolExecutionJournalOptions>? configure = null)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+            ToolExecutionJournalOptions options = new() { Enabled = true };
+            configure?.Invoke(options);
+            options.Validate();
+            services.AddSingleton(options with { });
+            AddExecutionDefaults(services);
             return services;
         }
     }

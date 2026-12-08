@@ -9,7 +9,7 @@ namespace Simulacrum.AI.Providers.LLama;
 /// <summary>
 /// Builds local model information and capability evidence from GGUF metadata and resolved configuration.
 /// </summary>
-internal static class LlamaModel
+internal static class LLamaModel
 {
     /// <summary>
     /// Selects one operation using managed metadata and explicit configuration, without native loading.
@@ -19,19 +19,19 @@ internal static class LlamaModel
         if (options.Operations is { } operation && operation is not
             (ModelOperations.None or ModelOperations.Chat or ModelOperations.Embeddings))
         {
-            throw LlamaConfiguration.Error(model.Path, "operations must be None, Chat, or Embeddings; combined flags and reranking are unsupported.");
+            throw LLamaConfiguration.Error(model.Path, "operations must be None, Chat, or Embeddings; combined flags and reranking are unsupported.");
         }
 
         if (options.EmbeddingDimensions is <= 0)
         {
-            throw LlamaConfiguration.Error(model.Path, "embeddingDimensions must be positive.");
+            throw LLamaConfiguration.Error(model.Path, "embeddingDimensions must be positive.");
         }
 
         if (model.IsProjector)
         {
             if (options.Operations is not null || options.EmbeddingDimensions is not null)
             {
-                throw LlamaConfiguration.Error(model.Path, "Operation and dimension overrides require a non-projector GGUF.");
+                throw LLamaConfiguration.Error(model.Path, "Operation and dimension overrides require a non-projector GGUF.");
             }
 
             return options with { Operations = ModelOperations.None };
@@ -43,14 +43,14 @@ internal static class LlamaModel
         }
 
         string arch = model.Metadata.GetValueOrDefault("general.architecture") ?? string.Empty;
-        int contextLength = LlamaModelCapabilities.ReadContextLength(model.Metadata, arch);
+        int contextLength = LLamaModelCapabilities.ReadContextLength(model.Metadata, arch);
         (bool declared, int? pooling) = ReadPooling(model.Metadata, arch);
         // GGUF sequence pooling: 1 = mean, 2 = CLS, 3 = last; 4 = rank.
         if (pooling == 4)
         {
             if (options.Operations is ModelOperations.Chat or ModelOperations.Embeddings)
             {
-                throw LlamaConfiguration.Error(model.Path, "Rank pooling cannot be configured for chat or one-vector-per-input embeddings.");
+                throw LLamaConfiguration.Error(model.Path, "Rank pooling cannot be configured for chat or one-vector-per-input embeddings.");
             }
 
             return options with { Operations = ModelOperations.None };
@@ -65,14 +65,14 @@ internal static class LlamaModel
         {
             if (string.IsNullOrWhiteSpace(arch) || contextLength <= 0)
             {
-                throw LlamaConfiguration.Error(model.Path, "An explicit operation requires an architecture and positive context length.");
+                throw LLamaConfiguration.Error(model.Path, "An explicit operation requires an architecture and positive context length.");
             }
 
             if (options.Operations == ModelOperations.Embeddings)
             {
                 if (dimensions <= 0)
                 {
-                    throw LlamaConfiguration.Error(model.Path, "Embeddings require known positive dimensions; configure embeddingDimensions or valid GGUF embedding width metadata.");
+                    throw LLamaConfiguration.Error(model.Path, "Embeddings require known positive dimensions; configure embeddingDimensions or valid GGUF embedding width metadata.");
                 }
 
                 return options with { EmbeddingDimensions = dimensions };
@@ -149,12 +149,12 @@ internal static class LlamaModel
     /// </summary>
     internal static IModelInfo Discover(
         GgufModelFile model,
-        LlamaModelConfiguration configuration,
+        LLamaModelConfiguration configuration,
         LLamaInputOptions input)
     {
         IReadOnlyDictionary<string, string> metadata = model.Metadata;
         string arch = metadata["general.architecture"];
-        int contextLength = LlamaModelCapabilities.ReadContextLength(metadata, arch);
+        int contextLength = LLamaModelCapabilities.ReadContextLength(metadata, arch);
         string id = Path.GetFileNameWithoutExtension(model.Path);
         string name = metadata.GetValueOrDefault("general.name") is { Length: > 0 } modelName ? modelName : id;
         LLamaFtype fileType = metadata.TryGetValue("general.file_type", out string? value) &&
@@ -232,7 +232,7 @@ internal static class LlamaModel
         audioEvidence.Add(new LLamaCapabilityEvidence(LLamaEvidenceSource.Provider, "Audio input is not implemented."));
 
         bool hasTemplate = metadata.GetValueOrDefault("tokenizer.chat_template") is { Length: > 0 };
-        LlamaToolProfile? toolProfile = LlamaToolProfile.Select(configuration.Options.ToolProfile!, metadata);
+        LLamaToolProfile? toolProfile = LLamaToolProfile.Select(configuration.Options.ToolProfile!, metadata);
         LLamaCapabilityReport report = new(
             Capability(
                 true,
@@ -276,10 +276,10 @@ internal static class LlamaModel
         properties["llama.capabilities"] = report;
         properties["llama.input_options"] = input;
 
-        properties[LlamaToolProfile.TemplateKey] = metadata.GetValueOrDefault("tokenizer.chat_template") ?? string.Empty;
+        properties[LLamaToolProfile.TemplateKey] = metadata.GetValueOrDefault("tokenizer.chat_template") ?? string.Empty;
         if (toolProfile is not null)
         {
-            properties[LlamaToolProfile.ProfileKey] = toolProfile.Id;
+            properties[LLamaToolProfile.ProfileKey] = toolProfile.Id;
         }
 
         return new ModelInfo(

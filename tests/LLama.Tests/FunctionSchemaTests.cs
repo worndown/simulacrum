@@ -71,7 +71,7 @@ public sealed class FunctionSchemaTests
     [TestMethod]
     public void Compiler_PreservesConstraintsAndBoundsRuleExpansion()
     {
-        LlamaToolProtocol tools = GenericFunctionTests.Request(new ChatOptions { Tools = [GenericFunctionTests.Function("""{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Z]+$","maxLength":12},"count":{"type":"integer","minimum":1}}}""")] }).Tools!;
+        LLamaToolProtocol tools = GenericFunctionTests.Request(new ChatOptions { Tools = [GenericFunctionTests.Function("""{"type":"object","properties":{"name":{"type":"string","pattern":"^[A-Z]+$","maxLength":12},"count":{"type":"integer","minimum":1}}}""")] }).Tools!;
         CollectionAssert.AreEquivalent(new[] { "pattern", "maxLength", "minimum" }, tools.ValidationOnlyConstraints.ToArray());
         string schema = JsonSerializer.Serialize(new { type = "object", properties = Enumerable.Range(0, 1500).ToDictionary(i => "p" + i, _ => new { type = "string" }) });
         Assert.ThrowsExactly<ArgumentException>(() => GenericFunctionTests.Request(new ChatOptions { Tools = [GenericFunctionTests.Function(schema)] }));
@@ -83,7 +83,7 @@ public sealed class FunctionSchemaTests
         using JsonDocument schema = JsonDocument.Parse(GenericFunctionTests.CitySchema);
         MutableDeclaration declaration = new() { FunctionName = "weather", FunctionDescription = "original", Schema = schema.RootElement };
         ChatOptions options = new() { Tools = [declaration], AllowMultipleToolCalls = false, ToolMode = ChatToolMode.RequireSpecific("weather") };
-        LlamaRequest request = GenericFunctionTests.Request(options);
+        LLamaRequest request = GenericFunctionTests.Request(options);
         declaration.FunctionName = "changed";
         declaration.FunctionDescription = "changed";
         declaration.Schema = JsonElement.Parse(GenericFunctionTests.EmptySchema);

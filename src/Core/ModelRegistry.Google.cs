@@ -11,6 +11,14 @@ public partial class ModelRegistry
     public static class Google
     {
         /// <summary>
+        /// The built-in definition of gemini-embedding-001.
+        /// </summary>
+        public static readonly IEmbeddingModelInfo GeminiEmbedding001 = new EmbeddingModelInfo(
+            ModelPublishers.Google,
+            "gemini-embedding-001", "Gemini Embedding 001",
+            2048, 3072, supportsDimensionReduction: true);
+
+        /// <summary>
         /// The built-in definition of Gemini 3.8 Flash.
         /// </summary>
         public static readonly IModelInfo Gemini38Flash = new ModelInfo(
@@ -57,14 +65,6 @@ public partial class ModelRegistry
             Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
             Modalities.Text,
             reasoning: ReasoningCapabilities.Gemini4);
-
-        /// <summary>
-        /// The built-in definition of gemini-embedding-001.
-        /// </summary>
-        public static readonly IEmbeddingModelInfo GeminiEmbedding001 = new EmbeddingModelInfo(
-            ModelPublishers.Google,
-            "gemini-embedding-001", "Gemini Embedding 001",
-            2048, 3072, supportsDimensionReduction: true);
 
         /// <summary>
         /// Gets all built-in Google embedding model definitions.

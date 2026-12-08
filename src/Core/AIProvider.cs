@@ -5,7 +5,7 @@ namespace Simulacrum.AI.Core;
 /// <summary>
 /// AI provider base class.
 /// </summary>
-public abstract class AIProvider
+internal abstract class AIProvider
 {
     private readonly bool loadedModelCache;
     private readonly ModelCatalogCache? modelCache;

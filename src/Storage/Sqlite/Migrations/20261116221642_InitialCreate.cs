@@ -7,7 +7,7 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations;
 /// <summary>
 /// Creates the initial conversation, folder, message, content, usage, and full-text search schema.
 /// </summary>
-public partial class InitialCreate : Migration
+internal partial class InitialCreate : Migration
 {
     /// <summary>
     /// Creates persistence tables and indexes, seeds the root folder, and installs the FTS5 table and sync triggers.

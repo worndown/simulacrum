@@ -9,21 +9,21 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Llama embedding generator.
 /// </summary>
-public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerator<string, Embedding<float>>
+public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerator<string, Embedding<float>>
 {
+    private readonly SemaphoreSlim generationGate = new(1, 1);
     private readonly LLamaWeights? weights;
     private readonly LLamaEmbedder? embedder;
     private readonly Func<string, CancellationToken, Task<IReadOnlyList<float[]>>> getEmbeddings;
     private readonly Func<string, int> countTokens;
     private readonly uint contextSize;
     private readonly uint batchSize;
-    private readonly SemaphoreSlim sync = new(1);
 
     /// <summary>
     /// Initializes an embedding generator with the model's default execution settings.
     /// </summary>
     /// <param name="modelInfo">Embedding model info.</param>
-    public LlamaEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    public LLamaEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
         : this(modelInfo, null)
     {
     }
@@ -33,7 +33,7 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// </summary>
     /// <param name="modelInfo">Embedding model info.</param>
     /// <param name="options">Embedding options</param>
-    public LlamaEmbeddingGenerator(IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions? options)
+    public LLamaEmbeddingGenerator(IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions? options)
         : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Provider.LLama)
     {
         ExecutionParameters execution = ValidateOptions(modelInfo, options);
@@ -43,9 +43,7 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
         {
             GpuLayerCount = execution.GpuLayerCount,
             Embeddings = true,
-            ContextSize = execution.ContextSize,
-            PoolingType = execution.PoolingType,
-            AttentionType = execution.AttentionType
+            ContextSize = execution.ContextSize
         };
 
         if (execution.BatchSize is { } batchSize)
@@ -83,7 +81,7 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// <summary>
     /// Initializes an embedding generator with an embedding operation without loading native weights.
     /// </summary>
-    internal LlamaEmbeddingGenerator(
+    internal LLamaEmbeddingGenerator(
         Func<string, CancellationToken, Task<IReadOnlyList<float[]>>> getEmbeddings,
         IEmbeddingModelInfo modelInfo,
         Func<string, int> countTokens,
@@ -123,7 +121,7 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
         int inputTokens = 0;
         List<Embedding<float>> embeddings = new();
 
-        await this.sync.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await this.generationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -160,7 +158,7 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
         }
         finally
         {
-            this.sync.Release();
+            this.generationGate.Release();
         }
 
         return new GeneratedEmbeddings<Embedding<float>>(embeddings)
@@ -203,31 +201,9 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(microBatchSize, nameof(LLamaEmbeddingOptions.MicroBatchSize));
         }
 
-        LLamaPoolingType pooling = options.Pooling switch
-        {
-            LLamaEmbeddingPooling.Auto => LLamaPoolingType.Unspecified,
-            LLamaEmbeddingPooling.Mean => LLamaPoolingType.Mean,
-            LLamaEmbeddingPooling.Cls => LLamaPoolingType.CLS,
-            LLamaEmbeddingPooling.Last => LLamaPoolingType.Last,
-            _ => throw new ArgumentOutOfRangeException(nameof(LLamaEmbeddingOptions.Pooling), options.Pooling, "Unrecognized embedding pooling method.")
-        };
-
-        LLamaAttentionType attention = options.Attention switch
-        {
-            LLamaEmbeddingAttention.Auto => LLamaAttentionType.Unspecified,
-            LLamaEmbeddingAttention.Causal => LLamaAttentionType.Causal,
-            LLamaEmbeddingAttention.NonCausal => LLamaAttentionType.NonCausal,
-            _ => throw new ArgumentOutOfRangeException(nameof(LLamaEmbeddingOptions.Attention), options.Attention, "Unrecognized embedding attention mode.")
-        };
-
-        if (!options.Normalize)
-        {
-            throw new NotSupportedException("Normalize = false is not supported because LLamaSharp always L2-normalizes embedding vectors.");
-        }
-
         ExecutionParameters parameters = new(
             GetModelPath(modelInfo), (uint)contextSize, options.GpuLayerCount,
-            (uint?)options.BatchSize, (uint?)options.MicroBatchSize, pooling, attention);
+            (uint?)options.BatchSize, (uint?)options.MicroBatchSize);
         if (parameters.ResolvedBatchSize != parameters.ResolvedUBatchSize)
         {
             throw new NotSupportedException($"LLamaSharp requires equal resolved BatchSize and MicroBatchSize values ({parameters.ResolvedBatchSize} != {parameters.ResolvedUBatchSize}). Null values independently retain SDK defaults; configure both sizes to the same value.");
@@ -240,8 +216,7 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// Validated settings used to build one shared SDK model configuration.
     /// </summary>
     internal sealed record ExecutionParameters(
-        string ModelPath, uint ContextSize, int GpuLayerCount, uint? BatchSize, uint? UBatchSize,
-        LLamaPoolingType PoolingType, LLamaAttentionType AttentionType)
+        string ModelPath, uint ContextSize, int GpuLayerCount, uint? BatchSize, uint? UBatchSize)
     {
         // Pinned LLamaSharp 0.30.0 defaults. ModelParams initializes native tensor splits,
         // so batch compatibility must be resolved before constructing it. Recheck on SDK upgrades.
@@ -258,7 +233,7 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     {
         if (pooling is not (LLamaPoolingType.Mean or LLamaPoolingType.CLS or LLamaPoolingType.Last))
         {
-            throw new NotSupportedException($"Effective pooling '{pooling}' cannot produce a supported sequence embedding. Use Mean, Cls, or Last; per-token, rank, and unknown pooling are not supported.");
+            throw new NotSupportedException($"Effective model-default pooling '{pooling}' cannot produce a supported sequence embedding. Supported model-default sequence pooling (Mean, CLS, or Last) is required; per-token, rank, unspecified, and unknown pooling are not supported.");
         }
     }
 

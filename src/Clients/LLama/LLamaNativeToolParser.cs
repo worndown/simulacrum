@@ -5,15 +5,17 @@ using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.Clients.LLama;
 
-/// <summary>Parses complete native responses. All calls are validated before any content escapes.</summary>
-internal static partial class LlamaNativeToolParser
+/// <summary>
+/// Parses complete native responses. All calls are validated before any content escapes.
+/// </summary>
+internal static partial class LLamaNativeToolParser
 {
     /// <summary>
     /// Parses native assistant framing and validates all function calls before returning response content.
     /// </summary>
-    internal static ChatMessage Parse(LlamaToolProtocol tools, string raw, IModelInfo model, string responseId, string prefix)
+    internal static ChatMessage Parse(LLamaToolProtocol tools, string raw, IModelInfo model, string responseId, string prefix)
     {
-        LlamaNativeTextParser framing = new(tools.Profile, prefix, _ => { });
+        LLamaNativeTextParser framing = new(tools.Profile, prefix, _ => { });
         framing.Append(raw);
         framing.ValidateTerminal();
         List<AIContent> contents = [];
@@ -283,7 +285,7 @@ internal static partial class LlamaNativeToolParser
     /// </summary>
     private static void RequireCallFields(JsonElement value, string arguments)
     {
-        LlamaToolProtocol.RejectDuplicateKeys(value);
+        LLamaToolProtocol.RejectDuplicateKeys(value);
         if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Count() != 2 || !value.TryGetProperty("name", out _) || !value.TryGetProperty(arguments, out _))
         {
             throw new JsonException($"Expected exactly name and {arguments} fields.");
@@ -293,7 +295,7 @@ internal static partial class LlamaNativeToolParser
     /// <summary>
     /// Parses a Qwen function block and converts its parameter values using the declared schema.
     /// </summary>
-    private static (string Name, JsonElement Arguments) Xml(LlamaToolProtocol tools, string payload)
+    private static (string Name, JsonElement Arguments) Xml(LLamaToolProtocol tools, string payload)
     {
         if (!payload.StartsWith("<function=", StringComparison.Ordinal))
         {
@@ -307,7 +309,7 @@ internal static partial class LlamaNativeToolParser
         }
 
         string name = payload[10..headerEnd];
-        LlamaFunction function = tools.Functions.FirstOrDefault(f => f.Name == name) ?? throw new JsonException($"Unknown generated function '{name}'.");
+        LLamaFunction function = tools.Functions.FirstOrDefault(f => f.Name == name) ?? throw new JsonException($"Unknown generated function '{name}'.");
         string rest = payload[(headerEnd + 1)..].Trim();
         Dictionary<string, string> parameters = new(StringComparer.Ordinal);
         while (!rest.StartsWith("</function>", StringComparison.Ordinal))
@@ -357,7 +359,7 @@ internal static partial class LlamaNativeToolParser
             throw new JsonException("Unexpected suffix after XML function block.");
         }
 
-        return (name, LlamaXmlArguments.Convert(function, parameters));
+        return (name, LLamaXmlArguments.Convert(function, parameters));
     }
 
     /// <summary>

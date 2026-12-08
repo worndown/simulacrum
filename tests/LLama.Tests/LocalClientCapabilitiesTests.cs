@@ -120,8 +120,8 @@ public sealed class LocalClientCapabilitiesTests
         const string question = "What is the delivery city? Answer with the city name only. ";
         ChatMessage attachment = new(ChatRole.User, [new TextContent(question), PdfTestSupport.Pdf(new[] { 1 }, PdfTestSupport.Fixture())]);
         IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
-        ScriptedBackend prepared = PdfTestSupport.Backend(new LlamaPdfProcessor(16_000_000));
-        using (ILlamaPreparedPrompt prompt = prepared.PreparePrompt(LlamaRequest.Create(effective, [attachment]), default))
+        ScriptedBackend prepared = PdfTestSupport.Backend(new LLamaPdfProcessor(16_000_000));
+        using (ILLamaPreparedPrompt prompt = prepared.PreparePrompt(LLamaRequest.Create(effective, [attachment]), default))
         {
         }
 

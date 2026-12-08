@@ -34,7 +34,7 @@ internal sealed record GgufModelFile(string Path, IReadOnlyDictionary<string, st
 /// <param name="ProjectorSource">The source of the projector selection, or null when none is selected.</param>
 /// <param name="ToolSource">The source of the tool profile selection.</param>
 /// <param name="VisionSource">The source of an explicit vision setting, or null when none is specified.</param>
-internal sealed record LlamaModelConfiguration(
+internal sealed record LLamaModelConfiguration(
     LLamaModelOptions Options,
     GgufModelFile? Projector,
     string? ProjectorSource,
@@ -44,7 +44,7 @@ internal sealed record LlamaModelConfiguration(
 /// <summary>
 /// Validates and resolves local model configuration from overrides, JSON sidecars, and discovered metadata.
 /// </summary>
-internal static class LlamaConfiguration
+internal static class LLamaConfiguration
 {
     /// <summary>
     /// Gets the path comparer that uses case-insensitive comparison on Windows and ordinal comparison elsewhere.
@@ -98,7 +98,7 @@ internal static class LlamaConfiguration
     /// <summary>
     /// Resolves operation configuration before any chat-specific validation or projector selection.
     /// </summary>
-    public static LlamaModelConfiguration Classify(
+    public static LLamaModelConfiguration Classify(
         GgufModelFile model,
         LLamaModelOptions? programmatic)
     {
@@ -124,7 +124,7 @@ internal static class LlamaConfiguration
                 ? $"sidecar '{sidecarPath}'"
                 : "default";
 
-        LLamaModelOptions options = LlamaModel.Classify(model, new LLamaModelOptions
+        LLamaModelOptions options = LLamaModel.Classify(model, new LLamaModelOptions
         {
             Operations = programmatic?.Operations ?? sidecar?.Operations,
             EmbeddingDimensions = programmatic?.EmbeddingDimensions ?? sidecar?.EmbeddingDimensions,
@@ -132,16 +132,16 @@ internal static class LlamaConfiguration
             ToolProfile = profile,
             EnableVision = enableVision
         });
-        return new LlamaModelConfiguration(options, null, projectorSource, toolSource, visionSource);
+        return new LLamaModelConfiguration(options, null, projectorSource, toolSource, visionSource);
     }
 
     /// <summary>
     /// Resolves chat settings after classification, counting only eligible chat models for automatic pairing.
     /// </summary>
-    public static LlamaModelConfiguration ResolveChat(
+    public static LLamaModelConfiguration ResolveChat(
         GgufModelFile model,
         string directory,
-        LlamaModelConfiguration configuration,
+        LLamaModelConfiguration configuration,
         IReadOnlyList<GgufModelFile> files,
         IReadOnlyList<GgufModelFile> chatModels)
     {
@@ -197,7 +197,7 @@ internal static class LlamaConfiguration
 
         try
         {
-            _ = LlamaToolProfile.Select(configuration.Options.ToolProfile!, model.Metadata);
+            _ = LLamaToolProfile.Select(configuration.Options.ToolProfile!, model.Metadata);
         }
         catch (InvalidOperationException exception)
         {

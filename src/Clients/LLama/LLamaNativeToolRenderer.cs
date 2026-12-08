@@ -6,8 +6,10 @@ using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.Clients.LLama;
 
-/// <summary>Ports the tool branches of the pinned Jinja templates. Ordinary text still uses LLamaSharp.</summary>
-internal static class LlamaNativeToolRenderer
+/// <summary>
+/// Ports the tool branches of the pinned Jinja templates. Ordinary text still uses LLamaSharp.
+/// </summary>
+internal static class LLamaNativeToolRenderer
 {
     private const string XmlInstructions = "\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>";
     private const string Qwen38Reasoning = "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.";
@@ -22,9 +24,9 @@ internal static class LlamaNativeToolRenderer
     /// <summary>
     /// Renders request history and function declarations using the selected native tool template.
     /// </summary>
-    internal static LlamaPrompt Render(LlamaRequest request, Func<LlamaImageRequestPart, string>? image = null, DateTime? date = null)
+    internal static LLamaPrompt Render(LLamaRequest request, Func<LLamaImageRequestPart, string>? image = null, DateTime? date = null)
     {
-        LlamaToolProtocol tools = request.Tools!;
+        LLamaToolProtocol tools = request.Tools!;
         string system = string.Join("\n\n", new[] { request.Instructions }.Where(s => !string.IsNullOrEmpty(s))
             .Concat(request.Messages.Where(m => m.Role == ChatRole.System).Select(m => Body(m, image))));
         return tools.Profile.Id switch
@@ -39,7 +41,7 @@ internal static class LlamaNativeToolRenderer
     /// <summary>
     /// Renders a historical function call using the selected native protocol and validates its identifiers.
     /// </summary>
-    internal static string RenderCall(LlamaToolProfile profile, LlamaFunctionCallPart call)
+    internal static string RenderCall(LLamaToolProfile profile, LLamaFunctionCallPart call)
     {
         if (!IsIdentifier(call.Name))
         {
@@ -71,7 +73,7 @@ internal static class LlamaNativeToolRenderer
     /// <summary>
     /// Creates the template's function declaration object from a snapshotted function.
     /// </summary>
-    private static object Declaration(LlamaFunction function) => new
+    private static object Declaration(LLamaFunction function) => new
     {
         type = "function", function = new { name = function.Name, description = function.Description, parameters = function.Schema }
     };
@@ -79,10 +81,10 @@ internal static class LlamaNativeToolRenderer
     /// <summary>
     /// Renders a Qwen JSON or parameter-block prompt with tool history and the assistant generation prefix.
     /// </summary>
-    private static LlamaPrompt Qwen(LlamaRequest request, string system, Func<LlamaImageRequestPart, string>? image)
+    private static LLamaPrompt Qwen(LLamaRequest request, string system, Func<LLamaImageRequestPart, string>? image)
     {
-        LlamaToolProtocol tools = request.Tools!;
-        IReadOnlyList<LlamaFunction> functions = tools.Mode == ChatToolMode.None ? [] : tools.Functions;
+        LLamaToolProtocol tools = request.Tools!;
+        IReadOnlyList<LLamaFunction> functions = tools.Mode == ChatToolMode.None ? [] : tools.Functions;
         bool xml = tools.Profile.Id == "qwen-xml";
         StringBuilder text = new();
         if (functions.Count > 0)
@@ -101,7 +103,7 @@ internal static class LlamaNativeToolRenderer
             text.Append(xml
                 ? "# Tools\n\nYou have access to the following functions:\n\n<tools>"
                 : "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>");
-            foreach (LlamaFunction function in functions)
+            foreach (LLamaFunction function in functions)
             {
                 text.Append('\n').Append(TemplateJson(Declaration(function)));
             }
@@ -133,7 +135,7 @@ internal static class LlamaNativeToolRenderer
         int lastQuery = request.Messages.ToList().FindLastIndex(m => m.Role == ChatRole.User);
         for (int i = 0; i < request.Messages.Count; i++)
         {
-            LlamaRequestMessage message = request.Messages[i];
+            LLamaRequestMessage message = request.Messages[i];
             if (message.Role == ChatRole.System)
             {
                 continue;
@@ -146,7 +148,7 @@ internal static class LlamaNativeToolRenderer
                     text.Append("<|im_start|>user");
                 }
 
-                foreach ((LlamaFunctionResultPart result, LlamaRequestMessage content) in Results(message))
+                foreach ((LLamaFunctionResultPart result, LLamaRequestMessage content) in Results(message))
                 {
                     text.Append("\n<tool_response>\n").Append(ResultBody(result, content, image)).Append("\n</tool_response>");
                 }
@@ -168,14 +170,14 @@ internal static class LlamaNativeToolRenderer
             text.Append("<|im_start|>").Append(message.Role.Value).Append('\n');
             if (message.Role == ChatRole.Assistant)
             {
-                string reasoning = string.Concat(message.Parts.OfType<LlamaReasoningPart>().Select(p => p.Text));
+                string reasoning = string.Concat(message.Parts.OfType<LLamaReasoningPart>().Select(p => p.Text));
                 if ((i > lastQuery || tools.Profile.PreserveQwenThinking) && (xml || reasoning.Length > 0))
                 {
                     text.Append("<think>\n").Append(xml ? reasoning.Trim() : reasoning.Trim('\n')).Append("\n</think>\n\n");
                 }
 
                 text.Append(body);
-                LlamaFunctionCallPart[] calls = message.Parts.OfType<LlamaFunctionCallPart>().ToArray();
+                LLamaFunctionCallPart[] calls = message.Parts.OfType<LLamaFunctionCallPart>().ToArray();
                 for (int c = 0; c < calls.Length; c++)
                 {
                     if (c > 0 || body.Length > 0)
@@ -205,16 +207,16 @@ internal static class LlamaNativeToolRenderer
             prefix += "<tool_call>\n";
         }
 
-        return new LlamaPrompt(text.Append(prefix).ToString(), prefix);
+        return new LLamaPrompt(text.Append(prefix).ToString(), prefix);
     }
 
     /// <summary>
     /// Renders a Llama 3 prompt with function declarations, historical results, and the assistant prefix.
     /// </summary>
-    private static LlamaPrompt Llama3(LlamaRequest request, string system, Func<LlamaImageRequestPart, string>? image, DateTime date)
+    private static LLamaPrompt Llama3(LLamaRequest request, string system, Func<LLamaImageRequestPart, string>? image, DateTime date)
     {
-        LlamaToolProtocol tools = request.Tools!;
-        IReadOnlyList<LlamaFunction> functions = tools.Mode == ChatToolMode.None ? [] : tools.Functions;
+        LLamaToolProtocol tools = request.Tools!;
+        IReadOnlyList<LLamaFunction> functions = tools.Mode == ChatToolMode.None ? [] : tools.Functions;
         StringBuilder text = new("<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n");
         if (functions.Count > 0)
         {
@@ -227,9 +229,9 @@ internal static class LlamaNativeToolRenderer
         AppendMode(text, tools);
         text.Append("<|eot_id|>");
         bool firstUser = true;
-        foreach (LlamaRequestMessage message in request.Messages.Where(m => m.Role != ChatRole.System))
+        foreach (LLamaRequestMessage message in request.Messages.Where(m => m.Role != ChatRole.System))
         {
-            LlamaFunctionCallPart[] calls = message.Parts.OfType<LlamaFunctionCallPart>().ToArray();
+            LLamaFunctionCallPart[] calls = message.Parts.OfType<LLamaFunctionCallPart>().ToArray();
             if (calls.Length > 1)
             {
                 throw new NotSupportedException("Llama 3.x supports one historical function call per turn.");
@@ -237,7 +239,7 @@ internal static class LlamaNativeToolRenderer
 
             if (message.Role == ChatRole.Tool)
             {
-                foreach ((LlamaFunctionResultPart result, LlamaRequestMessage content) in Results(message))
+                foreach ((LLamaFunctionResultPart result, LLamaRequestMessage content) in Results(message))
                 {
                     text.Append("<|start_header_id|>ipython<|end_header_id|>\n\n").Append(TemplateJson(ResultValue(result, content, image))).Append("<|eot_id|>");
                 }
@@ -249,7 +251,7 @@ internal static class LlamaNativeToolRenderer
             if (message.Role == ChatRole.User && firstUser && functions.Count > 0)
             {
                 text.Append("Given the following functions, please respond with a JSON for a function call with its proper arguments that best answers the given prompt.\n\nRespond in the format {\"name\": function name, \"parameters\": dictionary of argument name and its value}.Do not use variables.\n\n");
-                foreach (LlamaFunction function in functions)
+                foreach (LLamaFunction function in functions)
                 {
                     text.Append(TemplateJson(Declaration(function), 4)).Append("\n\n");
                 }
@@ -271,16 +273,16 @@ internal static class LlamaNativeToolRenderer
         }
 
         const string prefix = "<|start_header_id|>assistant<|end_header_id|>\n\n";
-        return new LlamaPrompt(text.Append(prefix).ToString(), prefix);
+        return new LLamaPrompt(text.Append(prefix).ToString(), prefix);
     }
 
     /// <summary>
     /// Renders a Harmony prompt with channel framing, function declarations, and historical calls and results.
     /// </summary>
-    private static LlamaPrompt Harmony(LlamaRequest request, string system, Func<LlamaImageRequestPart, string>? image, DateTime date)
+    private static LLamaPrompt Harmony(LLamaRequest request, string system, Func<LLamaImageRequestPart, string>? image, DateTime date)
     {
-        LlamaToolProtocol tools = request.Tools!;
-        IReadOnlyList<LlamaFunction> functions = tools.Mode == ChatToolMode.None ? [] : tools.Functions;
+        LLamaToolProtocol tools = request.Tools!;
+        IReadOnlyList<LLamaFunction> functions = tools.Mode == ChatToolMode.None ? [] : tools.Functions;
         StringBuilder text = new("<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: ");
         text.Append(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)).Append("\n\nReasoning: medium\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.");
         if (functions.Count > 0)
@@ -300,10 +302,10 @@ internal static class LlamaNativeToolRenderer
             if (functions.Count > 0)
             {
                 text.Append("# Tools\n\n## functions\n\nnamespace functions {\n\n");
-                foreach (LlamaFunction function in functions)
+                foreach (LLamaFunction function in functions)
                 {
                     text.Append("// ").Append(function.Description).Append("\ntype ").Append(function.Name).Append(" = ");
-                    JsonElement schema = LlamaXmlArguments.Dereference(function.Schema, function.Schema);
+                    JsonElement schema = LLamaXmlArguments.Dereference(function.Schema, function.Schema);
                     if (schema.ValueKind == JsonValueKind.Object && schema.TryGetProperty("properties", out JsonElement properties) && properties.EnumerateObject().Any())
                     {
                         text.Append("(_: {\n");
@@ -340,7 +342,7 @@ internal static class LlamaNativeToolRenderer
 
         for (int i = 0; i < request.Messages.Count; i++)
         {
-            LlamaRequestMessage message = request.Messages[i];
+            LLamaRequestMessage message = request.Messages[i];
             if (message.Role == ChatRole.System)
             {
                 continue;
@@ -348,7 +350,7 @@ internal static class LlamaNativeToolRenderer
 
             if (message.Role == ChatRole.Tool)
             {
-                foreach ((LlamaFunctionResultPart result, LlamaRequestMessage content) in Results(message))
+                foreach ((LLamaFunctionResultPart result, LLamaRequestMessage content) in Results(message))
                 {
                     text.Append("<|start|>functions.").Append(result.Name).Append(" to=assistant<|channel|>commentary<|message|>")
                         .Append(TemplateJson(ResultValue(result, content, image))).Append("<|end|>");
@@ -363,14 +365,14 @@ internal static class LlamaNativeToolRenderer
             }
             else
             {
-                LlamaFunctionCallPart[] calls = message.Parts.OfType<LlamaFunctionCallPart>().ToArray();
+                LLamaFunctionCallPart[] calls = message.Parts.OfType<LLamaFunctionCallPart>().ToArray();
                 if (calls.Length > 1)
                 {
                     throw new NotSupportedException("The pinned Harmony template supports one historical function call per turn.");
                 }
 
-                string reasoning = string.Concat(message.Parts.OfType<LlamaReasoningPart>().Select(p => p.Text));
-                bool futureFinal = request.Messages.Skip(i + 1).Any(m => m.Role == ChatRole.Assistant && !m.Parts.OfType<LlamaFunctionCallPart>().Any());
+                string reasoning = string.Concat(message.Parts.OfType<LLamaReasoningPart>().Select(p => p.Text));
+                bool futureFinal = request.Messages.Skip(i + 1).Any(m => m.Role == ChatRole.Assistant && !m.Parts.OfType<LLamaFunctionCallPart>().Any());
                 if (calls.Length > 0)
                 {
                     if (reasoning.Length > 0 && !futureFinal)
@@ -398,13 +400,13 @@ internal static class LlamaNativeToolRenderer
         }
 
         string prefix = tools.Required ? "<|start|>assistant to=functions." : "<|start|>assistant";
-        return new LlamaPrompt(text.Append(prefix).ToString(), prefix);
+        return new LLamaPrompt(text.Append(prefix).ToString(), prefix);
     }
 
     /// <summary>
     /// Appends instructions that enforce the requested tool selection and multiple-call limits.
     /// </summary>
-    private static void AppendMode(StringBuilder text, LlamaToolProtocol tools)
+    private static void AppendMode(StringBuilder text, LLamaToolProtocol tools)
     {
         if (tools.Mode == ChatToolMode.None)
         {
@@ -440,7 +442,7 @@ internal static class LlamaNativeToolRenderer
             return "any";
         }
 
-        schema = LlamaXmlArguments.Dereference(root, schema);
+        schema = LLamaXmlArguments.Dereference(root, schema);
         if (schema.ValueKind != JsonValueKind.Object)
         {
             return "any";
@@ -486,13 +488,13 @@ internal static class LlamaNativeToolRenderer
     /// <summary>
     /// Renders message text and attachments while excluding calls, results, and reasoning parts.
     /// </summary>
-    private static string Body(LlamaRequestMessage message, Func<LlamaImageRequestPart, string>? image) =>
-        LlamaConverter.RenderParts(message.Parts.Where(p => p is not (LlamaFunctionCallPart or LlamaFunctionResultPart or LlamaReasoningPart)).ToArray(), image);
+    private static string Body(LLamaRequestMessage message, Func<LLamaImageRequestPart, string>? image) =>
+        LLamaConverter.RenderParts(message.Parts.Where(p => p is not (LLamaFunctionCallPart or LLamaFunctionResultPart or LLamaReasoningPart)).ToArray(), image);
 
     /// <summary>
     /// Renders a tool result as plain text when its value is a string, or as template JSON otherwise.
     /// </summary>
-    private static string ResultBody(LlamaFunctionResultPart result, LlamaRequestMessage content, Func<LlamaImageRequestPart, string>? image)
+    private static string ResultBody(LLamaFunctionResultPart result, LLamaRequestMessage content, Func<LLamaImageRequestPart, string>? image)
     {
         JsonElement value = ResultValue(result, content, image);
         return value.ValueKind == JsonValueKind.String ? value.GetString()! : TemplateJson(value);
@@ -501,7 +503,7 @@ internal static class LlamaNativeToolRenderer
     /// <summary>
     /// Obtains a tool result's JSON value and wraps failed results with an error indicator.
     /// </summary>
-    private static JsonElement ResultValue(LlamaFunctionResultPart result, LlamaRequestMessage content, Func<LlamaImageRequestPart, string>? image)
+    private static JsonElement ResultValue(LLamaFunctionResultPart result, LLamaRequestMessage content, Func<LLamaImageRequestPart, string>? image)
     {
         JsonElement value = result.Result ?? JsonSerializer.SerializeToElement(Body(content, image));
         return result.IsError ? JsonSerializer.SerializeToElement(new { is_error = true, result = value }) : value;
@@ -510,22 +512,22 @@ internal static class LlamaNativeToolRenderer
     /// <summary>
     /// Associates each tool result with the following content parts up to the next result.
     /// </summary>
-    private static IEnumerable<(LlamaFunctionResultPart Result, LlamaRequestMessage Content)> Results(LlamaRequestMessage message)
+    private static IEnumerable<(LLamaFunctionResultPart Result, LLamaRequestMessage Content)> Results(LLamaRequestMessage message)
     {
         for (int i = 0; i < message.Parts.Count; i++)
         {
-            if (message.Parts[i] is not LlamaFunctionResultPart result)
+            if (message.Parts[i] is not LLamaFunctionResultPart result)
             {
                 continue;
             }
 
-            List<LlamaRequestPart> parts = [];
-            while (i + 1 < message.Parts.Count && message.Parts[i + 1] is not LlamaFunctionResultPart)
+            List<LLamaRequestPart> parts = [];
+            while (i + 1 < message.Parts.Count && message.Parts[i + 1] is not LLamaFunctionResultPart)
             {
                 parts.Add(message.Parts[++i]);
             }
 
-            yield return (result, new LlamaRequestMessage(ChatRole.Tool, parts.AsReadOnly(), null));
+            yield return (result, new LLamaRequestMessage(ChatRole.Tool, parts.AsReadOnly(), null));
         }
     }
 

@@ -7,7 +7,7 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Streams stable native text prefixes; complete protocol validation alone publishes calls.
 /// </summary>
-internal sealed class LlamaToolResponseParser
+internal sealed class LLamaToolResponseParser
 {
     private readonly Action<AIContent> emit;
     private readonly IModelInfo model;
@@ -15,18 +15,18 @@ internal sealed class LlamaToolResponseParser
     private readonly StringBuilder reasoning = new();
     private readonly string responseId;
     private readonly StringBuilder text = new();
-    private readonly LlamaNativeTextParser? textParser;
-    private readonly LlamaToolProtocol tools;
+    private readonly LLamaNativeTextParser? textParser;
+    private readonly LLamaToolProtocol tools;
 
     /// <summary>
     /// Initializes streaming tool response parsing with the selected protocol and a content callback.
     /// </summary>
-    internal LlamaToolResponseParser(LlamaToolProtocol tools, IModelInfo model, string responseId, string prefix, Action<AIContent> emit)
+    internal LLamaToolResponseParser(LLamaToolProtocol tools, IModelInfo model, string responseId, string prefix, Action<AIContent> emit)
     {
         (this.tools, this.model, this.responseId, this.prefix, this.emit) = (tools, model, responseId, prefix, emit);
         if (tools.Profile.IsNative)
         {
-            this.textParser = new LlamaNativeTextParser(tools.Profile, prefix, content =>
+            this.textParser = new LLamaNativeTextParser(tools.Profile, prefix, content =>
             {
                 this.emit(content);
                 if (content is TextContent answer)
@@ -101,7 +101,7 @@ internal sealed class LlamaToolResponseParser
 /// Recognizes framing without interpreting executable payloads. Pending marker prefixes,
 /// headers, trailing whitespace and JSON-looking Llama output wait for complete validation.
 /// </summary>
-internal sealed class LlamaNativeTextParser
+internal sealed class LLamaNativeTextParser
 {
     private static readonly string[] NativeEnds = ["<|im_end|>", "<|eot_id|>", "<|eom_id|>", "<|end_of_text|>"];
     private static readonly string[] QwenTextMarkers = ["<tool_call>", "<function=", .. NativeEnds];
@@ -109,7 +109,7 @@ internal sealed class LlamaNativeTextParser
     private static readonly string[] HarmonyEnds = ["<|end|>", "<|return|>", "<|call|>", "<|im_end|>", "<|fim_suffix|>", "<|ghissue|>", "<|start|>", "<|im_start|>"];
     private readonly Action<AIContent> emit;
     private readonly string prefix;
-    private readonly LlamaToolProfile profile;
+    private readonly LLamaToolProfile profile;
     private string blankReasoning = string.Empty;
     private bool invalidTerminal;
     private bool leading = true;
@@ -122,7 +122,7 @@ internal sealed class LlamaNativeTextParser
     /// <summary>
     /// Initializes native framing recognition with the profile, assistant prefix, and content callback.
     /// </summary>
-    internal LlamaNativeTextParser(LlamaToolProfile profile, string prefix, Action<AIContent> emit)
+    internal LLamaNativeTextParser(LLamaToolProfile profile, string prefix, Action<AIContent> emit)
     {
         (this.profile, this.prefix, this.emit) = (profile, prefix, emit);
         this.state = profile.Id == "gpt-oss-harmony" ? State.HarmonyStart : State.Start;
@@ -270,8 +270,8 @@ internal sealed class LlamaNativeTextParser
                         return;
                     }
 
-                    string header = LlamaNativeToolParser.NormalizeHarmony(this.pending[..separator]);
-                    if (!LlamaNativeToolParser.TryTextChannel(header, out this.reasoning))
+                    string header = LLamaNativeToolParser.NormalizeHarmony(this.pending[..separator]);
+                    if (!LLamaNativeToolParser.TryTextChannel(header, out this.reasoning))
                     {
                         this.Buffer();
                         return;

@@ -39,9 +39,9 @@ public sealed class CloudEmbeddingRegistryTests
         IEmbeddingModelInfo[] embeddings = [.. ModelRegistry.OpenAI.AllEmbeddingModels, .. ModelRegistry.Google.AllEmbeddingModels];
         Assert.IsTrue(chat.All(model => model.Operations == ModelOperations.Chat));
         Assert.IsTrue(embeddings.All(model => !chat.Contains(model)));
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Small, embeddings[0]);
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Large, embeddings[1]);
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, embeddings[2]);
+        Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, embeddings[0]);
+        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Small, embeddings[1]);
+        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Large, embeddings[2]);
         Assert.AreSame(ModelRegistry.Google.GeminiEmbedding001, embeddings[3]);
     }
 }

@@ -52,7 +52,7 @@ ExpectException<NotSupportedException>(() => factory(specialized));
 ExpectException<NotSupportedException>(() => legacy.GetEmbeddingGenerator(specialized, execution));
 
 Check(ModelRegistry.OpenAI.AllEmbeddingModels.Select(model => model.Id).SequenceEqual(
-    ["text-embedding-3-small", "text-embedding-3-large", "text-embedding-ada-002"]), "OpenAI embedding registry");
+    ["text-embedding-ada-002", "text-embedding-3-small", "text-embedding-3-large"]), "OpenAI embedding registry");
 Check(ModelRegistry.OpenAI.TextEmbedding3Small.Equals(embedding), "Publisher/ID identity ignores display metadata");
 Check(ModelRegistry.OpenAI.TextEmbedding3Large.DefaultDimensions == 3072 &&
       !ModelRegistry.OpenAI.TextEmbeddingAda002.SupportsDimensionReduction, "OpenAI registry metadata");

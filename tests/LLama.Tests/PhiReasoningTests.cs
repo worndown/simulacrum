@@ -42,7 +42,7 @@ public sealed class PhiReasoningTests
             Assert.AreEqual(answer, string.Concat(deltas.OfType<TextContent>().Select(content => content.Text)));
             response = updates.ToChatResponseWithRawRepresentation();
             Assert.AreEqual(response.Messages[0].RawRepresentation, updates[^1].RawRepresentation);
-            Assert.AreEqual(response.Messages[0].RawRepresentation, updates[^1].AdditionalProperties![LlamaConverter.RawResponseProperty]);
+            Assert.AreEqual(response.Messages[0].RawRepresentation, updates[^1].AdditionalProperties![LLamaConverter.RawResponseProperty]);
         }
         else
         {

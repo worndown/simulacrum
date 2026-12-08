@@ -145,16 +145,16 @@ public sealed class StreamingParserTests
         string architecture, string prefix, string generated, string expectedRaw, AIContent[] expectedContents)
     {
         IModelInfo model = LlamaTestSupport.Model(architecture);
-        ChatMessage message = LlamaConverter.ResponseToChatMessage(generated, model, prefix);
+        ChatMessage message = LLamaConverter.ResponseToChatMessage(generated, model, prefix);
         Assert.AreEqual(expectedRaw, message.RawRepresentation);
-        Assert.AreEqual(expectedRaw, LlamaConverter.NormalizeRawResponse(generated, model, prefix));
+        Assert.AreEqual(expectedRaw, LLamaConverter.NormalizeRawResponse(generated, model, prefix));
         AssertContents(expectedContents, message.Contents);
 
         ChatMessage expected = new(ChatRole.Assistant, expectedContents.ToList());
         for (int width = 1; width <= Math.Max(1, generated.Length); width++)
         {
             List<AIContent> deltas = [];
-            LlamaResponseParser parser = new(model, prefix, deltas.Add);
+            LLamaResponseParser parser = new(model, prefix, deltas.Add);
             for (int offset = 0; offset < generated.Length; offset += width)
             {
                 parser.Append(generated.Substring(offset, Math.Min(width, generated.Length - offset)));
@@ -174,7 +174,7 @@ public sealed class StreamingParserTests
     public void SectionCompletion_FollowsBufferedMarkerFlush(string architecture, string prefix, string generated, string heldSuffix)
     {
         List<(string Kind, string? Text)> events = [];
-        LlamaResponseParser parser = new(LlamaTestSupport.Model(architecture), prefix,
+        LLamaResponseParser parser = new(LlamaTestSupport.Model(architecture), prefix,
             content => events.Add((content is TextReasoningContent ? "reasoning" : "text", ContentText(content))),
             isReasoning => events.Add((isReasoning ? "end reasoning" : "end text", null)));
         parser.Append(generated);
@@ -212,13 +212,13 @@ public sealed class StreamingParserTests
     public void Content_IsIndependentOfChunkBoundaries(string architecture, string prefix, string raw, string expectedReasoning, string expectedText)
     {
         IModelInfo model = LlamaTestSupport.Model(architecture);
-        ChatMessage nonStreaming = LlamaConverter.ResponseToChatMessage(raw, model, prefix);
+        ChatMessage nonStreaming = LLamaConverter.ResponseToChatMessage(raw, model, prefix);
         Assert.AreEqual(expectedReasoning, nonStreaming.ReasoningText);
         Assert.AreEqual(expectedText, nonStreaming.Text);
         for (int width = 1; width <= Math.Max(1, raw.Length); width++)
         {
             List<AIContent> contents = [];
-            LlamaResponseParser parser = new(model, prefix, contents.Add);
+            LLamaResponseParser parser = new(model, prefix, contents.Add);
             for (int offset = 0; offset < raw.Length; offset += width)
             {
                 parser.Append(raw.Substring(offset, Math.Min(width, raw.Length - offset)));

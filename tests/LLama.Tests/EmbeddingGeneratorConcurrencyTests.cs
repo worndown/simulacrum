@@ -19,7 +19,7 @@ public sealed class EmbeddingGeneratorConcurrencyTests
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ConcurrentQueue<string> calls = new();
         ConcurrentQueue<string> tokenized = new();
-        using LlamaEmbeddingGenerator generator = new(async (value, token) =>
+        using LLamaEmbeddingGenerator generator = new(async (value, token) =>
         {
             calls.Enqueue(value);
             if (value == "first")
@@ -72,7 +72,7 @@ public sealed class EmbeddingGeneratorConcurrencyTests
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ConcurrentQueue<string> calls = new();
         ConcurrentQueue<string> tokenized = new();
-        using LlamaEmbeddingGenerator generator = new(async (value, token) =>
+        using LLamaEmbeddingGenerator generator = new(async (value, token) =>
         {
             calls.Enqueue(value);
             if (value == "first")
@@ -130,7 +130,7 @@ public sealed class EmbeddingGeneratorConcurrencyTests
     {
         InvalidOperationException failure = new("Embedding operation failed.");
         ConcurrentQueue<string> calls = new();
-        using LlamaEmbeddingGenerator generator = new(async (value, _) =>
+        using LLamaEmbeddingGenerator generator = new(async (value, _) =>
         {
             calls.Enqueue(value);
             await Task.Yield();
@@ -158,7 +158,7 @@ public sealed class EmbeddingGeneratorConcurrencyTests
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ConcurrentQueue<string> calls = new();
         ConcurrentQueue<string> tokenized = new();
-        using LlamaEmbeddingGenerator generator = new(async (value, token) =>
+        using LLamaEmbeddingGenerator generator = new(async (value, token) =>
         {
             calls.Enqueue(value);
             if (value == "cancelled")
@@ -208,7 +208,7 @@ public sealed class EmbeddingGeneratorConcurrencyTests
         using CancellationTokenSource cancellation = new();
         List<string> calls = [];
         List<string> tokenized = [];
-        using LlamaEmbeddingGenerator generator = new((value, _) =>
+        using LLamaEmbeddingGenerator generator = new((value, _) =>
         {
             calls.Add(value);
             if (value == "first")

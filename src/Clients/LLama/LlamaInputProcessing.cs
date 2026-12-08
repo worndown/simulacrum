@@ -5,18 +5,18 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Decodes image attachments and transfers ownership of the resulting image to the caller.
 /// </summary>
-internal interface ILlamaImageProcessor
+internal interface ILLamaImageProcessor
 {
     /// <summary>
     /// Decodes encoded image data into a caller-owned image, observing cancellation.
     /// </summary>
-    ILlamaImage Decode(ReadOnlyMemory<byte> data, CancellationToken cancellationToken);
+    ILLamaImage Decode(ReadOnlyMemory<byte> data, CancellationToken cancellationToken);
 }
 
 /// <summary>
 /// Owns decoded image dimensions and packed RGB pixels used for media embeddings.
 /// </summary>
-internal interface ILlamaImage : IDisposable
+internal interface ILLamaImage : IDisposable
 {
     /// <summary>
     /// Gets the image width in pixels.
@@ -37,18 +37,18 @@ internal interface ILlamaImage : IDisposable
 /// <summary>
 /// Opens PDF attachments and transfers ownership of the resulting document to the caller.
 /// </summary>
-internal interface ILlamaPdfProcessor
+internal interface ILLamaPdfProcessor
 {
     /// <summary>
     /// Opens PDF data as a caller-owned document, observing cancellation.
     /// </summary>
-    ILlamaPdfDocument Open(ReadOnlyMemory<byte> data, CancellationToken cancellationToken);
+    ILLamaPdfDocument Open(ReadOnlyMemory<byte> data, CancellationToken cancellationToken);
 }
 
 /// <summary>
 /// Owns a PDF document that supports text extraction and page rendering.
 /// </summary>
-internal interface ILlamaPdfDocument : IDisposable
+internal interface ILLamaPdfDocument : IDisposable
 {
     /// <summary>
     /// Gets the number of pages in the document.
@@ -63,5 +63,5 @@ internal interface ILlamaPdfDocument : IDisposable
     /// <summary>
     /// Renders a one-based page to a caller-owned image using the requested DPI and maximum pixel edge.
     /// </summary>
-    ILlamaImage RenderPage(int pageNumber, int dpi, int maximumEdge, CancellationToken cancellationToken);
+    ILLamaImage RenderPage(int pageNumber, int dpi, int maximumEdge, CancellationToken cancellationToken);
 }

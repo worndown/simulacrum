@@ -193,7 +193,7 @@ public sealed class ModelCacheTests
         string embedding = files.Embedding(outputDimensions: 384);
         LLamaProviderOptions options = new() { ModelsDirectoryPath = files.DirectoryPath };
         using LLamaProvider first = new(options, (model, context, layers) => new LLamaChatClient(
-            LlamaModelCapabilities.VerifyText(model, new LlamaLoadedModelChecks(new Dictionary<string, string> { ["general.architecture"] = "llama" },
+            LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(new Dictionary<string, string> { ["general.architecture"] = "llama" },
                 8192, false, true, false, true)), context, _ => new ScriptedBackend()), files.CacheDirectory);
         string cachePath = Directory.GetFiles(files.CacheDirectory, "*.models.json").Single();
         string previous = File.ReadAllText(cachePath);

@@ -5,7 +5,7 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Owns a loaded multimodal projector and exposes its native vision and audio support.
 /// </summary>
-internal interface ILlamaProjector : IDisposable
+internal interface ILLamaProjector : IDisposable
 {
     /// <summary>
     /// Gets whether the loaded projector supports vision.
@@ -21,7 +21,7 @@ internal interface ILlamaProjector : IDisposable
 /// <summary>
 /// Owns LLamaSharp multimodal projector weights and exposes their capabilities.
 /// </summary>
-internal sealed class LlamaProjector(MtmdWeights weights) : ILlamaProjector
+internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
 {
     /// <summary>
     /// Gets the loaded multimodal projector weights.
@@ -46,7 +46,7 @@ internal sealed class LlamaProjector(MtmdWeights weights) : ILlamaProjector
     /// <summary>
     /// Loads and verifies a configured vision projector, returning null when vision is disabled or unconfigured.
     /// </summary>
-    internal static ILlamaProjector? Load(IModelInfo model, Func<string, ILlamaProjector> load)
+    internal static ILLamaProjector? Load(IModelInfo model, Func<string, ILLamaProjector> load)
     {
         LLamaModelOptions? options = model.Properties?.GetValueOrDefault("llama.options") as LLamaModelOptions;
         if (options?.EnableVision == false)
@@ -64,7 +64,7 @@ internal sealed class LlamaProjector(MtmdWeights weights) : ILlamaProjector
             return null;
         }
 
-        ILlamaProjector? projector = null;
+        ILLamaProjector? projector = null;
         try
         {
             if (!File.Exists(path))
@@ -92,7 +92,7 @@ internal sealed class LlamaProjector(MtmdWeights weights) : ILlamaProjector
 /// <summary>
 /// Requests release chunks and contexts before this client-owned pair, projector before text weights.
 /// </summary>
-internal sealed class LlamaModelResources(IDisposable weights, IDisposable? projector) : IDisposable
+internal sealed class LLamaModelResources(IDisposable weights, IDisposable? projector) : IDisposable
 {
     /// <summary>
     /// Releases the projector before the model weights, ensuring the weights are released if projector disposal fails.

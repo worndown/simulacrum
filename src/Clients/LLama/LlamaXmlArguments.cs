@@ -5,7 +5,7 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Schema-directed conversion of Qwen parameter blocks; no XML entities, DTDs or external resources.
 /// </summary>
-internal static class LlamaXmlArguments
+internal static class LLamaXmlArguments
 {
     /// <summary>
     /// Follows local schema references, rejecting cycles that cannot resolve to a concrete schema.
@@ -21,7 +21,7 @@ internal static class LlamaXmlArguments
                 throw new JsonException("Unproductive XML schema reference cycle.");
             }
 
-            schema = LlamaJsonGrammar.ResolveReference(root, target);
+            schema = LLamaJsonGrammar.ResolveReference(root, target);
         }
 
         return schema;
@@ -69,7 +69,7 @@ internal static class LlamaXmlArguments
     /// <summary>
     /// Converts raw Qwen parameter values to JSON arguments according to the function schema.
     /// </summary>
-    internal static JsonElement Convert(LlamaFunction function, IReadOnlyDictionary<string, string> parameters)
+    internal static JsonElement Convert(LLamaFunction function, IReadOnlyDictionary<string, string> parameters)
     {
         Dictionary<string, JsonElement> arguments = new(StringComparer.Ordinal);
         foreach ((string name, string raw) in parameters)

@@ -20,24 +20,24 @@ internal static class PdfTestSupport
         IModelInfo configured = new ModelInfo(basic.Publisher, basic.Id, basic.Name, basic.ContextLength, basic.MaxTokens,
             basic.Features, basic.InputModality, basic.OutputModality,
             new Dictionary<string, object> { ["llama.input_options"] = input ?? new LLamaInputOptions() });
-        return LlamaModelCapabilities.VerifyImages(configured, vision ? new ScriptedProjector() : null);
+        return LLamaModelCapabilities.VerifyImages(configured, vision ? new ScriptedProjector() : null);
     }
 
-    internal static ScriptedBackend Backend(ILlamaPdfProcessor processor, ScriptedMediaBackend? media = null,
-        ILlamaImageProcessor? images = null, int contextSize = 4096)
+    internal static ScriptedBackend Backend(ILLamaPdfProcessor processor, ScriptedMediaBackend? media = null,
+        ILLamaImageProcessor? images = null, int contextSize = 4096)
     {
         ScriptedBackend? backend = null;
         backend = new ScriptedBackend
         {
             ContextSize = contextSize, PromptFormatter = ImageTestSupport.Format,
             PromptFactory = (request, token) => request.HasPdfs
-                ? LlamaPdfPreparedPrompt.Create(request, processor, Prepare, token)
+                ? LLamaPdfPreparedPrompt.Create(request, processor, Prepare, token)
                 : Prepare(request, token)
         };
 
-        ILlamaPreparedPrompt Prepare(LlamaRequest request, CancellationToken token) => request.HasImages
-            ? LlamaImagePreparedPrompt.Create(backend!, media!, images ?? new ScriptedImageProcessor(), request, token)
-            : LlamaTextPreparedPrompt.Create(backend!, request, token);
+        ILLamaPreparedPrompt Prepare(LLamaRequest request, CancellationToken token) => request.HasImages
+            ? LLamaImagePreparedPrompt.Create(backend!, media!, images ?? new ScriptedImageProcessor(), request, token)
+            : LLamaTextPreparedPrompt.Create(backend!, request, token);
 
         return backend;
     }

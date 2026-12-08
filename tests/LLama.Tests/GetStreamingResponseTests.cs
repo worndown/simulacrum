@@ -44,7 +44,7 @@ public abstract class GetStreamingResponseTests
         {
             Assert.AreEqual(expected.Text, actual.Text);
             Assert.AreEqual(expected.Messages[0].ReasoningText, actual.Messages[0].ReasoningText);
-            Assert.AreEqual(expected.Messages[0].RawRepresentation, actual.Messages[0].AdditionalProperties![LlamaConverter.RawResponseProperty]);
+            Assert.AreEqual(expected.Messages[0].RawRepresentation, actual.Messages[0].AdditionalProperties![LLamaConverter.RawResponseProperty]);
             Assert.AreEqual(expected.FinishReason, actual.FinishReason);
             Assert.AreEqual(expected.Usage!.InputTokenCount, actual.Usage!.InputTokenCount);
             Assert.AreEqual(expected.Usage.OutputTokenCount, actual.Usage.OutputTokenCount);
@@ -74,7 +74,7 @@ public abstract class GetStreamingResponseTests
             new ChatOptions { Instructions = "You are helpful.", MaxOutputTokens = 0 }));
         Assert.AreEqual(string.Empty, response.Text);
         Assert.AreEqual(string.Empty, response.Messages[0].ReasoningText);
-        Assert.AreEqual(string.Empty, response.Messages[0].AdditionalProperties![LlamaConverter.RawResponseProperty]);
+        Assert.AreEqual(string.Empty, response.Messages[0].AdditionalProperties![LLamaConverter.RawResponseProperty]);
         Assert.AreEqual(ChatFinishReason.Length, response.FinishReason);
         Assert.AreEqual(0L, response.Usage!.OutputTokenCount);
     }
@@ -87,7 +87,7 @@ public abstract class GetStreamingResponseTests
         ChatResponse first = this.AssertResponse(await CollectAsync(this.Client, [question], options));
         ChatResponse second = this.AssertResponse(await CollectAsync(this.Client,
             [question, first.Messages[0], new ChatMessage(ChatRole.User, "Add one to that result. Answer briefly.")], options));
-        Assert.IsNotEmpty((string)second.Messages[0].AdditionalProperties![LlamaConverter.RawResponseProperty]!);
+        Assert.IsNotEmpty((string)second.Messages[0].AdditionalProperties![LLamaConverter.RawResponseProperty]!);
         Assert.IsGreaterThan(first.Usage!.InputTokenCount ?? 0, second.Usage!.InputTokenCount ?? 0);
     }
 
@@ -106,8 +106,8 @@ public abstract class GetStreamingResponseTests
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
         string expectedRaw = (string)baseline.Messages[0].RawRepresentation!;
         expectedRaw = expectedRaw[..expectedRaw.IndexOf(stop, StringComparison.Ordinal)];
-        ChatMessage expected = LlamaConverter.ResponseToChatMessage(expectedRaw, this.Client.ModelInfo!);
-        Assert.AreEqual(expectedRaw, response.Messages[0].AdditionalProperties![LlamaConverter.RawResponseProperty]);
+        ChatMessage expected = LLamaConverter.ResponseToChatMessage(expectedRaw, this.Client.ModelInfo!);
+        Assert.AreEqual(expectedRaw, response.Messages[0].AdditionalProperties![LLamaConverter.RawResponseProperty]);
         Assert.AreEqual(expected.Text, response.Text);
         Assert.AreEqual(expected.ReasoningText, response.Messages[0].ReasoningText);
         Assert.IsFalse(string.Concat(updates.Select(u => u.Text)).Contains(stop, StringComparison.Ordinal));
@@ -210,7 +210,7 @@ public abstract class GetStreamingResponseTests
         Assert.HasCount(1, terminal.Contents);
         Assert.IsNull(terminal.MessageId);
         Assert.IsInstanceOfType<string>(terminal.RawRepresentation);
-        Assert.AreEqual(terminal.RawRepresentation, terminal.AdditionalProperties![LlamaConverter.RawResponseProperty]);
+        Assert.AreEqual(terminal.RawRepresentation, terminal.AdditionalProperties![LLamaConverter.RawResponseProperty]);
         foreach (ChatResponseUpdate update in updates)
         {
             Assert.IsNotEmpty(update.Contents);
@@ -232,9 +232,9 @@ public abstract class GetStreamingResponseTests
         Assert.AreEqual(ChatRole.Assistant, response.Messages[0].Role);
         Assert.IsNotEmpty(response.Messages[0].MessageId!);
         Assert.IsNotNull(response.Messages[0].AdditionalProperties);
-        Assert.IsInstanceOfType<string>(response.Messages[0].AdditionalProperties![LlamaConverter.RawResponseProperty]);
+        Assert.IsInstanceOfType<string>(response.Messages[0].AdditionalProperties![LLamaConverter.RawResponseProperty]);
         Assert.AreEqual(terminal.RawRepresentation, response.Messages[0].RawRepresentation);
-        Assert.AreEqual(terminal.RawRepresentation, response.Messages[0].AdditionalProperties![LlamaConverter.RawResponseProperty]);
+        Assert.AreEqual(terminal.RawRepresentation, response.Messages[0].AdditionalProperties![LLamaConverter.RawResponseProperty]);
         Assert.IsNotNull(response.Usage);
         Assert.IsGreaterThan(0L, response.Usage.InputTokenCount ?? 0);
         Assert.IsGreaterThanOrEqualTo(0L, response.Usage.OutputTokenCount ?? -1);
@@ -245,7 +245,7 @@ public abstract class GetStreamingResponseTests
         Assert.IsGreaterThanOrEqualTo(0L, response.Usage.AdditionalCounts["llama.prompt_eval_tokens"]);
         Assert.IsGreaterThanOrEqualTo(0L, response.Usage.AdditionalCounts["llama.eval_calls"]);
         Assert.IsNotNull(response.AdditionalProperties);
-        Assert.AreEqual(terminal.RawRepresentation, response.AdditionalProperties[LlamaConverter.RawResponseProperty]);
+        Assert.AreEqual(terminal.RawRepresentation, response.AdditionalProperties[LLamaConverter.RawResponseProperty]);
         foreach (string key in new[] { "llama.load_duration", "llama.prompt_eval_duration", "llama.eval_duration" })
         {
             Assert.IsInstanceOfType<TimeSpan>(response.AdditionalProperties[key]);

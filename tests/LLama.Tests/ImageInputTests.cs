@@ -22,7 +22,7 @@ public sealed class ImageInputTests
         {
             PromptFormatter = ImageTestSupport.Format,
             ContextSize = 102, Tokens = [new ScriptedToken("a"), new ScriptedToken("b")],
-            PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media, processor, request, token)
+            PromptFactory = (request, token) => LLamaImagePreparedPrompt.Create(backend!, media, processor, request, token)
         };
         using LLamaChatClient client = new(ImageTestSupport.Model(), 102, _ => backend);
         ChatMessage assistant = new(ChatRole.Assistant, [new TextContent("typed answer"), ImageTestSupport.Image(2, "historical.png")]) { RawRepresentation = "raw must not hide image" };
@@ -59,7 +59,7 @@ public sealed class ImageInputTests
     {
         ScriptedMediaBackend media = new() { ShouldAddBos = required, Chunks = new ScriptedMediaChunks { FirstToken = present ? (LLamaToken)1 : (LLamaToken)2 } };
         ScriptedBackend? backend = null;
-        backend = new ScriptedBackend { PromptFormatter = ImageTestSupport.Format, Tokens = [new ScriptedToken("a"), new ScriptedToken("b")], PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media, new ScriptedImageProcessor(), request, token) };
+        backend = new ScriptedBackend { PromptFormatter = ImageTestSupport.Format, Tokens = [new ScriptedToken("a"), new ScriptedToken("b")], PromptFactory = (request, token) => LLamaImagePreparedPrompt.Create(backend!, media, new ScriptedImageProcessor(), request, token) };
         using LLamaChatClient client = new(ImageTestSupport.Model(), 4096, _ => backend);
         ChatResponse response = await TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(ImageTestSupport.Image())], new ChatOptions { MaxOutputTokens = 2 });
         bool inserted = required && !present;
@@ -80,7 +80,7 @@ public sealed class ImageInputTests
     {
         ScriptedMediaBackend media = new() { Chunks = new ScriptedMediaChunks { TokenCount = 103, PositionIncrements = [1] } };
         ScriptedBackend? backend = null;
-        backend = new ScriptedBackend { PromptFormatter = ImageTestSupport.Format, PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media, new ScriptedImageProcessor(), request, token) };
+        backend = new ScriptedBackend { PromptFormatter = ImageTestSupport.Format, PromptFactory = (request, token) => LLamaImagePreparedPrompt.Create(backend!, media, new ScriptedImageProcessor(), request, token) };
         using LLamaChatClient client = new(ImageTestSupport.Model(), 102, _ => backend);
         await Assert.ThrowsExactlyAsync<ContextOverflowException>(() => TextAttachmentTests.Respond(client, streaming, [ImageTestSupport.Message(ImageTestSupport.Image())]));
         Assert.HasCount(0, media.Chunks.Evaluations);
@@ -110,7 +110,7 @@ public sealed class ImageInputTests
         };
         ScriptedImageProcessor processor = new() { OnDecode = (_, _) => stage == "decode" ? throw new InvalidDataException("corrupt") : new ScriptedImage { OnDispose = () => lifetime.Add("image") } };
         ScriptedBackend? failure = null;
-        failure = new ScriptedBackend { PromptFormatter = ImageTestSupport.Format, PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(failure!, media, processor, request, token), OnDispose = () => lifetime.Add("backend") };
+        failure = new ScriptedBackend { PromptFormatter = ImageTestSupport.Format, PromptFactory = (request, token) => LLamaImagePreparedPrompt.Create(failure!, media, processor, request, token), OnDispose = () => lifetime.Add("backend") };
         ScriptedBackend success = new();
         Queue<ScriptedBackend> queue = new([failure, success]);
         using LLamaChatClient client = new(ImageTestSupport.Model(), 4096, _ => queue.Dequeue());
@@ -168,7 +168,7 @@ public sealed class ImageInputTests
             Chunks = new ScriptedMediaChunks { OnEvaluate = stage == "evaluate" ? _ => cancellation.Cancel() : null }
         };
         ScriptedBackend? backend = null;
-        backend = new ScriptedBackend { PromptFormatter = ImageTestSupport.Format, PromptFactory = (request, token) => LlamaImagePreparedPrompt.Create(backend!, media, processor, request, token) };
+        backend = new ScriptedBackend { PromptFormatter = ImageTestSupport.Format, PromptFactory = (request, token) => LLamaImagePreparedPrompt.Create(backend!, media, processor, request, token) };
         using LLamaChatClient client = new(ImageTestSupport.Model(), 4096, _ => backend);
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
         {
@@ -226,7 +226,7 @@ public sealed class ImageInputTests
         bitmap.Erase(new SKColor(240, 20, 10));
         using SKImage skImage = SKImage.FromBitmap(bitmap);
         using SKData data = skImage.Encode(format, 100);
-        ILlamaImage image = new LlamaImageProcessor(256).Decode(data.ToArray(), default);
+        ILLamaImage image = new LLamaImageProcessor(256).Decode(data.ToArray(), default);
         Assert.AreEqual(16, image.Width);
         Assert.AreEqual(16, image.Height);
         Assert.AreEqual(16 * 16 * 3, image.RgbPixels.Length);
@@ -243,18 +243,18 @@ public sealed class ImageInputTests
         bitmap.Erase(SKColors.Transparent);
         using SKImage source = SKImage.FromBitmap(bitmap);
         using SKData data = source.Encode(SKEncodedImageFormat.Png, 100);
-        using ILlamaImage image = new LlamaImageProcessor(1).Decode(data.ToArray(), default);
+        using ILLamaImage image = new LLamaImageProcessor(1).Decode(data.ToArray(), default);
         CollectionAssert.AreEqual(new byte[] { 255, 255, 255 }, image.RgbPixels.ToArray());
     }
 
     [TestMethod]
     public void InvalidTruncatedAndOversizedImages_FailClearly()
     {
-        LlamaImageProcessor processor = new(1);
+        LLamaImageProcessor processor = new(1);
         Assert.ThrowsExactly<InvalidDataException>(() => processor.Decode(new byte[] { 1, 2, 3 }, default));
         byte[] fixture = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "red-square.png"));
         StringAssert.Contains(Assert.ThrowsExactly<InvalidDataException>(() => processor.Decode(fixture, default)).Message, "MaxImagePixels");
-        Assert.ThrowsExactly<InvalidDataException>(() => new LlamaImageProcessor(16_000_000).Decode(fixture.AsMemory(0, fixture.Length / 2), default));
+        Assert.ThrowsExactly<InvalidDataException>(() => new LLamaImageProcessor(16_000_000).Decode(fixture.AsMemory(0, fixture.Length / 2), default));
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         Assert.ThrowsExactly<OperationCanceledException>(() => processor.Decode(fixture, cancellation.Token));

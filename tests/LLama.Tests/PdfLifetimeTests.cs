@@ -29,7 +29,7 @@ public sealed class PdfLifetimeTests
         ScriptedMediaBackend media = new() { Chunks = new ScriptedMediaChunks { OnDispose = () => events.Add("chunks") } };
         ScriptedBackend backend = PdfTestSupport.Backend(new ScriptedPdfProcessor { OnOpen = (_, _) => document }, media);
         using LLamaChatClient client = new(PdfTestSupport.Model(true), 4096, _ => backend,
-            new LlamaModelResources(new ScriptedProjector { OnDispose = () => events.Add("weights") },
+            new LLamaModelResources(new ScriptedProjector { OnDispose = () => events.Add("weights") },
                 new ScriptedProjector { OnDispose = () => events.Add("projector") }));
         Task generation = client.GetResponseAsync([ImageTestSupport.Message(PdfTestSupport.Pdf())]);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));

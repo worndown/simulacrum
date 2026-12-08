@@ -44,7 +44,7 @@ public sealed class CombinedAcceptanceTests
             }
         };
         IModelInfo basic = ToolStreamingTests.Model(profile);
-        IModelInfo model = LlamaModelCapabilities.VerifyImages(basic, new ScriptedProjector());
+        IModelInfo model = LLamaModelCapabilities.VerifyImages(basic, new ScriptedProjector());
         using LLamaChatClient client = new(model, 4096, _ =>
         {
             ScriptedMediaBackend embeddings = new();
@@ -53,8 +53,8 @@ public sealed class CombinedAcceptanceTests
             backend = new ScriptedBackend
             {
                 Tokens = [new ScriptedToken(outputs.Dequeue()), new ScriptedToken("", true)], PromptFormatter = ImageTestSupport.Format,
-                PromptFactory = (request, token) => LlamaPdfPreparedPrompt.Create(request, pdfProcessor,
-                    (expanded, cancel) => LlamaImagePreparedPrompt.Create(backend!, embeddings, imageProcessor, expanded, cancel), token)
+                PromptFactory = (request, token) => LLamaPdfPreparedPrompt.Create(request, pdfProcessor,
+                    (expanded, cancel) => LLamaImagePreparedPrompt.Create(backend!, embeddings, imageProcessor, expanded, cancel), token)
             };
             generations.Add(backend);
             return backend;
@@ -121,7 +121,7 @@ public sealed class CombinedAcceptanceTests
                 : (await restored.CompleteAsync(followUp)).Single();
             Assert.AreEqual("red square; ORCHID742; ACCEPTED915", continued.Text);
             Assert.IsTrue(restored.Messages[1].Contents.OfType<TextReasoningContent>().Any());
-            Assert.IsFalse(generations[^1].PreparedRequest!.Messages.SelectMany(m => m.Parts).OfType<LlamaReasoningPart>().Any());
+            Assert.IsFalse(generations[^1].PreparedRequest!.Messages.SelectMany(m => m.Parts).OfType<LLamaReasoningPart>().Any());
             Assert.AreEqual(1, invocations);
             Assert.IsEmpty(outputs);
             Assert.HasCount(3, generations);

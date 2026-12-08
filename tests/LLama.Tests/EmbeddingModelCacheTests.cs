@@ -139,7 +139,7 @@ public sealed class EmbeddingModelCacheTests
         LLamaModelOptions staleOptions = options.Deserialize<LLamaModelOptions>(serialization)!;
         GgufModelFile staleModel = staleDecoder["model"]!.Deserialize<GgufModelFile>(serialization)!;
         Assert.AreEqual(ModelOperations.Chat, staleOptions.Operations);
-        Assert.AreEqual(staleOptions, LlamaModel.Classify(staleModel, staleOptions));
+        Assert.AreEqual(staleOptions, LLamaModel.Classify(staleModel, staleOptions));
         File.WriteAllText(cachePath, envelope.ToJsonString());
         using LLamaProvider restored = Create(files);
         AssertEquivalentCatalogs(cold, restored);

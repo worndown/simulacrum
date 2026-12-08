@@ -8,19 +8,19 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Represents a snapshotted part of a LLaMA request message.
 /// </summary>
-internal abstract record LlamaRequestPart;
+internal abstract record LLamaRequestPart;
 
 /// <summary>
 /// Contains an immutable snapshot of message text.
 /// </summary>
 /// <param name="Text">The snapshotted message text.</param>
-internal sealed record LlamaTextPart(string Text) : LlamaRequestPart;
+internal sealed record LLamaTextPart(string Text) : LLamaRequestPart;
 
 /// <summary>
 /// Contains assistant reasoning retained for supported history replay.
 /// </summary>
 /// <param name="Text">The snapshotted assistant reasoning text.</param>
-internal sealed record LlamaReasoningPart(string Text) : LlamaRequestPart;
+internal sealed record LLamaReasoningPart(string Text) : LLamaRequestPart;
 
 /// <summary>
 /// Contains decoded text attachment content and its display and media type metadata.
@@ -28,32 +28,32 @@ internal sealed record LlamaReasoningPart(string Text) : LlamaRequestPart;
 /// <param name="Text">The decoded UTF-8 attachment text.</param>
 /// <param name="Name">The optional attachment display name.</param>
 /// <param name="MediaType">The attachment's original media type.</param>
-internal sealed record LlamaTextAttachmentPart(string Text, string? Name, string MediaType) : LlamaRequestPart;
+internal sealed record LLamaTextAttachmentPart(string Text, string? Name, string MediaType) : LLamaRequestPart;
 
 /// <summary>
 /// Represents a typed image request part with an optional display name.
 /// </summary>
 /// <param name="Name">The optional image display name.</param>
-internal abstract record LlamaImageRequestPart(string? Name) : LlamaRequestPart;
+internal abstract record LLamaImageRequestPart(string? Name) : LLamaRequestPart;
 
 /// <summary>
 /// References a decoded image whose lifetime is owned by the enclosing PDF prompt.
 /// </summary>
 /// <param name="Image">The decoded page image owned by the enclosing PDF prompt.</param>
 /// <param name="ImageName">The display name identifying the rendered page image.</param>
-internal sealed record LlamaRenderedImagePart(ILlamaImage Image, string? ImageName) : LlamaImageRequestPart(ImageName);
+internal sealed record LLamaRenderedImagePart(ILLamaImage Image, string? ImageName) : LLamaImageRequestPart(ImageName);
 
 /// <summary>
 /// Contains an owned copy of encoded image data and its media type.
 /// </summary>
-internal sealed record LlamaImagePart : LlamaImageRequestPart
+internal sealed record LLamaImagePart : LLamaImageRequestPart
 {
     private readonly byte[] data;
 
     /// <summary>
     /// Copies encoded image data and records its optional name and media type.
     /// </summary>
-    internal LlamaImagePart(ReadOnlySpan<byte> data, string? name, string mediaType) : base(name)
+    internal LLamaImagePart(ReadOnlySpan<byte> data, string? name, string mediaType) : base(name)
         => (this.data, this.MediaType) = (data.ToArray(), mediaType);
 
     /// <summary>
@@ -70,14 +70,14 @@ internal sealed record LlamaImagePart : LlamaImageRequestPart
 /// <summary>
 /// Contains snapshotted PDF data, its optional name, and the selected pages.
 /// </summary>
-internal sealed record LlamaPdfPart : LlamaRequestPart
+internal sealed record LLamaPdfPart : LLamaRequestPart
 {
     private readonly byte[] data;
 
     /// <summary>
     /// Copies PDF data and records the optional attachment name and page selection.
     /// </summary>
-    internal LlamaPdfPart(ReadOnlySpan<byte> data, string? name, IReadOnlyList<int>? pages)
+    internal LLamaPdfPart(ReadOnlySpan<byte> data, string? name, IReadOnlyList<int>? pages)
         => (this.data, this.Name, this.Pages) = (data.ToArray(), name, pages);
 
     /// <summary>
@@ -102,13 +102,13 @@ internal sealed record LlamaPdfPart : LlamaRequestPart
 /// <param name="Role">The message's chat role.</param>
 /// <param name="Parts">The ordered, snapshotted content parts.</param>
 /// <param name="RawResponse">Optional raw assistant framing retained for eligible history replay.</param>
-internal sealed record LlamaRequestMessage(ChatRole Role, IReadOnlyList<LlamaRequestPart> Parts, string? RawResponse);
+internal sealed record LLamaRequestMessage(ChatRole Role, IReadOnlyList<LLamaRequestPart> Parts, string? RawResponse);
 
 /// <summary>
 /// Snapshots caller inputs before queuing generation. No caller-owned messages, content,
 /// attachment buffers, or option collections cross the preparation boundary.
 /// </summary>
-internal sealed class LlamaRequest
+internal sealed class LLamaRequest
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
@@ -118,7 +118,7 @@ internal sealed class LlamaRequest
     /// <summary>
     /// Initializes a request from snapshotted messages, options, input limits, and tool declarations.
     /// </summary>
-    private LlamaRequest(IModelInfo modelInfo, LLamaInputOptions inputOptions, IReadOnlyList<LlamaRequestMessage> messages, ChatOptions? options, LlamaToolProtocol? tools)
+    private LLamaRequest(IModelInfo modelInfo, LLamaInputOptions inputOptions, IReadOnlyList<LLamaRequestMessage> messages, ChatOptions? options, LLamaToolProtocol? tools)
     {
         this.ModelInfo = modelInfo;
         this.InputOptions = inputOptions;
@@ -131,7 +131,7 @@ internal sealed class LlamaRequest
     /// <summary>
     /// Gets the ordered, snapshotted messages to render for generation.
     /// </summary>
-    public IReadOnlyList<LlamaRequestMessage> Messages { get; }
+    public IReadOnlyList<LLamaRequestMessage> Messages { get; }
 
     /// <summary>
     /// Gets the model information used to validate and prepare the request.
@@ -146,12 +146,12 @@ internal sealed class LlamaRequest
     /// <summary>
     /// Gets whether any message contains a typed image part.
     /// </summary>
-    public bool HasImages => this.Messages.Any(message => message.Parts.Any(part => part is LlamaImageRequestPart));
+    public bool HasImages => this.Messages.Any(message => message.Parts.Any(part => part is LLamaImageRequestPart));
 
     /// <summary>
     /// Gets whether any message contains a PDF attachment.
     /// </summary>
-    public bool HasPdfs => this.Messages.Any(message => message.Parts.Any(part => part is LlamaPdfPart));
+    public bool HasPdfs => this.Messages.Any(message => message.Parts.Any(part => part is LLamaPdfPart));
 
     /// <summary>
     /// Gets optional instructions from the snapshotted chat options.
@@ -171,13 +171,13 @@ internal sealed class LlamaRequest
     /// <summary>
     /// Gets the selected tool protocol and snapshotted function declarations, if enabled.
     /// </summary>
-    internal LlamaToolProtocol? Tools { get; }
+    internal LLamaToolProtocol? Tools { get; }
 
     /// <summary>
     /// Gets the configured PDF mode, resolving automatic mode from verified vision support.
     /// </summary>
     internal PdfMode EffectivePdfMode => this.InputOptions.PdfMode == PdfMode.Auto
-        ? (LlamaModelCapabilities.GetReport(this.ModelInfo).Image is { IsSupported: true, Verification: LLamaVerificationStatus.Verified }
+        ? (LLamaModelCapabilities.GetReport(this.ModelInfo).Image is { IsSupported: true, Verification: LLamaVerificationStatus.Verified }
             ? PdfMode.TextAndImages
             : PdfMode.TextOnly)
         : this.InputOptions.PdfMode;
@@ -185,15 +185,15 @@ internal sealed class LlamaRequest
     /// <summary>
     /// Validates and snapshots messages, attachments, chat options, and correlated tool history before generation.
     /// </summary>
-    internal static LlamaRequest Create(IModelInfo modelInfo, IEnumerable<ChatMessage> messages,
+    internal static LLamaRequest Create(IModelInfo modelInfo, IEnumerable<ChatMessage> messages,
         ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
         ArgumentNullException.ThrowIfNull(messages);
         cancellationToken.ThrowIfCancellationRequested();
         ChatOptions? snapshotOptions = options?.Clone();
-        LlamaConverter.ValidateOptions(modelInfo, snapshotOptions);
-        LlamaToolProtocol? tools = LlamaToolProtocol.Create(modelInfo, snapshotOptions);
+        LLamaConverter.ValidateOptions(modelInfo, snapshotOptions);
+        LLamaToolProtocol? tools = LLamaToolProtocol.Create(modelInfo, snapshotOptions);
 
         // Drop every caller-owned function once declarations have been snapshotted.
         if (snapshotOptions is not null)
@@ -216,7 +216,7 @@ internal sealed class LlamaRequest
 
         long attachmentBytes = 0;
         int imageCount = 0;
-        List<LlamaRequestMessage> snapshot = [];
+        List<LLamaRequestMessage> snapshot = [];
         Dictionary<string, string> pendingCalls = new(StringComparer.Ordinal);
         HashSet<string> callIds = new(StringComparer.Ordinal);
         bool hasToolHistory = false;
@@ -244,20 +244,20 @@ internal sealed class LlamaRequest
 
             conversationStarted |= role != ChatRole.System;
 
-            List<LlamaRequestPart> parts = [];
+            List<LLamaRequestPart> parts = [];
             foreach (AIContent content in message.Contents)
             {
                 SnapshotContent(content);
             }
 
-            if (role == ChatRole.Tool && !parts.Any(p => p is LlamaFunctionResultPart))
+            if (role == ChatRole.Tool && !parts.Any(p => p is LLamaFunctionResultPart))
             {
                 throw new ArgumentException("Tool messages must contain correlated FunctionResultContent.", nameof(messages));
             }
 
             string? raw = message.RawRepresentation as string ??
-                          (message.AdditionalProperties?.GetValueOrDefault(LlamaConverter.RawResponseProperty) as string);
-            snapshot.Add(new LlamaRequestMessage(role, parts.AsReadOnly(), raw));
+                          (message.AdditionalProperties?.GetValueOrDefault(LLamaConverter.RawResponseProperty) as string);
+            snapshot.Add(new LLamaRequestMessage(role, parts.AsReadOnly(), raw));
 
             void SnapshotContent(AIContent content)
             {
@@ -273,8 +273,8 @@ internal sealed class LlamaRequest
                         }
 
                         JsonElement arguments = JsonSerializer.SerializeToElement(call.Arguments ?? new Dictionary<string, object?>());
-                        LlamaToolProtocol.RejectDuplicateKeys(arguments);
-                        parts.Add(new LlamaFunctionCallPart(call.CallId, call.Name, arguments));
+                        LLamaToolProtocol.RejectDuplicateKeys(arguments);
+                        parts.Add(new LLamaFunctionCallPart(call.CallId, call.Name, arguments));
                         pendingCalls.Add(call.CallId, call.Name);
                         break;
                     case FunctionResultContent result when role == ChatRole.Tool && tools is not null:
@@ -286,12 +286,12 @@ internal sealed class LlamaRequest
 
                         if (result.Result is AIContent item)
                         {
-                            parts.Add(new LlamaFunctionResultPart(result.CallId, functionName, null, result.Exception is not null));
+                            parts.Add(new LLamaFunctionResultPart(result.CallId, functionName, null, result.Exception is not null));
                             SnapshotResultContent(item);
                         }
                         else if (result.Result is IEnumerable<AIContent> items)
                         {
-                            parts.Add(new LlamaFunctionResultPart(result.CallId, functionName, null, result.Exception is not null));
+                            parts.Add(new LLamaFunctionResultPart(result.CallId, functionName, null, result.Exception is not null));
                             foreach (AIContent itemContent in items)
                             {
                                 SnapshotResultContent(itemContent);
@@ -302,15 +302,15 @@ internal sealed class LlamaRequest
                             JsonElement value = result.Result is JsonDocument document ? document.RootElement.Clone() :
                                 result.Result is JsonElement { ValueKind: not JsonValueKind.Undefined } json ? json.Clone() :
                                 JsonSerializer.SerializeToElement(result.Result is JsonElement ? null : result.Result);
-                            parts.Add(new LlamaFunctionResultPart(result.CallId, functionName, value, result.Exception is not null));
+                            parts.Add(new LLamaFunctionResultPart(result.CallId, functionName, value, result.Exception is not null));
                         }
 
                         break;
                     case TextContent text:
-                        parts.Add(new LlamaTextPart(text.Text));
+                        parts.Add(new LLamaTextPart(text.Text));
                         break;
                     case TextReasoningContent reasoning when role == ChatRole.Assistant:
-                        parts.Add(new LlamaReasoningPart(reasoning.Text));
+                        parts.Add(new LLamaReasoningPart(reasoning.Text));
                         break;
                     case DataContent data:
                         attachmentBytes = checked(attachmentBytes + data.Data.Length);
@@ -324,16 +324,16 @@ internal sealed class LlamaRequest
                         if (mime.Equals("application/pdf", StringComparison.OrdinalIgnoreCase))
                         {
                             if (input.PdfMode == PdfMode.TextAndImages &&
-                                LlamaModelCapabilities.GetReport(modelInfo).Image is not { IsSupported: true, Verification: LLamaVerificationStatus.Verified })
+                                LLamaModelCapabilities.GetReport(modelInfo).Image is not { IsSupported: true, Verification: LLamaVerificationStatus.Verified })
                             {
                                 throw new NotSupportedException($"PDF attachment '{data.Name ?? "unnamed attachment"}' with PdfMode.TextAndImages requires a verified vision projector. Configure projectorPath or use PdfMode.TextOnly.");
                             }
 
-                            parts.Add(new LlamaPdfPart(data.Data.Span, data.Name, SnapshotPdfPages(data, input.MaxPdfPages, cancellationToken)));
+                            parts.Add(new LLamaPdfPart(data.Data.Span, data.Name, SnapshotPdfPages(data, input.MaxPdfPages, cancellationToken)));
                         }
                         else if (mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
                         {
-                            LLamaCapability image = LlamaModelCapabilities.GetReport(modelInfo).Image;
+                            LLamaCapability image = LLamaModelCapabilities.GetReport(modelInfo).Image;
                             if (!image.IsSupported || image.Verification != LLamaVerificationStatus.Verified)
                             {
                                 throw new NotSupportedException($"Image attachment '{data.Name ?? "unnamed attachment"}' requires a verified vision projector. Configure projectorPath and enable vision when creating the LLaMA client.");
@@ -344,7 +344,7 @@ internal sealed class LlamaRequest
                                 throw new SimulacrumChatException(modelInfo, $"Images exceed the configured MaxImages limit of {input.MaxImages} at '{data.Name ?? "unnamed attachment"}'.", null, Provider.LLama);
                             }
 
-                            parts.Add(new LlamaImagePart(data.Data.Span, data.Name, data.MediaType));
+                            parts.Add(new LLamaImagePart(data.Data.Span, data.Name, data.MediaType));
                         }
                         else
                         {
@@ -379,7 +379,7 @@ internal sealed class LlamaRequest
             throw new ArgumentException("Chat history must end with a user message or correlated function results.", nameof(messages));
         }
 
-        if (tools is { Profile.SupportsMultiple: false } && snapshot.Any(m => m.Parts.OfType<LlamaFunctionCallPart>().Count() > 1))
+        if (tools is { Profile.SupportsMultiple: false } && snapshot.Any(m => m.Parts.OfType<LLamaFunctionCallPart>().Count() > 1))
         {
             throw new NotSupportedException($"The {tools.Profile.Id} template supports one historical function call per turn.");
         }
@@ -393,7 +393,7 @@ internal sealed class LlamaRequest
             tools = null;
         }
 
-        return new LlamaRequest(modelInfo, input, snapshot.AsReadOnly(), snapshotOptions, tools);
+        return new LLamaRequest(modelInfo, input, snapshot.AsReadOnly(), snapshotOptions, tools);
     }
 
     /// <summary>
@@ -411,16 +411,16 @@ internal sealed class LlamaRequest
             copy.AdditionalProperties ??= new AdditionalPropertiesDictionary();
             if (this.Tools.Grammar.Length > 0)
             {
-                copy.AdditionalProperties[LlamaToolProtocol.GrammarKey] = this.Tools.Grammar;
+                copy.AdditionalProperties[LLamaToolProtocol.GrammarKey] = this.Tools.Grammar;
             }
             else
             {
-                copy.AdditionalProperties.Remove(LlamaToolProtocol.GrammarKey);
+                copy.AdditionalProperties.Remove(LLamaToolProtocol.GrammarKey);
             }
         }
         else
         {
-            copy?.AdditionalProperties?.Remove(LlamaToolProtocol.GrammarKey);
+            copy?.AdditionalProperties?.Remove(LLamaToolProtocol.GrammarKey);
         }
 
         return copy;
@@ -429,7 +429,7 @@ internal sealed class LlamaRequest
     /// <summary>
     /// Creates a request with replacement messages while retaining the model, input options, and tool protocol.
     /// </summary>
-    internal LlamaRequest WithMessages(IReadOnlyList<LlamaRequestMessage> messages)
+    internal LLamaRequest WithMessages(IReadOnlyList<LLamaRequestMessage> messages)
         => new(this.ModelInfo, this.InputOptions, messages, this.options, this.Tools);
 
     /// <summary>
@@ -479,7 +479,7 @@ internal sealed class LlamaRequest
     /// <summary>
     /// Decodes a supported UTF-8 text attachment after validating its media type and declared charset.
     /// </summary>
-    private static LlamaTextAttachmentPart SnapshotTextAttachment(IModelInfo modelInfo, DataContent data)
+    private static LLamaTextAttachmentPart SnapshotTextAttachment(IModelInfo modelInfo, DataContent data)
     {
         ContentType mediaType = new(data.MediaType);
         string mime = mediaType.MediaType;
@@ -505,7 +505,7 @@ internal sealed class LlamaRequest
 
         try
         {
-            return new LlamaTextAttachmentPart(StrictUtf8.GetString(bytes), data.Name, data.MediaType);
+            return new LLamaTextAttachmentPart(StrictUtf8.GetString(bytes), data.Name, data.MediaType);
         }
         catch (DecoderFallbackException exception)
         {

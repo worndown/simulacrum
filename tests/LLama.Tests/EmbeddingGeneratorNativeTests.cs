@@ -34,7 +34,7 @@ public sealed class EmbeddingGeneratorNativeTests
             (string)model.Properties[$"{architecture}.pooling_type"], CultureInfo.InvariantCulture);
 
         // Guard the defaults used by model-free validation against changes to the pinned SDK.
-        LlamaEmbeddingGenerator.ExecutionParameters defaults = LlamaEmbeddingGenerator.ValidateOptions(model, null);
+        LLamaEmbeddingGenerator.ExecutionParameters defaults = LLamaEmbeddingGenerator.ValidateOptions(model, null);
         ModelParams parameters = new(modelPath);
         Assert.AreEqual(parameters.BatchSize, defaults.ResolvedBatchSize);
         Assert.AreEqual(parameters.UBatchSize, defaults.ResolvedUBatchSize);
@@ -50,7 +50,7 @@ public sealed class EmbeddingGeneratorNativeTests
         using (LLamaContext context = weights.CreateContext(parameters))
         {
             Assert.AreEqual(declaredPooling, context.NativeHandle.PoolingType);
-            LlamaEmbeddingGenerator.ValidateSequencePooling(context.NativeHandle.PoolingType);
+            LLamaEmbeddingGenerator.ValidateSequencePooling(context.NativeHandle.PoolingType);
         }
 
         string longInput = CreateInputAboveTokenLimit(weights, parameters, 64);

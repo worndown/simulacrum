@@ -40,7 +40,7 @@ public sealed class TextAttachmentTests
         Assert.AreEqual(2L, response.Usage.OutputTokenCount);
         Assert.AreEqual($"\n\n[Attachment: \"résumé.txt\" ({mediaType})]\n{text}\n[End attachment: \"résumé.txt\"]\n\n",
             backend.FormattedHistory!.Messages[0].Content);
-        LlamaTextAttachmentPart part = (LlamaTextAttachmentPart)backend.PreparedRequest!.Messages[0].Parts[0];
+        LLamaTextAttachmentPart part = (LLamaTextAttachmentPart)backend.PreparedRequest!.Messages[0].Parts[0];
         Assert.AreEqual(text, part.Text);
         Assert.AreEqual(attachment.Name, part.Name);
         Assert.AreEqual(mediaType, part.MediaType);
@@ -85,7 +85,7 @@ public sealed class TextAttachmentTests
         ScriptedBackend backend = new();
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
         await Respond(client, streaming, [new ChatMessage(ChatRole.User, [new DataContent(bytes, "text/plain")])]);
-        LlamaTextAttachmentPart part = (LlamaTextAttachmentPart)backend.PreparedRequest!.Messages[0].Parts[0];
+        LLamaTextAttachmentPart part = (LLamaTextAttachmentPart)backend.PreparedRequest!.Messages[0].Parts[0];
         Assert.AreEqual(text, part.Text);
         byte[] expected = [0xef, 0xbb, 0xbf, .. Encoding.UTF8.GetBytes(text)];
         CollectionAssert.AreEqual(expected, bytes);
@@ -101,7 +101,7 @@ public sealed class TextAttachmentTests
         ScriptedBackend backend = new();
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
         await Respond(client, streaming, [new ChatMessage(ChatRole.User, [uri, new DataContent(ReadOnlyMemory<byte>.Empty, "text/plain"), new DataContent(new byte[] { 0xef, 0xbb, 0xbf }, "text/plain")])]);
-        Assert.AreEqual(name, ((LlamaTextAttachmentPart)backend.PreparedRequest!.Messages[0].Parts[0]).Name);
+        Assert.AreEqual(name, ((LLamaTextAttachmentPart)backend.PreparedRequest!.Messages[0].Parts[0]).Name);
         string rendered = backend.FormattedHistory!.Messages[0].Content;
         StringAssert.Contains(rendered, "[Attachment: \"line\\n\\\"quoted\\\"\\\\file.txt\" (text/plain)]\n😀 data");
         StringAssert.Contains(rendered, "[Attachment: \"unnamed attachment\" (text/plain)]\n\n[End attachment:");
@@ -172,7 +172,7 @@ public sealed class TextAttachmentTests
             [new TextContent("before"), Attachment("important", "history.txt"), new TextContent("after")])
         {
             RawRepresentation = "stale raw framing",
-            AdditionalProperties = new AdditionalPropertiesDictionary { [LlamaConverter.RawResponseProperty] = "stale saved framing" }
+            AdditionalProperties = new AdditionalPropertiesDictionary { [LLamaConverter.RawResponseProperty] = "stale saved framing" }
         };
         ScriptedBackend backend = new();
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 4096, _ => backend);
@@ -193,13 +193,13 @@ public sealed class TextAttachmentTests
         const string raw = "<think>reason</think>answer";
         ChatMessage assistant = new(ChatRole.Assistant, [new TextReasoningContent("reason"), new TextContent("answer")])
         {
-            AdditionalProperties = new AdditionalPropertiesDictionary { [LlamaConverter.RawResponseProperty] = raw }
+            AdditionalProperties = new AdditionalPropertiesDictionary { [LLamaConverter.RawResponseProperty] = raw }
         };
         ScriptedBackend backend = new();
         using LLamaChatClient client = new(LlamaTestSupport.Model("qwen35"), 4096, _ => backend);
         await Respond(client, streaming, [assistant, new ChatMessage(ChatRole.User, [Attachment("follow up", "question.txt")])]);
         Assert.AreEqual(raw, backend.FormattedHistory!.Messages[0].Content);
-        Assert.IsInstanceOfType<LlamaReasoningPart>(backend.PreparedRequest!.Messages[0].Parts[0]);
+        Assert.IsInstanceOfType<LLamaReasoningPart>(backend.PreparedRequest!.Messages[0].Parts[0]);
         Assert.IsNull(assistant.RawRepresentation);
     }
 
@@ -220,7 +220,7 @@ public sealed class TextAttachmentTests
         ScriptedBackend NewBackend() => new()
         {
             BatchSize = 32,
-            PromptFormatter = history => new LlamaPrompt("USER:\n" + history.Messages[0].Content + "\nASSISTANT:", ""),
+            PromptFormatter = history => new LLamaPrompt("USER:\n" + history.Messages[0].Content + "\nASSISTANT:", ""),
 
             // A deterministic tokenizer measures the actual rendered UTF-8 prompt.
             PromptTokenizer = prompt => Encoding.UTF8.GetBytes(prompt).Select(value => (LLamaToken)value).ToArray(),
@@ -259,7 +259,7 @@ public sealed class TextAttachmentTests
         ScriptedBackend backend = new()
         {
             ContextSize = 10,
-            PromptFormatter = history => new LlamaPrompt(history.Messages[0].Content, ""),
+            PromptFormatter = history => new LLamaPrompt(history.Messages[0].Content, ""),
             PromptTokenizer = prompt => Encoding.UTF8.GetBytes(prompt).Select(value => (LLamaToken)value).ToArray()
         };
         using LLamaChatClient client = new(LlamaTestSupport.Model(), 10, _ => backend);

@@ -13,7 +13,7 @@ namespace Simulacrum.AI.Clients.LLama;
 /// Keeps native operations behind a boundary so generation and resource ownership can be tested
 /// with scripted tokens without requiring a model or GPU. The caller is responsible for disposing the backend.
 /// </remarks>
-internal interface ILlamaGenerationBackend : IDisposable
+internal interface ILLamaGenerationBackend : IDisposable
 {
     /// <summary>
     /// Gets the actual token capacity of the backend's context.
@@ -28,14 +28,14 @@ internal interface ILlamaGenerationBackend : IDisposable
     /// <summary>
     /// Prepares a caller-owned prompt. Preparation must release partial resources if it fails.
     /// </summary>
-    ILlamaPreparedPrompt PreparePrompt(LlamaRequest request, CancellationToken cancellationToken);
+    ILLamaPreparedPrompt PreparePrompt(LLamaRequest request, CancellationToken cancellationToken);
 
     /// <summary>
     /// Renders chat messages as a model prompt with an assistant generation prefix.
     /// </summary>
     /// <param name="history">The messages to render.</param>
     /// <returns>The rendered prompt and its assistant prefix.</returns>
-    LlamaPrompt FormatPrompt(ChatHistory history);
+    LLamaPrompt FormatPrompt(ChatHistory history);
 
     /// <summary>
     /// Converts a rendered prompt into the tokens required by the model.
@@ -81,7 +81,7 @@ internal interface ILlamaGenerationBackend : IDisposable
     /// Retrieves performance measurements after pending evaluation work has completed.
     /// </summary>
     /// <returns>The backend's loading and evaluation timings and counters.</returns>
-    LlamaPerformance GetPerformance();
+    LLamaPerformance GetPerformance();
 }
 
 /// <summary>
@@ -89,7 +89,7 @@ internal interface ILlamaGenerationBackend : IDisposable
 /// </summary>
 /// <param name="Text">The full prompt to tokenize, including the assistant generation prefix.</param>
 /// <param name="AssistantPrefix">The assistant prefix appended by the template, or an empty string if it cannot be isolated.</param>
-internal sealed record LlamaPrompt(string Text, string AssistantPrefix);
+internal sealed record LLamaPrompt(string Text, string AssistantPrefix);
 
 /// <summary>
 /// Contains native context timings and evaluation counters for a generation request.
@@ -102,7 +102,7 @@ internal sealed record LlamaPrompt(string Text, string AssistantPrefix);
 /// <remarks>
 /// Native counters measure evaluation work and can differ from input and output token usage.
 /// </remarks>
-internal sealed record LlamaPerformance(
+internal sealed record LLamaPerformance(
     TimeSpan Loading,
     TimeSpan PromptEvaluation,
     TimeSpan Evaluation,
@@ -118,13 +118,13 @@ internal sealed record LlamaPerformance(
 /// <param name="OutputTokens">The number of sampled tokens, including end-of-generation tokens and tokens that produce no visible text.</param>
 /// <param name="FinishReason">Whether generation stopped on a marker or stop sequence, or exhausted its token budget.</param>
 /// <param name="Performance">The backend's performance measurements after generation completes.</param>
-internal sealed record LlamaGenerationResult(
+internal sealed record LLamaGenerationResult(
     string RawText,
     string AssistantPrefix,
     int InputTokens,
     int OutputTokens,
     ChatFinishReason FinishReason,
-    LlamaPerformance Performance)
+    LLamaPerformance Performance)
 {
     /// <summary>
     /// Converts generation token counts and native evaluation counters into response usage details.
@@ -163,7 +163,7 @@ internal sealed record LlamaGenerationResult(
 /// <summary>
 /// Coordinates prompt evaluation and token sampling within context and output limits.
 /// </summary>
-internal static class LlamaGeneration
+internal static class LLamaGeneration
 {
     /// <summary>
     /// Evaluates a chat prompt in batches and generates text until a stopping condition or token limit is reached.
@@ -181,9 +181,9 @@ internal static class LlamaGeneration
     /// including end-of-generation tokens and tokens that produce no text. Stop sequences can span decoded chunks.
     /// The backend remains owned by the caller and is not disposed by this method.
     /// </remarks>
-    public static LlamaGenerationResult Run(
-        ILlamaGenerationBackend backend,
-        LlamaRequest request,
+    public static LLamaGenerationResult Run(
+        ILLamaGenerationBackend backend,
+        LLamaRequest request,
         int requestedContextSize,
         int? maxOutputTokens,
         IReadOnlyList<string> stopSequences,
@@ -191,7 +191,7 @@ internal static class LlamaGeneration
         Action<string, string>? onText = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using ILlamaPreparedPrompt prompt = backend.PreparePrompt(request, cancellationToken);
+        using ILLamaPreparedPrompt prompt = backend.PreparePrompt(request, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         int capacity = Math.Min(requestedContextSize, backend.ContextSize);
         if (prompt.InputTokenCount == 0)
@@ -261,10 +261,10 @@ internal static class LlamaGeneration
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        LlamaPerformance performance = backend.GetPerformance();
+        LLamaPerformance performance = backend.GetPerformance();
         cancellationToken.ThrowIfCancellationRequested();
         EmitThrough(output.Length);
-        return new LlamaGenerationResult(output.ToString(), prompt.AssistantPrefix, prompt.InputTokenCount, outputTokens, finishReason, performance);
+        return new LLamaGenerationResult(output.ToString(), prompt.AssistantPrefix, prompt.InputTokenCount, outputTokens, finishReason, performance);
 
         void EmitThrough(int length)
         {

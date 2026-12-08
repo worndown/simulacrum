@@ -4,11 +4,11 @@ using Json.Schema;
 namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>
-/// Bounded managed schema-to-GBNF compiler. Primitive and ordered-object construction follows
-/// llama.cpp c0c7e147e7efa6c5858754b47259ba4880f8a906/common/json-schema-to-grammar.cpp.
+/// Bounded managed schema-to-GBNF compiler.
+/// Primitive and ordered-object construction follows llama.cpp/common/json-schema-to-grammar.cpp.
 /// Semantic constraints are always checked against the original schema after generation.
 /// </summary>
-internal sealed class LlamaJsonGrammar
+internal sealed class LLamaJsonGrammar
 {
     private const int MaxRules = 4096;
     private readonly Dictionary<string, string> references = new(StringComparer.Ordinal);
@@ -31,7 +31,7 @@ internal sealed class LlamaJsonGrammar
             throw new ArgumentException("Function parameter schemas must be JSON schema objects or booleans.");
         }
 
-        LlamaToolProtocol.RejectDuplicateKeys(schema);
+        LLamaToolProtocol.RejectDuplicateKeys(schema);
         foreach (JsonElement node in SchemaNodes(schema))
         {
             foreach (string keyword in new[] { "$ref", "$dynamicRef", "$recursiveRef" })
@@ -101,7 +101,7 @@ internal sealed class LlamaJsonGrammar
     /// <summary>
     /// Compiles function declarations and tool selection constraints into a bounded GBNF response grammar.
     /// </summary>
-    internal string Compile(LlamaToolProtocol protocol)
+    internal string Compile(LLamaToolProtocol protocol)
     {
         // JSON strings exclude unescaped control characters; whitespace is bounded to reduce grammar work.
         this.rules["space"] = "[ \\t\\n\\r]{0,16}";
@@ -115,7 +115,7 @@ internal sealed class LlamaJsonGrammar
         this.rules["object"] = "\"{\" space (string \":\" space value (\",\" space string \":\" space value)*)? \"}\" space";
         this.rules["array"] = "\"[\" space (value (\",\" space value)*)? \"]\" space";
         List<string> calls = [];
-        foreach (LlamaFunction function in protocol.Functions)
+        foreach (LLamaFunction function in protocol.Functions)
         {
             this.rootSchema = function.Schema;
             this.references.Clear();
@@ -231,12 +231,12 @@ internal sealed class LlamaJsonGrammar
     /// <summary>
     /// Builds grammar for a Qwen function block and its schema-directed parameter blocks.
     /// </summary>
-    private string BuildXmlFunction(LlamaFunction function)
+    private string BuildXmlFunction(LLamaFunction function)
     {
         // Qwen's parameter blocks are a tag protocol, not an XML document. Strings are raw;
         // objects/arrays use JSON. Exclude the closing delimiter from raw values.
         this.rules["xml-char"] = "[^<] | \"<\" [^/] | \"</\" [^p] | \"</p\" [^a] | \"</pa\" [^r] | \"</par\" [^a] | \"</para\" [^m] | \"</param\" [^e] | \"</parame\" [^t] | \"</paramet\" [^e] | \"</paramete\" [^r] | \"</parameter\" [^>]";
-        JsonElement schema = LlamaXmlArguments.Dereference(function.Schema, function.Schema);
+        JsonElement schema = LLamaXmlArguments.Dereference(function.Schema, function.Schema);
         if (schema.ValueKind == JsonValueKind.False)
         {
             return this.Add("[a] [^\\x00-\\U0010FFFF]");
@@ -256,12 +256,12 @@ internal sealed class LlamaJsonGrammar
         List<string> parameters = [];
         foreach (JsonProperty property in properties.EnumerateObject())
         {
-            if (!LlamaNativeToolRenderer.IsIdentifier(property.Name))
+            if (!LLamaNativeToolRenderer.IsIdentifier(property.Name))
             {
                 throw new NotSupportedException($"Qwen XML parameter names must be protocol-safe identifiers: '{property.Name}'.");
             }
 
-            HashSet<string> types = LlamaXmlArguments.Types(function.Schema, property.Value);
+            HashSet<string> types = LLamaXmlArguments.Types(function.Schema, property.Value);
             List<string> values = [];
             if (types.Contains("string") || types.Count == 0)
             {

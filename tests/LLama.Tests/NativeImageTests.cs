@@ -144,7 +144,7 @@ public sealed class NativeImageTests
         foreach (int length in new[] { 1, 80, 260, 600 })
         {
             string prompt = "<|im_start|>user\n東京 😀 " + new string('x', length) + "<|im_end|>\n<|im_start|>assistant\n";
-            using SafeMtmdInputChunks chunks = LlamaMtmdTokenizer.Tokenize(projector, prompt, []);
+            using SafeMtmdInputChunks chunks = LLamaMtmdTokenizer.Tokenize(projector, prompt, []);
             using SafeMtmdInputChunk chunk = SafeMtmdInputChunk.Wrap(chunks.GetChunkPtr(0))!;
             int[] expected = vocabulary.NativeHandle.Tokenize(prompt, addBos: false, special: true, Encoding.UTF8).Select(t => (int)t).ToArray();
             CollectionAssert.AreEqual(expected, chunk.GetTextTokensSpan().ToArray());

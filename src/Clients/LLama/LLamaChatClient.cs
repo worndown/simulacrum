@@ -14,7 +14,7 @@ namespace Simulacrum.AI.Clients.LLama;
 public sealed class LLamaChatClient : ChatClientBase, IChatClient
 {
     private readonly int contextSize;
-    private readonly Func<ChatOptions?, ILlamaGenerationBackend> createBackend;
+    private readonly Func<ChatOptions?, ILLamaGenerationBackend> createBackend;
     private readonly SemaphoreSlim generationGate = new(1, 1);
     private readonly IDisposable? modelResource;
     private readonly CancellationTokenSource streamingDisposal = new();
@@ -35,20 +35,20 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
         : base(loaded.ModelInfo, Provider.LLama)
     {
         this.contextSize = contextSize;
-        this.modelResource = new LlamaModelResources(loaded.Weights, loaded.Projector);
-        this.createBackend = options => new LlamaNativeGenerationBackend(
+        this.modelResource = new LLamaModelResources(loaded.Weights, loaded.Projector);
+        this.createBackend = options => new LLamaNativeGenerationBackend(
             loaded.Weights,
             loaded.Parameters,
-            LlamaConverter.CreateSamplingPipeline(loaded.Weights.Metadata, options),
-            LlamaConverter.GetArchitecture(this.ModelInfo).Equals("gpt-oss", StringComparison.OrdinalIgnoreCase) ||
-            LlamaToolProfile.Get(this.ModelInfo) is { IsNative: true },
+            LLamaConverter.CreateSamplingPipeline(loaded.Weights.Metadata, options),
+            LLamaConverter.GetArchitecture(this.ModelInfo).Equals("gpt-oss", StringComparison.OrdinalIgnoreCase) ||
+            LLamaToolProfile.Get(this.ModelInfo) is { IsNative: true },
             loaded.Projector?.Weights);
     }
 
     /// <summary>
     /// Initializes a chat client with a backend factory and an optional model resource owned by the client.
     /// </summary>
-    internal LLamaChatClient(IModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILlamaGenerationBackend> createBackend, IDisposable? modelResource = null)
+    internal LLamaChatClient(IModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILLamaGenerationBackend> createBackend, IDisposable? modelResource = null)
         : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Provider.LLama)
     {
         ValidateContextSize(modelInfo, contextSize);
@@ -98,25 +98,25 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     {
         this.ThrowIfDisposed();
         cancellationToken.ThrowIfCancellationRequested();
-        LlamaRequest request = LlamaRequest.Create(this.ModelInfo, messages, options, cancellationToken);
+        LLamaRequest request = LLamaRequest.Create(this.ModelInfo, messages, options, cancellationToken);
 
         await this.generationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             this.ThrowIfDisposed();
-            LlamaGenerationResult result = await Task.Run(
+            LLamaGenerationResult result = await Task.Run(
                 () =>
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    using ILlamaGenerationBackend backend = this.createBackend(request.CreateBackendOptions());
-                    return LlamaGeneration.Run(backend, request, this.contextSize, request.MaxOutputTokens, request.StopSequences, cancellationToken);
+                    using ILLamaGenerationBackend backend = this.createBackend(request.CreateBackendOptions());
+                    return LLamaGeneration.Run(backend, request, this.contextSize, request.MaxOutputTokens, request.StopSequences, cancellationToken);
                 },
                 cancellationToken).ConfigureAwait(false);
 
             string responseId = Guid.NewGuid().ToString("D");
             ChatMessage message = request.Tools is { } tools
                 ? tools.Parse(result.RawText, this.ModelInfo, responseId, result.AssistantPrefix)
-                : LlamaConverter.ResponseToChatMessage(result.RawText, this.ModelInfo, result.AssistantPrefix);
+                : LLamaConverter.ResponseToChatMessage(result.RawText, this.ModelInfo, result.AssistantPrefix);
 
             ChatResponse response = new(message)
             {
@@ -153,7 +153,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     {
         this.ThrowIfDisposed();
         cancellationToken.ThrowIfCancellationRequested();
-        LlamaRequest request = LlamaRequest.Create(this.ModelInfo, messages, options, cancellationToken);
+        LLamaRequest request = LLamaRequest.Create(this.ModelInfo, messages, options, cancellationToken);
         return this.StreamResponseAsync(request, cancellationToken);
     }
 
@@ -182,7 +182,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
 
         if (serviceType == typeof(LLamaCapabilityReport))
         {
-            return LlamaModelCapabilities.GetReport(this.ModelInfo);
+            return LLamaModelCapabilities.GetReport(this.ModelInfo);
         }
 
         return serviceType.IsInstanceOfType(this) ? this : null;
@@ -216,7 +216,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
         };
 
         LLamaWeights weights = LLamaWeights.LoadFromFile(modelParams);
-        ILlamaProjector? projector = null;
+        ILLamaProjector? projector = null;
 
         try
         {
@@ -231,9 +231,9 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
             template.Add("user", "Hello");
             _ = template.Apply();
 
-            IModelInfo effective = LlamaModelCapabilities.VerifyText(
+            IModelInfo effective = LLamaModelCapabilities.VerifyText(
                 modelInfo,
-                new LlamaLoadedModelChecks(
+                new LLamaLoadedModelChecks(
                     weights.Metadata,
                     weights.NativeHandle.ContextSize,
                     weights.NativeHandle.HasEncoder,
@@ -241,21 +241,21 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
                     weights.NativeHandle.IsDiffusion,
                     TemplateVerified: true));
 
-            projector = LlamaProjector.Load(modelInfo, projectorPath =>
+            projector = LLamaProjector.Load(modelInfo, projectorPath =>
             {
                 MtmdContextParams parameters = MtmdContextParams.Default();
                 parameters.UseGpu = gpuLayerCount != 0;
                 parameters.Warmup = false;
-                return new LlamaProjector(MtmdWeights.LoadFromFile(projectorPath, weights, parameters));
+                return new LLamaProjector(MtmdWeights.LoadFromFile(projectorPath, weights, parameters));
             });
 
-            effective = LlamaModelCapabilities.VerifyImages(effective, projector);
+            effective = LLamaModelCapabilities.VerifyImages(effective, projector);
             ValidateContextSize(effective, contextSize);
-            return new LoadedModel(effective, weights, modelParams, (LlamaProjector?)projector);
+            return new LoadedModel(effective, weights, modelParams, (LLamaProjector?)projector);
         }
         catch
         {
-            new LlamaModelResources(weights, projector).Dispose();
+            new LLamaModelResources(weights, projector).Dispose();
             throw;
         }
     }
@@ -273,7 +273,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     /// Streams parsed content and final usage from a generation worker, coordinating cancellation and resource release.
     /// </summary>
     private async IAsyncEnumerable<ChatResponseUpdate> StreamResponseAsync(
-        LlamaRequest request,
+        LLamaRequest request,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         this.ThrowIfDisposed();
@@ -299,12 +299,12 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
                     try
                     {
                         token.ThrowIfCancellationRequested();
-                        LlamaResponseParser? parser = null;
-                        LlamaToolResponseParser? toolParser = null;
-                        LlamaGenerationResult result;
-                        using (ILlamaGenerationBackend backend = this.createBackend(request.CreateBackendOptions()))
+                        LLamaResponseParser? parser = null;
+                        LLamaToolResponseParser? toolParser = null;
+                        LLamaGenerationResult result;
+                        using (ILLamaGenerationBackend backend = this.createBackend(request.CreateBackendOptions()))
                         {
-                            result = LlamaGeneration.Run(
+                            result = LLamaGeneration.Run(
                                 backend,
                                 request,
                                 this.contextSize,
@@ -315,12 +315,12 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
                                 {
                                     if (request.Tools is { } tools)
                                     {
-                                        toolParser ??= new LlamaToolResponseParser(tools, this.ModelInfo, responseId, prefix, content => Write(CreateUpdate([content])));
+                                        toolParser ??= new LLamaToolResponseParser(tools, this.ModelInfo, responseId, prefix, content => Write(CreateUpdate([content])));
                                         toolParser.Append(text);
                                     }
                                     else
                                     {
-                                        parser ??= new LlamaResponseParser(this.ModelInfo, prefix, content => Write(CreateUpdate([content])));
+                                        parser ??= new LLamaResponseParser(this.ModelInfo, prefix, content => Write(CreateUpdate([content])));
                                         parser.Append(text);
                                     }
                                 });
@@ -330,7 +330,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
                         string? toolRawResponse = null;
                         if (request.Tools is { } protocol)
                         {
-                            toolParser ??= new LlamaToolResponseParser(
+                            toolParser ??= new LLamaToolResponseParser(
                                 protocol,
                                 this.ModelInfo,
                                 responseId,
@@ -346,7 +346,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
                         }
                         else
                         {
-                            parser ??= new LlamaResponseParser(
+                            parser ??= new LLamaResponseParser(
                                 this.ModelInfo,
                                 result.AssistantPrefix,
                                 content => Write(CreateUpdate([content])));
@@ -355,7 +355,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
 
                         string rawResponse = request.Tools is not null
                             ? toolRawResponse!
-                            : LlamaConverter.NormalizeRawResponse(result.RawText, this.ModelInfo, result.AssistantPrefix);
+                            : LLamaConverter.NormalizeRawResponse(result.RawText, this.ModelInfo, result.AssistantPrefix);
 
                         // Response properties are scoped by the absence of MessageId.
                         ChatResponseUpdate terminal = CreateUpdate([new UsageContent(result.ToUsageDetails())]);
@@ -363,7 +363,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
                         terminal.FinishReason = finishReason;
                         terminal.RawRepresentation = rawResponse;
                         terminal.AdditionalProperties = result.ToAdditionalProperties();
-                        terminal.AdditionalProperties[LlamaConverter.RawResponseProperty] = rawResponse;
+                        terminal.AdditionalProperties[LLamaConverter.RawResponseProperty] = rawResponse;
                         if (request.Tools is { } toolProtocol)
                         {
                             terminal.AdditionalProperties["llama.tool_validation_only_constraints"] = toolProtocol.ValidationOnlyConstraints;
@@ -432,5 +432,5 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
         IModelInfo ModelInfo,
         LLamaWeights Weights,
         ModelParams Parameters,
-        LlamaProjector? Projector);
+        LLamaProjector? Projector);
 }

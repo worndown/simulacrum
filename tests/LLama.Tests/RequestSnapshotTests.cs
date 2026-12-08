@@ -70,7 +70,7 @@ public sealed class RequestSnapshotTests
         TextReasoningContent reasoning = new("original reasoning");
         ChatMessage assistant = new(ChatRole.Assistant, [reasoning, new TextContent("answer")])
         {
-            AdditionalProperties = new AdditionalPropertiesDictionary { [LlamaConverter.RawResponseProperty] = "<think>original reasoning</think>answer" }
+            AdditionalProperties = new AdditionalPropertiesDictionary { [LLamaConverter.RawResponseProperty] = "<think>original reasoning</think>answer" }
         };
         ChatMessage user = new(ChatRole.User, [text, attachment]);
         List<ChatMessage> messages = [assistant, user];
@@ -90,7 +90,7 @@ public sealed class RequestSnapshotTests
             attachment.AdditionalProperties!["caller"] = "modified";
             text.Text = "modified text";
             reasoning.Text = "modified reasoning";
-            assistant.AdditionalProperties![LlamaConverter.RawResponseProperty] = "modified framing";
+            assistant.AdditionalProperties![LLamaConverter.RawResponseProperty] = "modified framing";
             assistant.Role = ChatRole.Tool;
             user.Contents.Clear();
             messages.Clear();
@@ -120,7 +120,7 @@ public sealed class RequestSnapshotTests
         StringAssert.Contains(secondBackend.FormattedHistory.Messages[2].Content, "original text");
         StringAssert.Contains(secondBackend.FormattedHistory.Messages[2].Content, "original.txt");
         StringAssert.Contains(secondBackend.FormattedHistory.Messages[2].Content, "original data");
-        Assert.AreEqual("original reasoning", ((LlamaReasoningPart)secondBackend.PreparedRequest!.Messages[0].Parts[0]).Text);
+        Assert.AreEqual("original reasoning", ((LLamaReasoningPart)secondBackend.PreparedRequest!.Messages[0].Parts[0]).Text);
         Assert.AreEqual("test-model", received!.ModelId);
         Assert.AreEqual("original instructions", received.Instructions);
         Assert.AreEqual("<END>", received.StopSequences![0]);
@@ -200,7 +200,7 @@ public sealed class RequestSnapshotTests
             new(ChatRole.Assistant, "shown assistant")
             {
                 RawRepresentation = "raw assistant",
-                AdditionalProperties = new AdditionalPropertiesDictionary { [LlamaConverter.RawResponseProperty] = "saved assistant" }
+                AdditionalProperties = new AdditionalPropertiesDictionary { [LLamaConverter.RawResponseProperty] = "saved assistant" }
             },
             new(ChatRole.User, "shown user") { RawRepresentation = "raw user" }
         ];
@@ -214,11 +214,11 @@ public sealed class RequestSnapshotTests
     [TestMethod]
     public void RequestCollections_AreReadOnlyAndOptionsCopiesIndependent()
     {
-        LlamaRequest request = LlamaRequest.Create(LlamaTestSupport.Model(),
+        LLamaRequest request = LLamaRequest.Create(LlamaTestSupport.Model(),
             [new ChatMessage(ChatRole.User, [new TextContent("text"), new DataContent(Encoding.UTF8.GetBytes("data"), "text/plain")])],
             new ChatOptions { StopSequences = ["STOP"], MaxOutputTokens = 2 });
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<LlamaRequestMessage>)request.Messages).Clear());
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<LlamaRequestPart>)request.Messages[0].Parts).Clear());
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<LLamaRequestMessage>)request.Messages).Clear());
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<LLamaRequestPart>)request.Messages[0].Parts).Clear());
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<string>)request.StopSequences)[0] = "changed");
         ChatOptions copy = request.CreateBackendOptions()!;
         copy.StopSequences![0] = "changed";
@@ -226,7 +226,7 @@ public sealed class RequestSnapshotTests
         Assert.AreEqual("STOP", request.CreateBackendOptions()!.StopSequences![0]);
         Assert.AreEqual(2, request.MaxOutputTokens);
         Assert.AreEqual("STOP", request.StopSequences[0]);
-        Assert.AreEqual("text", ((LlamaTextPart)request.Messages[0].Parts[0]).Text);
+        Assert.AreEqual("text", ((LLamaTextPart)request.Messages[0].Parts[0]).Text);
     }
 
     [TestMethod]

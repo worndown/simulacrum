@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
-using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Providers.LLama;
@@ -8,7 +7,7 @@ namespace Simulacrum.AI.Providers.LLama;
 /// <summary>
 /// Validated constructor inputs and metadata-only discovery snapshots.
 /// </summary>
-internal sealed class LlamaCatalogCache
+internal sealed class LLamaCatalogCache
 {
     // Rediscover older snapshots that may have resolved pooled decoder embeddings as chat.
     private const int MetadataVersion = 4;
@@ -24,13 +23,13 @@ internal sealed class LlamaCatalogCache
     /// <summary>
     /// Initializes a cache scoped to validated model paths, overrides, and input options.
     /// </summary>
-    private LlamaCatalogCache(LLamaProviderOptions options, string? cacheDirectory)
+    private LLamaCatalogCache(LLamaProviderOptions options, string? cacheDirectory)
     {
         this.Options = options;
         string scope = JsonSerializer.Serialize(new
         {
             directory = ScopePath(options.ModelsDirectoryPath!),
-            overrides = options.ModelOverrides.OrderBy(pair => pair.Key, LlamaConfiguration.PathComparer)
+            overrides = options.ModelOverrides.OrderBy(pair => pair.Key, LLamaConfiguration.PathComparer)
                 .Select(pair => new
                 {
                     path = ScopePath(pair.Key),
@@ -39,7 +38,7 @@ internal sealed class LlamaCatalogCache
                     {
                         ProjectorPath = pair.Value.ProjectorPath is { } path &&
                                         !string.IsNullOrWhiteSpace(path)
-                            ? ScopePath(LlamaConfiguration.CanonicalPath(path, options.ModelsDirectoryPath!))
+                            ? ScopePath(LLamaConfiguration.CanonicalPath(path, options.ModelsDirectoryPath!))
                             : pair.Value.ProjectorPath
                     }
                 }),
@@ -62,12 +61,12 @@ internal sealed class LlamaCatalogCache
     /// Enumerates full GGUF paths recursively in a stable order using the platform's path comparer.
     /// </summary>
     public string[] ModelPaths() => Directory.EnumerateFiles(this.Options.ModelsDirectoryPath!, "*.gguf", Enumeration)
-        .Select(Path.GetFullPath).Order(LlamaConfiguration.PathComparer).ToArray();
+        .Select(Path.GetFullPath).Order(LLamaConfiguration.PathComparer).ToArray();
 
     /// <summary>
     /// Validates the models directory and provider options, then creates a cache with copied configuration.
     /// </summary>
-    internal static LlamaCatalogCache Create(LLamaProviderOptions options, string? cacheDirectory)
+    internal static LLamaCatalogCache Create(LLamaProviderOptions options, string? cacheDirectory)
     {
         ArgumentNullException.ThrowIfNull(options);
         string? directory = options.ModelsDirectoryPath ?? SystemUtil.GetEnvironmentVariableValue(LLamaProvider.ModelsPathEnvVar);
@@ -82,13 +81,13 @@ internal sealed class LlamaCatalogCache
             throw new DirectoryNotFoundException($"The LLaMA models directory '{directory}' does not exist.");
         }
 
-        IReadOnlyDictionary<string, LLamaModelOptions> overrides = LlamaConfiguration.SnapshotOverrides(options, directory);
+        IReadOnlyDictionary<string, LLamaModelOptions> overrides = LLamaConfiguration.SnapshotOverrides(options, directory);
 
-        return new LlamaCatalogCache(
+        return new LLamaCatalogCache(
             options with
             {
                 ModelsDirectoryPath = directory,
-                ModelOverrides = new ReadOnlyDictionary<string, LLamaModelOptions>(overrides.ToDictionary(LlamaConfiguration.PathComparer)),
+                ModelOverrides = new ReadOnlyDictionary<string, LLamaModelOptions>(overrides.ToDictionary(LLamaConfiguration.PathComparer)),
                 Input = options.Input with { }
             },
             cacheDirectory);
@@ -101,7 +100,7 @@ internal sealed class LlamaCatalogCache
     {
         string[] paths = this.ModelPaths();
         return paths.Concat(paths.Select(path => path + ".simulacrum.json")).Concat(externalPaths)
-            .Distinct(LlamaConfiguration.PathComparer).Order(LlamaConfiguration.PathComparer)
+            .Distinct(LLamaConfiguration.PathComparer).Order(LLamaConfiguration.PathComparer)
             .Select(path =>
             {
                 FileInfo file = new(path);
@@ -116,7 +115,7 @@ internal sealed class LlamaCatalogCache
     internal JsonElement Payload(IReadOnlyList<CachedModel> models)
     {
         string[] externalPaths = models.Select(model => model.Configuration.Projector?.Path)
-            .OfType<string>().Distinct(LlamaConfiguration.PathComparer).ToArray();
+            .OfType<string>().Distinct(LLamaConfiguration.PathComparer).ToArray();
         return JsonSerializer.SerializeToElement(new Snapshot(MetadataVersion, this.Manifest(externalPaths), models.ToArray()), ModelCatalogCache.JsonOptions);
     }
 
@@ -139,7 +138,7 @@ internal sealed class LlamaCatalogCache
                 (model.Configuration.Projector is { } projector && (projector.Metadata is null || string.IsNullOrWhiteSpace(projector.Path))) ||
                 model.Configuration.Options.ToolProfile is null ||
                 model.Configuration.Options.Operations is not (ModelOperations.Chat or ModelOperations.Embeddings) ||
-                LlamaModel.Classify(model.Model, model.Configuration.Options) != model.Configuration.Options))
+                LLamaModel.Classify(model.Model, model.Configuration.Options) != model.Configuration.Options))
         {
             throw new JsonException("Invalid local model snapshot.");
         }
@@ -156,7 +155,7 @@ internal sealed class LlamaCatalogCache
             throw new JsonException("Local model inputs have changed.");
         }
 
-        return Array.AsReadOnly(snapshot.Models.Select(model => LlamaModel.Discover(
+        return Array.AsReadOnly(snapshot.Models.Select(model => LLamaModel.Discover(
             model.Model, model.Configuration, this.Options.Input)).ToArray());
     }
 
@@ -165,7 +164,7 @@ internal sealed class LlamaCatalogCache
     /// </summary>
     /// <param name="Model">The GGUF file path and retained metadata.</param>
     /// <param name="Configuration">The resolved model options and projector selection.</param>
-    internal sealed record CachedModel(GgufModelFile Model, LlamaModelConfiguration Configuration);
+    internal sealed record CachedModel(GgufModelFile Model, LLamaModelConfiguration Configuration);
 
     /// <summary>
     /// Captures file identity and change indicators used to invalidate a cached catalog.

@@ -12,7 +12,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
 {
     public const string ModelsPathEnvVar = "LLAMA_MODELS_PATH";
     private readonly Func<IModelInfo, int, int, LLamaChatClient> createClient;
-    private readonly LlamaCatalogCache modelCatalogCache;
+    private readonly LLamaCatalogCache modelCatalogCache;
     private readonly LLamaProviderOptions options;
 
     /// <summary>
@@ -55,7 +55,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     /// </summary>
     internal LLamaProvider(LLamaProviderOptions options, Func<IModelInfo, int, int, LLamaChatClient> createClient,
         string? cacheDirectory = null)
-        : this(LlamaCatalogCache.Create(options, cacheDirectory), createClient)
+        : this(LLamaCatalogCache.Create(options, cacheDirectory), createClient)
     {
     }
 
@@ -70,7 +70,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     /// <summary>
     /// Initializes a local provider from a validated cache configuration and chat client factory.
     /// </summary>
-    private LLamaProvider(LlamaCatalogCache cache, Func<IModelInfo, int, int, LLamaChatClient> createClient)
+    private LLamaProvider(LLamaCatalogCache cache, Func<IModelInfo, int, int, LLamaChatClient> createClient)
         : base(Provider.LLama, cache.Cache)
     {
         this.createClient = createClient ?? throw new ArgumentNullException(nameof(createClient));
@@ -120,7 +120,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
             this.UpdateChatModels(models => Array.AsReadOnly(
                 models.Select(model =>
                     model.Properties?.GetValueOrDefault("path") is string modelPath &&
-                    LlamaConfiguration.PathComparer.Equals(modelPath, path)
+                    LLamaConfiguration.PathComparer.Equals(modelPath, path)
                         ? effective
                         : model).ToArray()));
         }
@@ -135,7 +135,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     /// <returns>An embedding generator that produces one vector per input string.</returns>
     public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
     {
-        return new LlamaEmbeddingGenerator(modelInfo, null);
+        return new LLamaEmbeddingGenerator(modelInfo, null);
     }
 
     /// <summary>
@@ -147,7 +147,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
         IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
     {
-        return new LlamaEmbeddingGenerator(modelInfo, options);
+        return new LLamaEmbeddingGenerator(modelInfo, options);
     }
 
     /// <summary>
@@ -165,9 +165,9 @@ internal class LLamaProvider : AIProvider, IAIProvider
         string[] paths = this.modelCatalogCache.ModelPaths();
         foreach (string path in overrides.Keys)
         {
-            if (!paths.Contains(path, LlamaConfiguration.PathComparer))
+            if (!paths.Contains(path, LLamaConfiguration.PathComparer))
             {
-                throw LlamaConfiguration.Error(path, "Overrides must identify a readable, non-projector GGUF in the models directory.");
+                throw LLamaConfiguration.Error(path, "Overrides must identify a readable, non-projector GGUF in the models directory.");
             }
         }
 
@@ -193,29 +193,29 @@ internal class LLamaProvider : AIProvider, IAIProvider
 
         foreach (string path in overrides.Keys)
         {
-            if (!files.Any(m => !m.IsProjector && LlamaConfiguration.PathComparer.Equals(m.Path, path)))
+            if (!files.Any(m => !m.IsProjector && LLamaConfiguration.PathComparer.Equals(m.Path, path)))
             {
                 throw new InvalidOperationException($"LLaMA override '{path}' must identify a readable, non-projector GGUF. Check its path and metadata.");
             }
         }
 
-        List<LlamaCatalogCache.CachedModel> classified = [];
+        List<LLamaCatalogCache.CachedModel> classified = [];
         foreach (GgufModelFile file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            classified.Add(new LlamaCatalogCache.CachedModel(file,
-                LlamaConfiguration.Classify(file, overrides.GetValueOrDefault(file.Path))));
+            classified.Add(new LLamaCatalogCache.CachedModel(file,
+                LLamaConfiguration.Classify(file, overrides.GetValueOrDefault(file.Path))));
         }
 
         GgufModelFile[] chatModels = classified.Where(m => m.Configuration.Options.Operations == ModelOperations.Chat)
             .Select(m => m.Model).ToArray();
         List<IModelInfo> catalog = [];
-        List<LlamaCatalogCache.CachedModel> cachedModels = [];
-        foreach (LlamaCatalogCache.CachedModel entry in classified)
+        List<LLamaCatalogCache.CachedModel> cachedModels = [];
+        foreach (LLamaCatalogCache.CachedModel entry in classified)
         {
             cancellationToken.ThrowIfCancellationRequested();
             GgufModelFile model = entry.Model;
-            LlamaModelConfiguration configuration = entry.Configuration;
+            LLamaModelConfiguration configuration = entry.Configuration;
             if (configuration.Options.Operations == ModelOperations.None)
             {
                 continue;
@@ -223,11 +223,11 @@ internal class LLamaProvider : AIProvider, IAIProvider
 
             if (configuration.Options.Operations == ModelOperations.Chat)
             {
-                configuration = LlamaConfiguration.ResolveChat(model, directory, configuration, files, chatModels);
+                configuration = LLamaConfiguration.ResolveChat(model, directory, configuration, files, chatModels);
             }
 
-            catalog.Add(LlamaModel.Discover(model, configuration, this.options.Input with { }));
-            cachedModels.Add(new LlamaCatalogCache.CachedModel(model, configuration));
+            catalog.Add(LLamaModel.Discover(model, configuration, this.options.Input with { }));
+            cachedModels.Add(new LLamaCatalogCache.CachedModel(model, configuration));
         }
 
         return new ModelCatalog(catalog.AsReadOnly(), this.modelCatalogCache.Payload(cachedModels));

@@ -21,7 +21,7 @@ public sealed class EmbeddingGeneratorTests
     [DataRow(true)]
     public void DefaultOptions_UseModelContextAndIndependentSdkBatchDefaults(bool explicitOptions)
     {
-        LlamaEmbeddingGenerator.ExecutionParameters parameters = LlamaEmbeddingGenerator.ValidateOptions(Model, explicitOptions ? new() : null);
+        LLamaEmbeddingGenerator.ExecutionParameters parameters = LLamaEmbeddingGenerator.ValidateOptions(Model, explicitOptions ? new() : null);
 
         Assert.AreEqual(Model.Properties!["path"], parameters.ModelPath);
         Assert.AreEqual(4096u, parameters.ContextSize);
@@ -38,7 +38,7 @@ public sealed class EmbeddingGeneratorTests
     [DataRow(4096, 12, 1024)]
     public void ExplicitSizesAndGpuLayers_AreApplied(int contextSize, int gpuLayers, int batchSize)
     {
-        LlamaEmbeddingGenerator.ExecutionParameters parameters = LlamaEmbeddingGenerator.ValidateOptions(Model, new()
+        LLamaEmbeddingGenerator.ExecutionParameters parameters = LLamaEmbeddingGenerator.ValidateOptions(Model, new()
         {
             ContextSize = contextSize,
             GpuLayerCount = gpuLayers,
@@ -57,7 +57,7 @@ public sealed class EmbeddingGeneratorTests
     [DataRow(512, null)]
     public void NullBatchSize_RetainsItsSdkDefaultIndependently(int? batchSize, int? microBatchSize)
     {
-        LlamaEmbeddingGenerator.ExecutionParameters parameters = LlamaEmbeddingGenerator.ValidateOptions(Model, new()
+        LLamaEmbeddingGenerator.ExecutionParameters parameters = LLamaEmbeddingGenerator.ValidateOptions(Model, new()
         {
             BatchSize = batchSize, MicroBatchSize = microBatchSize
         });
@@ -87,14 +87,14 @@ public sealed class EmbeddingGeneratorTests
     {
         Assert.IsFalse(File.Exists((string)Model.Properties!["path"]));
         ArgumentOutOfRangeException exception = Assert.ThrowsExactly<ArgumentOutOfRangeException>(
-            () => new LlamaEmbeddingGenerator(Model, options));
+            () => new LLamaEmbeddingGenerator(Model, options));
         Assert.AreEqual(parameterName, exception.ParamName);
     }
 
     [TestMethod]
     public void NullModel_FailsBeforeNativeLoading()
     {
-        Assert.ThrowsExactly<ArgumentNullException>(() => new LlamaEmbeddingGenerator(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new LLamaEmbeddingGenerator(null!));
     }
 
     [TestMethod]
@@ -105,7 +105,7 @@ public sealed class EmbeddingGeneratorTests
     public void UnequalResolvedBatches_AreRejectedBeforeNativeLoading(int? batchSize, int? microBatchSize)
     {
         NotSupportedException exception = Assert.ThrowsExactly<NotSupportedException>(
-            () => new LlamaEmbeddingGenerator(Model, new()
+            () => new LLamaEmbeddingGenerator(Model, new()
             {
                 BatchSize = batchSize, MicroBatchSize = microBatchSize
             }));
@@ -120,7 +120,7 @@ public sealed class EmbeddingGeneratorTests
     [DataRow(LLamaPoolingType.Last)]
     public void EffectiveSequencePooling_IsAccepted(LLamaPoolingType pooling)
     {
-        LlamaEmbeddingGenerator.ValidateSequencePooling(pooling);
+        LLamaEmbeddingGenerator.ValidateSequencePooling(pooling);
     }
 
     [TestMethod]
@@ -132,7 +132,7 @@ public sealed class EmbeddingGeneratorTests
     public void EffectiveNonSequencePooling_IsRejected(LLamaPoolingType pooling)
     {
         NotSupportedException exception = Assert.ThrowsExactly<NotSupportedException>(
-            () => LlamaEmbeddingGenerator.ValidateSequencePooling(pooling));
+            () => LLamaEmbeddingGenerator.ValidateSequencePooling(pooling));
         StringAssert.Contains(exception.Message, $"Effective model-default pooling '{pooling}'");
         StringAssert.Contains(exception.Message, "Supported model-default sequence pooling (Mean, CLS, or Last) is required");
     }
@@ -141,7 +141,7 @@ public sealed class EmbeddingGeneratorTests
     public async Task SequenceVectors_PreserveInputOrderAndReturnedComponents()
     {
         List<string> calls = [];
-        using LlamaEmbeddingGenerator generator = new((value, _) =>
+        using LLamaEmbeddingGenerator generator = new((value, _) =>
         {
             calls.Add(value);
             return Task.FromResult<IReadOnlyList<float[]>>([value == "first" ? [3f, 4f, 0f] : [0f, 0f, 2f]]);
@@ -160,7 +160,7 @@ public sealed class EmbeddingGeneratorTests
     [DataRow(3)]
     public async Task UnexpectedVectorCount_IsRejectedAndReleasesPermit(int vectorCount)
     {
-        using LlamaEmbeddingGenerator generator = new((value, _) => Task.FromResult<IReadOnlyList<float[]>>(
+        using LLamaEmbeddingGenerator generator = new((value, _) => Task.FromResult<IReadOnlyList<float[]>>(
             value == "invalid" ? Enumerable.Range(0, vectorCount).Select(_ => new float[3]).ToArray() : [new float[3]]),
             Model, value => value.Length, 4096, 512);
 
@@ -176,7 +176,7 @@ public sealed class EmbeddingGeneratorTests
     [DataRow(4)]
     public async Task UnexpectedVectorWidth_IsRejectedAndReleasesPermit(int dimensions)
     {
-        using LlamaEmbeddingGenerator generator = new((value, _) => Task.FromResult<IReadOnlyList<float[]>>(
+        using LLamaEmbeddingGenerator generator = new((value, _) => Task.FromResult<IReadOnlyList<float[]>>(
             [new float[value == "invalid" ? dimensions : 3]]), Model, value => value.Length, 4096, 512);
 
         InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
@@ -193,7 +193,7 @@ public sealed class EmbeddingGeneratorTests
     public async Task InputsWithinContextAndBatchLimits_AreEmbedded(int contextSize, int batchSize, int tokenCount)
     {
         List<string> calls = [];
-        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, _ => tokenCount, (uint)contextSize, (uint)batchSize);
+        using LLamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, _ => tokenCount, (uint)contextSize, (uint)batchSize);
 
         GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync(["input"]);
 
@@ -212,7 +212,7 @@ public sealed class EmbeddingGeneratorTests
         int contextSize, int batchSize, int tokenCount, string expectedMessage)
     {
         List<string> calls = [];
-        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(
+        using LLamaEmbeddingGenerator generator = CreateRecordingGenerator(
             calls, value => value == "oversized" ? tokenCount : 1, (uint)contextSize, (uint)batchSize);
 
         ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
@@ -238,10 +238,10 @@ public sealed class EmbeddingGeneratorTests
     [DataRow(4096)]
     public async Task LargerContextWithDefaultBatches_StillRejectsInputsAbove512Tokens(int contextSize)
     {
-        LlamaEmbeddingGenerator.ExecutionParameters parameters = LlamaEmbeddingGenerator.ValidateOptions(
+        LLamaEmbeddingGenerator.ExecutionParameters parameters = LLamaEmbeddingGenerator.ValidateOptions(
             Model, new() { ContextSize = contextSize });
         List<string> calls = [];
-        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, _ => 513, parameters.ContextSize, parameters.ResolvedBatchSize);
+        using LLamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, _ => 513, parameters.ContextSize, parameters.ResolvedBatchSize);
 
         ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
             () => generator.GenerateAsync(["input"]));
@@ -253,12 +253,12 @@ public sealed class EmbeddingGeneratorTests
     [TestMethod]
     public async Task LargerEqualBatches_AcceptPreviouslyRejectedInput()
     {
-        LlamaEmbeddingGenerator.ExecutionParameters defaults = LlamaEmbeddingGenerator.ValidateOptions(Model, null);
-        LlamaEmbeddingGenerator.ExecutionParameters larger = LlamaEmbeddingGenerator.ValidateOptions(
+        LLamaEmbeddingGenerator.ExecutionParameters defaults = LLamaEmbeddingGenerator.ValidateOptions(Model, null);
+        LLamaEmbeddingGenerator.ExecutionParameters larger = LLamaEmbeddingGenerator.ValidateOptions(
             Model, new() { BatchSize = 1024, MicroBatchSize = 1024 });
         List<string> calls = [];
-        using LlamaEmbeddingGenerator defaultGenerator = CreateRecordingGenerator(calls, _ => 600, defaults.ContextSize, defaults.ResolvedBatchSize);
-        using LlamaEmbeddingGenerator largerGenerator = CreateRecordingGenerator(calls, _ => 600, larger.ContextSize, larger.ResolvedBatchSize);
+        using LLamaEmbeddingGenerator defaultGenerator = CreateRecordingGenerator(calls, _ => 600, defaults.ContextSize, defaults.ResolvedBatchSize);
+        using LLamaEmbeddingGenerator largerGenerator = CreateRecordingGenerator(calls, _ => 600, larger.ContextSize, larger.ResolvedBatchSize);
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => defaultGenerator.GenerateAsync(["input"]));
         Assert.HasCount(0, calls);
@@ -274,7 +274,7 @@ public sealed class EmbeddingGeneratorTests
     {
         List<string> calls = [];
         List<string> tokenized = [];
-        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, value =>
+        using LLamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, value =>
         {
             tokenized.Add(value);
             return value == "oversized" ? oversizedTokens : 512;
@@ -295,7 +295,7 @@ public sealed class EmbeddingGeneratorTests
     public async Task MultipleInputs_ApplyLimitsIndependentlyAndSumActualTokenCounts()
     {
         List<string> calls = [];
-        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(
+        using LLamaEmbeddingGenerator generator = CreateRecordingGenerator(
             calls, value => value == "first" ? 511 : 512, 512, 512);
 
         GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync(["first", "second"]);
@@ -312,7 +312,7 @@ public sealed class EmbeddingGeneratorTests
     {
         InvalidOperationException failure = new("Tokenization failed.");
         List<string> calls = [];
-        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(
+        using LLamaEmbeddingGenerator generator = CreateRecordingGenerator(
             calls, value => value == "invalid" ? throw failure : 1, 512, 512);
 
         InvalidOperationException actual = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
@@ -332,7 +332,7 @@ public sealed class EmbeddingGeneratorTests
     {
         List<string> calls = [];
         int tokenizations = 0;
-        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, _ =>
+        using LLamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, _ =>
         {
             tokenizations++;
             return 1;
@@ -353,7 +353,7 @@ public sealed class EmbeddingGeneratorTests
         }
     }
 
-    private static LlamaEmbeddingGenerator CreateRecordingGenerator(
+    private static LLamaEmbeddingGenerator CreateRecordingGenerator(
         List<string> calls, Func<string, int> countTokens, uint contextSize, uint batchSize) => new((value, _) =>
         {
             calls.Add(value);

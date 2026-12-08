@@ -10,12 +10,12 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Extracts text with PdfPig and renders selected pages with PDFium, bounding dimensions before allocation.
 /// </summary>
-internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
+internal sealed class LLamaPdfProcessor(int maxImagePixels) : ILLamaPdfProcessor
 {
     /// <summary>
     /// Opens a caller-owned PDF document with strict parsing, rejecting encrypted input.
     /// </summary>
-    public ILlamaPdfDocument Open(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+    public ILLamaPdfDocument Open(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         PdfDocument? document = null;
@@ -45,7 +45,7 @@ internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
     /// <summary>
     /// Owns a parsed PDF and its encoded data for text extraction and bounded page rendering.
     /// </summary>
-    private sealed class Document(PdfDocument document, ReadOnlyMemory<byte> data, int maxPixels) : ILlamaPdfDocument
+    private sealed class Document(PdfDocument document, ReadOnlyMemory<byte> data, int maxPixels) : ILLamaPdfDocument
     {
         private bool disposed;
 
@@ -76,7 +76,7 @@ internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
         /// Renders a one-based page to owned RGB pixels within the requested edge and configured pixel limits.
         /// </summary>
         [SuppressMessage("Interoperability", "CA1416", Justification = "PDFium rendering is guarded to Windows, Linux, and macOS; PDFtoImage 5.4.0's platform annotations are not recognized by the analyzer.")]
-        public ILlamaImage RenderPage(int pageNumber, int dpi, int maximumEdge, CancellationToken cancellationToken)
+        public ILLamaImage RenderPage(int pageNumber, int dpi, int maximumEdge, CancellationToken cancellationToken)
         {
             this.ValidatePage(pageNumber, cancellationToken);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(dpi);
@@ -107,7 +107,7 @@ internal sealed class LlamaPdfProcessor(int maxImagePixels) : ILlamaPdfProcessor
             using SKBitmap bitmap = Conversion.ToImage(stream, pageNumber - 1, leaveOpen: true,
                 options: new RenderOptions(Dpi: dpi, Width: width, Height: height, BackgroundColor: SKColors.White));
             cancellationToken.ThrowIfCancellationRequested();
-            return LlamaImageProcessor.FromBitmap(bitmap, maxPixels, cancellationToken);
+            return LLamaImageProcessor.FromBitmap(bitmap, maxPixels, cancellationToken);
         }
 
         /// <summary>

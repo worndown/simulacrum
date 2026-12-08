@@ -46,7 +46,7 @@ public sealed class EmbeddingProviderTests
         files.Model();
         using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
             (model, context, _) => new LLamaChatClient(
-                LlamaModelCapabilities.VerifyText(model, new LlamaLoadedModelChecks(
+                LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(
                     new Dictionary<string, string> { ["general.architecture"] = "llama" }, 8192, false, true, false, true)),
                 context, _ => new ScriptedBackend()), files.CacheDirectory);
         string cacheFile = Directory.GetFiles(files.CacheDirectory, "*.models.json").Single();
@@ -67,13 +67,13 @@ public sealed class EmbeddingProviderTests
 
         Assert.AreSame(effective, provider.SupportedModels.Single());
         Assert.AreEqual(8192, effective.ContextLength);
-        Assert.AreEqual(LLamaVerificationStatus.Verified, LlamaModelCapabilities.GetReport(effective).Text.Verification);
+        Assert.AreEqual(LLamaVerificationStatus.Verified, LLamaModelCapabilities.GetReport(effective).Text.Verification);
         Assert.AreSame(embeddings, provider.SupportedEmbeddingModels);
         Assert.AreSame(embeddings, publicProvider.SupportedEmbeddingModels);
         Assert.AreSame(effective, publicProvider.SupportedModels.Single());
         Assert.AreSame(embedding, embeddings.Single());
         Assert.AreSame(discovery, previousChat.Single());
-        Assert.AreEqual(LLamaVerificationStatus.Unverified, LlamaModelCapabilities.GetReport(discovery).Text.Verification);
+        Assert.AreEqual(LLamaVerificationStatus.Unverified, LLamaModelCapabilities.GetReport(discovery).Text.Verification);
         Assert.AreEqual(previousCache, File.ReadAllText(cacheFile));
     }
 }

@@ -11,7 +11,7 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Converts chat messages and options to LLamaSharp types and parses model responses into chat content.
 /// </summary>
-internal static class LlamaConverter
+internal static class LLamaConverter
 {
     // ToChatResponse preserves message properties but does not copy update.RawRepresentation.
     internal const string RawResponseProperty = "llama.raw_response";
@@ -33,7 +33,7 @@ internal static class LlamaConverter
     /// from typed parts in their original order. Imported reasoning without framing is omitted.
     /// </remarks>
     public static ChatHistory ToChatHistory(IModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options = null)
-        => ToChatHistory(LlamaRequest.Create(modelInfo, messages, options));
+        => ToChatHistory(LLamaRequest.Create(modelInfo, messages, options));
 
     /// <summary>
     /// Validates sampling values and rejects request features unsupported by the loaded text chat model.
@@ -53,7 +53,7 @@ internal static class LlamaConverter
             throw new NotSupportedException("A loaded LLaMA chat client cannot switch models per request.");
         }
 
-        if (!LlamaToolProtocol.IsEnabled(modelInfo) && (options.Tools is { Count: > 0 } || options.AllowMultipleToolCalls is not null ||
+        if (!LLamaToolProtocol.IsEnabled(modelInfo) && (options.Tools is { Count: > 0 } || options.AllowMultipleToolCalls is not null ||
                                                         (options.ToolMode is not null && options.ToolMode != ChatToolMode.Auto && options.ToolMode != ChatToolMode.None)))
         {
             throw new NotSupportedException("Tool calling requires an implemented profile. Opt in with LLamaModelOptions.ToolProfile = generic-json.");
@@ -95,7 +95,7 @@ internal static class LlamaConverter
     {
         List<AIContent> contents = [];
         StringBuilder section = new();
-        LlamaResponseParser parser = new(modelInfo, assistantPrefix,
+        LLamaResponseParser parser = new(modelInfo, assistantPrefix,
             content => section.Append(content is TextReasoningContent reasoning ? reasoning.Text : ((TextContent)content).Text),
             isReasoning =>
             {
@@ -128,9 +128,9 @@ internal static class LlamaConverter
     /// <summary>
     /// Renders a snapshotted request with the selected native tool protocol or the backend's chat template.
     /// </summary>
-    internal static LlamaPrompt FormatPrompt(ILlamaGenerationBackend backend, LlamaRequest request, Func<LlamaImageRequestPart, string>? renderImage = null)
+    internal static LLamaPrompt FormatPrompt(ILLamaGenerationBackend backend, LLamaRequest request, Func<LLamaImageRequestPart, string>? renderImage = null)
         => request.Tools is { Profile.IsNative: true }
-            ? LlamaNativeToolRenderer.Render(request, renderImage)
+            ? LLamaNativeToolRenderer.Render(request, renderImage)
             : backend.FormatPrompt(ToChatHistory(request, renderImage));
 
     /// <summary>
@@ -153,7 +153,7 @@ internal static class LlamaConverter
     /// <summary>
     /// Builds chat history from snapshotted parts, combining system instructions and preserving eligible raw framing.
     /// </summary>
-    internal static ChatHistory ToChatHistory(LlamaRequest request, Func<LlamaImageRequestPart, string>? renderImage = null)
+    internal static ChatHistory ToChatHistory(LLamaRequest request, Func<LLamaImageRequestPart, string>? renderImage = null)
     {
         List<string> systemMessages = [];
         if (!string.IsNullOrEmpty(request.Instructions))
@@ -167,12 +167,12 @@ internal static class LlamaConverter
         }
 
         ChatHistory history = new();
-        foreach (LlamaRequestMessage message in request.Messages)
+        foreach (LLamaRequestMessage message in request.Messages)
         {
             // Generic results use an explicit label in a template-supported user role.
             AuthorRole role = message.Role == ChatRole.Tool && request.Tools is not null ? AuthorRole.User : ToAuthorRole(message.Role);
             string text;
-            if (message.RawResponse is { } raw && message.Parts.All(part => part is LlamaTextPart or LlamaReasoningPart))
+            if (message.RawResponse is { } raw && message.Parts.All(part => part is LLamaTextPart or LLamaReasoningPart))
             {
                 text = raw;
             }
@@ -202,28 +202,28 @@ internal static class LlamaConverter
     /// <summary>
     /// Renders ordered request parts as prompt text, using the supplied renderer for typed images.
     /// </summary>
-    internal static string RenderParts(IReadOnlyList<LlamaRequestPart> parts, Func<LlamaImageRequestPart, string>? renderImage = null)
+    internal static string RenderParts(IReadOnlyList<LLamaRequestPart> parts, Func<LLamaImageRequestPart, string>? renderImage = null)
     {
         StringBuilder rendered = new();
         for (int partIndex = 0; partIndex < parts.Count; partIndex++)
         {
-            LlamaRequestPart part = parts[partIndex];
+            LLamaRequestPart part = parts[partIndex];
             switch (part)
             {
-                case LlamaTextPart plain:
+                case LLamaTextPart plain:
                     rendered.Append(plain.Text);
                     break;
-                case LlamaTextAttachmentPart attachment:
+                case LLamaTextAttachmentPart attachment:
                     // Quoted names keep newlines/control characters inside the label.
                     string name = FormatAttachmentName(attachment.Name ?? "unnamed attachment");
                     rendered.Append("\n\n[Attachment: ").Append(name).Append(" (").Append(attachment.MediaType)
                         .Append(")]\n").Append(attachment.Text).Append("\n[End attachment: ").Append(name).Append("]\n\n");
                     break;
-                case LlamaReasoningPart:
+                case LLamaReasoningPart:
                     break; // Retain the existing imported-reasoning behavior.
-                case LlamaFunctionCallPart call:
-                    List<LlamaFunctionCallPart> calls = [call];
-                    while (partIndex + 1 < parts.Count && parts[partIndex + 1] is LlamaFunctionCallPart next)
+                case LLamaFunctionCallPart call:
+                    List<LLamaFunctionCallPart> calls = [call];
+                    while (partIndex + 1 < parts.Count && parts[partIndex + 1] is LLamaFunctionCallPart next)
                     {
                         calls.Add(next);
                         partIndex++;
@@ -235,7 +235,7 @@ internal static class LlamaConverter
                             new { call_id = c.CallId, name = c.Name, arguments = c.Arguments })
                     }));
                     break;
-                case LlamaFunctionResultPart result:
+                case LLamaFunctionResultPart result:
                     rendered.Append("\n[Function result: ").Append(JsonSerializer.Serialize(new
                     {
                         call_id = result.CallId, name = result.Name, is_error = result.IsError
@@ -246,7 +246,7 @@ internal static class LlamaConverter
                     }
 
                     break;
-                case LlamaImageRequestPart image when renderImage is not null:
+                case LLamaImageRequestPart image when renderImage is not null:
                     string imageName = FormatAttachmentName(image.Name ?? "unnamed image");
                     rendered.Append("\n\n[Image: ").Append(imageName).Append("]\n")
                         .Append(renderImage(image)).Append("\n[End image: ").Append(imageName).Append("]\n\n");
@@ -282,7 +282,7 @@ internal static class LlamaConverter
             FrequencyPenalty = options?.FrequencyPenalty ?? 0,
             PresencePenalty = options?.PresencePenalty ?? 0,
             RepeatPenalty = ReadFloat(metadata, "general.sampling.penalty_repeat", 1, float.Epsilon, float.MaxValue),
-            Grammar = options?.AdditionalProperties?.GetValueOrDefault(LlamaToolProtocol.GrammarKey) is string grammar
+            Grammar = options?.AdditionalProperties?.GetValueOrDefault(LLamaToolProtocol.GrammarKey) is string grammar
                 ? new Grammar(grammar, "root")
                 : null
         };

@@ -10,7 +10,7 @@ namespace Simulacrum.AI.Clients.LLama;
 /// </summary>
 /// <param name="Id">The selected native or generic tool protocol identifier.</param>
 /// <param name="TemplateHash">The SHA-256 fingerprint of the normalized chat template, or an empty string for generic JSON.</param>
-internal sealed record LlamaToolProfile(string Id, string TemplateHash)
+internal sealed record LLamaToolProfile(string Id, string TemplateHash)
 {
     internal const string TemplateKey = "llama.chat_template";
     internal const string ProfileKey = "llama.tool_profile";
@@ -43,7 +43,7 @@ internal sealed record LlamaToolProfile(string Id, string TemplateHash)
     /// <summary>
     /// Selects a tool profile by configured mode, architecture, and normalized chat-template fingerprint.
     /// </summary>
-    internal static LlamaToolProfile? Select(string selection, IReadOnlyDictionary<string, string> metadata)
+    internal static LLamaToolProfile? Select(string selection, IReadOnlyDictionary<string, string> metadata)
     {
         if (selection == "none")
         {
@@ -52,7 +52,7 @@ internal sealed record LlamaToolProfile(string Id, string TemplateHash)
 
         if (selection == "generic-json")
         {
-            return new LlamaToolProfile(selection, string.Empty);
+            return new LLamaToolProfile(selection, string.Empty);
         }
 
         if (selection is not ("auto" or "qwen-json" or "qwen-xml" or "llama3-json" or "gpt-oss-harmony"))
@@ -63,14 +63,14 @@ internal sealed record LlamaToolProfile(string Id, string TemplateHash)
         string template = metadata.GetValueOrDefault("tokenizer.chat_template") ?? string.Empty;
         string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(template.Replace("\r\n", "\n"))));
         string architecture = metadata.GetValueOrDefault("general.architecture") ?? string.Empty;
-        LlamaToolProfile? detected = Templates.TryGetValue(hash, out string? id) && (id switch
+        LLamaToolProfile? detected = Templates.TryGetValue(hash, out string? id) && (id switch
         {
             "qwen-json" or "qwen-xml" => architecture.StartsWith("qwen", StringComparison.Ordinal),
             "llama3-json" => architecture == "llama",
             "gpt-oss-harmony" => architecture == "gpt-oss",
             _ => false
         })
-            ? new LlamaToolProfile(id, hash)
+            ? new LLamaToolProfile(id, hash)
             : null;
         if (selection != "auto" && detected?.Id != selection)
         {
@@ -83,12 +83,12 @@ internal sealed record LlamaToolProfile(string Id, string TemplateHash)
     /// <summary>
     /// Selects the model's tool profile from its stored options, architecture, and chat template.
     /// </summary>
-    internal static LlamaToolProfile? Get(IModelInfo model)
+    internal static LLamaToolProfile? Get(IModelInfo model)
     {
         string selection = (model.Properties?.GetValueOrDefault("llama.options") as LLamaModelOptions)?.ToolProfile ?? "auto";
         return Select(selection, new Dictionary<string, string>
         {
-            ["general.architecture"] = LlamaConverter.GetArchitecture(model),
+            ["general.architecture"] = LLamaConverter.GetArchitecture(model),
             ["tokenizer.chat_template"] = model.Properties?.GetValueOrDefault(TemplateKey) as string ?? string.Empty
         });
     }

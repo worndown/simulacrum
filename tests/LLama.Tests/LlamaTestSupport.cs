@@ -13,7 +13,7 @@ internal static class LlamaTestSupport
         Features.None, Modalities.Text, Modalities.Text,
         architecture is null ? null : new Dictionary<string, object> { ["arch"] = architecture });
 
-    public static LlamaRequest Request() => LlamaRequest.Create(Model(), [new ChatMessage(ChatRole.User, "Hello")]);
+    public static LLamaRequest Request() => LLamaRequest.Create(Model(), [new ChatMessage(ChatRole.User, "Hello")]);
 
     public static async Task<ChatResponse> GetResponseAsync(
         IChatClient client, bool streaming, CancellationToken cancellationToken = default)
@@ -38,7 +38,7 @@ internal sealed record ScriptedToken(string Text, bool IsEog = false);
 
 internal sealed record Evaluation(int[] Tokens, int Position, bool LogitsLast);
 
-internal sealed class ScriptedBackend : ILlamaGenerationBackend
+internal sealed class ScriptedBackend : ILLamaGenerationBackend
 {
     private int sampled;
     public int PromptLength { get; init; } = 100;
@@ -55,33 +55,33 @@ internal sealed class ScriptedBackend : ILlamaGenerationBackend
     public Action? OnPerformance { get; init; }
     public Action? OnDispose { get; init; }
     public ChatHistory? FormattedHistory { get; private set; }
-    public Func<ChatHistory, LlamaPrompt>? PromptFormatter { get; init; }
+    public Func<ChatHistory, LLamaPrompt>? PromptFormatter { get; init; }
     public Func<string, LLamaToken[]>? PromptTokenizer { get; init; }
     public string? TokenizedPrompt { get; private set; }
     public bool TimingsReset { get; private set; }
     public bool PerformanceRead { get; private set; }
     public bool Disposed { get; private set; }
     public int Samples => this.sampled;
-    public Func<LlamaRequest, CancellationToken, ILlamaPreparedPrompt>? PromptFactory { get; init; }
-    public LlamaRequest? PreparedRequest { get; private set; }
-    public ILlamaPreparedPrompt? PreparedPrompt { get; private set; }
+    public Func<LLamaRequest, CancellationToken, ILLamaPreparedPrompt>? PromptFactory { get; init; }
+    public LLamaRequest? PreparedRequest { get; private set; }
+    public ILLamaPreparedPrompt? PreparedPrompt { get; private set; }
     public int ContextSize { get; init; } = 4096;
     public int BatchSize { get; init; } = 32;
 
-    public ILlamaPreparedPrompt PreparePrompt(LlamaRequest request, CancellationToken cancellationToken)
+    public ILLamaPreparedPrompt PreparePrompt(LLamaRequest request, CancellationToken cancellationToken)
     {
         this.PreparedRequest = request;
         this.OnPrepare?.Invoke();
         return this.PreparedPrompt = this.PromptFactory is null
-            ? LlamaTextPreparedPrompt.Create(this, request, cancellationToken)
+            ? LLamaTextPreparedPrompt.Create(this, request, cancellationToken)
             : this.PromptFactory(request, cancellationToken);
     }
 
-    public LlamaPrompt FormatPrompt(ChatHistory history)
+    public LLamaPrompt FormatPrompt(ChatHistory history)
     {
         this.FormattedHistory = history;
         this.OnFormat?.Invoke();
-        return this.PromptFormatter?.Invoke(history) ?? new LlamaPrompt("prompt", this.AssistantPrefix);
+        return this.PromptFormatter?.Invoke(history) ?? new LLamaPrompt("prompt", this.AssistantPrefix);
     }
 
     public LLamaToken[] Tokenize(string prompt)
@@ -122,14 +122,14 @@ internal sealed class ScriptedBackend : ILlamaGenerationBackend
         this.OnResetTimings?.Invoke();
     }
 
-    public LlamaPerformance GetPerformance()
+    public LLamaPerformance GetPerformance()
     {
         Assert.IsFalse(this.Disposed);
         this.PerformanceRead = true;
         this.OnPerformance?.Invoke();
 
         // Deliberately unrelated to prompt/sample counts: usage must not use them.
-        return new LlamaPerformance(TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(3), TimeSpan.FromMilliseconds(4), 999, 888);
+        return new LLamaPerformance(TimeSpan.FromMilliseconds(2), TimeSpan.FromMilliseconds(3), TimeSpan.FromMilliseconds(4), 999, 888);
     }
 
     public void Dispose()

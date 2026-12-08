@@ -98,7 +98,7 @@ public sealed class ToolStreamingTests
     public void EverySplit_MatchesCompleteParsingAndWithholdsCalls(string profile, string prefix, string raw, bool required)
     {
         IModelInfo model = Model(profile);
-        LlamaToolProtocol tools = LlamaRequest.Create(model, [new ChatMessage(ChatRole.User, "q")], Options(required)).Tools!;
+        LLamaToolProtocol tools = LLamaRequest.Create(model, [new ChatMessage(ChatRole.User, "q")], Options(required)).Tools!;
         ChatMessage expected = tools.Parse(raw, model, "fixed-id", prefix);
         for (int split = 0; split <= raw.Length; split++)
         {
@@ -111,7 +111,7 @@ public sealed class ToolStreamingTests
         {
             List<AIContent> emitted = [];
             bool completing = false;
-            LlamaToolResponseParser parser = new(tools, model, "fixed-id", prefix, content =>
+            LLamaToolResponseParser parser = new(tools, model, "fixed-id", prefix, content =>
             {
                 if (content is FunctionCallContent)
                 {
@@ -167,7 +167,7 @@ public sealed class ToolStreamingTests
         Assert.AreEqual(expected.FinishReason, actual.FinishReason);
         Assert.AreEqual(expected.ModelId, actual.ModelId);
         Assert.AreEqual(expected.Messages.Single().RawRepresentation, actual.Messages.Single().RawRepresentation);
-        Assert.AreEqual(actual.Messages.Single().RawRepresentation, actual.Messages.Single().AdditionalProperties![LlamaConverter.RawResponseProperty]);
+        Assert.AreEqual(actual.Messages.Single().RawRepresentation, actual.Messages.Single().AdditionalProperties![LLamaConverter.RawResponseProperty]);
         foreach (FunctionCallContent call in updates.SelectMany(u => u.Contents).OfType<FunctionCallContent>())
         {
             Assert.AreEqual(3, streaming.Samples);
@@ -286,7 +286,7 @@ public sealed class ToolStreamingTests
         await Collect(conversation.CompleteStreamingAsync(FunctionReplayTests.Result(result, saved.CallId), options));
         Assert.AreEqual(1, invocations);
         Assert.AreEqual("ORCHID742", conversation.Messages[^1].Text);
-        LlamaFunctionCallPart replay = next.PreparedRequest!.Messages.SelectMany(m => m.Parts).OfType<LlamaFunctionCallPart>().Single();
+        LLamaFunctionCallPart replay = next.PreparedRequest!.Messages.SelectMany(m => m.Parts).OfType<LLamaFunctionCallPart>().Single();
         Assert.AreEqual(saved.CallId, replay.CallId);
         Assert.AreEqual("Seattle", replay.Arguments.GetProperty("city").GetString());
         StringAssert.Contains(profile == "generic-json" ? string.Concat(next.FormattedHistory!.Messages.Select(m => m.Content)) : next.TokenizedPrompt!, "ORCHID742");
@@ -326,7 +326,7 @@ public sealed class ToolStreamingTests
         await Collect(conversation.CompleteStreamingAsync(new ChatMessage(ChatRole.Tool, results), options));
         Assert.AreEqual(2, invoked);
         Assert.AreEqual("ORCHID742", conversation.Messages[^1].Text);
-        CollectionAssert.AreEqual(calls.Select(c => c.CallId).ToArray(), next.PreparedRequest!.Messages.SelectMany(m => m.Parts).OfType<LlamaFunctionResultPart>().Select(r => r.CallId).ToArray());
+        CollectionAssert.AreEqual(calls.Select(c => c.CallId).ToArray(), next.PreparedRequest!.Messages.SelectMany(m => m.Parts).OfType<LLamaFunctionResultPart>().Select(r => r.CallId).ToArray());
     }
 
     [TestMethod]
@@ -347,8 +347,8 @@ public sealed class ToolStreamingTests
                 updates.Add(update);
             }
         });
-        Assert.AreEqual(raw, expected.Data[LlamaConverter.RawResponseProperty]);
-        Assert.AreEqual(raw, actual.Data[LlamaConverter.RawResponseProperty]);
+        Assert.AreEqual(raw, expected.Data[LLamaConverter.RawResponseProperty]);
+        Assert.AreEqual(raw, actual.Data[LLamaConverter.RawResponseProperty]);
         Assert.IsEmpty(updates.SelectMany(u => u.Contents).OfType<FunctionCallContent>());
         Assert.IsEmpty(updates.SelectMany(u => u.Contents).OfType<UsageContent>());
         Assert.IsFalse(updates.Any(u => u.FinishReason is not null || u.RawRepresentation is not null));

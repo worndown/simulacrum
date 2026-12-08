@@ -322,7 +322,7 @@ public sealed class EmbeddingDiscoveryTests
             ["general.architecture"] = "llama", ["llama.context_length"] = "512",
             ["general.base_model.0.name"] = "Embedding", ["general.base_model.0.basename"] = "Embed"
         };
-        Assert.AreEqual(ModelOperations.Chat, LlamaModel.Classify(new GgufModelFile("model.gguf", metadata), new()).Operations);
+        Assert.AreEqual(ModelOperations.Chat, LLamaModel.Classify(new GgufModelFile("model.gguf", metadata), new()).Operations);
     }
 
     [TestMethod]

@@ -9,7 +9,7 @@ namespace Simulacrum.AI.Clients.LLama;
 /// <summary>
 /// Llama embedding generator.
 /// </summary>
-public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerator<string, Embedding<float>>
+public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerator<string, Embedding<float>>
 {
     private readonly LLamaWeights? weights;
     private readonly LLamaEmbedder? embedder;
@@ -23,7 +23,7 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// Initializes an embedding generator with the model's default execution settings.
     /// </summary>
     /// <param name="modelInfo">Embedding model info.</param>
-    public LlamaEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    public LLamaEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
         : this(modelInfo, null)
     {
     }
@@ -33,7 +33,7 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// </summary>
     /// <param name="modelInfo">Embedding model info.</param>
     /// <param name="options">Embedding options</param>
-    public LlamaEmbeddingGenerator(IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions? options)
+    public LLamaEmbeddingGenerator(IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions? options)
         : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Provider.LLama)
     {
         ExecutionParameters execution = ValidateOptions(modelInfo, options);
@@ -81,7 +81,7 @@ public class LlamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// <summary>
     /// Initializes an embedding generator with an embedding operation without loading native weights.
     /// </summary>
-    internal LlamaEmbeddingGenerator(
+    internal LLamaEmbeddingGenerator(
         Func<string, CancellationToken, Task<IReadOnlyList<float[]>>> getEmbeddings,
         IEmbeddingModelInfo modelInfo,
         Func<string, int> countTokens,

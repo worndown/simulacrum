@@ -7,7 +7,7 @@ namespace Simulacrum.AI.Storage.Sqlite.Migrations;
 /// <summary>
 /// Adds execution turn and tool invocation evidence tables with review metadata and integrity constraints.
 /// </summary>
-public partial class AddToolExecutionJournal : Migration
+internal partial class AddToolExecutionJournal : Migration
 {
     /// <summary>
     /// Creates execution turn and tool attempt tables, their indexes, and journal integrity constraints.

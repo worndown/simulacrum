@@ -11,13 +11,13 @@ namespace Simulacrum.AI.Clients.LLama;
 /// </summary>
 public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerator<string, Embedding<float>>
 {
+    private readonly SemaphoreSlim generationGate = new(1, 1);
     private readonly LLamaWeights? weights;
     private readonly LLamaEmbedder? embedder;
     private readonly Func<string, CancellationToken, Task<IReadOnlyList<float[]>>> getEmbeddings;
     private readonly Func<string, int> countTokens;
     private readonly uint contextSize;
     private readonly uint batchSize;
-    private readonly SemaphoreSlim sync = new(1);
 
     /// <summary>
     /// Initializes an embedding generator with the model's default execution settings.
@@ -121,7 +121,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
         int inputTokens = 0;
         List<Embedding<float>> embeddings = new();
 
-        await this.sync.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await this.generationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -158,7 +158,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
         }
         finally
         {
-            this.sync.Release();
+            this.generationGate.Release();
         }
 
         return new GeneratedEmbeddings<Embedding<float>>(embeddings)

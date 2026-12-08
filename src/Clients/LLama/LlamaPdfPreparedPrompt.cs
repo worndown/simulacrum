@@ -2,7 +2,9 @@ using System.Runtime.ExceptionServices;
 
 namespace Simulacrum.AI.Clients.LLama;
 
-/// <summary>Expands PDFs in place and owns rendered pages until the inner prompt releases its embeddings.</summary>
+/// <summary>
+/// Expands PDFs in place and owns rendered pages until the inner prompt releases its embeddings.
+/// </summary>
 internal sealed class LlamaPdfPreparedPrompt : ILlamaPreparedPrompt
 {
     private readonly List<ILlamaImage> images = [];

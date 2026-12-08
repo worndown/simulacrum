@@ -29,7 +29,9 @@ internal sealed record LlamaFunctionCallPart(string CallId, string Name, JsonEle
 /// <param name="IsError">Whether the historical function result represents a failure.</param>
 internal sealed record LlamaFunctionResultPart(string CallId, string Name, JsonElement? Result, bool IsError) : LlamaRequestPart;
 
-/// <summary>Provider-owned function protocol. Holds declarations only, never invocable functions.</summary>
+/// <summary>
+/// Provider-owned function protocol. Holds declarations only, never invocable functions.
+/// </summary>
 internal sealed class LlamaToolProtocol
 {
     internal const string GrammarKey = "llama.internal.tool_grammar";

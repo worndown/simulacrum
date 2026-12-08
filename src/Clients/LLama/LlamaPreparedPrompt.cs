@@ -13,10 +13,14 @@ internal interface ILlamaPreparedPrompt : IDisposable
     /// </summary>
     string AssistantPrefix { get; }
 
-    /// <summary>Input usage, including media embeddings and required special tokens.</summary>
+    /// <summary>
+    /// Input usage, including media embeddings and required special tokens.
+    /// </summary>
     int InputTokenCount { get; }
 
-    /// <summary>Context/KV capacity consumed by the prompt, independently of decoder positions.</summary>
+    /// <summary>
+    /// Context/KV capacity consumed by the prompt, independently of decoder positions.
+    /// </summary>
     int ContextTokenCount { get; }
 
     /// <summary>
@@ -26,7 +30,9 @@ internal interface ILlamaPreparedPrompt : IDisposable
     int Evaluate(CancellationToken cancellationToken);
 }
 
-/// <summary>Adapts existing text tokenization and batching to the prepared-prompt boundary.</summary>
+/// <summary>
+/// Adapts existing text tokenization and batching to the prepared-prompt boundary.
+/// </summary>
 internal sealed class LlamaTextPreparedPrompt : ILlamaPreparedPrompt
 {
     private readonly ILlamaGenerationBackend backend;
@@ -80,7 +86,7 @@ internal sealed class LlamaTextPreparedPrompt : ILlamaPreparedPrompt
     /// </summary>
     public void Dispose()
     {
-    } // Text prompts own no unmanaged resources.
+    }
 
     /// <summary>
     /// Renders and tokenizes a snapshotted text request, checking cancellation during preparation.

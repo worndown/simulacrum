@@ -5,7 +5,9 @@ using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.Clients.LLama;
 
-/// <summary>Parses complete native responses. All calls are validated before any content escapes.</summary>
+/// <summary>
+/// Parses complete native responses. All calls are validated before any content escapes.
+/// </summary>
 internal static partial class LlamaNativeToolParser
 {
     /// <summary>

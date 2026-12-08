@@ -10,7 +10,9 @@ internal interface ILlamaMediaEmbedding : IDisposable
 {
 }
 
-/// <summary>Owns tokenized media chunks; evaluation returns native decoder positions, not token counts.</summary>
+/// <summary>
+/// Owns tokenized media chunks; evaluation returns native decoder positions, not token counts.
+/// </summary>
 internal interface ILlamaMediaChunks : IDisposable
 {
     /// <summary>
@@ -65,7 +67,9 @@ internal interface ILlamaMediaBackend
     ILlamaMediaChunks Tokenize(string prompt, IReadOnlyList<ILlamaMediaEmbedding> embeddings);
 }
 
-/// <summary>Owns decoded images, explicit embeddings, and MTMD chunks until evaluation finishes.</summary>
+/// <summary>
+/// Owns decoded images, explicit embeddings, and MTMD chunks until evaluation finishes.
+/// </summary>
 internal sealed class LlamaImagePreparedPrompt : ILlamaPreparedPrompt
 {
     private readonly ILlamaGenerationBackend backend;

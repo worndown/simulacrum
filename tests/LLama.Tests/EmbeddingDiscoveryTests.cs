@@ -51,7 +51,6 @@ public sealed class EmbeddingDiscoveryTests
         Assert.IsFalse(model.Properties.ContainsKey("llama.capabilities"));
         Assert.ThrowsExactly<NotSupportedException>(() => ((IDictionary<string, object>)model.Properties).Clear());
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IEmbeddingModelInfo>)entryPoint.SupportedEmbeddingModels).Clear());
-        Assert.ThrowsExactly<NotSupportedException>(() => entryPoint.GetEmbeddingGenerator(model, new() { Normalize = false }));
     }
 
     [TestMethod]

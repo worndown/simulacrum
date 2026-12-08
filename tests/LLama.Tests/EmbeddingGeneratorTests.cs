@@ -30,29 +30,6 @@ public sealed class EmbeddingGeneratorTests
         Assert.IsNull(parameters.UBatchSize);
         Assert.AreEqual(512u, parameters.ResolvedBatchSize);
         Assert.AreEqual(512u, parameters.ResolvedUBatchSize);
-        Assert.AreEqual(LLamaPoolingType.Unspecified, parameters.PoolingType);
-        Assert.AreEqual(LLamaAttentionType.Unspecified, parameters.AttentionType);
-    }
-
-    [TestMethod]
-    [DataRow(LLamaEmbeddingPooling.Auto, LLamaPoolingType.Unspecified)]
-    [DataRow(LLamaEmbeddingPooling.Mean, LLamaPoolingType.Mean)]
-    [DataRow(LLamaEmbeddingPooling.Cls, LLamaPoolingType.CLS)]
-    [DataRow(LLamaEmbeddingPooling.Last, LLamaPoolingType.Last)]
-    public void PoolingOptions_MapToNativeValues(LLamaEmbeddingPooling pooling, LLamaPoolingType expected)
-    {
-        LlamaEmbeddingGenerator.ExecutionParameters parameters = LlamaEmbeddingGenerator.ValidateOptions(Model, new() { Pooling = pooling });
-        Assert.AreEqual(expected, parameters.PoolingType);
-    }
-
-    [TestMethod]
-    [DataRow(LLamaEmbeddingAttention.Auto, LLamaAttentionType.Unspecified)]
-    [DataRow(LLamaEmbeddingAttention.Causal, LLamaAttentionType.Causal)]
-    [DataRow(LLamaEmbeddingAttention.NonCausal, LLamaAttentionType.NonCausal)]
-    public void AttentionOptions_MapToNativeValues(LLamaEmbeddingAttention attention, LLamaAttentionType expected)
-    {
-        LlamaEmbeddingGenerator.ExecutionParameters parameters = LlamaEmbeddingGenerator.ValidateOptions(Model, new() { Attention = attention });
-        Assert.AreEqual(expected, parameters.AttentionType);
     }
 
     [TestMethod]
@@ -67,16 +44,12 @@ public sealed class EmbeddingGeneratorTests
             GpuLayerCount = gpuLayers,
             BatchSize = batchSize,
             MicroBatchSize = batchSize,
-            Pooling = LLamaEmbeddingPooling.Last,
-            Attention = LLamaEmbeddingAttention.Causal,
         });
 
         Assert.AreEqual((uint)contextSize, parameters.ContextSize);
         Assert.AreEqual(gpuLayers, parameters.GpuLayerCount);
         Assert.AreEqual((uint?)batchSize, parameters.BatchSize);
         Assert.AreEqual((uint?)batchSize, parameters.UBatchSize);
-        Assert.AreEqual(LLamaPoolingType.Last, parameters.PoolingType);
-        Assert.AreEqual(LLamaAttentionType.Causal, parameters.AttentionType);
     }
 
     [TestMethod]
@@ -106,12 +79,6 @@ public sealed class EmbeddingGeneratorTests
         [new LLamaEmbeddingOptions { BatchSize = -1 }, "BatchSize"],
         [new LLamaEmbeddingOptions { MicroBatchSize = 0 }, "MicroBatchSize"],
         [new LLamaEmbeddingOptions { MicroBatchSize = -1 }, "MicroBatchSize"],
-        [new LLamaEmbeddingOptions { Pooling = (LLamaEmbeddingPooling)(-1) }, "Pooling"],
-        [new LLamaEmbeddingOptions { Pooling = (LLamaEmbeddingPooling)4 }, "Pooling"],
-        [new LLamaEmbeddingOptions { Pooling = (LLamaEmbeddingPooling)int.MaxValue }, "Pooling"],
-        [new LLamaEmbeddingOptions { Attention = (LLamaEmbeddingAttention)(-1) }, "Attention"],
-        [new LLamaEmbeddingOptions { Attention = (LLamaEmbeddingAttention)3 }, "Attention"],
-        [new LLamaEmbeddingOptions { Attention = (LLamaEmbeddingAttention)int.MaxValue }, "Attention"],
     ];
 
     [TestMethod]
@@ -131,15 +98,6 @@ public sealed class EmbeddingGeneratorTests
     }
 
     [TestMethod]
-    public void UnnormalizedOutput_IsRejectedBeforeNativeLoading()
-    {
-        NotSupportedException exception = Assert.ThrowsExactly<NotSupportedException>(
-            () => new LlamaEmbeddingGenerator(Model, new() { Normalize = false }));
-        StringAssert.Contains(exception.Message, "Normalize = false");
-        StringAssert.Contains(exception.Message, "L2-normalizes");
-    }
-
-    [TestMethod]
     [DataRow(512, 128)]
     [DataRow(128, 512)]
     [DataRow(null, 128)]
@@ -149,7 +107,7 @@ public sealed class EmbeddingGeneratorTests
         NotSupportedException exception = Assert.ThrowsExactly<NotSupportedException>(
             () => new LlamaEmbeddingGenerator(Model, new()
             {
-                BatchSize = batchSize, MicroBatchSize = microBatchSize, Attention = LLamaEmbeddingAttention.Causal
+                BatchSize = batchSize, MicroBatchSize = microBatchSize
             }));
         StringAssert.Contains(exception.Message, "equal resolved BatchSize and MicroBatchSize");
         StringAssert.Contains(exception.Message, "128");
@@ -175,7 +133,8 @@ public sealed class EmbeddingGeneratorTests
     {
         NotSupportedException exception = Assert.ThrowsExactly<NotSupportedException>(
             () => LlamaEmbeddingGenerator.ValidateSequencePooling(pooling));
-        StringAssert.Contains(exception.Message, "Mean, Cls, or Last");
+        StringAssert.Contains(exception.Message, $"Effective model-default pooling '{pooling}'");
+        StringAssert.Contains(exception.Message, "Supported model-default sequence pooling (Mean, CLS, or Last) is required");
     }
 
     [TestMethod]
@@ -305,41 +264,6 @@ public sealed class EmbeddingGeneratorTests
         Assert.HasCount(0, calls);
         Assert.HasCount(1, await largerGenerator.GenerateAsync(["input"]));
         CollectionAssert.AreEqual(new[] { "input" }, calls);
-    }
-
-    [TestMethod]
-    [DataRow(64)]
-    [DataRow(65)]
-    [DataRow(1025)]
-    public async Task CausalAttentionAndLastPooling_ObeySingleBatchLimit(int tokenCount)
-    {
-        LlamaEmbeddingGenerator.ExecutionParameters parameters = LlamaEmbeddingGenerator.ValidateOptions(Model, new()
-        {
-            ContextSize = 1024,
-            BatchSize = 64,
-            MicroBatchSize = 64,
-            Attention = LLamaEmbeddingAttention.Causal,
-            Pooling = LLamaEmbeddingPooling.Last
-        });
-        LlamaEmbeddingGenerator.ValidateSequencePooling(parameters.PoolingType);
-        Assert.AreEqual(LLamaAttentionType.Causal, parameters.AttentionType);
-        List<string> calls = [];
-        using LlamaEmbeddingGenerator generator = CreateRecordingGenerator(calls, _ => tokenCount, parameters.ContextSize, parameters.ResolvedBatchSize);
-
-        if (tokenCount == 64)
-        {
-            Assert.HasCount(1, await generator.GenerateAsync(["input"]));
-            CollectionAssert.AreEqual(new[] { "input" }, calls);
-        }
-        else
-        {
-            ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
-                () => generator.GenerateAsync(["input"]));
-            StringAssert.Contains(exception.Message, tokenCount > parameters.ContextSize
-                ? "longer than the context window of 1024"
-                : "batch limit of 64");
-            Assert.HasCount(0, calls);
-        }
     }
 
     [TestMethod]

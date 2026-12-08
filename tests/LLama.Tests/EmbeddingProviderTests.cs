@@ -27,8 +27,7 @@ public sealed class EmbeddingProviderTests
         IEmbeddingModelInfo model = new EmbeddingModelInfo("Unrelated publisher", "missing-path", "Embedding", 1, 1);
         LLamaEmbeddingOptions invalidOptions = new()
         {
-            ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0,
-            Pooling = (LLamaEmbeddingPooling)int.MaxValue, Attention = (LLamaEmbeddingAttention)int.MaxValue
+            ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0
         };
         Assert.HasCount(0, provider.SupportedEmbeddingModels);
 

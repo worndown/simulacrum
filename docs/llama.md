@@ -168,12 +168,17 @@ and both catalogs.
 LLaMA embedding generators require discovered metadata, including the model path.
 Both metadata overloads load
 weights and produce one normalized sequence vector per input. `LLamaEmbeddingOptions`
-configures context, GPU layers, batch sizes, pooling, and attention. Invalid options,
-unequal resolved batch sizes, and `Normalize = false` fail before native initialization.
+configures context, GPU layers, and batch sizes. Invalid options and unequal resolved
+batch sizes fail before native initialization.
 Null context uses the model context length; null batch sizes independently retain
-the SDK defaults, currently 512 each. Effective pooling must be Mean, CLS, or Last.
+the SDK defaults, currently 512 each. Pooling and attention use model/native defaults,
+with both `ModelParams` settings left unset. Native initialization resolves effective
+pooling, including when its metadata is missing; the application supplies no fallback.
+A temporary live context requires effective pooling to be Mean, CLS, or Last;
+per-token, rank, unspecified, and unknown results throw `NotSupportedException`.
+LLamaSharp unconditionally L2-normalizes output, and the generator adds no normalization pass.
 Every input, including special tokens, must fit within both the configured context
-and one resolved batch, including causal decoders using Last pooling. A larger context
+and one resolved batch, regardless of effective pooling or attention. A larger context
 alone retains the default 512-token input limit; increase both batch sizes together
 to accept longer inputs, subject to the configured context limit.
 See the [embeddings guide](embeddings.md#local-discovery-and-execution-options) for

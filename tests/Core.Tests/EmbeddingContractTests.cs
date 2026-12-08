@@ -24,9 +24,7 @@ public sealed class EmbeddingContractTests
         using IAIProvider provider = new LegacyProvider();
         LLamaEmbeddingOptions options = new()
         {
-            ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0,
-            Pooling = (LLamaEmbeddingPooling)int.MaxValue,
-            Attention = (LLamaEmbeddingAttention)int.MaxValue
+            ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0
         };
 
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator((IEmbeddingModelInfo)null!));
@@ -35,7 +33,7 @@ public sealed class EmbeddingContractTests
     }
 
     [TestMethod]
-    public void LocalOptions_DefaultToInheritedSizesAutomaticModesAndNormalization()
+    public void LocalOptions_DefaultToInheritedSizesAndAllGpuLayers()
     {
         LLamaEmbeddingOptions options = new();
 
@@ -43,9 +41,6 @@ public sealed class EmbeddingContractTests
         Assert.AreEqual(-1, options.GpuLayerCount);
         Assert.IsNull(options.BatchSize);
         Assert.IsNull(options.MicroBatchSize);
-        Assert.AreEqual(LLamaEmbeddingPooling.Auto, options.Pooling);
-        Assert.AreEqual(LLamaEmbeddingAttention.Auto, options.Attention);
-        Assert.IsTrue(options.Normalize);
     }
 
     [TestMethod]
@@ -54,17 +49,13 @@ public sealed class EmbeddingContractTests
         LLamaEmbeddingOptions original = new();
         LLamaEmbeddingOptions configured = original with
         {
-            ContextSize = 2048, GpuLayerCount = 0, BatchSize = 512, MicroBatchSize = 128,
-            Pooling = LLamaEmbeddingPooling.Mean, Attention = LLamaEmbeddingAttention.NonCausal, Normalize = false
+            ContextSize = 2048, GpuLayerCount = 0, BatchSize = 512, MicroBatchSize = 128
         };
 
         Assert.AreEqual(2048, configured.ContextSize);
         Assert.AreEqual(0, configured.GpuLayerCount);
         Assert.AreEqual(512, configured.BatchSize);
         Assert.AreEqual(128, configured.MicroBatchSize);
-        Assert.AreEqual(LLamaEmbeddingPooling.Mean, configured.Pooling);
-        Assert.AreEqual(LLamaEmbeddingAttention.NonCausal, configured.Attention);
-        Assert.IsFalse(configured.Normalize);
         Assert.AreEqual(new LLamaEmbeddingOptions(), original);
     }
 

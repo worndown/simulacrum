@@ -142,10 +142,7 @@ LLamaEmbeddingOptions execution = new()
     ContextSize = 512,
     GpuLayerCount = 0,
     BatchSize = 512,
-    MicroBatchSize = 512,
-    Pooling = LLamaEmbeddingPooling.Mean,
-    Attention = LLamaEmbeddingAttention.NonCausal,
-    Normalize = true
+    MicroBatchSize = 512
 };
 using IEmbeddingGenerator<string, Embedding<float>> generator =
     provider.GetEmbeddingGenerator(discoveredModel, execution);
@@ -158,21 +155,18 @@ GeneratedEmbeddings<Embedding<float>> vectors = await generator.GenerateAsync(["
 | `GpuLayerCount` | `-1` | All layers on GPU; `0` for CPU or a positive layer count |
 | `BatchSize` | `null` | Logical batch size; null retains the SDK default, currently 512 |
 | `MicroBatchSize` | `null` | Physical micro-batch size; null independently retains the SDK default, currently 512 |
-| `Pooling` | `Auto` | Inherit native settings; explicit values: `Mean`, `Cls`, `Last` |
-| `Attention` | `Auto` | Inherit native settings; explicit values: `Causal`, `NonCausal` |
-| `Normalize` | `true` | Use the SDK's L2 normalization; false is unsupported |
 
 Explicit sizes must be positive, context size must not exceed the advertised model
-context length, GPU layer count must be at least -1, and enum values must be recognized.
+context length, and GPU layer count must be at least -1.
 Resolved batch and micro-batch sizes must be equal: setting only one to 128 leaves
-the other at its SDK default of 512 and is rejected. Unequal resolved batches and
-`Normalize = false` throw `NotSupportedException` before native initialization or
+the other at its SDK default of 512 and is rejected. Unequal resolved batches
+throw `NotSupportedException` before native initialization or
 weight loading. The public options contain no LLamaSharp types.
 
 Every local input must fit in both the configured context and one resolved batch:
 `maximum input tokens = min(ContextSize, BatchSize)`, after resolving null defaults.
 Token counts use the model tokenizer and include special tokens. This limit applies
-to all pooling and attention modes, including causal decoders using `Last` pooling.
+regardless of the model's effective pooling and attention.
 For example, with a model context of at least 2048 tokens:
 
 ```csharp
@@ -192,12 +186,15 @@ Batch overflow can be resolved by increasing `BatchSize` and `MicroBatchSize` to
 subject to the configured context limit. Inputs are processed in order; an offending
 input is rejected before embedding, and a failed request returns no partial result.
 
-`Auto` pooling and attention map to native `Unspecified` settings. A temporary live
-context verifies that effective pooling is `Mean`, `CLS`, or `Last`. Per-token, rank,
-and unknown pooling are rejected; a model that inherits per-token pooling needs an
-explicit supported sequence-pooling option. Each input must return exactly one
+Pooling and attention use model/native defaults; their `ModelParams` settings remain
+unset. Native initialization resolves effective pooling even when pooling metadata
+is missing; the application supplies no fallback. A temporary live context verifies
+that effective pooling is `Mean`, `CLS`, or `Last`. Per-token, rank, unspecified, and
+unknown results throw `NotSupportedException`: supported model-default sequence
+pooling is required. Each input must return exactly one
 vector with `DefaultDimensions` components, or generation throws
-`InvalidOperationException`. The SDK normalizes each vector once. Requests on a
+`InvalidOperationException`. LLamaSharp unconditionally L2-normalizes each vector;
+the generator adds no normalization pass. Requests on a
 generator are serialized, including token counting and input-limit validation.
 
 ## Offline validation
@@ -220,8 +217,8 @@ The standalone embedding check validates the bundled assemblies, symbols,
 documentation, dependencies, legacy interface defaults, Microsoft embedding types,
 the two metadata factory overloads, registries, and cold/warm GGUF discovery using
 metadata-only fixtures. Local factory checks verify missing-path and execution-option
-validation before native initialization: zero context size, unequal batch sizes, and
-disabled normalization are rejected. These fixtures contain no native-loadable weights.
+validation before native initialization: zero context size and unequal batch sizes
+are rejected. These fixtures contain no native-loadable weights.
 The journal check runs the same embedding consumer against its freshly packed AI
 package as well as the journal and Markdown backup consumer.
 

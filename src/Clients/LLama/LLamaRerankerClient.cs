@@ -33,6 +33,9 @@ public sealed class LLamaRerankerClient : RerankerBase
         : base(modelInfo, Provider.LLama)
     {
         ExecutionParameters execution = ValidateOptions(modelInfo, options);
+        // TODO: Select a separate Nemotron profile after the next LLamaSharp release adds
+        // llama.cpp support. Inspect its input/head/attention contract and pass native
+        // reference acceptance first; Qwen's format and yes/no outputs are model-specific.
         Qwen3RerankingProfile selected = new(modelInfo, execution.ModelPath);
         this.profile = selected;
         this.backend = new LLamaNativeRerankingBackend(execution, selected);

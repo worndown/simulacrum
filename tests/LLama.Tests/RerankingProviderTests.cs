@@ -117,6 +117,30 @@ public sealed class RerankingProviderTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void NemotronDiscovery_DoesNotEnableAnUnimplementedNativeProfile(bool explicitOptions)
+    {
+        using GgufTestFiles files = new();
+        // Synthetic discovery intent only, not an inspected Nemotron export contract.
+        files.Model("Nemotron-Reranker-future.gguf", name: "Nemotron Reranker future",
+            architecture: "nemotron", additionalMetadata: [GgufTestFiles.Int("nemotron.pooling_type", 4)]);
+        using LLamaProvider concrete = Create(files);
+        IAIProvider provider = concrete;
+        Assert.IsEmpty(provider.SupportedModels);
+        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        IRerankingModelInfo model = provider.SupportedRerankingModels.Single();
+        Assert.AreEqual("rank-pooling", model.Properties!["llama.reranking_detection"]);
+
+        NotSupportedException error = Assert.ThrowsExactly<NotSupportedException>(() => explicitOptions
+            ? provider.GetReranker(model, new LLamaRerankingOptions { GpuLayerCount = 0 })
+            : provider.GetReranker(model));
+        StringAssert.Contains(error.Message, "No implemented reranking profile");
+        // TODO: Add Nemotron token/score/context/lifetime acceptance after the next
+        // LLamaSharp release supports it; do not reuse Qwen-specific assumptions.
+    }
+
+    [TestMethod]
     public async Task Refresh_ReplacesThreeCatalogsTogetherAndLeavesPreviousCollectionsUnchanged()
     {
         using GgufTestFiles files = new();

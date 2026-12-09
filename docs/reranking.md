@@ -90,7 +90,7 @@ loading. Discovery alone does not establish executable support.
 |---|---|
 | `Qwen3-Reranker-0.6B-BF16.gguf` | Windows x64 CPU acceptance passed against the author's pinned tokenizer and independent direct llama.cpp rank-head evaluation through LLamaSharp 0.30.0 |
 | Qwen3 Reranker 4B and 8B BF16 GGUFs | Managed metadata discovery covered; native execution has not been validated |
-| Nemotron rerankers | No implemented profile; support depends on inspection and acceptance of the selected export |
+| Nemotron rerankers | Deferred until the next LLamaSharp release; current LLamaSharp 0.30.0 and its llama.cpp backend lack model support |
 
 The validated 0.6B export has SHA-256
 `f3826995c67b97681f2cda6d569304b61fe2cd0d81a4419e07ec8f9499dcd97d`.
@@ -102,6 +102,12 @@ the original language-model weights. GPU execution is configurable but was outsi
 this CPU validation. See the
 [native test guide](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md#native-tests)
 for reference provenance and commands.
+
+Nemotron has placeholders only. After the next LLamaSharp release adds native model
+support, inspect the selected export's model-author preparation, head/labels, pooling,
+and attention behavior, then implement a separate profile and equivalent native
+acceptance. Reranking discovery intent can identify a Nemotron GGUF, but both factories
+currently reject it with `NotSupportedException` before loading native weights.
 
 The profile renders the reviewed Qwen format, preserving whitespace and special
 markers, including the two newlines after `</think>`. It tokenizes the reference
@@ -228,7 +234,7 @@ From the repository root with PowerShell 7:
 The first script packs a unique local prerelease, restores a fresh consumer with only
 a `Simulacrum.AI` package reference, and compiles the complete usage example from this
 guide as shipped inside the package. It checks reranking public types and services,
-legacy default dispatch, all three catalogs, cold/warm metadata-only Qwen discovery,
+legacy source and frozen-binary default dispatch, all three catalogs, cold/warm metadata-only Qwen discovery,
 and validation before native
 initialization. Package checks require this guide, bundled assemblies and symbols,
 existing dependency versions, and transitive backend/media assets. Fixtures contain

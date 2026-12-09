@@ -64,8 +64,11 @@ public sealed class EmbeddingCompatibilityFixtureTests
 
         Assert.AreEqual(ModelOperations.Chat, provider.SupportedModels[0].Operations);
         Assert.HasCount(0, provider.SupportedRerankingModels);
-        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(rerankingModel));
-        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(rerankingModel, new LLamaRerankingOptions()));
+        // Bind the shipped public signatures on the frozen binary, not rebuilt legacy source.
+        Func<IRerankingModelInfo, IReranker> factory = provider.GetReranker;
+        Func<IRerankingModelInfo, LLamaRerankingOptions, IReranker> optionsFactory = provider.GetReranker;
+        Assert.ThrowsExactly<NotSupportedException>(() => factory(rerankingModel));
+        Assert.ThrowsExactly<NotSupportedException>(() => optionsFactory(rerankingModel, new LLamaRerankingOptions()));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(null!));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(null!, null!));
     }

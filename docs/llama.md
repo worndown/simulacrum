@@ -246,7 +246,9 @@ disposing the provider leaves chat clients, embedding generators, and rerankers 
 
 The 0.6B BF16 export passed CPU reference and chunk-equivalence acceptance on Windows
 x64 with LLamaSharp 0.30.0. The 4B/8B exports have managed discovery coverage; their
-execution and GPU execution remain unvalidated. Nemotron requires a separate profile.
+execution and GPU execution remain unvalidated. Nemotron reranking has placeholders
+only: LLamaSharp 0.30.0 and its llama.cpp backend lack model support. A separate
+profile and native acceptance will follow the next LLamaSharp release.
 See [reranking](reranking.md) for the complete example, request semantics, services,
 validation provenance, and package checks.
 

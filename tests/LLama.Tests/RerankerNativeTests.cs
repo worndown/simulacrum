@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using LLama;
@@ -14,14 +15,50 @@ namespace Simulacrum.AI.LLama.Tests;
 [TestCategory("NativeIntegration")]
 public sealed class RerankerNativeTests
 {
-    private static IRerankingModelInfo Model()
+    private static readonly JsonElement NativeReference = ReadFixture("qwen3-native-reference.json");
+    private static readonly Lazy<IRerankingModelInfo> AcceptanceModel = new(LoadModel);
+    private static float Tolerance => NativeReference.GetProperty("reference").GetProperty("absoluteTolerance").GetSingle();
+    private static IRerankingModelInfo Model() => AcceptanceModel.Value;
+
+    private static JsonElement ReadFixture(string name)
+    {
+        using JsonDocument fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "reranking", name)));
+        return fixture.RootElement.Clone();
+    }
+
+    private static IRerankingModelInfo LoadModel()
     {
         string? path = Environment.GetEnvironmentVariable("LLAMA_RERANKING_MODEL_PATH");
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             Assert.Inconclusive("Set LLAMA_RERANKING_MODEL_PATH to a complete Qwen3 reranker GGUF. Models are never downloaded.");
         path = Path.GetFullPath(path);
+        // Check the complete pinned export before entering native code. Hash once per test process.
+        Assert.AreEqual(NativeReference.GetProperty("bytes").GetInt64(), new FileInfo(path).Length,
+            "Native acceptance requires the complete pinned Qwen3 0.6B BF16 export.");
+        using (FileStream stream = File.OpenRead(path))
+            Assert.AreEqual(NativeReference.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)),
+                "Native acceptance export differs from qwen3-native-reference.json.");
         using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(path) });
         return provider.SupportedRerankingModels.Single(model => string.Equals((string)model.Properties!["path"], path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [TestMethod]
+    public void QwenDiscovery_MatchesThePinnedExportWithoutOverrides()
+    {
+        IRerankingModelInfo model = Model();
+        Assert.AreEqual(ModelOperations.Reranking, model.Operations);
+        Assert.AreEqual(40960, model.ContextLength);
+        Assert.AreEqual("qwen3", model.Properties!["arch"]);
+        Assert.AreEqual("4", model.Properties["qwen3.pooling_type"]);
+        Assert.AreEqual("rank-pooling", model.Properties["llama.reranking_detection"]);
+        Assert.AreEqual(LLamaRerankTemplate.Reference, model.Properties["tokenizer.chat_template.rerank"]);
+        CollectionAssert.AreEqual(new[] { "yes", "no" }, ((IEnumerable<string>)model.Properties["qwen3.classifier.output_labels"]).ToArray());
+        Qwen3RerankingProfile profile = new(model, (string)model.Properties["path"]);
+        Assert.AreEqual(1024, profile.HeadInputWidth);
+        Assert.AreEqual(2, profile.OutputWidth);
+        Assert.IsTrue(profile.IsCausal);
+        Assert.AreEqual(RerankScoreKind.Probability, profile.ScoreKind);
+        Console.WriteLine($"Pinned export: {NativeReference.GetProperty("export").GetString()}, SHA-256 {NativeReference.GetProperty("sha256").GetString()}.");
     }
 
     [TestMethod]
@@ -156,8 +193,12 @@ public sealed class RerankerNativeTests
         Assert.IsTrue(weights.NativeHandle.HasDecoder);
         Assert.IsFalse(weights.NativeHandle.HasEncoder);
         Assert.IsFalse(weights.Vocab.ShouldAddBOS);
+        Assert.IsFalse(weights.Vocab.ShouldAddEOS);
         using LLamaContext context = weights.CreateContext(parameters);
         Assert.AreEqual(LLamaPoolingType.Rank, context.NativeHandle.PoolingType);
+        Assert.AreEqual(512u, context.ContextSize);
+        Assert.AreEqual(512u, context.BatchSize);
+        Assert.AreEqual(512u, context.NativeHandle.UBatchSize);
         const string query = "What is a panda?";
         string[] documents = ["The giant panda is a bear species endemic to China.", "A bicycle has two wheels.",
             string.Concat(Enumerable.Repeat("Pandas eat mostly bamboo. ", 25))];
@@ -167,6 +208,8 @@ public sealed class RerankerNativeTests
         const string prefix = "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n";
         const string suffix = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
         Qwen3RerankingProfile profile = new(model, path);
+        JsonElement[] recorded = NativeReference.GetProperty("cases").EnumerateArray().ToArray();
+        JsonElement authorTokens = ReadFixture(NativeReference.GetProperty("tokenizerReference").GetString()!);
         foreach (string document in documents)
         {
             string body = $"<Instruct>: Given a web search query, retrieve relevant passages that answer the query\n<Query>: {query}\n<Document>: {document}";
@@ -175,6 +218,10 @@ public sealed class RerankerNativeTests
             ScriptedRerankingBackend tokenizer = new() { Tokenizer = text => weights.Tokenize(text, false, true, Encoding.UTF8) };
             CollectionAssert.AreEqual(tokens, profile.Prepare(tokenizer, query, document, null));
             CollectionAssert.AreEqual(tokens, weights.Tokenize(prefix + body + suffix, false, true, Encoding.UTF8));
+            Assert.HasCount(recorded[reference.Count].GetProperty("tokenCount").GetInt32(), tokens);
+            CollectionAssert.AreEqual(authorTokens.GetProperty("cases")
+                [recorded[reference.Count].GetProperty("tokenizerCaseIndex").GetInt32()]
+                .GetProperty("tokens").EnumerateArray().Select(token => token.GetInt32()).ToArray(), tokens.Select(token => (int)token).ToArray());
             usage += tokens.Length;
             Assert.IsTrue(tokens.Length > 32 && tokens.Length <= 512);
             context.NativeHandle.MemoryClear();
@@ -183,7 +230,10 @@ public sealed class RerankerNativeTests
             Assert.AreEqual(DecodeResult.Ok, await context.DecodeAsync(batch));
             float[] probabilities = context.NativeHandle.GetEmbeddingsSeq((LLamaSeqId)0)[..2].ToArray();
             Assert.IsTrue(probabilities.All(p => float.IsFinite(p) && p >= 0 && p <= 1));
-            Assert.AreEqual(1f, probabilities.Sum(), 0.0001f);
+            Assert.AreEqual(1f, probabilities.Sum(), Tolerance);
+            float[] expected = recorded[reference.Count].GetProperty("probabilities").EnumerateArray().Select(value => value.GetSingle()).ToArray();
+            for (int i = 0; i < expected.Length; i++)
+                Assert.AreEqual(expected[i], probabilities[i], Tolerance, "Direct native reference differs from the pinned CPU baseline.");
             reference.Add(probabilities[0]);
             Console.WriteLine($"Reference LLamaSharp 0.30.0, export {Path.GetFileName(path)}, bytes {new FileInfo(path).Length}, tokens [{string.Join(',', tokens.Select(t => (int)t))}], yes={probabilities[0]:R}, no={probabilities[1]:R}");
         }
@@ -199,9 +249,18 @@ public sealed class RerankerNativeTests
                 Assert.AreEqual(usage, response.Usage!.InputTokenCount);
                 Assert.AreEqual(usage, response.Usage.TotalTokenCount);
                 Assert.AreEqual(0L, response.Usage.OutputTokenCount);
+                Assert.IsTrue(response.IsNormalized);
+                Assert.AreEqual(model.Id, response.ModelId);
+                CollectionAssert.AreEqual(reference.Select((score, index) => (score, index))
+                    .OrderByDescending(pair => pair.score).ThenBy(pair => pair.index).Select(pair => pair.index).ToArray(),
+                    response.Results.Select(result => result.Index).ToArray());
                 foreach (RerankResult result in response.Results)
-                    Assert.AreEqual(reference[result.Index], result.Score, 0.0001f, $"Full/chunked rank output differs for batch={batch}, micro={micro}.");
+                    Assert.AreEqual(reference[result.Index], result.Score, Tolerance, $"Full/chunked rank output differs for batch={batch}, micro={micro}.");
             }
+            RerankResponse top = await client.RerankAsync(query, documents, new() { TopN = 1 });
+            Assert.HasCount(1, top.Results);
+            Assert.AreEqual(0, top.Results[0].Index);
+            Assert.AreEqual(usage, top.Usage!.InputTokenCount, "TopN must still score every complete pair.");
             ArgumentException overflow = await Assert.ThrowsExactlyAsync<ArgumentException>(() => client.RerankAsync(query,
                 [documents[0], string.Concat(Enumerable.Repeat("bamboo ", 600))]));
             StringAssert.Contains(overflow.Message, "index 1");

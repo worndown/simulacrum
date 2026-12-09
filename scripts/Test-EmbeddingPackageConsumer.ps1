@@ -32,6 +32,11 @@ try {
     Copy-Item -LiteralPath 'tests/EmbeddingPackageConsumer/EmbeddingPackageConsumer.csproj',
         'tests/EmbeddingPackageConsumer/Program.cs', 'tests/EmbeddingCompatibilityFixture/LegacyImplementations.cs' `
         -Destination $consumerDirectory
+    # Copy only the recorded pre-change implementation DLL, never its old dependencies.
+    $compatibilityDirectory = Join-Path $artifacts 'fixtures/legacy-compatibility'
+    New-Item -ItemType Directory -Path $compatibilityDirectory -Force | Out-Null
+    Copy-Item -LiteralPath 'tests/Core.Tests/Fixtures/EmbeddingCompatibility/Simulacrum.AI.EmbeddingCompatibilityFixture.dll',
+        'tests/Core.Tests/Fixtures/EmbeddingCompatibility/baseline.json' -Destination $compatibilityDirectory
     # Compile the shipped guide's complete first C# example against the same fresh package; do not execute it.
     $archive = [System.IO.Compression.ZipFile]::OpenRead($PackagePath)
     try {

@@ -1,0 +1,25 @@
+{
+  "model": "Qwen/Qwen3-Reranker-0.6B",
+  "export": "Qwen3-Reranker-0.6B-BF16.gguf",
+  "bytes": 1197634336,
+  "sha256": "f3826995c67b97681f2cda6d569304b61fe2cd0d81a4419e07ec8f9499dcd97d",
+  "tokenizerReference": "qwen3-reference.json",
+  "reference": {
+    "method": "Independently prepared Qwen model-card prompt, direct LLamaContext.DecodeAsync, two native rank outputs in yes/no metadata order; no Simulacrum scoring or LLamaReranker helper",
+    "managedVersion": "LLamaSharp 0.30.0",
+    "backendVersion": "LLamaSharp.Backend.Cpu 0.30.0",
+    "platform": "Windows x64 CPU",
+    "captureDate": "2026-12-09",
+    "contextSize": 512,
+    "batchSize": 512,
+    "microBatchSize": 512,
+    "kvCacheType": "F32",
+    "flashAttention": false,
+    "absoluteTolerance": 0.0001
+  },
+  "cases": [
+    { "tokenizerCaseIndex": 0, "tokenCount": 87, "probabilities": [0.5380006, 0.4619994] },
+    { "tokenizerCaseIndex": 1, "tokenCount": 82, "probabilities": [0.0003396189, 0.9996604] },
+    { "tokenizerCaseIndex": 2, "tokenCount": 227, "probabilities": [0.04556064, 0.95443934] }
+  ]
+}

@@ -32,11 +32,11 @@ and disposal using a scripted backend. Tensor-descriptor tests read managed head
 
 ## Native tests
 
-Run step 4's Qwen3 rank-head acceptance against an existing complete GGUF:
+Run step 7's Qwen3 rank-head acceptance against the existing pinned 0.6B BF16 GGUF:
 
 ```powershell
 $env:LLAMA_RERANKING_MODEL_PATH = 'E:\Models\LMStudio\qwen\Qwen3-Reranker-0.6B\Qwen3-Reranker-0.6B-BF16.gguf'
-dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~RerankerNativeTests"
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~RerankerNativeTests" --results-directory artifacts/reranking-native --logger trx
 ```
 
 These tests use CPU execution, rank pooling, causal attention, FP32 KV caches, and
@@ -45,8 +45,20 @@ and scores against an independently prepared, direct llama.cpp full-prompt evalu
 They exercise batches 512/512, 32/32, and 64/16 (logical/physical), a 512-token context,
 exact 256/257-token boundaries, cancellation between chunks, and recovery. Missing
 model paths make the tests inconclusive; tests never download weights.
-The [step 4 validation record](../../docs/local-rerankers-step-4-validation.md) records
-the model identity, reference, tolerance, and execution constraints.
+The tests verify the file length and SHA-256 before native loading, then compare both
+native probability outputs against the recorded CPU baseline as well as checking
+full-prompt/chunked equivalence. Top-N preserves full prepared-input usage.
+The [step 7 validation record](../../docs/local-rerankers-step-7-validation.md) and
+[native reference manifest](Fixtures/reranking/qwen3-native-reference.json) record
+the model identity, scores, token-fixture indices, reference, tolerance, and execution
+constraints. Other exports need their own reviewed manifests before extending this
+pinned baseline; 4B/8B metadata discovery remains covered offline.
+
+Nemotron native acceptance is deferred until the next LLamaSharp release. The current
+LLamaSharp 0.30.0 and llama.cpp backend lack model support. TODO: inspect the selected
+export and add a separate preparation/scoring profile plus token/context/lifetime
+reference checks after upgrading. The offline factory regression confirms discovery
+does not enable an unimplemented Nemotron profile.
 
 Regenerate the tokenizer fixture using Python's `tokenizers` package:
 
@@ -121,7 +133,9 @@ metadata-only discovery from a unique local prerelease package and a fresh consu
 
 The historical embedding consumer name now covers both capabilities. It binds both
 reranking factory signatures, checks public contract/model/service types, preserves
-legacy defaults, and discovers metadata-only fixtures for Qwen3 0.6B, 4B, and 8B without
+legacy source defaults, loads the hash-checked frozen pre-change implementation DLL
+against the freshly packaged abstractions without rebuilding it, and discovers
+metadata-only fixtures for Qwen3 0.6B, 4B, and 8B without
 operation overrides or embedding dimensions. Denying all fixture reads during warm
 initialization proves cache restoration of templates, classifier labels, and detection
 metadata. Missing paths, invalid execution settings, and missing classification heads

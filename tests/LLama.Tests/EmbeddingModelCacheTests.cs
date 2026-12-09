@@ -15,7 +15,7 @@ public sealed class EmbeddingModelCacheTests
     [DataRow("qwen3", 3, false)]
     [DataRow("mistral3", 1, false)]
     [DataRow("llama", 3, true)]
-    public void Version4WarmLoading_RestoresBothCatalogsWithoutReadingInputs(string architecture, int pooling, bool explicitOperation)
+    public void Version5WarmLoading_RestoresAllCatalogsWithoutReadingInputs(string architecture, int pooling, bool explicitOperation)
     {
         using GgufTestFiles files = new();
         using GgufTestFiles projectors = new();
@@ -43,6 +43,7 @@ public sealed class EmbeddingModelCacheTests
         using LLamaProvider cold = Create(files, options);
         Assert.HasCount(1, cold.SupportedModels);
         Assert.HasCount(2, cold.SupportedEmbeddingModels);
+        Assert.HasCount(1, cold.SupportedRerankingModels);
         IEmbeddingModelInfo discovered = cold.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == embedding);
         Assert.AreEqual(384, discovered.DefaultDimensions);
         Assert.IsFalse(discovered.SupportsDimensionReduction);
@@ -51,7 +52,7 @@ public sealed class EmbeddingModelCacheTests
         DateTime lastWrite = File.GetLastWriteTimeUtc(cachePath);
         JsonNode envelope = JsonNode.Parse(previous)!;
         Assert.AreEqual(1, envelope["version"]!.GetValue<int>());
-        Assert.AreEqual(4, envelope["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(5, envelope["payload"]!["version"]!.GetValue<int>());
 
         // Deny content access to every GGUF, sidecar, and the external projector.
         List<FileStream> locks = Directory.GetFiles(files.DirectoryPath, "*.gguf", SearchOption.AllDirectories)
@@ -113,7 +114,7 @@ public sealed class EmbeddingModelCacheTests
         using LLamaProvider restored = Create(files);
         AssertEquivalentCatalogs(cold, restored);
         Assert.AreEqual(384, restored.SupportedEmbeddingModels.Single().DefaultDimensions);
-        Assert.AreEqual(4, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(5, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
         AssertWarmCatalog(files, restored);
     }
 
@@ -146,7 +147,7 @@ public sealed class EmbeddingModelCacheTests
         Assert.AreEqual(decoder, restored.SupportedEmbeddingModels.Single().Properties!["path"]);
         Assert.AreEqual(1024, restored.SupportedEmbeddingModels.Single().DefaultDimensions);
         Assert.AreEqual(1, JsonNode.Parse(File.ReadAllText(cachePath))!["version"]!.GetValue<int>());
-        Assert.AreEqual(4, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(5, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
         AssertWarmCatalog(files, restored);
     }
 
@@ -185,6 +186,7 @@ public sealed class EmbeddingModelCacheTests
         if (change is "pooling" or "invalid-output-width")
         {
             Assert.IsEmpty(second.SupportedEmbeddingModels);
+            Assert.HasCount(change == "pooling" ? 1 : 0, second.SupportedRerankingModels);
         }
         else
         {
@@ -335,7 +337,6 @@ public sealed class EmbeddingModelCacheTests
     }
 
     [TestMethod]
-    [DataRow(ModelOperations.Reranking, 128)]
     [DataRow(ModelOperations.Chat | ModelOperations.Embeddings, 128)]
     [DataRow(ModelOperations.Embeddings, 0)]
     public void InvalidNewOverrides_CannotReuseValidSnapshot(ModelOperations operation, int dimensions)
@@ -395,8 +396,9 @@ public sealed class EmbeddingModelCacheTests
     {
         Assert.HasCount(expected.SupportedModels.Count, actual.SupportedModels);
         Assert.HasCount(expected.SupportedEmbeddingModels.Count, actual.SupportedEmbeddingModels);
-        foreach ((IModelInfo first, IModelInfo second) in expected.SupportedModels.Concat(expected.SupportedEmbeddingModels)
-                     .Zip(actual.SupportedModels.Concat(actual.SupportedEmbeddingModels)))
+        Assert.HasCount(expected.SupportedRerankingModels.Count, actual.SupportedRerankingModels);
+        foreach ((IModelInfo first, IModelInfo second) in expected.SupportedModels.Concat(expected.SupportedEmbeddingModels).Concat(expected.SupportedRerankingModels)
+                     .Zip(actual.SupportedModels.Concat(actual.SupportedEmbeddingModels).Concat(actual.SupportedRerankingModels)))
         {
             Assert.AreEqual(first.Publisher, second.Publisher);
             Assert.AreEqual(first.Id, second.Id);

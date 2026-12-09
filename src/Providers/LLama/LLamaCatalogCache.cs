@@ -9,8 +9,8 @@ namespace Simulacrum.AI.Providers.LLama;
 /// </summary>
 internal sealed class LLamaCatalogCache
 {
-    // Rediscover older snapshots that may have resolved pooled decoder embeddings as chat.
-    private const int MetadataVersion = 4;
+    // Rediscover older snapshots that excluded rank files or discarded reranking metadata.
+    private const int MetadataVersion = 5;
 
     private static readonly EnumerationOptions Enumeration = new()
     {
@@ -137,7 +137,10 @@ internal sealed class LLamaCatalogCache
                 model.Configuration is null || model.Configuration.Options is null ||
                 (model.Configuration.Projector is { } projector && (projector.Metadata is null || string.IsNullOrWhiteSpace(projector.Path))) ||
                 model.Configuration.Options.ToolProfile is null ||
-                model.Configuration.Options.Operations is not (ModelOperations.Chat or ModelOperations.Embeddings) ||
+                model.Configuration.Options.Operations is not (ModelOperations.Chat or ModelOperations.Embeddings or ModelOperations.Reranking) ||
+                (model.Configuration.Options.Operations == ModelOperations.Reranking
+                    ? model.Configuration.RerankingDetection is not ("rank-pooling" or "template-and-name" or "explicit-override")
+                    : model.Configuration.RerankingDetection is not null) ||
                 LLamaModel.Classify(model.Model, model.Configuration.Options) != model.Configuration.Options))
         {
             throw new JsonException("Invalid local model snapshot.");

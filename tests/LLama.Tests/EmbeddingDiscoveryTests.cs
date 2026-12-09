@@ -370,13 +370,14 @@ public sealed class EmbeddingDiscoveryTests
     [TestMethod]
     [DataRow("bert")]
     [DataRow("llama")]
-    public void RankPooling_IsExcludedAndRejectsChatAndEmbeddingOverrides(string architecture)
+    public void RankPooling_PublishesOnlyRerankersAndRejectsChatAndEmbeddingOverrides(string architecture)
     {
         using GgufTestFiles files = new();
         string path = files.Embedding("model.gguf", architecture, pooling: 4);
         using LLamaProvider automatic = Create(files);
         Assert.IsEmpty(automatic.SupportedModels);
         Assert.IsEmpty(automatic.SupportedEmbeddingModels);
+        Assert.HasCount(1, automatic.SupportedRerankingModels);
         foreach (ModelOperations operation in new[] { ModelOperations.Chat, ModelOperations.Embeddings })
         {
             InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => Create(files,
@@ -388,6 +389,7 @@ public sealed class EmbeddingDiscoveryTests
         using LLamaProvider excluded = Create(files, new LLamaModelOptions { Operations = ModelOperations.None });
         Assert.IsEmpty(excluded.SupportedModels);
         Assert.IsEmpty(excluded.SupportedEmbeddingModels);
+        Assert.IsEmpty(excluded.SupportedRerankingModels);
     }
 
     [TestMethod]
@@ -422,7 +424,8 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow("None", 0, 0)]
     [DataRow("Chat", 1, 0)]
     [DataRow("Embeddings", 0, 1)]
-    public void SidecarOperations_AcceptTheThreeSupportedStringNames(string operation, int chats, int embeddings)
+    [DataRow("Reranking", 0, 0)]
+    public void SidecarOperations_AcceptSupportedStringNames(string operation, int chats, int embeddings)
     {
         using GgufTestFiles files = new();
         string path = files.Model();
@@ -431,12 +434,12 @@ public sealed class EmbeddingDiscoveryTests
         using LLamaProvider provider = Create(files);
         Assert.HasCount(chats, provider.SupportedModels);
         Assert.HasCount(embeddings, provider.SupportedEmbeddingModels);
+        Assert.HasCount(operation == "Reranking" ? 1 : 0, provider.SupportedRerankingModels);
     }
 
     [TestMethod]
     [DataRow(-1)]
     [DataRow(3)]
-    [DataRow(4)]
     [DataRow(5)]
     [DataRow(6)]
     [DataRow(7)]
@@ -455,6 +458,7 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow(ModelOperations.None, 0)]
     [DataRow(ModelOperations.Chat, -1)]
     [DataRow(ModelOperations.Embeddings, int.MinValue)]
+    [DataRow(ModelOperations.Reranking, 0)]
     public void NonpositiveDimensionOverrides_FailForEveryOperation(ModelOperations operation, int dimensions)
     {
         using GgufTestFiles files = new();
@@ -466,7 +470,6 @@ public sealed class EmbeddingDiscoveryTests
     }
 
     [TestMethod]
-    [DataRow("\"Reranking\"", "256")]
     [DataRow("\"Chat, Embeddings\"", "256")]
     [DataRow("\"Unknown\"", "256")]
     [DataRow("\"2\"", "256")]

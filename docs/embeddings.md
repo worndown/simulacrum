@@ -25,9 +25,10 @@ await provider.RefreshModelsAsync();
 
 `SupportedModels` remains the chat catalog. `SupportedEmbeddingModels` contains
 only embedding descriptors; Azure, Anthropic, DeepSeek, and OpenRouter return an
-empty embedding catalog. Initialization and refresh update both catalogs through
+empty embedding catalog. Initialization and refresh update the chat, embedding, and
+reranking catalogs through
 the same lifecycle. Previously returned collections remain unchanged after refresh;
-failed or cancelled refreshes preserve both catalogs and the previous cache.
+failed or cancelled refreshes preserve all three catalogs and the previous cache.
 
 Catalog entries require known, valid metadata and are not exhaustive provider
 inventories. Use `Id` as the request identifier and `Name` for display. IDs retain
@@ -64,8 +65,9 @@ network request. See [provider configuration and caching](packages.md#supported-
 `IEmbeddingModelInfo` extends `IModelInfo` with `DefaultDimensions` and
 `SupportsDimensionReduction`. It reports `ModelOperations.Embeddings` even through
 `IModelInfo`. Legacy `IModelInfo` implementations and `ModelInfo` report `Chat`.
-Built-in descriptors have one operation; `Reranking` and combined operations are
-reserved for later work.
+Built-in descriptors have one operation. Local rerankers use the separate
+`SupportedRerankingModels` catalog; combined operations remain unsupported for
+built-in local models. See [reranker discovery](llama.md#reranker-discovery).
 
 ```csharp
 using Microsoft.Extensions.AI;

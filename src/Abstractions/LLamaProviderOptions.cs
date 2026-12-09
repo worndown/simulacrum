@@ -34,7 +34,8 @@ public sealed record LLamaModelOptions
 
     /// <summary>
     /// Positive embedding vector width; null uses the declared output or hidden width.
-    /// This setting alone does not identify an embedding model.
+    /// This setting alone does not identify an embedding model. Reranking does not consume it;
+    /// a supplied value must still be positive.
     /// </summary>
     public int? EmbeddingDimensions { get; init; }
 

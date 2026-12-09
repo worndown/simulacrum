@@ -1,5 +1,6 @@
 ﻿using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Text.Json;
 using LLama.Native;
 using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Core;
@@ -17,9 +18,9 @@ internal static class LLamaModel
     internal static LLamaModelOptions Classify(GgufModelFile model, LLamaModelOptions options)
     {
         if (options.Operations is { } operation && operation is not
-            (ModelOperations.None or ModelOperations.Chat or ModelOperations.Embeddings))
+            (ModelOperations.None or ModelOperations.Chat or ModelOperations.Embeddings or ModelOperations.Reranking))
         {
-            throw LLamaConfiguration.Error(model.Path, "operations must be None, Chat, or Embeddings; combined flags and reranking are unsupported.");
+            throw LLamaConfiguration.Error(model.Path, "operations must be None, Chat, Embeddings, or Reranking; combined flags are unsupported.");
         }
 
         if (options.EmbeddingDimensions is <= 0)
@@ -52,8 +53,6 @@ internal static class LLamaModel
             {
                 throw LLamaConfiguration.Error(model.Path, "Rank pooling cannot be configured for chat or one-vector-per-input embeddings.");
             }
-
-            return options with { Operations = ModelOperations.None };
         }
 
         int dimensions = options.EmbeddingDimensions ?? ReadInteger(
@@ -61,7 +60,7 @@ internal static class LLamaModel
                 ? outputWidth
                 : model.Metadata.GetValueOrDefault($"{arch}.embedding_length"));
 
-        if (options.Operations is ModelOperations.Chat or ModelOperations.Embeddings)
+        if (options.Operations is ModelOperations.Chat or ModelOperations.Embeddings or ModelOperations.Reranking)
         {
             if (string.IsNullOrWhiteSpace(arch) || contextLength <= 0)
             {
@@ -78,6 +77,11 @@ internal static class LLamaModel
                 return options with { EmbeddingDimensions = dimensions };
             }
 
+            if (options.Operations == ModelOperations.Reranking && declared && pooling is null)
+            {
+                throw LLamaConfiguration.Error(model.Path, "Reranking requires an absent or recognized pooling_type declaration (0 through 4).");
+            }
+
             return options;
         }
 
@@ -85,10 +89,16 @@ internal static class LLamaModel
         bool embeddingName = HasEmbeddingNameHint(model.Metadata.GetValueOrDefault("general.name")) ||
                              HasEmbeddingNameHint(model.Metadata.GetValueOrDefault("general.basename")) ||
                              HasEmbeddingNameHint(Path.GetFileNameWithoutExtension(model.Path));
+        bool rerankingName = HasRerankingNameHint(model);
+        bool rerankingTemplate = !string.IsNullOrWhiteSpace(model.Metadata.GetValueOrDefault("tokenizer.chat_template.rerank"));
         ModelOperations resolved;
         if (string.IsNullOrWhiteSpace(arch) || contextLength <= 0 || (declared && pooling is null))
         {
             resolved = ModelOperations.None;
+        }
+        else if (pooling == 4 || (rerankingTemplate && rerankingName))
+        {
+            resolved = ModelOperations.Reranking;
         }
         else if (pooling is 1 or 2 or 3)
         {
@@ -96,7 +106,7 @@ internal static class LLamaModel
         }
         else
         {
-            resolved = encoder || embeddingName ? ModelOperations.None : ModelOperations.Chat;
+            resolved = encoder || embeddingName || rerankingName || rerankingTemplate ? ModelOperations.None : ModelOperations.Chat;
         }
         return options with
         {
@@ -119,7 +129,21 @@ internal static class LLamaModel
                       pooling is >= 0 and <= 4 ? pooling : null);
     }
 
-    private static bool HasEmbeddingNameHint(string? name)
+    /// <summary>
+    /// Records the evidence used before classification replaces an automatic operation with its result.
+    /// </summary>
+    internal static string RerankingDetection(GgufModelFile model, bool explicitOverride) =>
+        explicitOverride ? "explicit-override" :
+        ReadPooling(model.Metadata, model.Metadata["general.architecture"]).Value == 4 ? "rank-pooling" : "template-and-name";
+
+    private static bool HasRerankingNameHint(GgufModelFile model) =>
+        HasNameToken(model.Metadata.GetValueOrDefault("general.name"), reranking: true) ||
+        HasNameToken(model.Metadata.GetValueOrDefault("general.basename"), reranking: true) ||
+        HasNameToken(Path.GetFileNameWithoutExtension(model.Path), reranking: true);
+
+    private static bool HasEmbeddingNameHint(string? name) => HasNameToken(name, reranking: false);
+
+    private static bool HasNameToken(string? name, bool reranking)
     {
         ReadOnlySpan<char> value = name.AsSpan();
         int start = 0;
@@ -131,7 +155,11 @@ internal static class LLamaModel
             }
 
             ReadOnlySpan<char> token = value[start..i];
-            if (token.Equals("embed", StringComparison.OrdinalIgnoreCase) ||
+            if (reranking
+                ? token.Equals("rerank", StringComparison.OrdinalIgnoreCase) ||
+                  token.Equals("reranker", StringComparison.OrdinalIgnoreCase) ||
+                  token.Equals("reranking", StringComparison.OrdinalIgnoreCase)
+                : token.Equals("embed", StringComparison.OrdinalIgnoreCase) ||
                 token.Equals("embedding", StringComparison.OrdinalIgnoreCase) ||
                 token.Equals("embeddings", StringComparison.OrdinalIgnoreCase))
             {
@@ -189,6 +217,26 @@ internal static class LLamaModel
         {
             return new EmbeddingModelInfo(publisher, id, $"{name} : {label}", contextLength,
                 configuration.Options.EmbeddingDimensions!.Value, properties: properties);
+        }
+
+        if (configuration.Options.Operations == ModelOperations.Reranking)
+        {
+            properties["llama.reranking_detection"] = configuration.RerankingDetection!;
+            if (metadata.TryGetValue("tokenizer.chat_template.rerank", out string? rerankTemplate))
+            {
+                properties["tokenizer.chat_template.rerank"] = rerankTemplate;
+            }
+
+            string labelsKey = $"{arch}.classifier.output_labels";
+            if (metadata.TryGetValue(labelsKey, out string? labels))
+            {
+                // Empty strings mark invalid declarations; valid arrays are canonical JSON from the reader.
+                properties[labelsKey] = labels.Length == 0
+                    ? (object)string.Empty
+                    : Array.AsReadOnly(JsonSerializer.Deserialize<string[]>(labels)!);
+            }
+
+            return new RerankingModelInfo(publisher, id, $"{name} : {label}", contextLength, properties);
         }
 
         List<LLamaCapabilityEvidence> imageEvidence = [];

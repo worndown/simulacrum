@@ -7,6 +7,7 @@ namespace Simulacrum.AI.Integration.Tests.Providers.OpenAI;
 
 [TestClass]
 [TestCategory("Integration")]
+[TestCategory("CloudIntegration")]
 public sealed class OpenAIDiscoveryTests
 {
     [TestMethod]

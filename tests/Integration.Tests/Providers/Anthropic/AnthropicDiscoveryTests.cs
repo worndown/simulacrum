@@ -11,6 +11,7 @@ namespace Simulacrum.AI.Integration.Tests.Providers.Anthropic;
 
 [TestClass]
 [TestCategory("Integration")]
+[TestCategory("CloudIntegration")]
 public sealed class AnthropicDiscoveryTests
 {
     [TestMethod]

@@ -10,6 +10,7 @@ using GoogleGroundingMetadata = Google.GenAI.Types.GroundingMetadata;
 namespace Simulacrum.AI.Integration.Tests;
 
 [TestClass]
+[TestCategory("CloudIntegration")]
 public sealed class ChatClientResponseTests : IntegrationTestsBase
 {
     /// <summary>
@@ -34,7 +35,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     }
 
     /// <summary>
-    /// Verifies that a prompt succeeds with default chat options for the specified reasoning effort.
+    /// Verifies response content and usage for the requested reasoning options.
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -167,13 +168,13 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// Verifies that a single tool call with arguments is emitted when appropriate.
     /// </summary>
     [TestMethod]
-    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
-    public async Task ToolCall_Single_WithArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
+    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High)]
+    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High)]
+    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium)]
+    public async Task ToolCall_Single_WithArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
         WebSearchTool webSearchTool = new();
@@ -530,7 +531,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     }
 
     /// <summary>
-    /// Verifies that hosted web search annotations are preserved when returned by the provider.
+    /// Exercises hosted web search and validates citations when the provider returns them.
     /// </summary>
     /// <remarks>
     /// DeepSeek doesn't have web_search tool
@@ -541,7 +542,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-4-hydrogen", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
-    public async Task HostedWebSearch_Annotations(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
+    public async Task HostedWebSearch_Smoke(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
         ChatOptions options = new()
         {
@@ -556,31 +557,6 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
         AssertMessageContentPresent(client.ModelInfo!, response.Messages[0], reasoningEffort);
         AssertValidCitationsWhenReturned(response.Messages[0]);
-    }
-
-    /// <summary>
-    /// Verifies that usage details are mapped onto the response for the specified reasoning effort.
-    /// </summary>
-    [TestMethod]
-    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.Medium, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.Medium, ReasoningOutput.Full)]
-    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.Medium, ReasoningOutput.Full)]
-    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Medium, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
-    public async Task UsageDetails_Mapped(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
-    {
-        ChatOptions options = new()
-        {
-            Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
-        };
-
-        using IChatClient client = this.CreateChatClient(provider, modelId);
-
-        ChatResponse response = await AssertGetResponseAsync(client, [TestPrompt.Haiku], options).ConfigureAwait(false);
-        Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
-        AssertMessageContentPresent(client.ModelInfo!, response.Messages[0], reasoningEffort);
-        AssertUsagePopulated(response.Usage);
     }
 
     /// <summary>
@@ -692,6 +668,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
 
         ChatResponse response = await AssertGetResponseAsync(client, input, options).ConfigureAwait(false);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+        Assert.IsTrue(response.Text.TrimStart().StartsWith("alpha", StringComparison.OrdinalIgnoreCase));
         Assert.IsFalse(response.Text.Contains("<END>", StringComparison.Ordinal));
         Assert.IsFalse(response.Text.Contains("omega", StringComparison.OrdinalIgnoreCase));
     }
@@ -714,8 +691,8 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
             reasoningEffort,
             reasoningOutput,
             [this.Resources.JpegDataContent],
-            "Describe this photo",
-            ["macaw", "parrot", "bird"]).ConfigureAwait(false);
+            "What color is the square in this image?",
+            "red").ConfigureAwait(false);
     }
 
     /// <summary>
@@ -735,8 +712,8 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
             reasoningEffort,
             reasoningOutput,
             [this.Resources.PdfDataContent],
-            "What is the origin of the text in the document?",
-            ["Declaration of Independence"]).ConfigureAwait(false);
+            "What is the delivery city in the document?",
+            "Seattle").ConfigureAwait(false);
     }
 
     /// <summary>
@@ -756,8 +733,8 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
             reasoningEffort,
             reasoningOutput,
             [this.Resources.DocxDataContent],
-            "What is the origin of the text in the document?",
-            ["Declaration of Independence"]).ConfigureAwait(false);
+            "What is the delivery city in the document?",
+            "Seattle").ConfigureAwait(false);
     }
 
     /// <summary>
@@ -777,8 +754,8 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
             reasoningEffort,
             reasoningOutput,
             this.Resources.XlsxDataContent,
-            "Summarize this table",
-            ["United States", "Great Britain"]).ConfigureAwait(false);
+            "Which fruit sold the most units?",
+            "Bananas").ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1087,9 +1064,9 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         ReasoningOutput reasoningOutput,
         List<DataContent> dataContents,
         string userPrompt,
-        List<string> expectedResponse)
+        string expectedText)
     {
-        IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = this.CreateChatClient(provider, modelId);
         ChatOptions options = new()
         {
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
@@ -1105,8 +1082,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
         AssertMessageContentPresent(client.ModelInfo!, response.Messages[0], reasoningEffort);
         AssertUsagePopulated(response.Usage);
-        string responseText = response.Text;
-        Assert.IsTrue(expectedResponse.Any(x => responseText.Contains(x, StringComparison.OrdinalIgnoreCase)));
+        StringAssert.Contains(response.Text, expectedText, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

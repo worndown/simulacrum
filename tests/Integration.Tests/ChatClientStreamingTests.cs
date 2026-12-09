@@ -8,6 +8,7 @@ using Simulacrum.AI.Integration.Tests.Tools;
 namespace Simulacrum.AI.Integration.Tests;
 
 [TestClass]
+[TestCategory("CloudIntegration")]
 public class ChatClientStreamingTests : IntegrationTestsBase
 {
     /// <summary>
@@ -32,7 +33,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     }
 
     /// <summary>
-    /// Verifies that a prompt succeeds with default chat options for the specified reasoning effort.
+    /// Verifies response content and usage for the requested reasoning options.
     /// </summary>
     [TestMethod]
     [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
@@ -401,13 +402,13 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// Verifies that responses report a length finish reason when output tokens are constrained.
     /// </summary>
     [TestMethod]
-    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.None)]
-    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.None)]
-    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.None)]
-    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.Low)]
-    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.None)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.None)]
-    public async Task FinishReason_Length(Provider provider, string modelId, ReasoningEffort reasoningEffort)
+    [DataRow(Provider.Azure, "gpt-5.4-mini")]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra")]
+    [DataRow(Provider.Anthropic, "claude-haiku-5-5")]
+    [DataRow(Provider.Google, "gemini-3.8-flash")]
+    [DataRow(Provider.DeepSeek, "deepseek-flash")]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b")]
+    public async Task FinishReason_Length(Provider provider, string modelId)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
@@ -529,30 +530,6 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     }
 
     /// <summary>
-    /// Verifies that usage details are mapped onto the response for the specified reasoning effort.
-    /// </summary>
-    [TestMethod]
-    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
-    public async Task UsageDetails_Mapped(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
-    {
-        ChatOptions options = new()
-        {
-            Reasoning = new ReasoningOptions { Effort = reasoningEffort }
-        };
-
-        using IChatClient client = this.CreateChatClient(provider, modelId);
-        StreamingResponseSummary response = await AssertGetStreamingResponseAsync(client, [TestPrompt.Haiku], options).ConfigureAwait(false);
-        Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
-        AssertMessageContentPresent(client.ModelInfo!, response.Message, reasoningEffort);
-        AssertUsagePopulated(response.Usage);
-    }
-
-    /// <summary>
     /// Verifies that reasoning mode changes still produce valid responses across supported settings.
     /// </summary>
     [TestMethod]
@@ -596,13 +573,13 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// Verifies that assistant responses can be replayed in conversation history across turns.
     /// </summary>
     [TestMethod]
-    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
-    public async Task ConversationHistory_AssistantRoundTrip(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
+    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High)]
+    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High)]
+    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High)]
+    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh)]
+    public async Task ConversationHistory_AssistantRoundTrip(Provider provider, string modelId, ReasoningEffort reasoningEffort)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
@@ -640,10 +617,10 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// OpenRouter and OpenAI/Azure are ignoring stop sequences
     /// </remarks>
     [TestMethod]
-    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.DeepSeek, "deepseek-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    public async Task StopSequences_StopBeforeMarker(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
+    [DataRow(Provider.Anthropic, "claude-haiku-5-5")]
+    [DataRow(Provider.Google, "gemini-3.8-flash")]
+    [DataRow(Provider.DeepSeek, "deepseek-flash")]
+    public async Task StopSequences_StopBeforeMarker(Provider provider, string modelId)
     {
         using IChatClient client = this.CreateChatClient(provider, modelId);
 
@@ -660,6 +637,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
 
         StreamingResponseSummary response = await AssertGetStreamingResponseAsync(client, input, options).ConfigureAwait(false);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
+        Assert.IsTrue(response.Text.TrimStart().StartsWith("alpha", StringComparison.OrdinalIgnoreCase));
         Assert.IsFalse(response.Text.Contains("<END>", StringComparison.Ordinal));
         Assert.IsFalse(response.Text.Contains("omega", StringComparison.OrdinalIgnoreCase));
         AssertUsagePopulated(response.Usage);
@@ -684,27 +662,26 @@ public class ChatClientStreamingTests : IntegrationTestsBase
             Reasoning = new ReasoningOptions { Effort = reasoningEffort, Output = reasoningOutput }
         };
 
-        ChatMessage message = await MessageBuilder.CreateUserMessageAsync("Describe this photo");
+        ChatMessage message = await MessageBuilder.CreateUserMessageAsync("What color is the square in this image?");
         message.Contents.Add(this.Resources.JpegDataContent);
 
         StreamingResponseSummary response = await AssertGetStreamingResponseAsync(client, [message], options).ConfigureAwait(false);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
         AssertMessageContentPresent(client.ModelInfo!, response.Message, reasoningEffort);
         AssertUsagePopulated(response.Usage);
-        Assert.IsTrue(response.Text.Contains("macaw", StringComparison.OrdinalIgnoreCase) ||
-                      response.Text.Contains("parrot", StringComparison.OrdinalIgnoreCase));
+        Assert.IsTrue(response.Text.Contains("red", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
-    /// Verifies that hosted web search annotations are preserved when returned by the provider.
+    /// Exercises hosted web search and validates citations when the provider returns them.
     /// </summary>
     [TestMethod]
-    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]
-    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh, ReasoningOutput.Full)]
-    public async Task HostedWebSearch_Annotations(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
+    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High)]
+    [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High)]
+    [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High)]
+    [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High)]
+    [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh)]
+    public async Task HostedWebSearch_Smoke(Provider provider, string modelId, ReasoningEffort reasoningEffort)
     {
         ChatOptions options = new()
         {

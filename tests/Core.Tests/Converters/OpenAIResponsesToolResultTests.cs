@@ -404,7 +404,7 @@ public sealed class OpenAIResponsesToolResultTests
     public void PackageConsumer_LoadsQualifiedClientBinary()
     {
         string expected = Environment.GetEnvironmentVariable("SIMULACRUM_CLIENT_SHA256")
-            ?? throw new InvalidOperationException("Run this consumer through scripts/Test-OpenAIResponsesPackage.ps1.");
+            ?? throw new InvalidOperationException("Run this consumer through scripts/Test-PackageConsumers.ps1.");
         string path = typeof(OpenAIResponsesChatClient).Assembly.Location;
         Assert.AreEqual(Path.GetFullPath(AppContext.BaseDirectory), Path.GetDirectoryName(path) + Path.DirectorySeparatorChar);
         string actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));

@@ -40,16 +40,18 @@ relevance scores. Both capabilities are bundled in `Simulacrum.AI`; see
 
 ### Direct client construction
 
-A compatible host can reuse a protocol client without a provider. Supply its base URI, API key, and a model descriptor with the host's request ID, capabilities, and limits:
+A compatible host can reuse a protocol client with its base URI, credentials, and a descriptor for its request ID, capabilities, and limits. Set `DEEPSEEK_API_KEY` for this example.
 
 ```csharp
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 using Simulacrum.AI.Clients.OpenAI.Completions;
+using Simulacrum.AI.Core;
 
 using IChatClient client = new OpenAICompletionsChatClient(
     endpoint: new Uri("https://api.deepseek.com/"),
-    apiKey: "your-deepseek-api-key",
+    apiKey: Environment.GetEnvironmentVariable("DEEPSEEK_API_KEY")
+        ?? throw new InvalidOperationException("Set DEEPSEEK_API_KEY."),
     modelInfo: ModelRegistry.DeepSeek.DeepSeek4Flash,
     provider: Provider.DeepSeek);
 ChatResponse response = await client.GetResponseAsync(
@@ -118,11 +120,12 @@ Caches live under `Path.Combine(Environment.GetFolderPath(Environment.SpecialFol
 
 ### Azure configuration
 
-Azure uses the bundled OpenAI registry because the provider's API-key credentials cannot discover deployments through `/models`. `RefreshModelsAsync()` reloads the registry locally.
+Set `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. The provider uses the bundled OpenAI registry and reloads it locally on `RefreshModelsAsync()`.
 
 ```csharp
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
+using Simulacrum.AI.Core;
 
 using IAIProvider provider = AIProviderFactory.Default.CreateProvider(
     Provider.Azure,
@@ -163,7 +166,7 @@ Mixed media in these three clients is JSON text, without native image/file funct
 
 ```csharp
 using Microsoft.Extensions.AI;
-using Simulacrum.AI;
+using Simulacrum.AI.Core;
 
 ChatMessage prompt = await MessageBuilder.CreateUserMessageAsync(
     "What does this spreadsheet show?", [MessageBuilder.CreateFileUri("report.xlsx")]);
@@ -178,38 +181,67 @@ The package also includes `GoogleSearchTool` for Google Custom Search and page e
 The packages version independently. `SimulacrumAiVersion` sets the main package and all six bundled DLL versions. `StoragePackageVersion` sets the SQLite version; `SimulacrumAiVersion` also controls its minimum AI dependency.
 
 ```bash
-dotnet pack src/AI/AI.csproj -c Release -o artifacts/pack /p:SimulacrumAiVersion=1.7.2
-dotnet pack src/Storage/Sqlite/Sqlite.csproj -c Release -o artifacts/pack /p:StoragePackageVersion=1.3.4 /p:SimulacrumAiVersion=1.7.2
+dotnet pack src/AI/AI.csproj -c Release -o artifacts/pack /p:SimulacrumAiVersion=1.7.2 /p:ContinuousIntegrationBuild=true
+dotnet pack src/Storage/Sqlite/Sqlite.csproj -c Release -o artifacts/pack /p:StoragePackageVersion=1.4.1 /p:SimulacrumAiVersion=1.7.2 /p:ContinuousIntegrationBuild=true
 ```
 
 Pass the same properties to separate restore/build/test/pack commands, especially with `pack --no-build`. A pack-only `PackageVersion` override cannot update compiled DLL metadata. Package `1.7.2-beta.1` has assembly/file versions `1.7.2.0` and informational version `1.7.2-beta.1+<commit>` when source-control information is available. Without release properties, versions default to `1.0.0`.
 
-Publish workflows validate packaged DLL versions and the checkout commit. Both packages include the seven user guides in `docs/`, including embeddings and reranking; the main package uses the root README, and SQLite uses `docs/storage-sqlite.md` as its NuGet README. The local reranker implementation plan and validation record are repository-only documents.
-
-The Markdown backup release requires both packages built from the same source: AI **1.6.0** contains the four required `IConversationStore` members and codec, and SQLite **1.4.0** targets that AI release as its minimum dependency. Publish AI first, then SQLite with `/p:SimulacrumAiVersion=1.6.0` (the SQLite project default). Custom stores must implement `ExportStoreAsync`, `ImportStoreAsync`, `ExportConversationAsync`, and `ImportConversationAsync`; forwarding wrappers must delegate them. No database migration is required. Chatterbox adoption follows publication. See [backup APIs and boundaries](storage-sqlite.md#markdown-backup-and-restore).
+Both packages include the guides in `docs/`. The main package uses `README.md` as its NuGet README. SQLite uses [its storage guide](storage-sqlite.md). The SQLite project defaults to **1.7.0** as its minimum AI dependency. That exact AI version must be available on NuGet before a SQLite-only release can pass consumer verification.
 
 ## Building and testing
 
-From the repository root:
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) and run the full source build from the repository root.
 
-```bash
+```powershell
+dotnet restore Simulacrum.slnx
+dotnet build Simulacrum.slnx -c Release --no-restore
+```
+
+The **Verify** workflow runs these offline test commands on Windows. Restore accesses NuGet. Test execution requires no credentials, model files, or GPU.
+
+```powershell
 dotnet restore Simulacrum.Tests.slnx
 dotnet build Simulacrum.Tests.slnx -c Release --no-restore
 dotnet test Simulacrum.Tests.slnx -c Release --no-build --no-restore
+dotnet test tests/Integration.Tests/Integration.Tests.csproj -c Release --filter "TestCategory=Unit"
+dotnet restore tests/LLama.Tests/LLama.Tests.csproj
+dotnet build tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --settings tests/LLama.Tests/offline.runsettings
 ```
 
-The **Verify** pull-request workflow runs the Core, AI, Chat, and SQLite suites with NuGet caching. These suites run offline after restore, including journal crash/restart checks. `Simulacrum.Tests.slnx` builds only these suites and their dependencies; `Simulacrum.slnx` also includes LLama and integration tests. [LLama tests](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md) document model-free tests, native fixtures, and package acceptance. [Live integration tests](https://github.com/worndown/simulacrum/blob/master/tests/Integration.Tests/README.md) document cloud/native prerequisites and filters.
+For explicit cloud and native filters, see the [integration tests](https://github.com/worndown/simulacrum/blob/master/tests/Integration.Tests/README.md) and [LLama tests](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md). The integration test host loads credentials from the nearest `.env` above its output directory or the existing file selected with `SIMULACRUM_TEST_ENV_FILE`. Entries in that file overwrite process values, including empty entries.
 
-Tests load the nearest `.env` above their output directory, or an existing file selected by `SIMULACRUM_TEST_ENV_FILE`. File entries overwrite process environment values, including empty values; omit entries that should retain existing values.
+## Verifying packages
 
-Run package verification scripts from the repository root using PowerShell 7 (`pwsh`). The OpenAI Responses check requires PowerShell 7.3 or later for its hashing APIs:
+Use Windows x64, the .NET 10 SDK, PowerShell 7.3 or later, and access to NuGet. The runner builds and tests a uniquely versioned local AI/SQLite pair from a clean checkout.
 
 ```powershell
-pwsh -NoProfile -File ./scripts/Test-OpenAIResponsesPackage.ps1 -PackagePath "artifacts/pack/Simulacrum.AI.1.7.2.nupkg"
+./scripts/Test-PackageConsumers.ps1
 ```
 
-- [Test-Package.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-Package.ps1): main package assemblies, symbols, documentation, and dependencies
-- [Test-StorageSqlitePackage.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-StorageSqlitePackage.ps1): SQLite layout, documentation, and dependency boundary
-- [Test-OpenAIResponsesPackage.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-OpenAIResponsesPackage.ps1): cloud tool-result payload regressions in a fresh NuGet consumer
-- [Test-EmbeddingPackageConsumer.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-EmbeddingPackageConsumer.ps1): embedding and reranking public APIs, legacy defaults, cold/warm metadata-only discovery, execution-option validation, and compilation of the reranking usage example from a fresh unified package
-- [Test-JournalPackageConsumer.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-JournalPackageConsumer.ps1): journal APIs and Markdown directory/single-file export/import/reopen round trips, plus the embedding/reranking consumer, run in pull-request verification, both publish workflows, and the manual **Verify journal packages** workflow; creates unique local `acceptance` versions without publishing
+The runner validates the package and symbol layouts, checks Windows x64 publishing and transitive native assets, compiles the shipped primary examples, and tests embedding, reranking, legacy dispatch, journal, and Markdown backup APIs. Mocked OpenAI Responses, Chat Completions, Anthropic, and Google tool-result tests verify the loaded client DLL against the SHA-256 of the packed DLL. Each run uses fresh consumer projects and a private restore cache.
+
+Supply the exact packages and their adjacent `.snupkg` files to qualify release artifacts. An AI-only path qualifies AI consumers. A SQLite-only path qualifies the journal and backup consumer with the exact AI minimum from the SQLite package, restored from NuGet. A supplied pair must use that same AI version.
+
+```powershell
+$ai = './artifacts/pack/Simulacrum.AI.1.7.2.nupkg'
+$sqlite = './artifacts/pack/Simulacrum.AI.Storage.Sqlite.1.4.1.nupkg'
+./scripts/Test-PackageConsumers.ps1 -AiPackagePath $ai -StoragePackagePath $sqlite -ExpectedCommit (git rev-parse HEAD)
+# SQLite-only release built with the default AI minimum
+./scripts/Test-PackageConsumers.ps1 -StoragePackagePath ./artifacts/pack/Simulacrum.AI.Storage.Sqlite.1.4.1.nupkg -ExpectedCommit (git rev-parse HEAD)
+```
+
+Use Python 3 for the publication scan. It checks the selected Git tree, including binary fixtures, and the contents of the packages and symbols for absolute machine paths, recognizable credentials, and local settings files.
+
+```powershell
+python scripts/Test-PublicationPrivacy.py --commit HEAD $ai $sqlite
+```
+
+The publish workflows run the offline suite, check the exact release artifact, and scan it and the publication commit before logging in to NuGet. The AI workflow builds a companion SQLite package for the journal check and keeps it out of the upload and publish directory.
+
+Only native inference needs a model directory. To opt in, provide the pinned Qwen3.5-4B GGUF and projector together on a Windows x64 machine with a compatible CUDA 13 driver and GPU. The [native fixture guide](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md#native-tests) lists revisions and download commands.
+
+```powershell
+./scripts/Test-PackageConsumers.ps1 -ModelsDirectory './models/qwen3.5-4b'
+```

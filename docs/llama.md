@@ -22,7 +22,7 @@ using Simulacrum.AI;
 
 using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new()
 {
-    ModelsDirectoryPath = @"E:\Models",
+    ModelsDirectoryPath = Environment.GetEnvironmentVariable("LLAMA_MODELS_PATH"),
     ModelOverrides = new Dictionary<string, LLamaModelOptions>
     {
         [@"qwen\model.gguf"] = new() { ProjectorPath = @"qwen\mmproj-F16.gguf" }
@@ -42,10 +42,11 @@ a positive number of layers. Without an explicit context size, the client uses t
 
 ## Chat console sample
 
-From the repository root, configure and run the existing Chat sample:
+From the repository root, point `LLAMA_MODELS_PATH` at the GGUF directory. Running the sample with full GPU offloading requires the CUDA 13 backend and a compatible driver.
 
 ```powershell
-dotnet run --project src/Samples/Chat -- config --provider llama --models-path 'E:\Models' --model 'Qwen3.5-4B-Q4_K_M' --context-size 8192 --gpu-layers -1
+$env:LLAMA_MODELS_PATH = (Resolve-Path './models').Path
+dotnet run --project src/Samples/Chat -- config --provider llama --models-path $env:LLAMA_MODELS_PATH --model 'Qwen3.5-4B-Q4_K_M' --context-size 8192 --gpu-layers -1
 dotnet run --project src/Samples/Chat -- run --stream
 ```
 
@@ -126,7 +127,7 @@ using Simulacrum.AI;
 
 using IAIProvider embeddings = AIProviderFactory.Default.CreateLLamaProvider(new()
 {
-    ModelsDirectoryPath = @"E:\Models",
+    ModelsDirectoryPath = Environment.GetEnvironmentVariable("LLAMA_MODELS_PATH"),
     ModelOverrides = new Dictionary<string, LLamaModelOptions>
     {
         [@"embed\model.gguf"] = new()

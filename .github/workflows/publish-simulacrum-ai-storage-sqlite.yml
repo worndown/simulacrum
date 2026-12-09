@@ -21,7 +21,15 @@ env:
   PROJECT: src/Storage/Sqlite/Sqlite.csproj
 
 jobs:
+  verify:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify.yml
+    with:
+      offline-only: true
+
   publish:
+    needs: verify
     runs-on: windows-latest
     permissions:
       contents: read
@@ -110,9 +118,13 @@ jobs:
         run: |
           ./scripts/Test-StorageSqlitePackage.ps1 -PackagePath "artifacts/pack/Simulacrum.AI.Storage.Sqlite.${{ steps.version.outputs.package_version }}.nupkg" -AiVersion "${{ steps.version.outputs.ai_version }}" -ExpectedPackageVersion "${{ steps.version.outputs.package_version }}" -ExpectedCommit "${{ github.sha }}"
 
-      - name: Validate fresh journal and Markdown backup package consumer
+      - name: Test the release SQLite artifact with its declared AI minimum
         shell: pwsh
-        run: ./scripts/Test-JournalPackageConsumer.ps1
+        run: ./scripts/Test-PackageConsumers.ps1 -StoragePackagePath "artifacts/pack/Simulacrum.AI.Storage.Sqlite.${{ steps.version.outputs.package_version }}.nupkg" -ExpectedCommit $env:GITHUB_SHA
+
+      - name: Scan the publication tree, package, and symbols
+        shell: pwsh
+        run: python scripts/Test-PublicationPrivacy.py --commit $env:GITHUB_SHA "artifacts/pack/Simulacrum.AI.Storage.Sqlite.${{ steps.version.outputs.package_version }}.nupkg"
 
       - name: Upload packages
         uses: actions/upload-artifact@v4

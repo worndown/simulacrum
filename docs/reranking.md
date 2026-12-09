@@ -21,7 +21,7 @@ using Simulacrum.AI;
 
 using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new()
 {
-    ModelsDirectoryPath = @"E:\Models\LMStudio"
+    ModelsDirectoryPath = Environment.GetEnvironmentVariable("LLAMA_MODELS_PATH")
 });
 
 IRerankingModelInfo model = provider.SupportedRerankingModels.Single(
@@ -224,24 +224,8 @@ then releases context and weights. Queued and subsequent requests observe
 
 ## Fresh package acceptance
 
-From the repository root with PowerShell 7:
-
-```powershell
-./scripts/Test-EmbeddingPackageConsumer.ps1
-./scripts/Test-JournalPackageConsumer.ps1
-```
-
-The first script packs a unique local prerelease, restores a fresh consumer with only
-a `Simulacrum.AI` package reference, and compiles the complete usage example from this
-guide as shipped inside the package. It checks reranking public types and services,
-legacy source and frozen-binary default dispatch, all three catalogs, cold/warm metadata-only Qwen discovery,
-and validation before native
-initialization. Package checks require this guide, bundled assemblies and symbols,
-existing dependency versions, and transitive backend/media assets. Fixtures contain
-no native-loadable weights; this check does not establish native scoring acceptance.
-
-The journal script runs the same consumer against its freshly packed AI package and
-also validates SQLite, journal, and Markdown backup round trips. Neither script
-publishes packages. See the
-[test guide](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md)
-for offline suites and opt-in native reranking acceptance.
+The [package consumer checks](packages.md#verifying-packages) compile this guide's
+usage example and exercise reranking API signatures and services, frozen-binary and
+source compatibility, cold/warm metadata-only Qwen discovery, and validation
+before native initialization. For opt-in scoring on the pinned GGUF, see the
+[native test guide](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md#native-tests).

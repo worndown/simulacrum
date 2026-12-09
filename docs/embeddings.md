@@ -209,26 +209,10 @@ setting selects `TestCategory=Unit` and enables guards against model loading and
 default HTTP requests. Native and local-fixture tests remain opt-in. Dependency
 restore can access NuGet; test execution requires no cloud credentials or weights.
 
-From the repository root, validate a unique local prerelease package and a freshly
-copied consumer without publishing:
-
-```powershell
-./scripts/Test-EmbeddingPackageConsumer.ps1
-./scripts/Test-JournalPackageConsumer.ps1
-```
-
-The standalone embedding/reranking check validates the bundled assemblies, symbols,
-documentation, dependencies, legacy interface defaults, Microsoft embedding types,
-the two metadata factory overloads, registries, and cold/warm GGUF discovery using
-metadata-only fixtures. Local factory checks verify missing-path and execution-option
-validation before native initialization: zero context size and unequal batch sizes
-are rejected. It also checks reranking public contracts and services, both factory
-signatures, legacy defaults, metadata-only Qwen discovery and warm restoration,
-and invalid execution options before native initialization. The complete
-[reranking usage example](reranking.md#discover-and-rerank) is compiled from the guide.
-These fixtures contain no native-loadable weights.
-The journal check runs the same consumer against its freshly packed AI
-package as well as the journal and Markdown backup consumer.
+The [package consumer checks](packages.md#verifying-packages) verify Microsoft
+embedding types, both metadata factory overloads, legacy interface dispatch,
+registries, and cold/warm discovery using metadata-only GGUF fixtures. They also
+exercise missing-path and invalid execution-option handling before native initialization.
 
 Multimodal embedding inputs, dual-operation built-in models, and retrieval storage
 remain follow-up work. Local reranking execution is available through `IReranker`;

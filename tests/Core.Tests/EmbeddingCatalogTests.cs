@@ -79,12 +79,21 @@ public sealed class EmbeddingCatalogTests
     [TestMethod]
     [DataRow(ModelOperations.None)]
     [DataRow(ModelOperations.Reranking)]
-    public void Partitioning_UsesOperationsRatherThanRuntimeType(ModelOperations operation)
+    public void Partitioning_UsesOperationsAndRequiresSpecializedDescriptorTypes(ModelOperations operation)
     {
         Mock<IEmbeddingModelInfo> excluded = new();
         excluded.SetupGet(model => model.Operations).Returns(operation);
         using ModelCacheTestDirectory directory = new();
         CatalogProvider provider = new(Cache(directory.Path), []);
+        if (operation == ModelOperations.Reranking)
+        {
+            ArgumentException exception = Assert.ThrowsExactly<ArgumentException>(() => provider.RefreshModelCatalog(
+                () => new ModelCatalog([excluded.Object, Chat, Embedding], JsonSerializer.SerializeToElement(Array.Empty<string>())), default));
+            StringAssert.Contains(exception.Message, nameof(IRerankingModelInfo));
+            AssertCatalog(provider, [], []);
+            return;
+        }
+
         provider.RefreshModelCatalog(() => new ModelCatalog([excluded.Object, Chat, Embedding], JsonSerializer.SerializeToElement(Array.Empty<string>())), default);
         AssertCatalog(provider, [Chat], [Embedding]);
     }

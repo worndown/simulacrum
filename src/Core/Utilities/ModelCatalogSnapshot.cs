@@ -1,14 +1,15 @@
 namespace Simulacrum.AI.Core.Utilities;
 
 /// <summary>
-/// Immutable chat and embedding collections published as one catalog state.
+/// Immutable chat, embedding, and reranking collections published as one catalog state.
 /// </summary>
 internal sealed record ModelCatalogSnapshot(
     IReadOnlyList<IModelInfo> Models,
-    IReadOnlyList<IEmbeddingModelInfo> EmbeddingModels)
+    IReadOnlyList<IEmbeddingModelInfo> EmbeddingModels,
+    IReadOnlyList<IRerankingModelInfo> RerankingModels)
 {
     internal static ModelCatalogSnapshot Empty { get; } = new(
-        Array.Empty<IModelInfo>(), Array.Empty<IEmbeddingModelInfo>());
+        Array.Empty<IModelInfo>(), Array.Empty<IEmbeddingModelInfo>(), Array.Empty<IRerankingModelInfo>());
 
     /// <summary>
     /// Copies and partitions discovery descriptors by their supported operations.
@@ -17,6 +18,7 @@ internal sealed record ModelCatalogSnapshot(
     {
         List<IModelInfo> models = [];
         List<IEmbeddingModelInfo> embeddingModels = [];
+        List<IRerankingModelInfo> rerankingModels = [];
         foreach (IModelInfo model in descriptors)
         {
             ModelOperations operations = model.Operations;
@@ -34,14 +36,24 @@ internal sealed record ModelCatalogSnapshot(
 
                 embeddingModels.Add(embeddingModel);
             }
+
+            if ((operations & ModelOperations.Reranking) != 0)
+            {
+                if (model is not IRerankingModelInfo rerankingModel)
+                {
+                    throw new ArgumentException("Reranking descriptors must implement IRerankingModelInfo.", nameof(descriptors));
+                }
+
+                rerankingModels.Add(rerankingModel);
+            }
         }
 
-        return new ModelCatalogSnapshot(models.AsReadOnly(), embeddingModels.AsReadOnly());
+        return new ModelCatalogSnapshot(models.AsReadOnly(), embeddingModels.AsReadOnly(), rerankingModels.AsReadOnly());
     }
 
     /// <summary>
-    /// Replaces chat entries while retaining the published embedding collection.
+    /// Replaces chat entries while retaining the published embedding and reranking collections.
     /// </summary>
     internal ModelCatalogSnapshot WithModels(IEnumerable<IModelInfo> models)
-        => new(Array.AsReadOnly(models.ToArray()), this.EmbeddingModels);
+        => new(Array.AsReadOnly(models.ToArray()), this.EmbeddingModels, this.RerankingModels);
 }

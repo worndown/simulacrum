@@ -162,8 +162,9 @@ internal sealed class ModelCatalogCache
 
     /// <summary>
     /// Writes a versioned catalog payload through an atomic file replacement and traces storage failures.
+    /// Refresh publication requests failure propagation so a failed write cannot publish a new snapshot.
     /// </summary>
-    internal void Store(JsonElement payload)
+    internal void Store(JsonElement payload, bool throwOnFailure = false)
     {
         if (this.FilePath is null)
         {
@@ -185,6 +186,10 @@ internal sealed class ModelCatalogCache
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Trace.TraceWarning("Cannot write {0} model cache: {1}", this.provider, ex.Message);
+            if (throwOnFailure)
+            {
+                throw;
+            }
         }
         finally
         {
@@ -212,7 +217,7 @@ internal sealed class ModelCatalogCache
 }
 
 /// <summary>
-/// Contains chat and embedding discovery descriptors and their cacheable JSON payload.
+/// Contains chat, embedding, and reranking discovery descriptors and their cacheable JSON payload.
 /// </summary>
 /// <param name="Models">The decoded descriptors, partitioned by operation when published.</param>
 /// <param name="Payload">The JSON payload to persist in the model cache.</param>

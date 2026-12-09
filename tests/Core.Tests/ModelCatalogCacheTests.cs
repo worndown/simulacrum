@@ -57,15 +57,13 @@ public sealed class ModelCatalogCacheTests
     }
 
     [TestMethod]
-    public void UnavailableStorage_DoesNotPreventCatalogPublication()
+    public void UnavailableStorage_FailsCatalogPublicationWithoutChangingStorage()
     {
         using ModelCacheTestDirectory directory = new();
         string blocked = Path.Combine(directory.Path, "not-a-directory");
         File.WriteAllText(blocked, "unchanged");
         IModelInfo[] models = ModelRegistry.OpenAI.AllModels.Take(2).ToArray();
-        CachedProvider provider = new(RegistryCache(blocked, models), models);
-        Assert.IsTrue(provider.Refreshed);
-        CollectionAssert.AreEqual(models, provider.SupportedModels.ToArray());
+        Assert.Throws<IOException>(() => new CachedProvider(RegistryCache(blocked, models), models));
         Assert.AreEqual("unchanged", File.ReadAllText(blocked));
     }
 

@@ -32,8 +32,11 @@ internal sealed class LLamaResponseParser
         this.emit = emit;
         this.onSectionCompleted = onSectionCompleted;
         string architecture = LLamaConverter.GetArchitecture(modelInfo);
-        this.mode = LLamaConverter.UsesThinkTags(architecture) ? Mode.ThinkStart :
-            architecture.Equals("gpt-oss", StringComparison.OrdinalIgnoreCase) ? Mode.GptStart : Mode.Plain;
+        this.mode = LLamaConverter.UsesThinkTags(architecture)
+            ? Mode.ThinkStart
+            : architecture.Equals("gpt-oss", StringComparison.OrdinalIgnoreCase)
+                ? Mode.GptStart
+                : Mode.Plain;
     }
 
     /// <summary>

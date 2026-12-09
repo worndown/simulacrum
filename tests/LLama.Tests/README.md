@@ -24,7 +24,36 @@ tests with metadata-only GGUF fixtures, execution-option, token-limit, and outpu
 checks, and embedding concurrency/cancellation regressions. Native and local-fixture tests stay outside
 the default offline run. Restore can access NuGet; the tests need no credentials or weights.
 
+Reranker tests cover prompt preparation, head/label validation, exact prepared-token limits,
+native score kinds, top-N ordering, usage, serialized access, cancellation, reset failures,
+and disposal using a scripted backend. Tensor-descriptor tests read managed headers only.
+
 ## Native tests
+
+Run step 4's Qwen3 rank-head acceptance against an existing complete GGUF:
+
+```powershell
+$env:LLAMA_RERANKING_MODEL_PATH = 'E:\Models\LMStudio\qwen\Qwen3-Reranker-0.6B\Qwen3-Reranker-0.6B-BF16.gguf'
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~RerankerNativeTests"
+```
+
+These tests use CPU execution, rank pooling, causal attention, FP32 KV caches, and
+disabled flash attention. They compare prompt tokens against Qwen's pinned tokenizer,
+and scores against an independently prepared, direct llama.cpp full-prompt evaluation.
+They exercise batches 512/512, 32/32, and 64/16 (logical/physical), a 512-token context,
+exact 256/257-token boundaries, cancellation between chunks, and recovery. Missing
+model paths make the tests inconclusive; tests never download weights.
+The [step 4 validation record](../../docs/local-rerankers-step-4-validation.md) records
+the model identity, reference, tolerance, and execution constraints.
+
+Regenerate the tokenizer fixture using Python's `tokenizers` package:
+
+```powershell
+python tests/LLama.Tests/Fixtures/reranking/Create-QwenReference.py
+```
+
+This explicit regeneration command fetches only the pinned author's tokenizer JSON.
+The checked-in fixture is used without network access during tests.
 
 To verify native default resolution, normalized sequence embeddings, batch/context overflow,
 recovery, and a direct LLamaSharp full-batch reference with an existing complete embedding

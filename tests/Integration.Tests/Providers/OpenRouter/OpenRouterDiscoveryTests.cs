@@ -8,6 +8,7 @@ namespace Simulacrum.AI.Integration.Tests.Providers.OpenRouter;
 
 [TestClass]
 [TestCategory("Integration")]
+[TestCategory("CloudIntegration")]
 public sealed class OpenRouterDiscoveryTests
 {
     [TestMethod]

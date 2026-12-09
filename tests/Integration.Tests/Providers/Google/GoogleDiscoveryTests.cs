@@ -11,6 +11,7 @@ namespace Simulacrum.AI.Integration.Tests.Providers.Google;
 
 [TestClass]
 [TestCategory("Integration")]
+[TestCategory("CloudIntegration")]
 public sealed class GoogleDiscoveryTests
 {
     [TestMethod]

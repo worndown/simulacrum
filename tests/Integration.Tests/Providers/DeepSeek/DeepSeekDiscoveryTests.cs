@@ -7,6 +7,7 @@ namespace Simulacrum.AI.Integration.Tests.Providers.DeepSeek;
 
 [TestClass]
 [TestCategory("Integration")]
+[TestCategory("CloudIntegration")]
 public sealed class DeepSeekDiscoveryTests
 {
     [TestMethod]

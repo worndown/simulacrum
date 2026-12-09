@@ -14,6 +14,7 @@
 # tests/Core.Tests/TestEnvironment.cs. The committed .env.example template
 # documents the required variables and is intentionally kept tracked.
 *.env
+.env.*
 !.env.example
 
 # User-specific files (MonoDevelop/Xamarin Studio)
@@ -412,13 +413,9 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 
-# VS Code files for those working on multiple tools
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
-!.vscode/*.code-snippets
+# Local VS Code and JetBrains IDE settings
+.vscode/
+.idea/
 
 # Local History for Visual Studio Code
 .history/

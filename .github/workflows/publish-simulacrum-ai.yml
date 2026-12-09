@@ -14,9 +14,18 @@ on:
 env:
   DOTNET_NOLOGO: true
   NUGET_SOURCE: https://api.nuget.org/v3/index.json
+  COMPANION_STORAGE_VERSION: 1.0.0-qualification
 
 jobs:
+  verify:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify.yml
+    with:
+      offline-only: true
+
   publish:
+    needs: verify
     runs-on: windows-latest
     permissions:
       contents: read
@@ -59,10 +68,10 @@ jobs:
           "package_version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Restore
-        run: dotnet restore Simulacrum.slnx /p:SimulacrumAiVersion=${{ steps.version.outputs.package_version }}
+        run: dotnet restore Simulacrum.slnx /p:StoragePackageVersion=$env:COMPANION_STORAGE_VERSION /p:SimulacrumAiVersion=${{ steps.version.outputs.package_version }}
 
       - name: Build
-        run: dotnet build Simulacrum.slnx -c Release --no-restore /p:SimulacrumAiVersion=${{ steps.version.outputs.package_version }} /p:ContinuousIntegrationBuild=true
+        run: dotnet build Simulacrum.slnx -c Release --no-restore /p:StoragePackageVersion=$env:COMPANION_STORAGE_VERSION /p:SimulacrumAiVersion=${{ steps.version.outputs.package_version }} /p:ContinuousIntegrationBuild=true
 
       - name: Run core tests
         run: dotnet test tests/Core.Tests/Core.Tests.csproj -c Release --no-build /p:SimulacrumAiVersion=${{ steps.version.outputs.package_version }} --logger "trx;LogFileName=Core.Tests.trx"
@@ -81,17 +90,25 @@ jobs:
         run: |
           ./scripts/Test-Package.ps1 -PackagePath "artifacts/pack/Simulacrum.AI.${{ steps.version.outputs.package_version }}.nupkg" -ExpectedPackageVersion "${{ steps.version.outputs.package_version }}" -ExpectedCommit "${{ github.sha }}"
 
-      - name: Validate fresh package consumer and native assets
-        shell: pwsh
-        run: ./scripts/Test-LLamaPackage.ps1 -SkipNative
+      - name: Pack companion SQLite package for consumer verification
+        run: >
+          dotnet pack src/Storage/Sqlite/Sqlite.csproj
+          -c Release
+          --no-build
+          -o artifacts/verification
+          /p:StoragePackageVersion=$env:COMPANION_STORAGE_VERSION
+          /p:SimulacrumAiVersion=${{ steps.version.outputs.package_version }}
+          /p:ContinuousIntegrationBuild=true
 
-      - name: Validate cloud tool-result payloads from the release package
+      - name: Test consumers against the release AI artifact
         shell: pwsh
-        run: ./scripts/Test-OpenAIResponsesPackage.ps1 -PackagePath "artifacts/pack/Simulacrum.AI.${{ steps.version.outputs.package_version }}.nupkg"
+        run: |
+          $ai = "artifacts/pack/Simulacrum.AI.${{ steps.version.outputs.package_version }}.nupkg"
+          ./scripts/Test-PackageConsumers.ps1 -AiPackagePath $ai -StoragePackagePath "artifacts/verification/Simulacrum.AI.Storage.Sqlite.$env:COMPANION_STORAGE_VERSION.nupkg" -ExpectedCommit $env:GITHUB_SHA
 
-      - name: Validate fresh journal and Markdown backup package consumer
+      - name: Scan the publication tree, package, and symbols
         shell: pwsh
-        run: ./scripts/Test-JournalPackageConsumer.ps1
+        run: python scripts/Test-PublicationPrivacy.py --commit $env:GITHUB_SHA "artifacts/pack/Simulacrum.AI.${{ steps.version.outputs.package_version }}.nupkg"
 
       - name: Upload packages
         uses: actions/upload-artifact@v4

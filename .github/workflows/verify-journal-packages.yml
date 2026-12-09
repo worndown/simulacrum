@@ -1,4 +1,4 @@
-name: Verify journal packages
+name: Verify packages
 
 on:
   workflow_dispatch:
@@ -18,13 +18,15 @@ jobs:
           cache-dependency-path: |
             Directory.Packages.props
             **/*.csproj
-      - name: Verify fresh journal package consumer
+      - name: Verify fresh package consumers
         shell: pwsh
-        run: ./scripts/Test-JournalPackageConsumer.ps1
+        run: ./scripts/Test-PackageConsumers.ps1
       - name: Upload package verification artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: journal-package-verification
-          path: artifacts/journal-package-consumer/
+          name: package-verification
+          path: |
+            artifacts/package-consumers/**/feed/
+            artifacts/package-consumers/**/*.trx
           if-no-files-found: ignore

@@ -1,4 +1,5 @@
-"""Recreate the tiny Phase 4 fixtures: python Create-PdfFixtures.py (reportlab, pypdf, Pillow)."""
+"""Recreate the PDF fixtures with reportlab, pypdf, and Pillow."""
+from argparse import ArgumentParser
 from io import BytesIO
 from pathlib import Path
 
@@ -6,6 +7,13 @@ from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader, PdfWriter
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.lib.utils import ImageReader
+
+parser = ArgumentParser(description=__doc__)
+parser.add_argument("--font", type=Path, required=True, help="Path to a bold TrueType font for the scanned page")
+args = parser.parse_args()
+if not args.font.is_file():
+    parser.error(f"font file does not exist: {args.font}")
+font = ImageFont.truetype(str(args.font), 68)
 
 root = Path(__file__).parent
 buffer = BytesIO()
@@ -21,8 +29,6 @@ canvas.showPage()
 # Only a bitmap is embedded: there is no PDF text layer on this scanned page.
 scan = Image.new("RGB", (900, 720), "white")
 draw = ImageDraw.Draw(scan)
-font_path = Path("C:/Windows/Fonts/arialbd.ttf")
-font = ImageFont.truetype(str(font_path), 68)
 draw.text((90, 180), "ACCESS CODE", font=font, fill="black")
 draw.text((90, 300), "ORCHID 742", font=font, fill="black")
 canvas.drawImage(ImageReader(scan), 0, 0, width=360, height=288)

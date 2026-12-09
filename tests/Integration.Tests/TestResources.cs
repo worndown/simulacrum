@@ -10,7 +10,7 @@ internal class TestResources
     public TestResources()
     {
         this.PdfDataContent = LoadEmbeddedContent("document.pdf");
-        this.JpegDataContent = LoadEmbeddedContent("parrot.jpg");
+        this.JpegDataContent = LoadEmbeddedContent("red-square.jpg");
         this.DocxDataContent = LoadEmbeddedWordDocumentAsTextContent("document.docx");
         this.XlsxDataContent = LoadEmbeddedSpreadSheetAsTextContent("spreadsheet.xlsx");
     }

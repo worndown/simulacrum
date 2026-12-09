@@ -17,7 +17,7 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
     <NoWarn>OPENAI001</NoWarn>
   </PropertyGroup>
-  <!-- Qualified in an isolated directory by Test-OpenAIResponsesPackage.ps1, with no project references. -->
+  <!-- Qualified in an isolated directory by Test-PackageConsumers.ps1, with no project references. -->
   <ItemGroup>
     <PackageReference Include="Simulacrum.AI" Version="$(SimulacrumPackageVersion)" />
     <Compile Include="$(ToolResultTestSources)/Converters/OpenAIResponsesToolResultTests.cs" Link="OpenAIResponsesToolResultTests.cs" />

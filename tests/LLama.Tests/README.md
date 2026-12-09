@@ -35,7 +35,7 @@ and disposal using a scripted backend. Tensor-descriptor tests read managed head
 Run step 7's Qwen3 rank-head acceptance against the existing pinned 0.6B BF16 GGUF:
 
 ```powershell
-$env:LLAMA_RERANKING_MODEL_PATH = 'E:\Models\LMStudio\qwen\Qwen3-Reranker-0.6B\Qwen3-Reranker-0.6B-BF16.gguf'
+$env:LLAMA_RERANKING_MODEL_PATH = './models/Qwen3-Reranker-0.6B-BF16.gguf'
 dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~RerankerNativeTests" --results-directory artifacts/reranking-native --logger trx
 ```
 
@@ -48,8 +48,7 @@ model paths make the tests inconclusive; tests never download weights.
 The tests verify the file length and SHA-256 before native loading, then compare both
 native probability outputs against the recorded CPU baseline as well as checking
 full-prompt/chunked equivalence. Top-N preserves full prepared-input usage.
-The [step 7 validation record](../../docs/local-rerankers-step-7-validation.md) and
-[native reference manifest](Fixtures/reranking/qwen3-native-reference.json) record
+The [native reference manifest](Fixtures/reranking/qwen3-native-reference.json) records
 the model identity, scores, token-fixture indices, reference, tolerance, and execution
 constraints. Other exports need their own reviewed manifests before extending this
 pinned baseline; 4B/8B metadata discovery remains covered offline.
@@ -74,7 +73,7 @@ recovery, and a direct LLamaSharp full-batch reference with an existing complete
 GGUF declaring supported sequence pooling (Mean, CLS, or Last), run:
 
 ```powershell
-$env:LLAMA_EMBEDDING_MODEL_PATH = 'E:\Models\embedding\model.gguf'
+$env:LLAMA_EMBEDDING_MODEL_PATH = './models/embedding/model.gguf'
 dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~EmbeddingGeneratorNativeTests"
 ```
 
@@ -117,60 +116,24 @@ Missing or mismatched pinned files fail the relevant checks.
 Optional acquisition helpers verify the downloaded Qwen fixtures:
 
 ```powershell
-./tests/LLama.Tests/Fixtures/Download-VisionFixture.ps1 -Destination 'E:\Models\qwen3.5-4b'
-./tests/LLama.Tests/Fixtures/tool-profiles/Download-QwenJsonFixture.ps1 -Destination 'E:\Models\qwen3'
+./tests/LLama.Tests/Fixtures/Download-VisionFixture.ps1 -Destination './models/qwen3.5-4b'
+./tests/LLama.Tests/Fixtures/tool-profiles/Download-QwenJsonFixture.ps1 -Destination './models/qwen3'
 ```
 
 ## Fresh package acceptance
 
-Validate embedding and reranking contracts, legacy interface defaults, and cold/warm
-metadata-only discovery from a unique local prerelease package and a fresh consumer:
+On Windows x64, use [package verification](../../docs/packages.md#verifying-packages)
+to build the standalone LLama sample and verify the transitive PDFium, SkiaSharp,
+CUDA, and MTMD assets. The runner also checks embedding and reranking contracts,
+metadata-only discovery and caching, and legacy interface dispatch against NuGet.
+
+To execute the combined image, scanned-PDF, function, and follow-up scenario in both
+response modes, supply the pinned [Qwen3.5 model and projector](Fixtures/qwen3.5-4b.json)
+in one directory and use a compatible CUDA 13 driver and GPU.
 
 ```powershell
-./scripts/Test-EmbeddingPackageConsumer.ps1
-./scripts/Test-JournalPackageConsumer.ps1
+./scripts/Test-PackageConsumers.ps1 -ModelsDirectory './models/qwen3.5-4b'
 ```
-
-The historical embedding consumer name now covers both capabilities. It binds both
-reranking factory signatures, checks public contract/model/service types, preserves
-legacy source defaults, loads the hash-checked frozen pre-change implementation DLL
-against the freshly packaged abstractions without rebuilding it, and discovers
-metadata-only fixtures for Qwen3 0.6B, 4B, and 8B without
-operation overrides or embedding dimensions. Denying all fixture reads during warm
-initialization proves cache restoration of templates, classifier labels, and detection
-metadata. Missing paths, invalid execution settings, and missing classification heads
-fail before native loading. The fixtures contain no native-loadable weights.
-
-The script extracts and compiles the complete first C# example from the packaged copy of
-[the reranking guide](../../docs/reranking.md#discover-and-rerank) against only the
-fresh package, without executing it. Package validation checks reranking documentation,
-all bundled assemblies and symbols, dependency versions, and transitive media/backend
-assets. The [embeddings guide](../../docs/embeddings.md) describes the embedding checks.
-The journal script runs the same consumer against its packed AI package and validates
-SQLite, journal, and Markdown backup round trips; Verify CI uses that combined check.
-No packages are published and no model is downloaded or loaded. Native scoring
-acceptance remains the separate opt-in suite above.
-
-On Windows x64, check package assemblies, symbols, documentation, dependencies, and
-native assets without loading models:
-
-```powershell
-./scripts/Test-LLamaPackage.ps1 -SkipNative
-```
-
-To also execute the combined image/scanned-PDF/function/follow-up scenario in both
-response modes, supply the pinned Qwen3.5 model/projector directory:
-
-```powershell
-./scripts/Test-LLamaPackage.ps1 -ModelsDirectory 'E:\Models\qwen3.5-4b'
-```
-
-The script packs a unique local version, copies the [standalone sample](../../src/Samples/LLamaAcceptance/Program.cs)
-to a fresh directory, restores only NuGet dependencies, and publishes for Windows x64.
-External dependency caches may be reused; no repository project references are allowed.
-It prints the temporary artifact directory for inspection. Asset checks cover PDFium/Skia
-on desktop x64/ARM64 and CUDA/MTMD on Windows/Linux x64; native execution covers Windows x64.
-The sample remains outside the solution so normal restores do not need a local package.
 
 ## Fixture provenance and regeneration
 
@@ -201,11 +164,11 @@ python tests/LLama.Tests/Fixtures/tool-profiles/Create-ToolFixtures.py
 ```
 
 `Fixtures/pdf-pages.pdf` contains searchable delivery text, an image-only scanned code,
-a bar chart, a rotated shape, and a blank page. Regenerate it and encrypted variants with
-reportlab, pypdf, and Pillow on Windows; the script uses `C:/Windows/Fonts/arialbd.ttf`:
+a bar chart, a rotated shape, and a blank page. These PDFs and the red-square and blue-circle images are synthetic fixtures covered by the repository license.
+Regenerate the PDFs with reportlab, pypdf, Pillow, and a bold TrueType font you supply. The scanned page embeds a raster image of the text.
 
 ```powershell
-python tests/LLama.Tests/Fixtures/Create-PdfFixtures.py
+python tests/LLama.Tests/Fixtures/Create-PdfFixtures.py --font ./fonts/your-bold-font.ttf
 ```
 
 Review fixture changes alongside the assertions they support. Dependency-specific

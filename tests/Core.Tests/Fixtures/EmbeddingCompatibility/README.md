@@ -1,7 +1,8 @@
 # Pre-embedding binary compatibility fixture
 
-`Simulacrum.AI.EmbeddingCompatibilityFixture.dll` was compiled in Phase 0 against
-the existing `Simulacrum.AI.Abstractions` assembly, before adding embedding members.
+`Simulacrum.AI.EmbeddingCompatibilityFixture.dll` was rebuilt with debug information
+disabled against the same pre-embedding `Simulacrum.AI.Abstractions` baseline as the
+original Phase 0 fixture.
 The [manifest](baseline.json) records the baseline Git commit, SDK, assembly identities,
 dependency version, SHA-256 hashes, and the confirmed 89/68 test baseline.
 
@@ -44,7 +45,7 @@ dotnet build tests/EmbeddingCompatibilityFixture/EmbeddingCompatibilityFixture.c
 This writes to that project's ignored `bin` directory and does not update the frozen
 test input. To reproduce the pre-change fixture, use a separate checkout of the
 manifest's baseline commit, add the recorded fixture source/project, and run the
-build command there. Preserve the recorded SDK, dependency version, and source files;
+manifest's build command there. Preserve the recorded SDK, dependency version, and source files;
 the current abstractions must not be used for pre-change reproduction.
 
 ## Phase 0 targeted baseline

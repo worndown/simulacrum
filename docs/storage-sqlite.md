@@ -113,11 +113,11 @@ Custom `IConversationStore` implementations must also implement `CompactAsync`.
 
 ## Packaging and versioning
 
-The two packages publish and version independently. `StoragePackageVersion` controls the SQLite package/DLL version; `SimulacrumAiVersion` controls the AI build and minimum emitted dependency. The project's default AI dependency is **1.6.0**, the release containing the required Markdown APIs and internal codec. Prepare both packages from the same source and publish that AI release before the SQLite release; an older AI dependency lacks the contract this SQLite build needs. Chatterbox adoption follows package publication.
+The two packages publish and version independently. `StoragePackageVersion` controls the SQLite package/DLL version; `SimulacrumAiVersion` controls the AI build and minimum emitted dependency. The project's default AI minimum is **1.7.0**. Publish the required AI version before the SQLite release.
 
 ```bash
-dotnet pack src/AI/AI.csproj -c Release -o artifacts/pack /p:SimulacrumAiVersion=1.6.0
-dotnet pack src/Storage/Sqlite/Sqlite.csproj -c Release -o artifacts/pack /p:StoragePackageVersion=1.4.0 /p:SimulacrumAiVersion=1.6.0
+dotnet pack src/AI/AI.csproj -c Release -o artifacts/pack /p:SimulacrumAiVersion=1.7.0 /p:ContinuousIntegrationBuild=true
+dotnet pack src/Storage/Sqlite/Sqlite.csproj -c Release -o artifacts/pack /p:StoragePackageVersion=1.4.0 /p:SimulacrumAiVersion=1.7.0 /p:ContinuousIntegrationBuild=true
 ```
 
 Use both properties consistently during restore/build/test/pack, especially with `--no-build`. NuGet's bare dependency version is a lower bound, not an exact pin; a newer AI package is allowed but not automatically selected. See [release versions](packages.md#release-versions) for DLL metadata and the shared publishing policy.
@@ -154,9 +154,9 @@ From the repository root:
 
 ```bash
 dotnet test tests/Storage.Sqlite.Tests/Storage.Sqlite.Tests.csproj -c Release
-./scripts/Test-JournalPackageConsumer.ps1
+./scripts/Test-PackageConsumers.ps1
 ```
 
 The offline suite covers CRUD/content replay, search, folders, concurrency/cancellation, migrations, and service/journal durability, including forced process exit/restart. Markdown tests cover full export/import/reopen round trips, backup boundaries, naming collisions, archived filtering, snapshots under concurrent mutation, overwrite/stale-file behavior, malformed/checksum/duplicate inputs, and rollback after actual writes. The AI suite renders the checked [all-roles fixture](https://github.com/worndown/simulacrum/blob/master/tests/AI.Tests/Fixtures/Markdown/all-roles.md) with Markdig, verifying headings, quotes, lists, tables, links, and fence boundaries; it writes a browser-viewable HTML document under its output directory's `TestResults/markdown/` for visual inspection.
 
-The package-consumer script verifies journal APIs and directory/single-file Markdown backup/restore through a custom forwarding store against freshly packed NuGet packages. It runs in pull-request verification, both publish workflows, and the manual **Verify journal packages** workflow. [Live integration tests](https://github.com/worndown/simulacrum/blob/master/tests/Integration.Tests/README.md) require their documented cloud credentials or native models.
+The package-consumer script verifies journal APIs and directory/single-file Markdown backup/restore through a custom forwarding store against freshly packed NuGet packages. It runs in pull-request verification, both publish workflows, and the manual **Verify packages** workflow. [Live integration tests](https://github.com/worndown/simulacrum/blob/master/tests/Integration.Tests/README.md) require their documented cloud credentials or native models.

@@ -11,13 +11,23 @@ namespace Simulacrum.AI.Integration.Tests;
 public sealed class ChatClientResponseMetadataTests
 {
     [TestMethod]
-    public async Task GoogleSearch_SynthesizedPairPassesMetadataAssertions()
+    public async Task GoogleSearch_SynthesizedPairAndCitationMatchGroundingMetadata()
     {
         ChatResponse response = await GetGoogleSearchResponseAsync();
-        Assert.IsNull(response.Messages[0].Contents.OfType<WebSearchToolCallContent>().Single().RawRepresentation);
-        Assert.IsNull(response.Messages[0].Contents.OfType<WebSearchToolResultContent>().Single().RawRepresentation);
+        ChatMessage message = response.Messages.Single();
+        Assert.IsNull(message.Contents.OfType<WebSearchToolCallContent>().Single().RawRepresentation);
+        Assert.IsNull(message.Contents.OfType<WebSearchToolResultContent>().Single().RawRepresentation);
 
         ChatClientResponseTests.AssertBasicResponseMetadata(response, nameof(Provider.Google));
+
+        TextContent text = message.Contents.OfType<TextContent>().Single(content => content.Text.Length != 0);
+        CitationAnnotation citation = (CitationAnnotation)text.Annotations!.Single();
+        Assert.AreEqual(new Uri("https://example.com/news"), citation.Url);
+        Assert.AreEqual("News", citation.Title);
+        Assert.AreEqual("Latest news", citation.Snippet);
+        TextSpanAnnotatedRegion span = (TextSpanAnnotatedRegion)citation.AnnotatedRegions!.Single();
+        Assert.AreEqual(0, span.StartIndex);
+        Assert.AreEqual(11, span.EndIndex);
     }
 
     [TestMethod]
@@ -89,13 +99,13 @@ public sealed class ChatClientResponseMetadataTests
     }
 
     [TestMethod]
-    [DataRow(nameof(Provider.OpenAI))]
-    [DataRow(null)]
-    public async Task OtherProviders_SearchItemsStillRequireRawRepresentation(string? providerName)
+    public async Task NonGoogleOrMissingProvider_SearchItemsStillRequireRawRepresentation()
     {
         ChatResponse response = await GetGoogleSearchResponseAsync();
         Assert.ThrowsExactly<AssertFailedException>(() =>
-            ChatClientResponseTests.AssertBasicResponseMetadata(response, providerName));
+            ChatClientResponseTests.AssertBasicResponseMetadata(response, nameof(Provider.OpenAI)));
+        Assert.ThrowsExactly<AssertFailedException>(() =>
+            ChatClientResponseTests.AssertBasicResponseMetadata(response, null));
     }
 
     private static async Task<ChatResponse> GetGoogleSearchResponseAsync()
@@ -118,7 +128,7 @@ public sealed class ChatClientResponseMetadataTests
                                     {"web": {"uri": "bad url", "title": "Unresolved"}}
                                   ],
                                   "groundingSupports": [{
-                                    "segment": {"endIndex": 10, "text": "Latest news"},
+                                    "segment": {"startIndex": 0, "endIndex": 11, "text": "Latest news"},
                                     "groundingChunkIndices": [0]
                                   }]
                                 }

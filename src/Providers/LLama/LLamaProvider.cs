@@ -80,8 +80,12 @@ internal class LLamaProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Completes provider disposal; native resources belong to the chat clients created by the provider.
+    /// Completes provider disposal; native resources belong to the clients created by the provider.
     /// </summary>
+    /// <remarks>
+    /// Chat clients, embedding generators, and rerankers remain usable after provider disposal.
+    /// The caller owns each client's lifetime and must dispose it independently.
+    /// </remarks>
     public void Dispose()
     {
     }
@@ -116,7 +120,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
         IModelInfo effective = client.ModelInfo;
         if (effective.Properties?.GetValueOrDefault("path") is string path)
         {
-            // Replace chat entries under the refresh gate, preserving both old snapshots and embeddings.
+            // Replace chat entries under the refresh gate, preserving old snapshots, embeddings, and rerankers.
             this.UpdateChatModels(models => Array.AsReadOnly(
                 models.Select(model =>
                     model.Properties?.GetValueOrDefault("path") is string modelPath &&
@@ -148,6 +152,35 @@ internal class LLamaProvider : AIProvider, IAIProvider
         IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
     {
         return new LLamaEmbeddingGenerator(modelInfo, options);
+    }
+
+    /// <summary>
+    /// Creates a local text reranker using the model's context length and default execution settings.
+    /// </summary>
+    /// <param name="modelInfo">Reranking model information with an existing GGUF path and supported profile metadata.</param>
+    /// <returns>A ready to use reranker whose lifetime is owned by the caller.</returns>
+    /// <remarks>
+    /// Catalog membership is not required. Model metadata and execution settings are validated before native loading.
+    /// Disposing this provider does not dispose the reranker.
+    /// </remarks>
+    public IReranker GetReranker(IRerankingModelInfo modelInfo)
+    {
+        return new LLamaRerankerClient(modelInfo);
+    }
+
+    /// <summary>
+    /// Creates a local text reranker with the specified execution options.
+    /// </summary>
+    /// <param name="modelInfo">Reranking model information with an existing GGUF path and supported profile metadata.</param>
+    /// <param name="options">Local reranking execution options.</param>
+    /// <returns>A ready to use reranker whose lifetime is owned by the caller.</returns>
+    /// <remarks>
+    /// Catalog membership is not required. Model metadata and execution settings are validated before native loading.
+    /// Disposing this provider does not dispose the reranker.
+    /// </remarks>
+    public IReranker GetReranker(IRerankingModelInfo modelInfo, LLamaRerankingOptions options)
+    {
+        return new LLamaRerankerClient(modelInfo, options);
     }
 
     /// <summary>

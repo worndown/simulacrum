@@ -4,6 +4,8 @@ using LLama;
 using LLama.Common;
 using LLama.Native;
 using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Extensions;
 using Simulacrum.AI.Providers.LLama;
 
 namespace Simulacrum.AI.LLama.Tests;
@@ -20,6 +22,49 @@ public sealed class RerankerNativeTests
         path = Path.GetFullPath(path);
         using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(path) });
         return provider.SupportedRerankingModels.Single(model => string.Equals((string)model.Properties!["path"], path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ProviderFactories_CreateCallerOwnedRerankersOutsideTheCatalog(bool explicitOptions)
+    {
+        IRerankingModelInfo discovered = Model();
+        // Keep the default factory's context bounded while exercising independently supplied metadata.
+        IRerankingModelInfo model = new RerankingModelInfo("External publisher", discovered.Id + "-external",
+            discovered.Name, 512, discovered.Properties);
+        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
+        {
+            ModelsDirectoryPath = Path.GetDirectoryName((string)model.Properties!["path"])
+        });
+        IReadOnlyList<IRerankingModelInfo> catalog = provider.SupportedRerankingModels;
+        Assert.IsFalse(catalog.Any(candidate => candidate.Id == model.Id));
+        using IReranker reranker = explicitOptions
+            ? provider.GetReranker(model, new LLamaRerankingOptions
+            { ContextSize = 256, GpuLayerCount = 0, BatchSize = 32, MicroBatchSize = 16 })
+            : provider.GetReranker(model);
+
+        Assert.IsInstanceOfType<LLamaRerankerClient>(reranker);
+        Assert.AreSame(model, reranker.GetRequiredService<IRerankingModelInfo>());
+        Assert.AreSame(model, reranker.GetRequiredService<IModelInfo>());
+        RerankerMetadata metadata = reranker.GetRequiredService<RerankerMetadata>();
+        Assert.AreEqual("LLama", metadata.ProviderName);
+        Assert.AreEqual(model.Id, metadata.DefaultModelId);
+        Assert.IsNull(metadata.ProviderUri);
+        Assert.AreSame(catalog, provider.SupportedRerankingModels);
+
+        provider.Dispose();
+        RerankResponse response = await reranker.RerankAsync("What is a panda?",
+            ["A bicycle has two wheels.", "The giant panda is a bear species endemic to China."]);
+        Assert.AreEqual(model.Id, response.ModelId);
+        Assert.AreEqual(RerankScoreKind.Probability, response.ScoreKind);
+        CollectionAssert.AreEqual(new[] { 1, 0 }, response.Results.Select(result => result.Index).ToArray());
+        Assert.AreEqual(169L, response.Usage!.InputTokenCount);
+        Assert.AreEqual(169L, response.Usage.TotalTokenCount);
+        Assert.AreEqual(0L, response.Usage.OutputTokenCount);
+        Assert.IsTrue(response.Results.All(result => result.Score >= 0 && result.Score <= 1));
+        reranker.Dispose();
+        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => reranker.RerankAsync("query", ["document"]));
     }
 
     [TestMethod]

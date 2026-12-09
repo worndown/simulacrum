@@ -40,6 +40,12 @@ internal sealed class GgufTestFiles : IDisposable
     internal static GgufEntry Int(string key, int value) => new(key, 5, writer => writer.Write(value));
     internal static GgufEntry UInt(string key, uint value) => new(key, 4, writer => writer.Write(value));
     internal static GgufEntry Bool(string key, bool value) => new(key, 7, writer => writer.Write(value));
+    internal static GgufEntry StringArray(string key, params string[] values) => new(key, 9, writer =>
+    {
+        writer.Write(8u);
+        writer.Write((ulong)values.Length);
+        foreach (string value in values) WriteString(writer, value);
+    });
 
     internal string Write(string relativePath, params GgufEntry[] entries)
     {

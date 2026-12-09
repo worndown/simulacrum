@@ -4,7 +4,7 @@
 
 | Package | Purpose |
 | --- | --- |
-| `Simulacrum.AI` | Providers, clients, model registry, message helpers, tools, conversations, and execution-journal APIs; bundles six Simulacrum assemblies |
+| `Simulacrum.AI` | Providers, chat clients, embedding generators, rerankers, model registry, message helpers, tools, conversations, and execution-journal APIs; bundles six Simulacrum assemblies |
 | `Simulacrum.AI.Storage.Sqlite` | Optional SQLite + EF Core persistence for conversations and execution evidence |
 
 Both packages target `net10.0`. Install from NuGet:
@@ -32,6 +32,11 @@ Clients implement chat protocols behind `Microsoft.Extensions.AI.IChatClient`:
 | `LLamaChatClient` | Local GGUF inference through LLamaSharp | Local files |
 
 Despite its class name, `GoogleInteractionsChatClient` uses `generateContent`, not Google's Interactions API.
+
+Embedding generators use Microsoft's `IEmbeddingGenerator<string, Embedding<float>>`.
+Local text rerankers use Simulacrum's `IReranker` and return candidate indices and
+relevance scores. Both capabilities are bundled in `Simulacrum.AI`; see
+[embeddings](embeddings.md) and [reranking](reranking.md).
 
 ### Direct client construction
 
@@ -72,7 +77,7 @@ Direct construction does not discover models. Compatibility, including tools and
 
 ### Model discovery
 
-`SupportedModels` (chat) and `SupportedEmbeddingModels` are ready when provider creation returns. Creation loads a valid disk cache or synchronously waits for discovery; initialization failures propagate. Initialize cloud providers outside latency-sensitive request paths. OpenAI, Google, and local LLaMA populate embedding catalogs; embedding generator factories are stubs. See the [embeddings guide](embeddings.md) for metadata, configuration, and the exception matrix.
+`SupportedModels` (chat), `SupportedEmbeddingModels`, and `SupportedRerankingModels` are ready when provider creation returns. Creation loads a valid disk cache or synchronously waits for discovery; initialization failures propagate. Initialize cloud providers outside latency-sensitive request paths. OpenAI, Google, and local LLaMA populate embedding catalogs and create generators. Local LLaMA discovers rerankers and creates clients for supported Qwen3 rank-head exports; cloud providers inherit an empty reranking catalog and throwing factory defaults. See the [embeddings guide](embeddings.md) and [reranking guide](reranking.md) for metadata, configuration, and factory behavior.
 
 ```csharp
 using Microsoft.Extensions.AI;
@@ -107,8 +112,8 @@ Model identity compares publisher case-insensitively and request ID ordinally. `
 Caches live under `Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Simulacrum.AI", "Models")`, or `%LOCALAPPDATA%\Simulacrum.AI\Models` on Windows. Files use `<provider>-<scope-hash>.models.json`; cloud scopes hash endpoint and credentials without storing credential fields.
 
 - A valid cache, including an empty catalog, skips discovery. Cloud caches have no automatic expiry or refresh.
-- `await provider.RefreshModelsAsync(cancellationToken)` replaces both catalogs on success. Failed or cancelled refreshes preserve the previous catalogs and cache. Re-read `SupportedModels` and `SupportedEmbeddingModels`; returned lists are snapshots.
-- Missing, unreadable, corrupt, or incompatible caches trigger discovery. Cache-write failures do not block a successfully discovered catalog. Cache path and TTL are not publicly configurable.
+- `await provider.RefreshModelsAsync(cancellationToken)` replaces all three catalogs on success. Failed or cancelled refreshes preserve the previous catalogs and cache. Re-read `SupportedModels`, `SupportedEmbeddingModels`, and `SupportedRerankingModels`; returned lists are snapshots.
+- Missing, unreadable, corrupt, or incompatible caches trigger discovery. Cache-write failures propagate before publication, preserving the previous catalogs and cache. Cache path and TTL are not publicly configurable.
 - Cache loading reapplies current metadata conversion rules. Azure resolves cached registry IDs against current definitions. Local file/configuration changes invalidate LLama caches; see the [LLama guide](llama.md#model-discovery-and-caching).
 
 ### Azure configuration
@@ -179,7 +184,7 @@ dotnet pack src/Storage/Sqlite/Sqlite.csproj -c Release -o artifacts/pack /p:Sto
 
 Pass the same properties to separate restore/build/test/pack commands, especially with `pack --no-build`. A pack-only `PackageVersion` override cannot update compiled DLL metadata. Package `1.7.2-beta.1` has assembly/file versions `1.7.2.0` and informational version `1.7.2-beta.1+<commit>` when source-control information is available. Without release properties, versions default to `1.0.0`.
 
-Publish workflows validate packaged DLL versions and the checkout commit. Both packages include the five guides in `docs/`; the main package uses the root README, and SQLite uses `docs/storage-sqlite.md` as its NuGet README.
+Publish workflows validate packaged DLL versions and the checkout commit. Both packages include the seven user guides in `docs/`, including embeddings and reranking; the main package uses the root README, and SQLite uses `docs/storage-sqlite.md` as its NuGet README. The local reranker implementation plan and validation record are repository-only documents.
 
 The Markdown backup release requires both packages built from the same source: AI **1.6.0** contains the four required `IConversationStore` members and codec, and SQLite **1.4.0** targets that AI release as its minimum dependency. Publish AI first, then SQLite with `/p:SimulacrumAiVersion=1.6.0` (the SQLite project default). Custom stores must implement `ExportStoreAsync`, `ImportStoreAsync`, `ExportConversationAsync`, and `ImportConversationAsync`; forwarding wrappers must delegate them. No database migration is required. Chatterbox adoption follows publication. See [backup APIs and boundaries](storage-sqlite.md#markdown-backup-and-restore).
 
@@ -206,4 +211,5 @@ pwsh -NoProfile -File ./scripts/Test-OpenAIResponsesPackage.ps1 -PackagePath "ar
 - [Test-Package.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-Package.ps1): main package assemblies, symbols, documentation, and dependencies
 - [Test-StorageSqlitePackage.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-StorageSqlitePackage.ps1): SQLite layout, documentation, and dependency boundary
 - [Test-OpenAIResponsesPackage.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-OpenAIResponsesPackage.ps1): cloud tool-result payload regressions in a fresh NuGet consumer
-- [Test-JournalPackageConsumer.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-JournalPackageConsumer.ps1): journal APIs and Markdown directory/single-file export/import/reopen round trips in a fresh NuGet consumer, run in pull-request verification, both publish workflows, and the manual **Verify journal packages** workflow; creates unique local `acceptance` versions without publishing
+- [Test-EmbeddingPackageConsumer.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-EmbeddingPackageConsumer.ps1): embedding and reranking public APIs, legacy defaults, cold/warm metadata-only discovery, execution-option validation, and compilation of the reranking usage example from a fresh unified package
+- [Test-JournalPackageConsumer.ps1](https://github.com/worndown/simulacrum/blob/master/scripts/Test-JournalPackageConsumer.ps1): journal APIs and Markdown directory/single-file export/import/reopen round trips, plus the embedding/reranking consumer, run in pull-request verification, both publish workflows, and the manual **Verify journal packages** workflow; creates unique local `acceptance` versions without publishing

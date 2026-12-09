@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 
 namespace Simulacrum.AI.Providers.LLama;
 
@@ -15,6 +16,8 @@ internal static class GgufMetadataReader
     private const int MaxRetainedBytes = 16 * 1024 * 1024;
     private const long MaxMetadataBytes = 256L * 1024 * 1024;
     private const ulong MaxStringArrayElements = 1_048_576;
+    private const ulong MaxClassifierLabels = 1024;
+    private const int MaxClassifierLabelBytes = 4096;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
     /// <summary>
@@ -73,10 +76,18 @@ internal static class GgufMetadataReader
                 string? value = null;
                 if (type == 9)
                 {
-                    SkipArray();
+                    if (IsClassifierLabels(key))
+                    {
+                        value = ReadClassifierLabels();
+                    }
+                    else
+                    {
+                        SkipArray();
+                    }
                     // Preserve invalid declarations so classification cannot fall back to hidden width or chat.
                     if (keep && (key.EndsWith(".embedding_length_out", StringComparison.Ordinal) ||
-                                 key.EndsWith(".pooling_type", StringComparison.Ordinal)))
+                                 key.EndsWith(".pooling_type", StringComparison.Ordinal) ||
+                                 key == "tokenizer.chat_template.rerank"))
                     {
                         value = string.Empty;
                     }
@@ -86,6 +97,10 @@ internal static class GgufMetadataReader
                     if (keep)
                     {
                         value = ReadString(MaxValueBytes);
+                        if (IsClassifierLabels(key))
+                        {
+                            value = string.Empty;
+                        }
                     }
                     else
                     {
@@ -113,7 +128,9 @@ internal static class GgufMetadataReader
 
                     if (keep)
                     {
-                        value = Convert.ToString(scalar, CultureInfo.InvariantCulture);
+                        value = key == "tokenizer.chat_template.rerank" || IsClassifierLabels(key)
+                            ? string.Empty
+                            : Convert.ToString(scalar, CultureInfo.InvariantCulture);
                     }
                 }
 
@@ -184,11 +201,41 @@ internal static class GgufMetadataReader
 
         void SkipString() => Skip(ReadLength());
 
+        string ReadClassifierLabels()
+        {
+            Ensure(12);
+            uint elementType = reader.ReadUInt32();
+            ulong count = reader.ReadUInt64();
+            if (count > MaxClassifierLabels)
+            {
+                throw new InvalidDataException("GGUF classifier label array exceeds the discovery limit.");
+            }
+
+            if (elementType != 8)
+            {
+                SkipArrayContents(elementType, count);
+                return string.Empty;
+            }
+
+            string[] labels = new string[(int)count];
+            for (int j = 0; j < labels.Length; j++)
+            {
+                labels[j] = ReadString(MaxClassifierLabelBytes);
+            }
+
+            return JsonSerializer.Serialize(labels);
+        }
+
         void SkipArray()
         {
             Ensure(12);
             uint elementType = reader.ReadUInt32();
             ulong count = reader.ReadUInt64();
+            SkipArrayContents(elementType, count);
+        }
+
+        void SkipArrayContents(uint elementType, ulong count)
+        {
             if (elementType == 8)
             {
                 if (count > MaxStringArrayElements)
@@ -232,11 +279,14 @@ internal static class GgufMetadataReader
     /// </summary>
     private static bool IsRelevant(string key)
         => key is "general.architecture" or "general.name" or "general.basename" or "general.author" or "general.type" or "general.file_type" or
-               "tokenizer.chat_template" or "clip.has_vision_encoder" or "clip.has_audio_encoder" ||
+               "tokenizer.chat_template" or "tokenizer.chat_template.rerank" or "clip.has_vision_encoder" or "clip.has_audio_encoder" ||
+           IsClassifierLabels(key) ||
            key.EndsWith(".context_length", StringComparison.Ordinal) ||
            key.EndsWith(".embedding_length", StringComparison.Ordinal) ||
            key.EndsWith(".embedding_length_out", StringComparison.Ordinal) ||
            key.EndsWith(".pooling_type", StringComparison.Ordinal) ||
            key.EndsWith(".attention.causal", StringComparison.Ordinal) ||
            key.EndsWith(".organization", StringComparison.Ordinal);
+
+    private static bool IsClassifierLabels(string key) => key.EndsWith(".classifier.output_labels", StringComparison.Ordinal);
 }

@@ -1,12 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [1.7.0] - 2026-12-09
 
 - Added separate `SupportedEmbeddingModels` catalogs for OpenAI, Google, and metadata-only local LLaMA discovery. Chat catalogs and existing `AllModels` registries remain chat-only; new `AllEmbeddingModels` registries define three OpenAI models and `gemini-embedding-001`.
 - Added `ModelOperations`, `IEmbeddingModelInfo`, immutable `EmbeddingModelInfo`, `Modalities.Vector`, and immutable `LLamaEmbeddingOptions` with context, GPU layer, batch, and micro-batch settings. Local embeddings use model/native defaults for pooling and attention, require supported effective sequence pooling, and retain LLamaSharp's unconditional L2 normalization. Existing model/provider implementations retain default chat/unsupported behavior without new required members or a changed `ModelInfo` constructor.
-- Added `LLamaModelOptions.Operations` and `EmbeddingDimensions`, including schema-version-1 sidecar configuration. Pooled encoders and explicitly configured embeddings populate only the embedding catalog; projectors, rank pooling, and incomplete encoders are excluded. Version-3 local snapshots restore both catalogs and invalidate version-2 metadata.
-- Added embedding factory signatures using Microsoft's `IEmbeddingGenerator<string, Embedding<float>>`. **Factories are immediate exception stubs; vector generation is deferred.** OpenAI/Google ID and metadata overloads throw `NotImplementedException`; their local-options overload throws `NotSupportedException`. LLaMA's ID overload throws `NotSupportedException`, and its metadata overloads throw `NotImplementedException`. Other providers throw `NotSupportedException` for every overload.
+- Added `LLamaModelOptions.Operations` and `EmbeddingDimensions`, including schema-version-1 sidecar configuration. The embedding catalog includes pooled encoders and explicitly configured embeddings and excludes projectors, rank-pooled models, and incomplete encoders. Version-5 local snapshots restore the chat, embedding, and reranking catalogs. Older snapshots trigger rediscovery.
+- Added embedding generation for OpenAI, Google, Azure-hosted OpenAI models, and local LLaMA models through `GetEmbeddingGenerator(IEmbeddingModelInfo)` and Microsoft's `IEmbeddingGenerator<string, Embedding<float>>`. LLaMA also accepts `LLamaEmbeddingOptions`.
 - Added the packaged [embeddings guide](docs/embeddings.md), local configuration examples, explicit offline LLaMA CI checks, and fresh prerelease-package API/legacy compatibility verification without credentials, model weights, or publishing.
+- Added local text reranking for Qwen3 two-class rank-head GGUF models. Discover models through `SupportedRerankingModels` and create an `IReranker` with `GetReranker`. Results include relevance probabilities and original candidate indices, with optional top-N selection. See the [reranking guide](docs/reranking.md).
 
 ## [1.6.0] - 2026-12-04
 

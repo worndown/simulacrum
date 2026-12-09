@@ -8,6 +8,108 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class GgufMetadataReaderTests
 {
     [TestMethod]
+    public void ExactRerankTemplateAndClassifierLabels_AreRetainedBeforeTensorData()
+    {
+        using MemoryStream stream = new();
+        string[] labels = ["yes", "no", "quoted\"label", "标签"];
+        WriteMetadata(stream,
+        [
+            String("tokenizer.chat_template.rerank", RerankingDiscoveryTests.Template),
+            String("tokenizer.chat_template.rerank.extra", "ignored"),
+            String("tokenizer.chat_template.tool_use", "ignored"),
+            StringArray("qwen3.classifier.output_labels", labels),
+            StringArray("qwen3.classifier.other_labels", "ignored"),
+            StringArray("tokenizer.ggml.tokens", "vocabulary is not retained")
+        ]);
+        long metadataEnd = stream.Position;
+        stream.Write([0xff, 0xff]);
+        stream.Position = 0;
+        IReadOnlyDictionary<string, string> metadata = GgufMetadataReader.Read(stream);
+        Assert.AreEqual(metadataEnd, stream.Position);
+        Assert.HasCount(2, metadata);
+        Assert.AreEqual(RerankingDiscoveryTests.Template, metadata["tokenizer.chat_template.rerank"]);
+        Assert.AreEqual(System.Text.Json.JsonSerializer.Serialize(labels), metadata["qwen3.classifier.output_labels"]);
+    }
+
+    [TestMethod]
+    [DataRow("tokenizer.chat_template.rerank")]
+    [DataRow("qwen3.classifier.output_labels")]
+    public void InvalidRerankingValueTypes_RetainMarkersInsteadOfCoercingValues(string key)
+    {
+        GgufEntry[] entries =
+        [Int(key, 123), Bool(key, true),
+         new(key, 9, writer => { writer.Write(5u); writer.Write(1UL); writer.Write(4); })];
+        foreach (GgufEntry entry in entries)
+        {
+            using MemoryStream stream = new();
+            WriteMetadata(stream, [entry, String("general.name", "after invalid declaration")]);
+            stream.Position = 0;
+            IReadOnlyDictionary<string, string> metadata = GgufMetadataReader.Read(stream);
+            Assert.AreEqual(string.Empty, metadata[key]);
+            Assert.AreEqual("after invalid declaration", metadata["general.name"]);
+        }
+    }
+
+    [TestMethod]
+    public void ArrayTemplatesAndStringLabels_AreInvalidEvenWhenTheirTextLooksValid()
+    {
+        using MemoryStream stream = new();
+        WriteMetadata(stream,
+        [StringArray("tokenizer.chat_template.rerank", RerankingDiscoveryTests.Template),
+         String("qwen3.classifier.output_labels", "[\"yes\",\"no\"]")]);
+        stream.Position = 0;
+        IReadOnlyDictionary<string, string> metadata = GgufMetadataReader.Read(stream);
+        Assert.AreEqual(string.Empty, metadata["tokenizer.chat_template.rerank"]);
+        Assert.AreEqual(string.Empty, metadata["qwen3.classifier.output_labels"]);
+    }
+
+    [TestMethod]
+    public void ClassifierLabels_HaveBoundedCountsAndStringLengths()
+    {
+        GgufEntry[] oversized =
+        [new("qwen3.classifier.output_labels", 9, writer => { writer.Write(8u); writer.Write(1025UL); }),
+         StringArray("qwen3.classifier.output_labels", new string('x', 4097))];
+        foreach (GgufEntry entry in oversized)
+        {
+            using MemoryStream stream = new();
+            WriteMetadata(stream, [entry]);
+            stream.Position = 0;
+            Assert.ThrowsExactly<InvalidDataException>(() => GgufMetadataReader.Read(stream));
+        }
+
+        using MemoryStream boundary = new();
+        string[] labels = Enumerable.Repeat(new string('x', 4096), 1024).ToArray();
+        WriteMetadata(boundary, [StringArray("qwen3.classifier.output_labels", labels)]);
+        boundary.Position = 0;
+        CollectionAssert.AreEqual(labels, System.Text.Json.JsonSerializer.Deserialize<string[]>(
+            GgufMetadataReader.Read(boundary)["qwen3.classifier.output_labels"]));
+    }
+
+    [TestMethod]
+    public void RerankingMetadata_RetainsExistingStringBudgetAndDuplicateValidation()
+    {
+        GgufEntry[][] invalid =
+        [
+            [String("tokenizer.chat_template.rerank", "one"), String("tokenizer.chat_template.rerank", "two")],
+            [Int("tokenizer.chat_template.rerank", 123), String("tokenizer.chat_template.rerank", "two")],
+            [StringArray("qwen3.classifier.output_labels", "yes"), StringArray("qwen3.classifier.output_labels", "no")],
+            [String("tokenizer.chat_template.rerank", new string('x', 4_194_305))],
+            [String("tokenizer.chat_template.rerank", new string('x', 4_194_304)),
+             String("tokenizer.chat_template", new string('x', 4_194_304)),
+             String("general.name", new string('x', 4_194_304)),
+             String("general.basename", new string('x', 4_194_304)),
+             String("general.author", new string('x', 4_194_304))]
+        ];
+        foreach (GgufEntry[] entries in invalid)
+        {
+            using MemoryStream stream = new();
+            WriteMetadata(stream, entries);
+            stream.Position = 0;
+            Assert.ThrowsExactly<InvalidDataException>(() => GgufMetadataReader.Read(stream));
+        }
+    }
+
+    [TestMethod]
     [DataRow(2u)]
     [DataRow(3u)]
     public void RelevantMetadata_IsReadBeforeTensorDescriptors(uint version)

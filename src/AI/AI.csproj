@@ -67,6 +67,7 @@
     <None Include="..\..\docs\tool-execution-journal.md" Pack="true" PackagePath="docs/" Visible="false" />
     <None Include="..\..\docs\llama.md" Pack="true" PackagePath="docs/" Visible="false" />
     <None Include="..\..\docs\embeddings.md" Pack="true" PackagePath="docs/" Visible="false" />
+    <None Include="..\..\docs\reranking.md" Pack="true" PackagePath="docs/" Visible="false" />
   </ItemGroup>
 
   <Target Name="IncludeBundledProjectOutputs">

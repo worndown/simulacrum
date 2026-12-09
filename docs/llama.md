@@ -4,6 +4,10 @@ The local provider uses GGUF models through LLamaSharp and supports text, image,
 PDF, and function-calling requests through `IChatClient`, including streaming and
 conversation continuation.
 
+It also creates embedding generators and text rerankers. Qwen3 rank-head GGUF
+rerankers return ordered candidate indices and native relevance probabilities through
+`IReranker`; see the [reranking guide](reranking.md) for usage and validated exports.
+
 ## Setup
 
 Install `Simulacrum.AI` and supply your model GGUF files separately. The package
@@ -63,11 +67,11 @@ with the loaded client, `/history` prints the transcript, and `/exit` ends the s
 
 ## Model discovery and caching
 
-`SupportedModels` and `SupportedEmbeddingModels` are initialized during provider creation from a valid disk snapshot
+`SupportedModels`, `SupportedEmbeddingModels`, and `SupportedRerankingModels` are initialized during provider creation from a valid disk snapshot
 or a recursive scan of the configured directory. Discovery reads GGUF metadata without
-loading native libraries or weights. Classification excludes projectors, rank-pooling
-models, and incomplete embedding candidates from both catalogs and puts identified embedding models
-only in `SupportedEmbeddingModels`.
+loading native libraries or weights. Classification excludes projectors and incomplete
+candidates, puts identified embedding models only in `SupportedEmbeddingModels`, and
+puts identified rerankers only in `SupportedRerankingModels`.
 IDs are filenames without `.gguf`; names and quantization labels come from metadata.
 Publisher comes from `general.organization`, then `general.base_model.0.organization`,
 otherwise `ModelPublishers.Unknown`.
@@ -88,9 +92,9 @@ positive context length, known positive dimensions, and sequence pooling:
 | `<arch>.pooling_type` | Automatic classification |
 |---|---|
 | `1` (mean), `2` (CLS), `3` (last) | Embeddings with valid dimensions; otherwise excluded |
-| `4` (rank) | Excluded |
+| `4` (rank) | Reranking with valid architecture/context; no embedding width required |
 | Malformed, overflowing, negative, array-valued, or unknown | Excluded |
-| Absent or `0` (no pooling) | Chat fallback unless an encoder architecture or embedding name hint applies |
+| Absent or `0` (no pooling) | Guarded chat fallback; see reranker evidence below |
 
 The recognized encoders are `bert`, `nomic-bert`, and `jina-bert-v2`. Name hints
 match the complete tokens `embed`, `embedding`, or `embeddings`, ignoring case,
@@ -100,7 +104,9 @@ do not match. Parent directories and base-model names do not supply hints. Encod
 and name-hinted files without sequence pooling stay out of both catalogs until an
 operation override is supplied. Missing architecture or nonpositive context length
 also excludes automatic candidates. Hidden width alone does not classify embeddings;
-neither `attention.causal` nor a chat template changes the pooling decision.
+neither `attention.causal` nor an ordinary chat template identifies embeddings.
+Combined rerank-template/name evidence takes precedence over automatic embedding
+classification, including sequence pooling 1, 2, or 3.
 
 For ambiguous files, including name-hinted models without pooling, explicitly select
 `Embeddings` in `<model-file>.gguf.simulacrum.json`:
@@ -137,10 +143,10 @@ foreach (IEmbeddingModelInfo model in embeddings.SupportedEmbeddingModels)
 ```
 
 Non-null programmatic fields override sidecar fields independently. Operation values
-must be `None`, `Chat`, or `Embeddings`; sidecars require string enum names. `None`
-excludes the file. Combined flags, reranking, nonpositive dimension overrides, and
+must be `None`, `Chat`, `Embeddings`, or `Reranking`; sidecars require string enum names. `None`
+excludes the file. Combined flags, nonpositive dimension overrides, and
 overrides targeting unreadable or projector files fail with the affected path
-identified. Rank-pooling models are excluded; explicitly configuring them for chat
+identified. Rank-pooling models enter the reranking catalog; explicitly configuring them for chat
 or embeddings also fails. Explicit embedding configuration requires a GGUF
 architecture, positive context length, and known positive dimensions.
 
@@ -156,14 +162,97 @@ An embedding-only directory has an empty chat catalog. Embedding descriptors ret
 `Properties["arch"]`, `Properties["path"]`, resolved `LLamaModelOptions` in
 `Properties["llama.options"]`, and the retained architecture-specific metadata in
 read-only properties. Local dimension reduction defaults to false. Chat capability
-updates preserve the embedding collection, and previous catalog snapshots remain unchanged.
+updates preserve the embedding and reranking collections, and previous catalog snapshots remain unchanged.
 
-The local metadata snapshot is version 4 inside the existing version-1 cache envelope.
-Older snapshots, including version 3 with pooled decoders resolved as chat, trigger
-rediscovery even when files are unchanged. Valid version-4 warm loading restores both
+The local metadata snapshot is version 5 inside the existing version-1 cache envelope.
+Older snapshots, including version 4 that omitted rank files and named rerank templates,
+trigger rediscovery even when files are unchanged. Valid version-5 warm loading restores all three
 catalogs without reading GGUF or sidecar contents; operation/dimension overrides
 participate in cache scope identity. Failed refreshes preserve the previous cache
-and both catalogs.
+and all three catalogs.
+
+## Reranker discovery
+
+Rank pooling (`<arch>.pooling_type = 4`) identifies a reranker with a nonblank
+architecture and positive context length, independently of hidden embedding width,
+model name, or template availability. Alternatively, a nonempty string at the exact
+key `tokenizer.chat_template.rerank` together with a whole-token reranker name hint
+identifies reranking when pooling is absent or recognized (0 through 4).
+
+Name hints match `rerank`, `reranker`, or `reranking` case-insensitively in
+`general.name`, `general.basename`, or the filename stem. Non-letter/digit characters
+delimit tokens. Parent directories, base-model metadata, architecture names, and
+incidental substrings such as `rerankable` do not supply hints. A generic chat
+template does not supply reranking evidence. Name-only or named-template-only
+candidates without decisive pooling stay out of chat rather than taking the fallback.
+Empty, whitespace-only, non-string, and array-valued named templates do not satisfy
+the combined rule; invalid templates do not erase valid rank-pooling evidence.
+
+An explicit `Reranking` override declares intent for exports with missing or another
+recognized pooling mode. It requires a valid architecture and positive context;
+malformed or unknown pooling still causes a configuration error naming the model path.
+Explicit chat/embedding operations take precedence over template/name inference,
+but conflict with rank pooling. `None` excludes a rank model. Programmatic non-null
+fields retain precedence over sidecars, which continue to use schema version 1:
+
+```json
+{
+  "schemaVersion": 1,
+  "operations": "Reranking"
+}
+```
+
+Rerankers bypass chat tool-profile validation and projector pairing. A supplied
+`EmbeddingDimensions` value must be positive but has no reranking effect.
+Read-only descriptors retain `path`, `arch`, `llama.options`, relevant pooling,
+attention and width metadata, the exact rerank template, and bounded classifier
+string arrays (`<arch>.classifier.output_labels`) as read-only label lists. Invalid
+template/label types are retained as empty-string markers for execution validation.
+`llama.reranking_detection` records `rank-pooling`, `template-and-name`, or
+`explicit-override` and survives warm-cache restoration.
+
+The observed Qwen3 Reranker 0.6B, 4B, and 8B metadata profiles meet the rank-pooling
+rule without overrides. Discovery reads only GGUF metadata and does not render
+templates, read tensor data, run external tools, or verify native execution support.
+Both `GetReranker` factories create model-aware clients for supported Qwen3 rank-head
+exports. Discovery intent is broader than executable profile support: factory creation
+validates the export's identity, labels, template, and classification-head descriptors
+before loading weights. Unsupported profiles throw `NotSupportedException`.
+
+## Local reranking execution
+
+Use `provider.GetReranker(model)` for default settings, or supply
+`LLamaRerankingOptions` for context, GPU layers, logical batch, and micro-batch sizes.
+The default context is the model's advertised capacity; choose a smaller explicit
+context to fit available memory. Batch defaults resolve independently to 512, and
+the micro-batch must be no larger than the logical batch. Invalid settings fail before
+native initialization. Catalog membership is not required, but a suitable descriptor
+with an existing GGUF path and supported profile metadata is required.
+
+The Qwen3 profile uses causal rank pooling, FP32 KV caches, and disabled flash
+attention. It evaluates complete prepared pairs sequentially, preserving the exact
+reference prompt and token arrays. A pair may exceed the logical batch and be
+evaluated across chunks, but must fit the effective context including instructions,
+query, document, and control tokens. All pairs are preflighted before scoring;
+oversized inputs throw `ArgumentException` identifying `documents`, the candidate
+index, token count, and context limit. No content is automatically truncated.
+
+Qwen rank-head output is already a probability; `NormalizeScores` leaves it unchanged.
+Results sort by native score and original index, then select top N. Usage counts every
+prepared pair, including repeated query and instruction tokens, with zero output tokens.
+Requests serialize on one owned native context. Cancellation awaits started native
+work before cleanup, and disposal waits for active work. The caller owns each client;
+disposing the provider leaves chat clients, embedding generators, and rerankers usable.
+
+The 0.6B BF16 export passed CPU reference and chunk-equivalence acceptance on Windows
+x64 with LLamaSharp 0.30.0. The 4B/8B exports have managed discovery coverage; their
+execution and GPU execution remain unvalidated. Nemotron reranking has placeholders
+only: LLamaSharp 0.30.0 and its llama.cpp backend lack model support. A separate
+profile and native acceptance will follow the next LLamaSharp release.
+See [reranking](reranking.md) for the complete example, request semantics, services,
+validation provenance, and package checks.
+
+## Local embedding execution
 
 LLaMA embedding generators require discovered metadata, including the model path.
 Both metadata overloads load

@@ -197,10 +197,6 @@ public partial class ModelRegistry
             Modalities.Text,
             reasoning: ReasoningCapabilities.MandatoryMax);
 
-        
-
-        
-
         /// <summary>
         /// Gets all built-in OpenAI embedding model definitions.
         /// </summary>

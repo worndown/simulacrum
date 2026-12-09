@@ -157,15 +157,14 @@ public sealed class DeepSeekModelCacheTests
     }
 
     [TestMethod]
-    public void UnavailableCacheStorage_DoesNotPreventPublication()
+    public void UnavailableCacheStorage_FailsPublicationWithoutChangingStorage()
     {
         using ModelCacheTestDirectory directory = new();
         string blocked = Path.Combine(directory.Path, "not-a-directory");
         File.WriteAllText(blocked, "unchanged");
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"data":[{"id":"model","context_window":8192,"max_output_tokens":4096}]}""");
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", blocked, http);
-        Assert.AreEqual("model", provider.SupportedModels.Single().Id);
+        Assert.Throws<IOException>(() => new DeepSeekProvider("test-key", blocked, http));
         Assert.AreEqual("unchanged", File.ReadAllText(blocked));
         Assert.HasCount(1, handler.Requests);
     }

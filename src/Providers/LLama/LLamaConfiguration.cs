@@ -34,12 +34,14 @@ internal sealed record GgufModelFile(string Path, IReadOnlyDictionary<string, st
 /// <param name="ProjectorSource">The source of the projector selection, or null when none is selected.</param>
 /// <param name="ToolSource">The source of the tool profile selection.</param>
 /// <param name="VisionSource">The source of an explicit vision setting, or null when none is specified.</param>
+/// <param name="RerankingDetection">The evidence for reranking classification, or null for other operations.</param>
 internal sealed record LLamaModelConfiguration(
     LLamaModelOptions Options,
     GgufModelFile? Projector,
     string? ProjectorSource,
     string ToolSource,
-    string? VisionSource);
+    string? VisionSource,
+    string? RerankingDetection = null);
 
 /// <summary>
 /// Validates and resolves local model configuration from overrides, JSON sidecars, and discovered metadata.
@@ -124,15 +126,19 @@ internal static class LLamaConfiguration
                 ? $"sidecar '{sidecarPath}'"
                 : "default";
 
+        ModelOperations? operation = programmatic?.Operations ?? sidecar?.Operations;
         LLamaModelOptions options = LLamaModel.Classify(model, new LLamaModelOptions
         {
-            Operations = programmatic?.Operations ?? sidecar?.Operations,
+            Operations = operation,
             EmbeddingDimensions = programmatic?.EmbeddingDimensions ?? sidecar?.EmbeddingDimensions,
             ProjectorPath = projectorPath,
             ToolProfile = profile,
             EnableVision = enableVision
         });
-        return new LLamaModelConfiguration(options, null, projectorSource, toolSource, visionSource);
+        return new LLamaModelConfiguration(options, null, projectorSource, toolSource, visionSource,
+            options.Operations == ModelOperations.Reranking
+                ? LLamaModel.RerankingDetection(model, operation == ModelOperations.Reranking)
+                : null);
     }
 
     /// <summary>

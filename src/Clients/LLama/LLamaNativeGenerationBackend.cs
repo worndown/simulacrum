@@ -31,6 +31,9 @@ internal sealed class LLamaNativeGenerationBackend : ILLamaGenerationBackend, IL
     /// </summary>
     private readonly ModelParams modelParams;
 
+    /// <summary>
+    /// The multimodal projector.
+    /// </summary>
     private readonly MtmdWeights? projector;
 
     /// <summary>

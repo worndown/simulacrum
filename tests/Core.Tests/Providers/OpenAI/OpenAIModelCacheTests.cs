@@ -146,7 +146,7 @@ public sealed class OpenAIModelCacheTests
     }
 
     [TestMethod]
-    public async Task CacheWriteFailure_StillPublishesSuccessfulRefresh()
+    public async Task CacheWriteFailure_PreservesCatalogAndCache()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -158,16 +158,22 @@ public sealed class OpenAIModelCacheTests
             """{"data":[{"id":"gpt-5.5"},{"id":"text-embedding-3-large"}]}""");
         using HttpClient http = new(handler);
         using OpenAIProvider provider = new("test-key", http, cache.Path);
+        IReadOnlyList<IModelInfo> previousChat = provider.SupportedModels;
+        IReadOnlyList<IEmbeddingModelInfo> previousEmbeddings = provider.SupportedEmbeddingModels;
+        IReadOnlyList<IRerankingModelInfo> previousRerankers = provider.SupportedRerankingModels;
         string path = Directory.GetFiles(cache.Path).Single();
         string previous = File.ReadAllText(path);
         using (FileStream locked = new(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            await provider.RefreshModelsAsync(CancellationToken.None);
+            Exception exception = await Assert.ThrowsAsync<Exception>(() => provider.RefreshModelsAsync(CancellationToken.None));
+            Assert.IsTrue(exception is IOException or UnauthorizedAccessException);
         }
 
-        Assert.AreSame(ModelRegistry.OpenAI.Gpt55, provider.SupportedModels.Single());
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Large, provider.SupportedEmbeddingModels.Single());
+        Assert.AreSame(previousChat, provider.SupportedModels);
+        Assert.AreSame(previousEmbeddings, provider.SupportedEmbeddingModels);
+        Assert.AreSame(previousRerankers, provider.SupportedRerankingModels);
         Assert.AreEqual(previous, File.ReadAllText(path));
+        Assert.IsEmpty(Directory.GetFiles(cache.Path, "*.tmp"));
     }
 
     [TestMethod]

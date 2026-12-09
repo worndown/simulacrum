@@ -56,6 +56,12 @@ internal abstract class AIProvider
         => Volatile.Read(ref this.catalogSnapshot).EmbeddingModels;
 
     /// <summary>
+    /// Returns an immutable snapshot of supported reranking models.
+    /// </summary>
+    public IReadOnlyList<IRerankingModelInfo> SupportedRerankingModels
+        => Volatile.Read(ref this.catalogSnapshot).RerankingModels;
+
+    /// <summary>
     /// Throws if the model's publisher does not match the expected publisher.
     /// </summary>
     protected static void EnsureModelPublisher(IModelInfo modelInfo, string publisher)
@@ -117,7 +123,7 @@ internal abstract class AIProvider
     }
 
     /// <summary>
-    /// Serializes chat capability updates with refreshes and preserves embedding entries.
+    /// Serializes chat capability updates with refreshes and preserves embedding and reranking entries.
     /// </summary>
     internal void UpdateChatModels(Func<IReadOnlyList<IModelInfo>, IReadOnlyList<IModelInfo>> update)
     {
@@ -139,12 +145,12 @@ internal abstract class AIProvider
     private void PublishCatalog(ModelCatalog catalog, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        // Fully enumerate and copy both collections before committing any state.
+        // Fully enumerate, validate, and copy all three collections before committing any state.
         ModelCatalogSnapshot snapshot = ModelCatalogSnapshot.Create(catalog.Models);
         cancellationToken.ThrowIfCancellationRequested();
 
         // Commit and publish together: cancellation cannot leave disk and memory out of sync.
-        this.modelCache?.Store(catalog.Payload);
+        this.modelCache?.Store(catalog.Payload, throwOnFailure: true);
         Volatile.Write(ref this.catalogSnapshot, snapshot);
     }
 }

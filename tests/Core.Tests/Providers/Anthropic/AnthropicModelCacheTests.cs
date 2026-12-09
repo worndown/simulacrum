@@ -104,20 +104,14 @@ public sealed class AnthropicModelCacheTests
     }
 
     [TestMethod]
-    public void UnavailableStorage_PublishesCatalogAndProviderDisposesClient()
+    public void UnavailableStorage_FailsPublicationAndProviderConstructionDisposesClient()
     {
         using ModelCacheTestDirectory directory = new();
         string blocked = Path.Combine(directory.Path, "not-a-directory");
         File.WriteAllText(blocked, "unchanged");
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(Source()));
-        using (AnthropicProvider provider = new("test-key", blocked, Client(handler)))
-        {
-            Assert.AreEqual("new-model", provider.SupportedModels.Single().Id);
-            Assert.IsFalse(handler.Disposed);
-            Assert.AreEqual("unchanged", File.ReadAllText(blocked));
-            Assert.ThrowsExactly<ArgumentException>(() => provider.GetChatClient(ModelRegistry.OpenAI.Gpt54));
-        }
-
+        Assert.Throws<IOException>(() => new AnthropicProvider("test-key", blocked, Client(handler)));
+        Assert.AreEqual("unchanged", File.ReadAllText(blocked));
         Assert.IsTrue(handler.Disposed);
     }
 }

@@ -24,7 +24,50 @@ tests with metadata-only GGUF fixtures, execution-option, token-limit, and outpu
 checks, and embedding concurrency/cancellation regressions. Native and local-fixture tests stay outside
 the default offline run. Restore can access NuGet; the tests need no credentials or weights.
 
+Reranker unit tests also cover metadata-only discovery/cache and both provider factories,
+including option and descriptor validation before native loading. Adapter tests cover
+prompt preparation, head/label validation, exact prepared-token limits,
+native score kinds, top-N ordering, usage, serialized access, cancellation, reset failures,
+and disposal using a scripted backend. Tensor-descriptor tests read managed headers only.
+
 ## Native tests
+
+Run step 7's Qwen3 rank-head acceptance against the existing pinned 0.6B BF16 GGUF:
+
+```powershell
+$env:LLAMA_RERANKING_MODEL_PATH = 'E:\Models\LMStudio\qwen\Qwen3-Reranker-0.6B\Qwen3-Reranker-0.6B-BF16.gguf'
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~RerankerNativeTests" --results-directory artifacts/reranking-native --logger trx
+```
+
+These tests use CPU execution, rank pooling, causal attention, FP32 KV caches, and
+disabled flash attention. They compare prompt tokens against Qwen's pinned tokenizer,
+and scores against an independently prepared, direct llama.cpp full-prompt evaluation.
+They exercise batches 512/512, 32/32, and 64/16 (logical/physical), a 512-token context,
+exact 256/257-token boundaries, cancellation between chunks, and recovery. Missing
+model paths make the tests inconclusive; tests never download weights.
+The tests verify the file length and SHA-256 before native loading, then compare both
+native probability outputs against the recorded CPU baseline as well as checking
+full-prompt/chunked equivalence. Top-N preserves full prepared-input usage.
+The [step 7 validation record](../../docs/local-rerankers-step-7-validation.md) and
+[native reference manifest](Fixtures/reranking/qwen3-native-reference.json) record
+the model identity, scores, token-fixture indices, reference, tolerance, and execution
+constraints. Other exports need their own reviewed manifests before extending this
+pinned baseline; 4B/8B metadata discovery remains covered offline.
+
+Nemotron native acceptance is deferred until the next LLamaSharp release. The current
+LLamaSharp 0.30.0 and llama.cpp backend lack model support. TODO: inspect the selected
+export and add a separate preparation/scoring profile plus token/context/lifetime
+reference checks after upgrading. The offline factory regression confirms discovery
+does not enable an unimplemented Nemotron profile.
+
+Regenerate the tokenizer fixture using Python's `tokenizers` package:
+
+```powershell
+python tests/LLama.Tests/Fixtures/reranking/Create-QwenReference.py
+```
+
+This explicit regeneration command fetches only the pinned author's tokenizer JSON.
+The checked-in fixture is used without network access during tests.
 
 To verify native default resolution, normalized sequence embeddings, batch/context overflow,
 recovery, and a direct LLamaSharp full-batch reference with an existing complete embedding
@@ -80,15 +123,33 @@ Optional acquisition helpers verify the downloaded Qwen fixtures:
 
 ## Fresh package acceptance
 
-Validate embedding contracts, legacy interface defaults, and cold/warm metadata-only
-discovery from a unique local prerelease package and a fresh consumer:
+Validate embedding and reranking contracts, legacy interface defaults, and cold/warm
+metadata-only discovery from a unique local prerelease package and a fresh consumer:
 
 ```powershell
 ./scripts/Test-EmbeddingPackageConsumer.ps1
+./scripts/Test-JournalPackageConsumer.ps1
 ```
 
-The [embeddings guide](../../docs/embeddings.md) describes this check. The journal
-package verification also runs it against the same packed AI package in Verify CI.
+The historical embedding consumer name now covers both capabilities. It binds both
+reranking factory signatures, checks public contract/model/service types, preserves
+legacy source defaults, loads the hash-checked frozen pre-change implementation DLL
+against the freshly packaged abstractions without rebuilding it, and discovers
+metadata-only fixtures for Qwen3 0.6B, 4B, and 8B without
+operation overrides or embedding dimensions. Denying all fixture reads during warm
+initialization proves cache restoration of templates, classifier labels, and detection
+metadata. Missing paths, invalid execution settings, and missing classification heads
+fail before native loading. The fixtures contain no native-loadable weights.
+
+The script extracts and compiles the complete first C# example from the packaged copy of
+[the reranking guide](../../docs/reranking.md#discover-and-rerank) against only the
+fresh package, without executing it. Package validation checks reranking documentation,
+all bundled assemblies and symbols, dependency versions, and transitive media/backend
+assets. The [embeddings guide](../../docs/embeddings.md) describes the embedding checks.
+The journal script runs the same consumer against its packed AI package and validates
+SQLite, journal, and Markdown backup round trips; Verify CI uses that combined check.
+No packages are published and no model is downloaded or loaded. Native scoring
+acceptance remains the separate opt-in suite above.
 
 On Windows x64, check package assemblies, symbols, documentation, dependencies, and
 native assets without loading models:

@@ -13,7 +13,8 @@ $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Pac
 try {
     $entries = @($zip.Entries.FullName)
     foreach ($entry in @('LICENSE', 'README.md', 'docs/packages.md', 'docs/conversations.md',
-        'docs/storage-sqlite.md', 'docs/tool-execution-journal.md', 'docs/llama.md', 'docs/embeddings.md') + $assemblies.ForEach({ "lib/net10.0/$_.dll" })) {
+        'docs/storage-sqlite.md', 'docs/tool-execution-journal.md', 'docs/llama.md', 'docs/embeddings.md',
+        'docs/reranking.md') + $assemblies.ForEach({ "lib/net10.0/$_.dll" })) {
         if ($entry -notin $entries) { throw "Missing package entry: $entry" }
     }
     if (@($entries | Where-Object { $_ -match '^(content/|contentFiles/|runtimes/)' }).Count) {

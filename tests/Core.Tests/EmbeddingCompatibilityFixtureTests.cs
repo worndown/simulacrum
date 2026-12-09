@@ -34,6 +34,8 @@ public sealed class EmbeddingCompatibilityFixtureTests
         Type modelType = assembly.GetType("Simulacrum.AI.EmbeddingCompatibilityFixture.LegacyModelInfo", throwOnError: true)!;
         Assert.IsNull(providerType.GetProperty("SupportedEmbeddingModels"));
         Assert.IsFalse(providerType.GetMethods().Any(method => method.Name == "GetEmbeddingGenerator"));
+        Assert.IsNull(providerType.GetProperty("SupportedRerankingModels"));
+        Assert.IsFalse(providerType.GetMethods().Any(method => method.Name == "GetReranker"));
         Assert.IsNull(modelType.GetProperty("Operations"));
     }
 
@@ -50,6 +52,25 @@ public sealed class EmbeddingCompatibilityFixtureTests
         Assert.HasCount(0, provider.SupportedEmbeddingModels);
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(embeddingModel));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(embeddingModel, new LLamaEmbeddingOptions()));
+    }
+
+    [TestMethod]
+    public void FrozenImplementations_DispatchNewDefaultRerankingMembers()
+    {
+        Assembly assembly = LoadFixture();
+        Type providerType = assembly.GetType("Simulacrum.AI.EmbeddingCompatibilityFixture.LegacyProvider", throwOnError: true)!;
+        using IAIProvider provider = (IAIProvider)Activator.CreateInstance(providerType)!;
+        IRerankingModelInfo rerankingModel = new RerankingModelInfoTests.ExternalRerankingModelInfo();
+
+        Assert.AreEqual(ModelOperations.Chat, provider.SupportedModels[0].Operations);
+        Assert.HasCount(0, provider.SupportedRerankingModels);
+        // Bind the shipped public signatures on the frozen binary, not rebuilt legacy source.
+        Func<IRerankingModelInfo, IReranker> factory = provider.GetReranker;
+        Func<IRerankingModelInfo, LLamaRerankingOptions, IReranker> optionsFactory = provider.GetReranker;
+        Assert.ThrowsExactly<NotSupportedException>(() => factory(rerankingModel));
+        Assert.ThrowsExactly<NotSupportedException>(() => optionsFactory(rerankingModel, new LLamaRerankingOptions()));
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(null!));
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(null!, null!));
     }
 
     [TestMethod]

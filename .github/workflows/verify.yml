@@ -27,15 +27,15 @@ jobs:
         run: dotnet restore Simulacrum.Tests.slnx
       - name: Build offline test projects
         run: dotnet build Simulacrum.Tests.slnx -c Release --no-restore
-      - name: Run offline tests, including journal crash and restart coverage
+      - name: Run offline tests, including reranking contracts, legacy compatibility, and journal recovery
         run: dotnet test Simulacrum.Tests.slnx -c Release --no-build --no-restore --results-directory artifacts/test-results --logger trx
       - name: Restore offline LLaMA test project
         run: dotnet restore tests/LLama.Tests/LLama.Tests.csproj
       - name: Build offline LLaMA test project
         run: dotnet build tests/LLama.Tests/LLama.Tests.csproj -c Release --no-restore
-      - name: Run offline LLaMA tests, including embedding discovery and cache coverage
+      - name: Run offline LLaMA tests, including embedding and reranking discovery, cache, and adapter coverage
         run: dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --no-build --no-restore --settings tests/LLama.Tests/offline.runsettings --results-directory artifacts/test-results --logger trx
-      - name: Validate fresh journal, Markdown backup, and embedding package consumers
+      - name: Validate fresh journal, Markdown backup, embedding, and reranking package consumers
         shell: pwsh
         run: ./scripts/Test-JournalPackageConsumer.ps1
       - name: Upload test results

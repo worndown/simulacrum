@@ -35,8 +35,7 @@
       via the workflow (or pass both /p:StoragePackageVersion=x.y.z and /p:SimulacrumAiVersion=a.b.c
       during build and pack). Packing without a rebuild must use the same versions as the preceding build.
     -->
-    <!-- Markdown backup APIs and the internal codec first ship together in the 1.6 AI release. -->
-    <SimulacrumAiVersion Condition="'$(SimulacrumAiVersion)' == ''">1.6.0</SimulacrumAiVersion>
+    <SimulacrumAiVersion Condition="'$(SimulacrumAiVersion)' == ''">1.7.0</SimulacrumAiVersion>
 
     <!--
       The EF Core Design package turns GenerateRuntimeConfigurationFiles on so 'dotnet ef' can run this
@@ -73,6 +72,7 @@
     <None Include="..\..\..\docs\tool-execution-journal.md" Pack="true" PackagePath="docs/" Visible="false" />
     <None Include="..\..\..\docs\llama.md" Pack="true" PackagePath="docs/" Visible="false" />
     <None Include="..\..\..\docs\embeddings.md" Pack="true" PackagePath="docs/" Visible="false" />
+    <None Include="..\..\..\docs\reranking.md" Pack="true" PackagePath="docs/" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>

@@ -101,6 +101,11 @@ public enum Modalities
     /// Embedding vectors.
     /// </summary>
     Vector = 64,
+
+    /// <summary>
+    /// Scalar numeric output, such as a candidate relevance score from a reranker.
+    /// </summary>
+    Scalar = 128,
 }
 
 /// <summary>

@@ -27,8 +27,8 @@ public sealed record LLamaProviderOptions
 public sealed record LLamaModelOptions
 {
     /// <summary>
-    /// Selects None, Chat, or Embeddings; null uses metadata classification.
-    /// Combined operations and reranking are not supported.
+    /// Selects None, Chat, Embeddings, or Reranking; null uses metadata classification.
+    /// Combined operations are not supported.
     /// </summary>
     public ModelOperations? Operations { get; init; }
 

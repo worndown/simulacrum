@@ -27,6 +27,11 @@ public interface IAIProvider : IDisposable
     IReadOnlyList<IEmbeddingModelInfo> SupportedEmbeddingModels => Array.Empty<IEmbeddingModelInfo>();
 
     /// <summary>
+    /// Gets the reranking model catalog. Providers without reranking support return an empty collection.
+    /// </summary>
+    IReadOnlyList<IRerankingModelInfo> SupportedRerankingModels => Array.Empty<IRerankingModelInfo>();
+
+    /// <summary>
     /// Enumerates models and updates the cached catalog asynchronously.
     /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation.</param>
@@ -79,6 +84,25 @@ public interface IAIProvider : IDisposable
     IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
         IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
         => throw new NotSupportedException("Local embedding execution options are not supported by this provider.");
+
+    /// <summary>
+    /// Creates a text reranker for the specified model.
+    /// </summary>
+    /// <param name="modelInfo">Reranking model information.</param>
+    /// <returns>A ready to use reranker whose lifetime is owned by the caller.</returns>
+    /// <exception cref="NotSupportedException">The provider does not support reranking.</exception>
+    IReranker GetReranker(IRerankingModelInfo modelInfo)
+        => throw new NotSupportedException("Reranking is not supported by this provider.");
+
+    /// <summary>
+    /// Creates a local LLaMA text reranker with the specified execution options.
+    /// </summary>
+    /// <param name="modelInfo">Reranking model information.</param>
+    /// <param name="options">Local reranking execution options.</param>
+    /// <returns>A ready to use reranker whose lifetime is owned by the caller.</returns>
+    /// <exception cref="NotSupportedException">The provider does not support local reranking execution options.</exception>
+    IReranker GetReranker(IRerankingModelInfo modelInfo, LLamaRerankingOptions options)
+        => throw new NotSupportedException("Local reranking execution options are not supported by this provider.");
 }
 
 /// <summary>

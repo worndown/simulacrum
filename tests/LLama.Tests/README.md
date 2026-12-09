@@ -24,7 +24,9 @@ tests with metadata-only GGUF fixtures, execution-option, token-limit, and outpu
 checks, and embedding concurrency/cancellation regressions. Native and local-fixture tests stay outside
 the default offline run. Restore can access NuGet; the tests need no credentials or weights.
 
-Reranker tests cover prompt preparation, head/label validation, exact prepared-token limits,
+Reranker unit tests also cover metadata-only discovery/cache and both provider factories,
+including option and descriptor validation before native loading. Adapter tests cover
+prompt preparation, head/label validation, exact prepared-token limits,
 native score kinds, top-N ordering, usage, serialized access, cancellation, reset failures,
 and disposal using a scripted backend. Tensor-descriptor tests read managed headers only.
 
@@ -109,15 +111,31 @@ Optional acquisition helpers verify the downloaded Qwen fixtures:
 
 ## Fresh package acceptance
 
-Validate embedding contracts, legacy interface defaults, and cold/warm metadata-only
-discovery from a unique local prerelease package and a fresh consumer:
+Validate embedding and reranking contracts, legacy interface defaults, and cold/warm
+metadata-only discovery from a unique local prerelease package and a fresh consumer:
 
 ```powershell
 ./scripts/Test-EmbeddingPackageConsumer.ps1
+./scripts/Test-JournalPackageConsumer.ps1
 ```
 
-The [embeddings guide](../../docs/embeddings.md) describes this check. The journal
-package verification also runs it against the same packed AI package in Verify CI.
+The historical embedding consumer name now covers both capabilities. It binds both
+reranking factory signatures, checks public contract/model/service types, preserves
+legacy defaults, and discovers metadata-only fixtures for Qwen3 0.6B, 4B, and 8B without
+operation overrides or embedding dimensions. Denying all fixture reads during warm
+initialization proves cache restoration of templates, classifier labels, and detection
+metadata. Missing paths, invalid execution settings, and missing classification heads
+fail before native loading. The fixtures contain no native-loadable weights.
+
+The script extracts and compiles the complete first C# example from the packaged copy of
+[the reranking guide](../../docs/reranking.md#discover-and-rerank) against only the
+fresh package, without executing it. Package validation checks reranking documentation,
+all bundled assemblies and symbols, dependency versions, and transitive media/backend
+assets. The [embeddings guide](../../docs/embeddings.md) describes the embedding checks.
+The journal script runs the same consumer against its packed AI package and validates
+SQLite, journal, and Markdown backup round trips; Verify CI uses that combined check.
+No packages are published and no model is downloaded or loaded. Native scoring
+acceptance remains the separate opt-in suite above.
 
 On Windows x64, check package assemblies, symbols, documentation, dependencies, and
 native assets without loading models:

@@ -32,6 +32,29 @@ try {
     Copy-Item -LiteralPath 'tests/EmbeddingPackageConsumer/EmbeddingPackageConsumer.csproj',
         'tests/EmbeddingPackageConsumer/Program.cs', 'tests/EmbeddingCompatibilityFixture/LegacyImplementations.cs' `
         -Destination $consumerDirectory
+    # Compile the shipped guide's complete first C# example against the same fresh package; do not execute it.
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($PackagePath)
+    try {
+        $entry = $archive.GetEntry('docs/reranking.md')
+        if (-not $entry) { throw 'The package must include docs/reranking.md.' }
+        $reader = [System.IO.StreamReader]::new($entry.Open())
+        try { $guide = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally { $archive.Dispose() }
+    $example = [regex]::Match($guide, '(?s)```csharp\r?\n(.*?)\r?\n```')
+    if (-not $example.Success) { throw 'The reranking guide must contain a complete C# usage example.' }
+    $namespaceUsings = '(?m)^using [\w.]+;\r?\n'
+    $imports = [regex]::Matches($example.Groups[1].Value, $namespaceUsings).Value -join "`n"
+    $body = [regex]::Replace($example.Groups[1].Value, $namespaceUsings, '')
+    @"
+$imports
+internal static class RerankingDocumentationExample
+{
+    internal static async Task RunAsync()
+    {
+$body
+    }
+}
+"@ | Set-Content -LiteralPath (Join-Path $consumerDirectory 'RerankingDocumentationExample.cs') -Encoding utf8
     $configuration = Join-Path $consumerDirectory 'NuGet.Config'
     $escapedFeed = [System.Security.SecurityElement]::Escape($feedDirectory)
     "<configuration><packageSources><clear /><add key='acceptance' value='$escapedFeed' /><add key='nuget' value='https://api.nuget.org/v3/index.json' /></packageSources></configuration>" |
@@ -44,5 +67,5 @@ try {
     Invoke-Dotnet -Arguments @('build', $consumer, '-c', 'Release', '--no-restore', $versionProperty, '/p:TreatWarningsAsErrors=true')
     Invoke-Dotnet -Arguments @('run', '--project', $consumer, '-c', 'Release', '--no-build', '--no-restore',
         $versionProperty, '--', (Join-Path $artifacts 'fixtures'))
-    Write-Output "Fresh embedding package validation passed. Evidence: $artifacts"
+    Write-Output "Fresh embedding and reranking package validation, including the reranking documentation example, passed. Evidence: $artifacts"
 } finally { Pop-Location }

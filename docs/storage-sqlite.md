@@ -122,7 +122,8 @@ dotnet pack src/Storage/Sqlite/Sqlite.csproj -c Release -o artifacts/pack /p:Sto
 
 Use both properties consistently during restore/build/test/pack, especially with `--no-build`. NuGet's bare dependency version is a lower bound, not an exact pin; a newer AI package is allowed but not automatically selected. See [release versions](packages.md#release-versions) for DLL metadata and the shared publishing policy.
 
-The package includes all five guides under `docs/` and uses this file as its NuGet README.
+The package includes all seven user guides under `docs/`, including embeddings and
+reranking, and uses this file as its NuGet README.
 
 ## Migrations
 

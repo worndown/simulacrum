@@ -8,7 +8,8 @@
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <!-- Copied to a fresh directory by Test-EmbeddingPackageConsumer.ps1, outside the solutions.
-       The script also copies the original-member compatibility fixture source alongside Program.cs. -->
+       The script also copies the original-member compatibility fixture source and compiles the
+       complete reranking usage example from docs/reranking.md alongside Program.cs. -->
   <ItemGroup>
     <PackageReference Include="Simulacrum.AI" Version="$(SimulacrumPackageVersion)" />
   </ItemGroup>

@@ -9,7 +9,7 @@ Simulacrum.AI gives .NET applications one `Microsoft.Extensions.AI.IChatClient` 
 
 Messages, streaming, and function-calling contracts are shared; supported capabilities vary by model and provider.
 
-OpenAI, Google, and local LLaMA providers also expose embedding model catalogs through `SupportedEmbeddingModels`. Embedding generator factories are stubs in this milestone; vector generation is deferred. See the [embeddings guide](docs/embeddings.md).
+OpenAI, Google, and local LLaMA providers expose embedding model catalogs and generators through `SupportedEmbeddingModels` and `GetEmbeddingGenerator`. Local Qwen3 rank-head GGUFs also support text reranking through `SupportedRerankingModels` and `IReranker`, returning ordered candidate indices and relevance scores. See the [embeddings guide](docs/embeddings.md) and [reranking guide](docs/reranking.md) for usage and validated exports.
 
 ## Quick Start
 
@@ -63,7 +63,7 @@ Providers discover models and create configured clients. `Provider` identifies t
 
 | Package | What it gives you |
 | --- | --- |
-| `Simulacrum.AI` | Providers, clients, model registry, message helpers, tools, conversations, and execution-journal APIs |
+| `Simulacrum.AI` | Providers, chat clients, embedding generators, rerankers, model registry, message helpers, tools, conversations, and execution-journal APIs |
 | `Simulacrum.AI.Storage.Sqlite` | Optional SQLite + EF Core persistence for conversations and execution evidence, plus `AddSqliteConversations(...)` |
 
 For persistence, install `Simulacrum.AI.Storage.Sqlite` and register `services.AddSqliteConversations("chats.db")`. See the [conversation guide](docs/conversations.md) for setup and usage.
@@ -73,7 +73,8 @@ SQLite supports directory and single-conversation Markdown [backup and restore](
 ## Documentation
 
 - [Packages, provider setup, model discovery, and Azure](docs/packages.md)
-- [Embedding catalogs, metadata, and factory stubs](docs/embeddings.md)
+- [Embedding catalogs, metadata, and generators](docs/embeddings.md)
+- [Text reranking, Qwen3 exports, scores, and execution limits](docs/reranking.md)
 - [Conversations, tools, paths, and queries](docs/conversations.md)
 - [SQLite storage and migrations](docs/storage-sqlite.md)
 - [Tool-execution journaling and review](docs/tool-execution-journal.md)

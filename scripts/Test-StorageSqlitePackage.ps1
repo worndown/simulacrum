@@ -11,7 +11,8 @@ $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Pac
 try {
     $entries = @($zip.Entries.FullName)
     foreach ($entry in @('LICENSE', 'docs/packages.md', 'docs/conversations.md', 'docs/storage-sqlite.md',
-        'docs/tool-execution-journal.md', 'docs/llama.md', 'lib/net10.0/Simulacrum.AI.Storage.Sqlite.dll')) {
+        'docs/tool-execution-journal.md', 'docs/llama.md', 'docs/embeddings.md', 'docs/reranking.md',
+        'lib/net10.0/Simulacrum.AI.Storage.Sqlite.dll')) {
         if ($entry -notin $entries) { throw "Missing package entry: $entry" }
     }
     $dlls = @($entries | Where-Object { $_ -match '^lib/.*\.dll$' })

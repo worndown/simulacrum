@@ -26,9 +26,9 @@ await provider.RefreshModelsAsync();
 `SupportedModels` remains the chat catalog. `SupportedEmbeddingModels` contains
 only embedding descriptors; Azure, Anthropic, DeepSeek, and OpenRouter return an
 empty embedding catalog. Initialization and refresh update the chat, embedding, and
-reranking catalogs through
-the same lifecycle. Previously returned collections remain unchanged after refresh;
-failed or cancelled refreshes preserve all three catalogs and the previous cache.
+reranking catalogs through the same lifecycle. Previously returned collections remain
+unchanged after refresh; failed or cancelled refreshes preserve all three catalogs
+and the previous cache.
 
 Catalog entries require known, valid metadata and are not exhaustive provider
 inventories. Use `Id` as the request identifier and `Name` for display. IDs retain
@@ -67,7 +67,9 @@ network request. See [provider configuration and caching](packages.md#supported-
 `IModelInfo`. Legacy `IModelInfo` implementations and `ModelInfo` report `Chat`.
 Built-in descriptors have one operation. Local rerankers use the separate
 `SupportedRerankingModels` catalog; combined operations remain unsupported for
-built-in local models. See [reranker discovery](llama.md#reranker-discovery).
+built-in local models. Rerankers score query/document pairs and return scalar relevance
+scores and original indices; embedding generators return vectors. See the
+[reranking guide](reranking.md) for the local Qwen3 profile and execution limits.
 
 ```csharp
 using Microsoft.Extensions.AI;
@@ -215,14 +217,20 @@ copied consumer without publishing:
 ./scripts/Test-JournalPackageConsumer.ps1
 ```
 
-The standalone embedding check validates the bundled assemblies, symbols,
+The standalone embedding/reranking check validates the bundled assemblies, symbols,
 documentation, dependencies, legacy interface defaults, Microsoft embedding types,
 the two metadata factory overloads, registries, and cold/warm GGUF discovery using
 metadata-only fixtures. Local factory checks verify missing-path and execution-option
 validation before native initialization: zero context size and unequal batch sizes
-are rejected. These fixtures contain no native-loadable weights.
-The journal check runs the same embedding consumer against its freshly packed AI
+are rejected. It also checks reranking public contracts and services, both factory
+signatures, legacy defaults, metadata-only Qwen discovery and warm restoration,
+and invalid execution options before native initialization. The complete
+[reranking usage example](reranking.md#discover-and-rerank) is compiled from the guide.
+These fixtures contain no native-loadable weights.
+The journal check runs the same consumer against its freshly packed AI
 package as well as the journal and Markdown backup consumer.
 
-Multimodal embedding inputs, dual-operation built-in models, reranking execution, and retrieval storage
-remain follow-up work.
+Multimodal embedding inputs, dual-operation built-in models, and retrieval storage
+remain follow-up work. Local reranking execution is available through `IReranker`;
+its causal Qwen evaluation can span batches within context, while embedding inputs
+retain the single-batch limit described above.

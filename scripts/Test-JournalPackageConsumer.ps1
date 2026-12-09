@@ -30,5 +30,5 @@ try {
     & "$PSScriptRoot/Test-Package.ps1" -PackagePath "$packDirectory/Simulacrum.AI.$aiVersion.nupkg" -ExpectedPackageVersion $aiVersion -AssetsFile 'tests/JournalPackageConsumer/obj/project.assets.json'
     Invoke-Dotnet -Arguments (@('run', '--project', $consumer, '-c', 'Release', '--no-restore') + $versionProperties)
     & "$PSScriptRoot/Test-EmbeddingPackageConsumer.ps1" -PackagePath "$packDirectory/Simulacrum.AI.$aiVersion.nupkg" -ExpectedPackageVersion $aiVersion
-    Write-Output "Fresh journal, Markdown backup, and embedding package consumers passed. Evidence: $artifacts"
+    Write-Output "Fresh journal, Markdown backup, embedding, and reranking package consumers passed. Evidence: $artifacts"
 } finally { Pop-Location }

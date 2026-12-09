@@ -4,6 +4,10 @@ The local provider uses GGUF models through LLamaSharp and supports text, image,
 PDF, and function-calling requests through `IChatClient`, including streaming and
 conversation continuation.
 
+It also creates embedding generators and text rerankers. Qwen3 rank-head GGUF
+rerankers return ordered candidate indices and native relevance probabilities through
+`IReranker`; see the [reranking guide](reranking.md) for usage and validated exports.
+
 ## Setup
 
 Install `Simulacrum.AI` and supply your model GGUF files separately. The package
@@ -210,7 +214,41 @@ template/label types are retained as empty-string markers for execution validati
 The observed Qwen3 Reranker 0.6B, 4B, and 8B metadata profiles meet the rank-pooling
 rule without overrides. Discovery reads only GGUF metadata and does not render
 templates, read tensor data, run external tools, or verify native execution support.
-Model-aware execution and provider factories are subsequent implementation steps.
+Both `GetReranker` factories create model-aware clients for supported Qwen3 rank-head
+exports. Discovery intent is broader than executable profile support: factory creation
+validates the export's identity, labels, template, and classification-head descriptors
+before loading weights. Unsupported profiles throw `NotSupportedException`.
+
+## Local reranking execution
+
+Use `provider.GetReranker(model)` for default settings, or supply
+`LLamaRerankingOptions` for context, GPU layers, logical batch, and micro-batch sizes.
+The default context is the model's advertised capacity; choose a smaller explicit
+context to fit available memory. Batch defaults resolve independently to 512, and
+the micro-batch must be no larger than the logical batch. Invalid settings fail before
+native initialization. Catalog membership is not required, but a suitable descriptor
+with an existing GGUF path and supported profile metadata is required.
+
+The Qwen3 profile uses causal rank pooling, FP32 KV caches, and disabled flash
+attention. It evaluates complete prepared pairs sequentially, preserving the exact
+reference prompt and token arrays. A pair may exceed the logical batch and be
+evaluated across chunks, but must fit the effective context including instructions,
+query, document, and control tokens. All pairs are preflighted before scoring;
+oversized inputs throw `ArgumentException` identifying `documents`, the candidate
+index, token count, and context limit. No content is automatically truncated.
+
+Qwen rank-head output is already a probability; `NormalizeScores` leaves it unchanged.
+Results sort by native score and original index, then select top N. Usage counts every
+prepared pair, including repeated query and instruction tokens, with zero output tokens.
+Requests serialize on one owned native context. Cancellation awaits started native
+work before cleanup, and disposal waits for active work. The caller owns each client;
+disposing the provider leaves chat clients, embedding generators, and rerankers usable.
+
+The 0.6B BF16 export passed CPU reference and chunk-equivalence acceptance on Windows
+x64 with LLamaSharp 0.30.0. The 4B/8B exports have managed discovery coverage; their
+execution and GPU execution remain unvalidated. Nemotron requires a separate profile.
+See [reranking](reranking.md) for the complete example, request semantics, services,
+validation provenance, and package checks.
 
 ## Local embedding execution
 

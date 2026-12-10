@@ -359,7 +359,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// Verifies that multiple tool calls can be emitted within a single assistant turn.
     /// </summary>
     [TestMethod]
-    [DataRow(Provider.Azure, "gpt-5.4-mini", ReasoningEffort.High, ReasoningOutput.Full)]
+    [DataRow(Provider.Azure, "gpt-5.4", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.OpenAI, "gpt-6.1-terra", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Anthropic, "claude-haiku-5-5", ReasoningEffort.High, ReasoningOutput.Full)]
     [DataRow(Provider.Google, "gemini-3.8-flash", ReasoningEffort.High, ReasoningOutput.Full)]

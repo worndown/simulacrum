@@ -15,12 +15,13 @@ public sealed class EmbeddingModelCacheTests
     [DataRow("qwen3", 3, false)]
     [DataRow("mistral3", 1, false)]
     [DataRow("llama", 3, true)]
-    public void Version5WarmLoading_RestoresAllCatalogsWithoutReadingInputs(string architecture, int pooling, bool explicitOperation)
+    public void Version6WarmLoading_RestoresAllCatalogsWithoutReadingInputs(string architecture, int pooling, bool explicitOperation)
     {
         using GgufTestFiles files = new();
         using GgufTestFiles projectors = new();
         string chat = files.Model();
         string projector = projectors.Projector();
+        string embeddingProjector = files.Projector("one/mmproj.gguf");
         string embedding = files.Embedding("one/same.gguf", architecture: architecture,
             outputDimensions: 384, pooling: pooling);
         files.Embedding("two/same.gguf", dimensions: 256);
@@ -31,7 +32,7 @@ public sealed class EmbeddingModelCacheTests
         // Embedding restoration must also preserve settings that never enter chat validation.
         string sidecar = embedding + ".simulacrum.json";
         File.WriteAllText(sidecar,
-            $$"""{"schemaVersion":1,"toolProfile":"unimplemented","projectorPath":"missing.gguf","enableVision":true{{(explicitOperation ? ",\"operations\":\"Embeddings\"" : "")}}}""");
+            $$"""{"schemaVersion":1,"toolProfile":"unimplemented","projectorPath":"mmproj.gguf","enableVision":true{{(explicitOperation ? ",\"operations\":\"Embeddings\"" : "")}}}""");
         LLamaProviderOptions options = new()
         {
             ModelsDirectoryPath = files.DirectoryPath,
@@ -52,7 +53,7 @@ public sealed class EmbeddingModelCacheTests
         DateTime lastWrite = File.GetLastWriteTimeUtc(cachePath);
         JsonNode envelope = JsonNode.Parse(previous)!;
         Assert.AreEqual(1, envelope["version"]!.GetValue<int>());
-        Assert.AreEqual(5, envelope["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(6, envelope["payload"]!["version"]!.GetValue<int>());
 
         // Deny content access to every GGUF, sidecar, and the external projector.
         List<FileStream> locks = Directory.GetFiles(files.DirectoryPath, "*.gguf", SearchOption.AllDirectories)
@@ -70,6 +71,10 @@ public sealed class EmbeddingModelCacheTests
             Assert.AreEqual(ModelOperations.Embeddings, Options(restored).Operations);
             Assert.AreEqual(384, Options(restored).EmbeddingDimensions);
             Assert.AreEqual("unimplemented", Options(restored).ToolProfile);
+            Assert.AreEqual(embeddingProjector, Options(restored).ProjectorPath);
+            LLamaCapabilityReport report = (LLamaCapabilityReport)restored.Properties["llama.capabilities"];
+            Assert.AreEqual(LLamaSupportState.Supported, report.Image.ModelSupport);
+            Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Image.Verification);
             Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IEmbeddingModelInfo>)warm.SupportedEmbeddingModels).Clear());
             Assert.ThrowsExactly<NotSupportedException>(() => ((IDictionary<string, object>)restored.Properties).Clear());
             Assert.AreEqual(previous, File.ReadAllText(cachePath));
@@ -114,7 +119,7 @@ public sealed class EmbeddingModelCacheTests
         using LLamaProvider restored = Create(files);
         AssertEquivalentCatalogs(cold, restored);
         Assert.AreEqual(384, restored.SupportedEmbeddingModels.Single().DefaultDimensions);
-        Assert.AreEqual(5, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(6, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
         AssertWarmCatalog(files, restored);
     }
 
@@ -147,7 +152,29 @@ public sealed class EmbeddingModelCacheTests
         Assert.AreEqual(decoder, restored.SupportedEmbeddingModels.Single().Properties!["path"]);
         Assert.AreEqual(1024, restored.SupportedEmbeddingModels.Single().DefaultDimensions);
         Assert.AreEqual(1, JsonNode.Parse(File.ReadAllText(cachePath))!["version"]!.GetValue<int>());
-        Assert.AreEqual(5, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(6, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
+        AssertWarmCatalog(files, restored);
+    }
+
+    [TestMethod]
+    public void Version5Snapshots_ResolveEmbeddingProjectorOnRediscovery()
+    {
+        using GgufTestFiles files = new();
+        files.Embedding();
+        string projector = files.Projector();
+        using LLamaProvider cold = Create(files);
+        string cachePath = CachePath(files);
+        JsonNode envelope = JsonNode.Parse(File.ReadAllText(cachePath))!;
+        JsonNode payload = envelope["payload"]!;
+        payload["version"] = 5;
+        JsonObject configuration = payload["models"]!.AsArray().Single()!["configuration"]!.AsObject();
+        configuration.Remove("projector");
+        configuration.Remove("projectorSource");
+        configuration["options"]!.AsObject().Remove("projectorPath");
+        File.WriteAllText(cachePath, envelope.ToJsonString());
+
+        using LLamaProvider restored = Create(files);
+        Assert.AreEqual(projector, Options(restored.SupportedEmbeddingModels.Single()).ProjectorPath);
         AssertWarmCatalog(files, restored);
     }
 

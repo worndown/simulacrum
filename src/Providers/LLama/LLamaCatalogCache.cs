@@ -9,8 +9,8 @@ namespace Simulacrum.AI.Providers.LLama;
 /// </summary>
 internal sealed class LLamaCatalogCache
 {
-    // Rediscover older snapshots that excluded rank files or discarded reranking metadata.
-    private const int MetadataVersion = 5;
+    // Rediscover older snapshots that did not resolve embedding projectors.
+    private const int MetadataVersion = 6;
 
     private static readonly EnumerationOptions Enumeration = new()
     {

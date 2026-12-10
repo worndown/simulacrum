@@ -16,7 +16,7 @@ internal sealed record GgufModelFile(string Path, IReadOnlyDictionary<string, st
     /// </summary>
     public bool IsProjector =>
         this.Metadata.GetValueOrDefault("general.architecture") == "clip" ||
-        this.Metadata.GetValueOrDefault("general.type") == "projector" ||
+        this.Metadata.GetValueOrDefault("general.type") is "projector" or "mmproj" ||
         this.Metadata.ContainsKey("clip.has_vision_encoder") ||
         this.Metadata.ContainsKey("clip.has_audio_encoder");
 
@@ -98,7 +98,7 @@ internal static class LLamaConfiguration
     }
 
     /// <summary>
-    /// Resolves operation configuration before any chat-specific validation or projector selection.
+    /// Resolves operation configuration before projector selection and chat-specific validation.
     /// </summary>
     public static LLamaModelConfiguration Classify(
         GgufModelFile model,
@@ -151,6 +151,29 @@ internal static class LLamaConfiguration
         IReadOnlyList<GgufModelFile> files,
         IReadOnlyList<GgufModelFile> chatModels)
     {
+        LLamaModelConfiguration resolved = ResolveProjector(model, directory, configuration, files, chatModels);
+        try
+        {
+            _ = LLamaToolProfile.Select(resolved.Options.ToolProfile!, model.Metadata);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw Error(model.Path, exception.Message);
+        }
+
+        return resolved;
+    }
+
+    /// <summary>
+    /// Resolves an explicit vision projector or selects an unambiguous sibling.
+    /// </summary>
+    public static LLamaModelConfiguration ResolveProjector(
+        GgufModelFile model,
+        string directory,
+        LLamaModelConfiguration configuration,
+        IReadOnlyList<GgufModelFile> files,
+        IReadOnlyList<GgufModelFile> eligibleModels)
+    {
         string? projectorPath = configuration.Options.ProjectorPath;
         string? projectorSource = configuration.ProjectorSource;
         GgufModelFile? projector = null;
@@ -188,7 +211,8 @@ internal static class LLamaConfiguration
             string modelDirectory = Path.GetDirectoryName(model.Path)!;
             GgufModelFile[] siblings = files.Where(f => PathComparer.Equals(Path.GetDirectoryName(f.Path), modelDirectory)).ToArray();
             GgufModelFile[] projectors = siblings.Where(f => f is { IsProjector: true, HasVision: true }).ToArray();
-            if (chatModels.Count(f => PathComparer.Equals(Path.GetDirectoryName(f.Path), modelDirectory)) == 1 && projectors.Length == 1)
+            if (projectors.Length == 1 &&
+                eligibleModels.Count(f => PathComparer.Equals(Path.GetDirectoryName(f.Path), modelDirectory)) == 1)
             {
                 projectorPath = projectors[0].Path;
                 projector = projectors[0];
@@ -199,15 +223,6 @@ internal static class LLamaConfiguration
         if (configuration.Options.EnableVision == true && projectorPath is null)
         {
             throw Error(model.Path, "enableVision=true requires projectorPath or exactly one text model and one vision projector in the same directory. Configure projectorPath explicitly for ambiguous directories.");
-        }
-
-        try
-        {
-            _ = LLamaToolProfile.Select(configuration.Options.ToolProfile!, model.Metadata);
-        }
-        catch (InvalidOperationException exception)
-        {
-            throw Error(model.Path, exception.Message);
         }
 
         return configuration with

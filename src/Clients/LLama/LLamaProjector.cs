@@ -1,4 +1,5 @@
 using LLama;
+using LLama.Native;
 
 namespace Simulacrum.AI.Clients.LLama;
 
@@ -44,6 +45,18 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
     public void Dispose() => weights.Dispose();
 
     /// <summary>
+    /// Loads a configured projector against the native model weights.
+    /// </summary>
+    internal static ILLamaProjector? Load(IModelInfo model, LLamaWeights weights, int gpuLayerCount) =>
+        Load(model, path =>
+        {
+            MtmdContextParams parameters = MtmdContextParams.Default();
+            parameters.UseGpu = gpuLayerCount != 0;
+            parameters.Warmup = false;
+            return new LLamaProjector(MtmdWeights.LoadFromFile(path, weights, parameters));
+        });
+
+    /// <summary>
     /// Loads and verifies a configured vision projector, returning null when vision is disabled or unconfigured.
     /// </summary>
     internal static ILLamaProjector? Load(IModelInfo model, Func<string, ILLamaProjector> load)
@@ -58,7 +71,7 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
         {
             if (options?.EnableVision == true)
             {
-                throw new SimulacrumChatException(model, "enableVision=true requires a configured projectorPath.", null, Provider.LLama);
+                throw ConfigurationError(model, "enableVision=true requires a configured projectorPath.");
             }
 
             return null;
@@ -83,10 +96,15 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
         catch (Exception exception)
         {
             projector?.Dispose();
-            throw new SimulacrumChatException(model,
-                $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair. {exception.Message}", exception, Provider.LLama);
+            throw ConfigurationError(model,
+                $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair. {exception.Message}", exception);
         }
     }
+
+    private static SimulacrumException ConfigurationError(IModelInfo model, string message, Exception? cause = null) =>
+        model is IEmbeddingModelInfo
+            ? new SimulacrumException(Provider.LLama, message, cause)
+            : new SimulacrumChatException(model, message, cause, Provider.LLama);
 }
 
 /// <summary>

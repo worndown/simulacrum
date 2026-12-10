@@ -213,12 +213,6 @@ internal static class LLamaModel
             }
         }
 
-        if (configuration.Options.Operations == ModelOperations.Embeddings)
-        {
-            return new EmbeddingModelInfo(publisher, id, $"{name} : {label}", contextLength,
-                configuration.Options.EmbeddingDimensions!.Value, properties: properties);
-        }
-
         if (configuration.Options.Operations == ModelOperations.Reranking)
         {
             properties["llama.reranking_detection"] = configuration.RerankingDetection!;
@@ -239,6 +233,7 @@ internal static class LLamaModel
             return new RerankingModelInfo(publisher, id, $"{name} : {label}", contextLength, properties);
         }
 
+        bool embedding = configuration.Options.Operations == ModelOperations.Embeddings;
         List<LLamaCapabilityEvidence> imageEvidence = [];
         GgufModelFile? projector = configuration.Projector;
         LLamaSupportState imageSupport = LLamaSupportState.Unknown;
@@ -256,17 +251,19 @@ internal static class LLamaModel
         if (configuration.Options.EnableVision is { } enabled)
         {
             imageEvidence.Add(new LLamaCapabilityEvidence(LLamaEvidenceSource.Configuration, $"enableVision={enabled} from {configuration.VisionSource}."));
-            if (!enabled)
+            if (!enabled && !embedding)
             {
                 imageSupport = LLamaSupportState.Unsupported;
             }
         }
 
-        bool imageAvailable = projector is not null && configuration.Options.EnableVision != false;
+        bool imageAvailable = !embedding && projector is not null && configuration.Options.EnableVision != false;
         imageEvidence.Add(
             new LLamaCapabilityEvidence(
                 LLamaEvidenceSource.Provider,
-                "Image decoding and MTMD evaluation are available; client creation must verify the configured model/projector pair."));
+                embedding
+                    ? "The embedding generator accepts string input."
+                    : "Image decoding and MTMD evaluation are available; client creation must verify the configured model/projector pair."));
 
         LLamaSupportState audioSupport = LLamaSupportState.Unknown;
         List<LLamaCapabilityEvidence> audioEvidence = [];
@@ -278,6 +275,23 @@ internal static class LLamaModel
         }
 
         audioEvidence.Add(new LLamaCapabilityEvidence(LLamaEvidenceSource.Provider, "Audio input is not implemented."));
+        LLamaCapability imageCapability = Capability(imageAvailable, imageSupport, imageEvidence);
+        LLamaCapability audioCapability = Capability(false, audioSupport, audioEvidence);
+
+        if (embedding)
+        {
+            properties["llama.capabilities"] = new LLamaCapabilityReport(
+                Capability(true, ReadPooling(metadata, arch).Value is 1 or 2 or 3
+                    ? LLamaSupportState.Supported
+                    : LLamaSupportState.Unknown, []),
+                imageCapability,
+                audioCapability,
+                Capability(false, LLamaSupportState.Unsupported, []),
+                Capability(false, LLamaSupportState.Unknown, []));
+
+            return new EmbeddingModelInfo(publisher, id, $"{name} : {label}", contextLength,
+                configuration.Options.EmbeddingDimensions!.Value, properties: properties);
+        }
 
         bool hasTemplate = metadata.GetValueOrDefault("tokenizer.chat_template") is { Length: > 0 };
         LLamaToolProfile? toolProfile = LLamaToolProfile.Select(configuration.Options.ToolProfile!, metadata);
@@ -293,8 +307,8 @@ internal static class LLamaModel
                             ? "chat template present. Decoder and template compatibility require native verification."
                             : "chat template absent; native compatibility is unverified."))
                 ]),
-            Capability(imageAvailable, imageSupport, imageEvidence),
-            Capability(false, audioSupport, audioEvidence),
+            imageCapability,
+            audioCapability,
             PdfCapability(input, imageAvailable, LLamaVerificationStatus.Unverified),
             Capability(
                 toolProfile is not null,

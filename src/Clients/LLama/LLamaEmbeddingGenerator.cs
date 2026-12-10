@@ -12,7 +12,7 @@ namespace Simulacrum.AI.Clients.LLama;
 public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerator<string, Embedding<float>>
 {
     private readonly SemaphoreSlim generationGate = new(1, 1);
-    private readonly LLamaWeights? weights;
+    private readonly LLamaModelResources? modelResources;
     private readonly LLamaEmbedder? embedder;
     private readonly Func<string, CancellationToken, Task<IReadOnlyList<float[]>>> getEmbeddings;
     private readonly Func<string, int> countTokens;
@@ -57,24 +57,32 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
             parameters.UBatchSize = microBatchSize;
         }
 
-        this.weights = LLamaWeights.LoadFromFile(parameters);
+        LLamaWeights weights = LLamaWeights.LoadFromFile(parameters);
+        ILLamaProjector? projector = null;
         try
         {
-            this.countTokens = value => this.weights.Tokenize(value, true, true, parameters.Encoding).Length;
+            this.countTokens = value => weights.Tokenize(value, true, true, parameters.Encoding).Length;
 
             // LLamaEmbedder disposes its initial context before returning from its constructor.
             // Inspect the effective native pooling while this temporary context is still alive.
-            using (LLamaContext context = this.weights.CreateContext(parameters))
+            using (LLamaContext context = weights.CreateContext(parameters))
             {
                 ValidateSequencePooling(context.NativeHandle.PoolingType);
             }
 
-            this.embedder = new LLamaEmbedder(this.weights, parameters);
+            projector = LLamaProjector.Load(modelInfo, weights, execution.GpuLayerCount);
+            if (projector is not null)
+            {
+                this.ModelInfo = LLamaModelCapabilities.VerifyEmbeddingProjector(modelInfo, projector);
+            }
+
+            this.modelResources = new LLamaModelResources(weights, projector);
+            this.embedder = new LLamaEmbedder(weights, parameters);
             this.getEmbeddings = this.embedder.GetEmbeddings;
         }
         catch
         {
-            this.weights.Dispose();
+            (this.modelResources ?? new LLamaModelResources(weights, projector)).Dispose();
             throw;
         }
     }
@@ -103,8 +111,14 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// </summary>
     public void Dispose()
     {
-        this.embedder?.Dispose();
-        this.weights?.Dispose();
+        try
+        {
+            this.embedder?.Dispose();
+        }
+        finally
+        {
+            this.modelResources?.Dispose();
+        }
     }
 
     /// <summary>Generates embeddings for each of the supplied <paramref name="values" />.</summary>

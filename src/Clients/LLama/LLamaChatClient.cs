@@ -206,6 +206,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
             throw new InvalidOperationException("Model path metadata is missing or blank.");
         }
 
+        LLamaNativeLogging.EnsureInitialized();
         ModelParams modelParams = new(modelPath)
         {
             GpuLayerCount = gpuLayerCount,

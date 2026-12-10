@@ -37,19 +37,34 @@ internal sealed class ToolExecutor : IToolExecutor
         ArgumentException.ThrowIfNullOrWhiteSpace(call.Name);
 
         using Activity? activity = ToolExecutionTelemetry.ActivitySource.StartActivity("Conversation.ToolCall");
-        activity?.SetTag("tool.name", call.Name);
+        activity?.SetTag("tool.call.id", call.CallId);
+        activity?.SetTag("tool.outcome", "not_dispatched");
         if (context is not null)
         {
             activity?.SetTag("turn.id", context.Identity.TurnId);
+            activity?.SetTag("conversation.id", context.Identity.ConversationId);
         }
 
-        ToolExecutionTelemetry.ToolCalls.Add(1, new KeyValuePair<string, object?>("tool.name", call.Name));
+        (AIFunction? Function, string? Name) registration;
+        try
+        {
+            registration = options?.Tools?.OfType<AIFunction>()
+                .Select(static function => (Function: function, Name: function.Name))
+                .FirstOrDefault(entry => string.Equals(entry.Name, call.Name, StringComparison.Ordinal)) ?? default;
+        }
+        catch (Exception)
+        {
+            activity?.SetTag("tool.outcome", "preflight_failed");
+            activity?.SetStatus(ActivityStatusCode.Error);
+            throw;
+        }
 
-        AIFunction? tool = options?.Tools?.OfType<AIFunction>()
-            .FirstOrDefault(f => string.Equals(f.Name, call.Name, StringComparison.Ordinal));
+        (AIFunction? tool, string? toolName) = registration;
+        activity?.SetTag(ToolExecutionTelemetry.ToolNameTag, toolName);
 
         if (cancellationToken.IsCancellationRequested)
         {
+            activity?.SetTag("tool.outcome", "cancelled_before_dispatch");
             OperationCanceledException cancelled = new(cancellationToken);
             if (context is not null)
             {
@@ -63,6 +78,8 @@ internal sealed class ToolExecutor : IToolExecutor
 
         if (tool is null)
         {
+            activity?.SetTag("tool.outcome", "missing_tool");
+            activity?.SetStatus(ActivityStatusCode.Error);
             FunctionResultContent missing = new(call.CallId, $"Tool not found: {call.Name}");
             if (context is not null)
             {
@@ -88,6 +105,8 @@ internal sealed class ToolExecutor : IToolExecutor
 
         if (preflightError is not null)
         {
+            activity?.SetTag("tool.outcome", "preflight_failed");
+            activity?.SetStatus(ActivityStatusCode.Error);
             FunctionResultContent rejected = ErrorResult(call, preflightError);
             if (context is not null)
             {
@@ -107,6 +126,7 @@ internal sealed class ToolExecutor : IToolExecutor
             await PersistAsync(context, "CheckpointInvocation", null, null, null, null,
                 async token => checkpoint = await context.CheckpointInvocationAsync(call, position, token).ConfigureAwait(false),
                 cancellationToken, activity).ConfigureAwait(false);
+            activity?.SetTag("attempt.id", checkpoint!.AttemptId);
         }
 
         // A committed checkpoint still cannot prove entry. Confirm pre-entry cancellation on that same attempt.
@@ -118,6 +138,7 @@ internal sealed class ToolExecutor : IToolExecutor
         await this.CheckCancellationBeforeEntryAsync(context, checkpoint, cancellationToken, activity).ConfigureAwait(false);
 
         // Await actual completion even if the function ignores cancellation. Cleanup's timer starts afterward.
+        ToolExecutionTelemetry.ToolCalls.Add(1, new KeyValuePair<string, object?>(ToolExecutionTelemetry.ToolNameTag, toolName));
         try
         {
             value = await tool.InvokeAsync(arguments, cancellationToken).ConfigureAwait(false);
@@ -135,6 +156,17 @@ internal sealed class ToolExecutor : IToolExecutor
             OperationCanceledException => ToolObservation.Cancelled,
             _ => ToolObservation.Threw
         };
+        activity?.SetTag("tool.outcome", observation switch
+        {
+            ToolObservation.Returned => "returned",
+            ToolObservation.Cancelled => "cancelled",
+            _ => "threw"
+        });
+        if (observation == ToolObservation.Threw)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
+        }
+
         FunctionResultContent? result = observation == ToolObservation.Cancelled ? null
             : executionError is null ? new FunctionResultContent(call.CallId, value) : ErrorResult(call, executionError);
         if (context is not null)
@@ -156,6 +188,11 @@ internal sealed class ToolExecutor : IToolExecutor
 
         // A late return remains Returned evidence; a cancelled request still cannot continue the turn.
         cancellationToken.ThrowIfCancellationRequested();
+        if (observation == ToolObservation.Returned)
+        {
+            activity?.SetStatus(ActivityStatusCode.Ok);
+        }
+
         return result!;
     }
 
@@ -189,8 +226,15 @@ internal sealed class ToolExecutor : IToolExecutor
                 token.ThrowIfCancellationRequested();
             }
         }
-        catch (Exception error) when (error is not ArgumentException and not JournalInvalidTransitionException)
+        catch (Exception error)
         {
+            activity?.SetTag("journal.outcome", "failed");
+            activity?.SetStatus(ActivityStatusCode.Error);
+            if (error is ArgumentException or JournalInvalidTransitionException)
+            {
+                throw;
+            }
+
             throw JournalFailure(context, operation, cleanup && token.IsCancellationRequested ? "CleanupTimeout" : "Write", attemptId, outcome, result,
                 executionError ?? (!cleanup && token.IsCancellationRequested ? error as OperationCanceledException : null), error);
         }
@@ -222,6 +266,7 @@ internal sealed class ToolExecutor : IToolExecutor
             return;
         }
 
+        activity?.SetTag("tool.outcome", "cancelled_before_dispatch");
         OperationCanceledException cancelled = new(requestToken);
         if (context is not null)
         {
@@ -248,6 +293,9 @@ internal sealed class ToolExecutor : IToolExecutor
         }
         catch (Exception error)
         {
+            activity?.SetTag("journal.stage", operation);
+            activity?.SetTag("journal.outcome", "failed");
+            activity?.SetStatus(ActivityStatusCode.Error);
             throw JournalFailure(context, operation, "CleanupBudget", attemptId, outcome, result, executionError, error);
         }
 

@@ -14,7 +14,23 @@ namespace Simulacrum.AI.Core.Tests.Converters;
 [TestCategory("Unit")]
 public sealed class GoogleInteractionsFinishReasonTests
 {
-    public static IEnumerable<object[]> MappingCases() => RepresentableReasons.Select(pair => new object[] { pair.Native, pair.Expected.Value });
+    public static IEnumerable<object[]> MappingCases()
+    {
+        HashSet<string> covered = new(StringComparer.Ordinal);
+        foreach ((string native, ChatFinishReason expected) in RepresentableReasons)
+        {
+            covered.Add(native);
+            yield return [native, expected.Value];
+        }
+
+        foreach (FinishReason reason in FinishReason.AllValues)
+        {
+            if (covered.Add(reason.Value))
+            {
+                yield return [reason.Value, reason.Value];
+            }
+        }
+    }
 
     public static IEnumerable<object[]> ResponseCases()
     {
@@ -38,15 +54,6 @@ public sealed class GoogleInteractionsFinishReasonTests
         {
             yield return [vertex, provisional, pair.Native, pair.Expected.Value];
         }
-    }
-
-    [TestMethod]
-    public void DefinedMapping_CoversEveryInstalledSdkValueExactlyOnce()
-    {
-        Assert.HasCount(24, DefinedReasons);
-        Assert.HasCount(24, DefinedReasons.Select(pair => pair.Native).Distinct().ToArray());
-        CollectionAssert.AreEquivalent(FinishReason.AllValues.Select(reason => reason.Value).ToArray(),
-            DefinedReasons.Select(pair => pair.Native).ToArray());
     }
 
     [TestMethod]
@@ -83,15 +90,7 @@ public sealed class GoogleInteractionsFinishReasonTests
         {
             AssertReason(response.FinishReason, resolved);
             Assert.AreEqual(native, response.AdditionalProperties![FinishReasonKey]);
-            if (vertex)
-            {
-                Assert.AreEqual(FinishMessage, response.AdditionalProperties[FinishMessageKey]);
-            }
-            else
-            {
-                Assert.IsFalse(response.AdditionalProperties.ContainsKey(FinishMessageKey));
-            }
-
+            Assert.AreEqual(FinishMessage, response.AdditionalProperties[FinishMessageKey]);
             AssertRatings(response.AdditionalProperties[SafetyRatingsKey]);
             AssertFeedback(response, "SAFETY");
             AssertUsage(response.Usage);

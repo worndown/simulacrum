@@ -39,6 +39,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
         ExecutionParameters execution = ValidateOptions(modelInfo, options);
         this.contextSize = execution.ContextSize;
         this.batchSize = execution.ResolvedBatchSize;
+        LLamaNativeLogging.EnsureInitialized();
         ModelParams parameters = new(execution.ModelPath)
         {
             GpuLayerCount = execution.GpuLayerCount,

@@ -222,7 +222,7 @@ public sealed class AnthropicStreamTerminationTests
     [TestMethod]
     public async Task ReadFailureAfterText_PropagatesOriginalTransportException()
     {
-        IOException original = new("Body read failed.");
+        AnthropicIOException original = new("Body read failed.");
         using ControlledAnthropicSseStream body = new();
         body.Append(TextPrefix());
         body.Fail(original);
@@ -230,7 +230,7 @@ public sealed class AnthropicStreamTerminationTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
 
-        IOException failure = await Assert.ThrowsExactlyAsync<IOException>(() => Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]), updates));
+        AnthropicIOException failure = await Assert.ThrowsExactlyAsync<AnthropicIOException>(() => Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]), updates));
 
         Assert.AreSame(original, failure);
         AssertPartialUpdates(updates, "partial");

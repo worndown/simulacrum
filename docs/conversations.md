@@ -209,6 +209,18 @@ Register `ISummarizer` (`Simulacrum.AI.Services`) to enable background titling o
 
 `AddConversations()` strips prior-turn reasoning from outbound context while retaining typed reasoning in history. Pre-register an `IChatContextBuilder` (`Simulacrum.AI.Chat.Context`) to change this; standalone conversations use their `ContextBuilder` property. SQLite does not persist SDK runtime objects in `RawRepresentation`.
 
+## Telemetry
+
+Subscribe to the shared activity source and meter by name using `Simulacrum.AI.Telemetry.Name` (`Simulacrum.AI`). Name-based subscriptions also receive instruments and activities when registered before the library initializes.
+
+- `Conversation.Turn` covers service turns, including the initial message and streamed turns. `Conversation.Turn.Commit` measures the commit phase of an explicit journaled turn. The `turn.outcome` tag is `completed`, `failed`, `cancelled`, `abandoned` (a stream disposed before exhaustion), or `post_commit_error`.
+- `turns.completed` increments once per confirmed history write, including when usage recording subsequently fails. `model.calls` counts the model responses returned on those turns, measuring model round trips per turn.
+- `Conversation.ToolCall` records `tool.outcome` for dispatch and rejection, including `returned`, `threw`, `cancelled`, `missing_tool`, `cancelled_before_dispatch`, and `preflight_failed`. A failed journal write adds `journal.outcome=failed` and identifies the write in `journal.stage`. If a checkpoint fails before dispatch, `tool.outcome` is `not_dispatched`.
+- `tool.calls` increments at function dispatch and uses the registered name in `tool.name`. IDs are span tags only. Tool spans omit arguments, results, and exception text.
+- `Summarizer.GenerateName` traces the separate background auto-naming operation. `FtsSyncDuration` and `StoreWriteDuration` are unused legacy instruments retained for package compatibility.
+
+Hosts that need model latency, failure rates, or token usage across conversations and direct client calls can opt into OpenTelemetry middleware on `IChatClient` with content capture disabled. For SQLite latency, use EF Core diagnostics in the host. SQLite triggers maintain FTS during writes.
+
 ## Updating custom stores and older callers
 
 The hierarchy API requires `Path` after `Name` in `ConversationMetadata`, `ConversationData`, and conversation rehydration. `CreateConversationAsync` accepts optional `path` before the cancellation token; prefer named arguments when upgrading positional calls. Custom stores must implement `UpdatePathAsync` and the four folder methods.

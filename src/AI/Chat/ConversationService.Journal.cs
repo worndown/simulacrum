@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat.Context;
 using Simulacrum.AI.Core.Execution;
@@ -34,15 +33,23 @@ public sealed partial class ConversationService
     {
         ArgumentNullException.ThrowIfNull(request);
         request = request with { Options = ToolRequestOptions.Snapshot(request.Options) };
-        (JournaledTurnScope scope, ConversationData data, IJournaledConversationCommitStore commitStore, ToolExecutionJournalOptions options) = await this.BeginJournaledScopeAsync(request, client, cancellationToken).ConfigureAwait(false);
+        (JournaledTurnScope scope, ConversationData data, IJournaledConversationCommitStore commitStore, ToolExecutionJournalOptions options) =
+            await this.BeginJournaledScopeAsync(request, client, request.ConversationId ?? Guid.NewGuid(), Guid.NewGuid(), cancellationToken).ConfigureAwait(false);
         return new ConversationTurn(scope, client, request.Options, async token =>
         {
-            using Activity? activity = StartTurnActivity(data.Id, scope.TurnId, client);
-            (ConversationTurnCommitResult result, _) = await this.CommitJournaledTurnAsync(scope, commitStore,
-                request.ConversationId is null ? data : null, client, options, token).ConfigureAwait(false);
-            RecordTurnMetrics(result.Responses.Count);
-            this.MaybeTriggerNaming(data, request.UserMessage);
-            return result;
+            using TurnTelemetry telemetry = new(data.Id, scope.TurnId, client, "Conversation.Turn.Commit");
+            try
+            {
+                (ConversationTurnCommitResult result, _) = await this.CommitJournaledTurnAsync(scope, commitStore,
+                    request.ConversationId is null ? data : null, client, options, telemetry, token).ConfigureAwait(false);
+                this.MaybeTriggerNaming(data, request.UserMessage);
+                return result;
+            }
+            catch (Exception error)
+            {
+                telemetry.RecordFailure(error);
+                throw;
+            }
         });
     }
 
@@ -63,10 +70,14 @@ public sealed partial class ConversationService
     private async Task<ConversationTurnCommitResult> CompleteJournaledAsync(
         ConversationTurnRequest request, IChatClient client, CancellationToken cancellationToken)
     {
-        (JournaledTurnScope scope, ConversationData data, IJournaledConversationCommitStore commitStore, ToolExecutionJournalOptions options) = await this.BeginJournaledScopeAsync(request, client, cancellationToken).ConfigureAwait(false);
-        await using (scope.ConfigureAwait(false))
+        Guid conversationId = request.ConversationId ?? Guid.NewGuid();
+        Guid turnId = Guid.NewGuid();
+        using TurnTelemetry telemetry = new(conversationId, turnId, client);
+        try
         {
-            using Activity? activity = StartTurnActivity(data.Id, scope.TurnId, client);
+            (JournaledTurnScope scope, ConversationData data, IJournaledConversationCommitStore commitStore, ToolExecutionJournalOptions options) =
+                await this.BeginJournaledScopeAsync(request, client, conversationId, turnId, cancellationToken).ConfigureAwait(false);
+            await using var scopeLifetime = scope.ConfigureAwait(false);
             Conversation domain = this.ToConversation(data, client);
             JournaledAutomaticTurnResult exchange = await domain.RunJournaledToolLoopAsync(scope, request.Options, cancellationToken).ConfigureAwait(false);
             if (!exchange.ExchangeComplete)
@@ -77,8 +88,7 @@ public sealed partial class ConversationService
             }
 
             (ConversationTurnCommitResult result, Exception? postCommitError) = await this.CommitJournaledTurnAsync(
-                scope, commitStore, request.ConversationId is null ? data : null, client, options, cancellationToken).ConfigureAwait(false);
-            RecordTurnMetrics(result.Responses.Count);
+                scope, commitStore, request.ConversationId is null ? data : null, client, options, telemetry, cancellationToken).ConfigureAwait(false);
             this.MaybeTriggerNaming(data, request.UserMessage);
             if (postCommitError is not null)
             {
@@ -87,6 +97,11 @@ public sealed partial class ConversationService
 
             return result;
         }
+        catch (Exception error)
+        {
+            telemetry.RecordFailure(error);
+            throw;
+        }
     }
 
     /// <summary>
@@ -94,7 +109,7 @@ public sealed partial class ConversationService
     /// completed history and begins a journal scope for the current turn.
     /// </summary>
     private async Task<(JournaledTurnScope Scope, ConversationData Data, IJournaledConversationCommitStore CommitStore, ToolExecutionJournalOptions Options)> BeginJournaledScopeAsync(
-        ConversationTurnRequest request, IChatClient client, CancellationToken cancellationToken)
+        ConversationTurnRequest request, IChatClient client, Guid conversationId, Guid turnId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(client);
         request.Validate();
@@ -103,8 +118,6 @@ public sealed partial class ConversationService
         IJournaledConversationCommitStore commitStore = JournaledConversationCapabilities.RequireAtomicCommit(
             this.store, this.journalDependencies.Journal?.Store);
         ToolExecutionJournal journal = this.journalDependencies.Journal ?? new ToolExecutionJournal(commitStore.JournalStore, this.timeProvider, options);
-        Guid turnId = Guid.NewGuid();
-        Guid conversationId = request.ConversationId ?? Guid.NewGuid();
         DateTimeOffset now = this.timeProvider.GetUtcNow();
         ConversationData data = request.ConversationId is not null
             ? await this.store.GetConversationAsync(conversationId, cancellationToken).ConfigureAwait(false)
@@ -133,7 +146,7 @@ public sealed partial class ConversationService
     /// </summary>
     private async Task<(ConversationTurnCommitResult Result, Exception? PostCommitError)> CommitJournaledTurnAsync(
         JournaledTurnScope scope, IJournaledConversationCommitStore store, ConversationData? creation,
-        IChatClient client, ToolExecutionJournalOptions options, CancellationToken cancellationToken)
+        IChatClient client, ToolExecutionJournalOptions options, TurnTelemetry telemetry, CancellationToken cancellationToken)
     {
         PreparedTurnCompletion prepared;
         try
@@ -146,8 +159,7 @@ public sealed partial class ConversationService
             throw;
         }
 
-        List<PostCommitDiagnostic> diagnostics = [];
-        Exception? postCommitError = null;
+        Exception? acknowledgementError = null;
         ExecutionTurnRecord completed;
         try
         {
@@ -214,7 +226,7 @@ public sealed partial class ConversationService
                     {
                         scope.ApplyCommittedCompletion(latest.Turn);
                         return await this.FinishJournaledCommitAsync(scope, prepared, latest.Turn, client,
-                            [new PostCommitDiagnostic("commit acknowledgement", JournalCodec.CaptureException(error))], error, cancellationToken).ConfigureAwait(false);
+                            error, telemetry, cancellationToken).ConfigureAwait(false);
                     }
 
                     throw new JournaledConversationCommitException(scope.TurnId, scope.ConversationId!.Value,
@@ -224,11 +236,10 @@ public sealed partial class ConversationService
                 throw;
             }
 
-            postCommitError = error;
-            diagnostics.Add(new PostCommitDiagnostic("commit acknowledgement", JournalCodec.CaptureException(error)));
+            acknowledgementError = error;
         }
 
-        return await this.FinishJournaledCommitAsync(scope, prepared, completed, client, diagnostics, postCommitError, cancellationToken).ConfigureAwait(false);
+        return await this.FinishJournaledCommitAsync(scope, prepared, completed, client, acknowledgementError, telemetry, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -247,8 +258,16 @@ public sealed partial class ConversationService
     /// </summary>
     private async Task<(ConversationTurnCommitResult Result, Exception? PostCommitError)> FinishJournaledCommitAsync(
         JournaledTurnScope scope, PreparedTurnCompletion prepared, ExecutionTurnRecord completed, IChatClient client,
-        List<PostCommitDiagnostic> diagnostics, Exception? postCommitError, CancellationToken cancellationToken)
+        Exception? acknowledgementError, TurnTelemetry telemetry, CancellationToken cancellationToken)
     {
+        telemetry.RecordHistoryCommit(prepared.Responses.Count);
+        List<PostCommitDiagnostic> diagnostics = [];
+        Exception? postCommitError = acknowledgementError;
+        if (acknowledgementError is not null)
+        {
+            diagnostics.Add(new PostCommitDiagnostic("commit acknowledgement", JournalCodec.CaptureException(acknowledgementError)));
+        }
+
         int? requestIndex = null;
         try
         {
@@ -263,6 +282,11 @@ public sealed partial class ConversationService
         {
             diagnostics.Add(new PostCommitDiagnostic("usage", JournalCodec.CaptureException(error), requestIndex));
             postCommitError = postCommitError is null ? error : new AggregateException(postCommitError, error);
+        }
+
+        if (postCommitError is not null)
+        {
+            telemetry.RecordFailure(postCommitError);
         }
 
         return (new ConversationTurnCommitResult(completed, scope.ConversationId!.Value, prepared.Responses, diagnostics), postCommitError);

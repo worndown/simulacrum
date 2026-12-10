@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.1] - 2026-12-10
+
+- Expanded conversation telemetry to cover initial, streamed, and journaled service turns, including a dedicated `Conversation.Turn.Commit` span for explicit journaled commits. Turn spans distinguish completion, failure, cancellation, early stream disposal, and post-commit errors. The `turns.completed` counter measures confirmed history writes and `model.calls` counts the model responses on those turns, even if usage recording later fails. See [conversation telemetry](docs/conversations.md#telemetry).
+- Added tool span outcomes for dispatch, rejection, and journal write failures. The `tool.calls` counter records actual dispatches by registered tool name.
+- Suppressed llama.cpp and GGML diagnostics for local chat, embeddings, and reranking. The first native load installs a process-wide log callback that hosts can replace afterward. See [native logging](docs/llama.md#native-logging).
+- Updated NuGet dependencies, including Anthropic 13.19.0, Google.GenAI 2.5.0, Microsoft.Extensions.AI.Abstractions 11.1.0, EF Core 10.0.16, ModelContextProtocol 2.4.1, PDFtoImage 6.0.0, and SkiaSharp 4.159.0. Relaxed exact version constraints for EF Core, Microsoft.Extensions.DependencyInjection.Abstractions, SkiaSharp, and System.Drawing.Common.
+- Gemini now exposes a supplied `finishMessage` as `google.finish_message` through the updated Google SDK. Google test coverage verifies finish-message preservation on Gemini and Vertex and verbatim pass-through for additional SDK finish reasons. Updated Anthropic streaming I/O and Azure multi-tool test fixtures.
+
 ## [1.7.0] - 2026-12-09
 
 - Added separate `SupportedEmbeddingModels` catalogs for OpenAI, Google, and metadata-only local LLaMA discovery. Chat catalogs and existing `AllModels` registries remain chat-only; new `AllEmbeddingModels` registries define three OpenAI models and `gemini-embedding-001`.

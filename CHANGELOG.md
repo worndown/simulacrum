@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.7.2] - 2026-12-10
+
+- Added vision projector discovery and loading for local LLama embedding models. Discovery pairs unambiguous sibling GGUF files or uses an explicit `ProjectorPath`. It reports inferred vision support in `llama.capabilities`, and generator creation verifies support when the native backend can load the pair.
+- Bumped local catalog snapshots to version 6 so existing catalogs are rescanned for embedding projectors.
+- Reverted `System.Drawing.Common` from 11.0.1 to 10.0.16 to avoid pulling in .NET 11's `System.Reflection.Metadata` 11.0.0.
+
 ## [1.7.1] - 2026-12-10
 
 - Expanded conversation telemetry to cover initial, streamed, and journaled service turns, including a dedicated `Conversation.Turn.Commit` span for explicit journaled commits. Turn spans distinguish completion, failure, cancellation, early stream disposal, and post-commit errors. The `turns.completed` counter measures confirmed history writes and `model.calls` counts the model responses on those turns, even if usage recording later fails. See [conversation telemetry](docs/conversations.md#telemetry).

@@ -175,10 +175,10 @@ projector is selected, `Properties["llama.capabilities"]` reports inferred visio
 support through `Image.ModelSupport`. The string-based generator reports
 `InputModality = Text`.
 
-The local metadata snapshot is version 5 inside the existing version-1 cache envelope.
-Older snapshots, including version 4 that omitted rank files and named rerank templates,
-trigger rediscovery even when files are unchanged. Valid version-5 warm loading restores all three
-catalogs without reading GGUF or sidecar contents; operation/dimension overrides
+The local metadata snapshot is version 6 inside the version-1 cache envelope.
+Older snapshots trigger rediscovery even when files are unchanged so the provider
+can resolve embedding projectors. A valid snapshot restores all three catalogs
+without reading GGUF or sidecar contents. Operation and dimension overrides
 participate in cache scope identity. Failed refreshes preserve the previous cache
 and all three catalogs.
 

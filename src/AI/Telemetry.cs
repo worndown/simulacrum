@@ -5,15 +5,15 @@ using Simulacrum.AI.Core.Execution;
 namespace Simulacrum.AI;
 
 /// <summary>
-/// Central <see cref="ActivitySource"/> and <see cref="Meter"/> for the assembly.
-/// Hosts opt in by listening; there is no opt-out switch in the library.
+/// Shared <see cref="ActivitySource"/> and <see cref="Meter"/> for conversation turns and tool execution.
 /// </summary>
 public static class Telemetry
 {
     /// <summary>
-    /// The shared name for the activity source and meter.
+    /// Subscription key for the activity source and meter. Hosts can subscribe by this name before
+    /// the library initializes either object.
     /// </summary>
-    public const string Name = "Simulacrum.AI";
+    public const string Name = ToolExecutionTelemetry.Name;
 
     /// <summary>
     /// Activity source for the assembly's spans/traces.
@@ -26,31 +26,31 @@ public static class Telemetry
     public static readonly Meter Meter = ToolExecutionTelemetry.Meter;
 
     /// <summary>
-    /// Counter of conversation turns completed.
+    /// Counter of conversation turns with confirmed history writes, including turns with subsequent usage errors.
     /// </summary>
     public static readonly Counter<long> TurnsCompleted =
-        Meter.CreateCounter<long>("turns.completed", unit: "{turn}", description: "Conversation turns completed.");
+        Meter.CreateCounter<long>("turns.completed", unit: "{turn}", description: "Conversation turns with confirmed history writes.");
 
     /// <summary>
-    /// Counter of model calls made across turns.
+    /// Counter of model responses returned on completed conversation turns. Measures model round trips per turn.
     /// </summary>
     public static readonly Counter<long> ModelCalls =
-        Meter.CreateCounter<long>("model.calls", unit: "{call}", description: "Model calls made across turns.");
+        Meter.CreateCounter<long>("model.calls", unit: "{call}", description: "Model responses returned on completed conversation turns.");
 
     /// <summary>
-    /// Counter of tool calls invoked.
+    /// Counter of calls dispatched to registered tool functions, including functions that throw or cancel.
     /// </summary>
     public static readonly Counter<long> ToolCalls =
         ToolExecutionTelemetry.ToolCalls;
 
     /// <summary>
-    /// Histogram of FTS5 sync duration, in milliseconds.
+    /// Unused legacy FTS5 sync duration histogram in milliseconds, retained for compatibility.
     /// </summary>
     public static readonly Histogram<double> FtsSyncDuration =
         Meter.CreateHistogram<double>("fts.sync.duration", unit: "ms", description: "FTS5 sync duration.");
 
     /// <summary>
-    /// Histogram of store write duration, in milliseconds.
+    /// Unused legacy store write duration histogram in milliseconds, retained for compatibility.
     /// </summary>
     public static readonly Histogram<double> StoreWriteDuration =
         Meter.CreateHistogram<double>("store.write.duration", unit: "ms", description: "Store write duration.");
@@ -80,5 +80,5 @@ public static class Telemetry
     /// <summary>
     /// Tag key for the tool name.
     /// </summary>
-    public const string TagToolName = "tool.name";
+    public const string TagToolName = ToolExecutionTelemetry.ToolNameTag;
 }

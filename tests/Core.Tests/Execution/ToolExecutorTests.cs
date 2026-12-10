@@ -513,6 +513,9 @@ public sealed class ToolExecutorTests
     {
         Assert.IsFalse(typeof(ToolExecutor).IsPublic);
         Assert.IsFalse(typeof(ToolExecutionTelemetry).IsPublic);
+        Assert.AreSame(ToolExecutionTelemetry.ActivitySource, Telemetry.ActivitySource);
+        Assert.AreSame(ToolExecutionTelemetry.Meter, Telemetry.Meter);
+        Assert.AreSame(ToolExecutionTelemetry.ToolCalls, Telemetry.ToolCalls);
         CollectionAssert.AreEquivalent(new[] { typeof(JournaledTurnScope), typeof(ModelRequestCapture) },
             typeof(ToolExecutor).Assembly.GetExportedTypes().Where(t => t.Namespace == "Simulacrum.AI.Core.Execution").ToArray());
     }
@@ -538,21 +541,22 @@ public sealed class ToolExecutorTests
         => Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new ToolExecutor(this.time, new ToolExecutionJournalOptions { CleanupTimeout = TimeSpan.FromTicks(ticks) }));
 
     [TestMethod]
-    public async Task Telemetry_UsesExistingPublicInstrumentsOnceAndOnlySafeFields()
+    public async Task Telemetry_NameBasedSubscriptionCountsOnlyDispatchAndRecordsOutcomes()
     {
         using SpyContext context = new(this.time);
-        string name = "telemetry-" + Guid.NewGuid().ToString("N");
-        List<Activity> activities = [];
-        long count = 0;
+        using Activity test = new Activity(nameof(this.Telemetry_NameBasedSubscriptionCountsOnlyDispatchAndRecordsOutcomes))
+            .SetIdFormat(ActivityIdFormat.W3C).Start();
+        Dictionary<string, Activity> activities = [];
+        List<(long Count, KeyValuePair<string, object?>[] Tags)> measurements = [];
         using ActivityListener listener = new()
         {
-            ShouldListenTo = source => ReferenceEquals(source, Telemetry.ActivitySource),
+            ShouldListenTo = source => source.Name == Telemetry.Name,
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
             ActivityStopped = activity =>
             {
-                if (Equals(activity.GetTagItem("tool.name"), name))
+                if (activity.TraceId == test.TraceId && activity.OperationName == "Conversation.ToolCall")
                 {
-                    activities.Add(activity);
+                    activities.Add((string)activity.GetTagItem("tool.call.id")!, activity);
                 }
             }
         };
@@ -560,34 +564,98 @@ public sealed class ToolExecutorTests
         using MeterListener meter = new();
         meter.InstrumentPublished = (instrument, l) =>
         {
-            if (ReferenceEquals(instrument, Telemetry.ToolCalls))
+            if (instrument.Meter.Name == Telemetry.Name && instrument.Name == "tool.calls")
             {
                 l.EnableMeasurementEvents(instrument);
             }
         };
         meter.SetMeasurementEventCallback<long>((_, measurement, tags, _) =>
         {
-            foreach (KeyValuePair<string, object?> tag in tags)
+            if (Activity.Current?.TraceId == test.TraceId)
             {
-                if (tag.Key == Telemetry.TagToolName && Equals(tag.Value, name))
-                {
-                    count += measurement;
-                }
+                measurements.Add((measurement, tags.ToArray()));
             }
         });
         meter.Start();
-        StubFunction tool = new(name, (_, _) => throw new InvalidOperationException("secret-result"));
-        await this.Executor.InvokeAsync(new FunctionCallContent("original", name, new Dictionary<string, object?> { ["secret-argument"] = "hidden" }), Options(tool), Position, context);
+        const string name = "registered";
+        StubFunction returns = new(name, (_, _) => ValueTask.FromResult<object?>("secret-result"));
+        StubFunction throws = new(name, (_, _) => throw new InvalidOperationException("secret-error"));
+        await this.Executor.InvokeAsync(Call(name, "missing"), null, Position, context);
+        using CancellationTokenSource cancelled = new();
+        cancelled.Cancel();
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
+            this.Executor.InvokeAsync(Call(name, "pre-cancelled"), Options(returns), Position, context, cancelled.Token));
+        using CancellationTokenSource cancelledAtCheckpoint = new();
+        context.OnCheckpoint = _ =>
+        {
+            cancelledAtCheckpoint.Cancel();
+            return Task.CompletedTask;
+        };
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
+            this.Executor.InvokeAsync(Call(name, "checkpoint-cancelled"), Options(returns), Position, context, cancelledAtCheckpoint.Token));
+        Assert.IsEmpty(measurements);
 
-        // The unchanged conversation path also uses exactly these public instruments.
-        using SequenceClient client = new(new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("legacy", name)])), new ChatResponse(new ChatMessage(ChatRole.Assistant, "finished")));
+        context.OnCheckpoint = _ => throw new IOException("secret-checkpoint");
+        await Assert.ThrowsExactlyAsync<ToolExecutionJournalException>(() =>
+            this.Executor.InvokeAsync(Call(name, "checkpoint-failed"), Options(returns), Position, context));
+        Assert.IsEmpty(measurements);
+        context.OnCheckpoint = null;
+        await this.Executor.InvokeAsync(new FunctionCallContent("returned", name, new Dictionary<string, object?> { ["secret-argument"] = "hidden" }),
+            Options(returns), Position, context);
+        Assert.HasCount(1, measurements);
+        context.OnOutcome = _ => throw new IOException("secret-journal");
+        await Assert.ThrowsExactlyAsync<ToolExecutionJournalException>(() =>
+            this.Executor.InvokeAsync(Call(name, "outcome-failed"), Options(throws), Position, context));
+        Assert.HasCount(2, measurements);
+        context.OnOutcome = null;
+        StubFunction cancels = new(name, (_, _) => throw new OperationCanceledException("secret-cancellation"));
+        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() =>
+            this.Executor.InvokeAsync(Call(name, "cancelled-in-function"), Options(cancels), Position, context));
+        Assert.HasCount(3, measurements);
+
+        using SequenceClient client = new(new ChatResponse(new ChatMessage(ChatRole.Assistant, [Call(name, "standalone")])),
+            new ChatResponse(new ChatMessage(ChatRole.Assistant, "finished")));
         Conversation conversation = new(client);
-        await conversation.CompleteAsync(new ChatMessage(ChatRole.User, "question"), Options(tool));
-        Assert.AreEqual(2L, count);
-        Assert.HasCount(2, activities);
-        Assert.IsTrue(activities.All(a => a.OperationName == "Conversation.ToolCall"));
-        Assert.IsTrue(activities.All(a => a.Events.All(e => !e.Tags.Any())));
-        Assert.IsFalse(activities.SelectMany(a => a.TagObjects).Any(t => $"{t.Value}".Contains("secret", StringComparison.Ordinal)));
+        await conversation.CompleteAsync(new ChatMessage(ChatRole.User, "question"), Options(throws));
+        Assert.HasCount(4, measurements);
+        foreach ((long count, KeyValuePair<string, object?>[] tags) in measurements)
+        {
+            Assert.AreEqual(1L, count);
+            Assert.AreEqual(new KeyValuePair<string, object?>(Telemetry.TagToolName, name), tags.Single());
+        }
+
+        (string Id, string Outcome, ActivityStatusCode Status, string? FailedStage)[] expected =
+        [
+            ("missing", "missing_tool", ActivityStatusCode.Error, null),
+            ("pre-cancelled", "cancelled_before_dispatch", ActivityStatusCode.Unset, null),
+            ("checkpoint-cancelled", "cancelled_before_dispatch", ActivityStatusCode.Unset, null),
+            ("checkpoint-failed", "not_dispatched", ActivityStatusCode.Error, "CheckpointInvocation"),
+            ("returned", "returned", ActivityStatusCode.Ok, null),
+            ("outcome-failed", "threw", ActivityStatusCode.Error, "RecordOutcome"),
+            ("cancelled-in-function", "cancelled", ActivityStatusCode.Unset, null),
+            ("standalone", "threw", ActivityStatusCode.Error, null)
+        ];
+        Assert.HasCount(expected.Length, activities);
+        foreach ((string id, string outcome, ActivityStatusCode status, string? failedStage) in expected)
+        {
+            Activity activity = activities[id];
+            Assert.AreEqual(outcome, activity.GetTagItem("tool.outcome"));
+            Assert.AreEqual(id == "missing" ? null : name, activity.GetTagItem(Telemetry.TagToolName));
+            Assert.AreEqual(status, activity.Status);
+            Assert.AreEqual(failedStage is null ? null : "failed", activity.GetTagItem("journal.outcome"));
+            if (failedStage is not null)
+            {
+                Assert.AreEqual(failedStage, activity.GetTagItem("journal.stage"));
+            }
+
+            Assert.IsNull(activity.StatusDescription);
+            Assert.IsEmpty(activity.Events.ToArray());
+            Assert.IsFalse(activity.TagObjects.Any(tag => $"{tag.Key} {tag.Value}".Contains("secret", StringComparison.Ordinal)));
+        }
+
+        Assert.AreEqual(context.Identity.TurnId, activities["returned"].GetTagItem("turn.id"));
+        Assert.AreEqual(context.Checkpoints.Single(checkpoint => checkpoint.CallId == "returned").AttemptId,
+            activities["returned"].GetTagItem("attempt.id"));
     }
 
     private static FunctionCallContent Call(string name = "lookup", string id = "original") => new(id, name);

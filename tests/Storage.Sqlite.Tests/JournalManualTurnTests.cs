@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
@@ -5,6 +6,7 @@ using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Context;
 using Simulacrum.AI.Chat.Querying;
 using Simulacrum.AI.Core.Execution;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Execution;
 
 namespace Simulacrum.AI.Storage.Sqlite.Tests;
@@ -526,6 +528,7 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
     [DataRow("ambiguous")]
     public async Task CommitFaults_ReuseAtomicReconciliationWithoutRepeatingHistoryUsageOrTools(string failure)
     {
+        using ConversationTelemetryListener telemetry = new();
         using SqliteConversationStore store = await this.CreateStoreAsync();
         JournalConversationFaultStore faults = new(store);
         if (failure is "acknowledgement" or "ambiguous")
@@ -562,6 +565,8 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         await turn.GenerateResponseAsync();
         await turn.InvokeToolAsync(turn.PendingToolCalls.Single());
         await turn.GenerateResponseAsync();
+        Assert.IsEmpty(telemetry.Turns);
+        Assert.IsEmpty(telemetry.CompletedTurns);
         if (failure is "commit" or "ambiguous")
         {
             await Assert.ThrowsAsync<Exception>(() => turn.CommitAsync());
@@ -584,6 +589,14 @@ public sealed class JournalManualTurnTests : SqliteStoreTestBase
         Assert.AreEqual(failure == "commit" ? ExecutionTurnStatus.Interrupted : ExecutionTurnStatus.Completed, review.Status);
         Assert.AreEqual(failure == "commit" ? 0 : 4, (await store.GetConversationAsync(turn.ConversationId))?.Messages.Count ?? 0);
         Assert.AreEqual(failure is "commit" or "ambiguous" ? 0 : failure == "usage" ? 1 : 2, (await store.GetUsageAsync(new UsageQuery())).Count);
+        bool confirmed = failure is "acknowledgement" or "usage";
+        CollectionAssert.AreEqual(confirmed ? new long[] { 1 } : Array.Empty<long>(), telemetry.CompletedTurns);
+        CollectionAssert.AreEqual(confirmed ? new long[] { 2 } : Array.Empty<long>(), telemetry.ModelCalls);
+        Activity commit = telemetry.Turns.Single();
+        Assert.AreEqual("Conversation.Turn.Commit", commit.OperationName);
+        Assert.AreEqual(turn.TurnId, commit.GetTagItem(Telemetry.TagTurnId));
+        Assert.AreEqual(confirmed ? "post_commit_error" : "failed", commit.GetTagItem("turn.outcome"));
+        Assert.AreEqual(ActivityStatusCode.Error, commit.Status);
     }
 
     [TestMethod]

@@ -48,4 +48,4 @@ For SQLite persistence, install `Simulacrum.AI.Storage.Sqlite`.
 - [LLama tests and fixtures](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md)
 - [Live integration tests](https://github.com/worndown/simulacrum/blob/master/tests/Integration.Tests/README.md)
 
-[License](LICENSE).
+See [LICENSE](LICENSE).

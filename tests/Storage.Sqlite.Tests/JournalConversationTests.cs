@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -6,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Context;
 using Simulacrum.AI.Chat.Querying;
+using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Execution;
 using Simulacrum.AI.Storage.Sqlite.Entities;
 
@@ -272,6 +274,7 @@ public sealed class JournalConversationTests : SqliteStoreTestBase
     [DataRow(true)]
     public async Task CommitAcknowledgementLost_ReconcilesReadOnlyAndReportsCommitted(bool create)
     {
+        using ConversationTelemetryListener telemetry = new();
         using SqliteConversationStore store = await this.CreateStoreAsync();
         Conversation baseline = this.NewConversation();
         if (!create)
@@ -302,6 +305,7 @@ public sealed class JournalConversationTests : SqliteStoreTestBase
         Assert.AreEqual(ExecutionTurnStatus.Completed, (await store.Journal.GetReviewAsync(error.TurnId))!.Status);
         Assert.HasCount(2, error.Responses);
         Assert.HasCount(2, await store.GetUsageAsync(new UsageQuery { ConversationId = error.ConversationId }));
+        AssertCommittedTurnTelemetry(telemetry, error.TurnId);
     }
 
     [TestMethod]
@@ -343,6 +347,7 @@ public sealed class JournalConversationTests : SqliteStoreTestBase
     [TestMethod]
     public async Task UsageFailureAfterCommit_ReportsOriginalErrorAndRetainsPartialUsage()
     {
+        using ConversationTelemetryListener telemetry = new();
         using SqliteConversationStore store = await this.CreateStoreAsync();
         IOException usageError = new("usage failed");
         JournalConversationFaultStore faults = new(store) { UsageError = usageError };
@@ -365,11 +370,13 @@ public sealed class JournalConversationTests : SqliteStoreTestBase
         Assert.AreEqual(ExecutionTurnStatus.Completed, (await store.Journal.GetReviewAsync(error.TurnId))!.Status);
         IReadOnlyList<UsageRecord> usage = await store.GetUsageAsync(new UsageQuery());
         Assert.AreEqual(error.TurnId, usage.Single().TurnId);
+        AssertCommittedTurnTelemetry(telemetry, error.TurnId);
     }
 
     [TestMethod]
     public async Task CleanupConflictsWithDurableCommit_AdoptsCompletionAndNeverInterruptsIt()
     {
+        using ConversationTelemetryListener telemetry = new();
         using SqliteConversationStore store = await this.CreateStoreAsync();
         IOException acknowledgement = new("acknowledgement lost");
         JournalConversationFaultStore faults = new(store) { AfterCommit = acknowledgement, StaleFirstCommitRead = true };
@@ -385,6 +392,19 @@ public sealed class JournalConversationTests : SqliteStoreTestBase
         Assert.AreEqual(ExecutionTurnStatus.Completed, review.Status);
         Assert.IsNull(review.InterruptionReason);
         Assert.HasCount(4, (await store.GetConversationAsync(error.ConversationId))!.Messages);
+        AssertCommittedTurnTelemetry(telemetry, error.TurnId);
+    }
+
+    private static void AssertCommittedTurnTelemetry(ConversationTelemetryListener telemetry, Guid turnId)
+    {
+        CollectionAssert.AreEqual(new long[] { 1 }, telemetry.CompletedTurns);
+        CollectionAssert.AreEqual(new long[] { 2 }, telemetry.ModelCalls);
+        Activity turn = telemetry.Turns.Single();
+        Assert.AreEqual("Conversation.Turn", turn.OperationName);
+        Assert.AreEqual(turnId, turn.GetTagItem(Telemetry.TagTurnId));
+        Assert.AreEqual("post_commit_error", turn.GetTagItem("turn.outcome"));
+        Assert.AreEqual(ActivityStatusCode.Error, turn.Status);
+        Assert.IsNull(turn.StatusDescription);
     }
 
     [TestMethod]

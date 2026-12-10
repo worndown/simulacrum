@@ -33,6 +33,7 @@ internal sealed class InMemoryConversationStore : IConversationStore
         => throw new NotImplementedException();
 
     public int CreateCalls { get; private set; }
+    public Action<UsageRecord>? BeforeRecordUsage { get; set; }
 
     /// <summary>
     /// All usage rows recorded so far (turn usage and auto-naming usage), in write order.
@@ -137,6 +138,7 @@ internal sealed class InMemoryConversationStore : IConversationStore
 
     public Task RecordUsageAsync(UsageRecord usage, CancellationToken cancellationToken = default)
     {
+        this.BeforeRecordUsage?.Invoke(usage);
         lock (this.gate)
         {
             this.usageLog.Add(usage);

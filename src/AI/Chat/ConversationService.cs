@@ -91,21 +91,26 @@ public sealed partial class ConversationService : IConversationService, IDisposa
         }
 
         Guid turnId = Guid.NewGuid();
-        using Activity? activity = StartTurnActivity(conversationId, turnId, client);
+        using TurnTelemetry telemetry = new(conversationId, turnId, client);
+        try
+        {
+            ConversationData data = await this.store.GetConversationAsync(conversationId, cancellationToken).ConfigureAwait(false)
+                                    ?? throw new KeyNotFoundException($"Conversation {conversationId} not found.");
 
-        ConversationData data = await this.store.GetConversationAsync(conversationId, cancellationToken).ConfigureAwait(false)
-                                ?? throw new KeyNotFoundException($"Conversation {conversationId} not found.");
+            Conversation conversation = this.ToConversation(data, client);
+            int loadedCount = conversation.Messages.Count;
 
-        Conversation conversation = this.ToConversation(data, client);
-        int loadedCount = conversation.Messages.Count;
+            IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(userMessage, options, cancellationToken).ConfigureAwait(false);
 
-        IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(userMessage, options, cancellationToken).ConfigureAwait(false);
-
-        await this.PersistTurnAsync(conversationId, conversation, loadedCount, turnId, responses, client, cancellationToken).ConfigureAwait(false);
-
-        RecordTurnMetrics(responses.Count);
-        this.MaybeTriggerNaming(data, userMessage);
-        return responses;
+            await this.PersistTurnAsync(conversation, loadedCount, turnId, responses, telemetry, cancellationToken).ConfigureAwait(false);
+            this.MaybeTriggerNaming(data, userMessage);
+            return responses;
+        }
+        catch (Exception error)
+        {
+            telemetry.RecordFailure(error);
+            throw;
+        }
     }
 
     /// <summary>
@@ -120,8 +125,50 @@ public sealed partial class ConversationService : IConversationService, IDisposa
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         Guid turnId = Guid.NewGuid();
-        using Activity? activity = StartTurnActivity(conversationId, turnId, client);
+        using TurnTelemetry telemetry = new(conversationId, turnId, client);
+        IAsyncEnumerator<ChatResponseUpdate> stream = this.StreamTurnAsync(
+            conversationId, turnId, client, userMessage, options, telemetry, cancellationToken).GetAsyncEnumerator();
+        try
+        {
+            while (true)
+            {
+                // Each move resumes in the consumer's execution context.
+                telemetry.MakeCurrent();
+                try
+                {
+                    if (!await stream.MoveNextAsync().ConfigureAwait(false))
+                    {
+                        break;
+                    }
+                }
+                catch (Exception error)
+                {
+                    telemetry.RecordFailure(error);
+                    throw;
+                }
 
+                yield return stream.Current;
+            }
+        }
+        finally
+        {
+            telemetry.MakeCurrent();
+            try
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                telemetry.RecordFailure(error);
+                throw;
+            }
+        }
+    }
+
+    private async IAsyncEnumerable<ChatResponseUpdate> StreamTurnAsync(
+        Guid conversationId, Guid turnId, IChatClient client, ChatMessage userMessage, ChatOptions? options,
+        TurnTelemetry telemetry, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         ConversationData data = await this.store.GetConversationAsync(conversationId, cancellationToken).ConfigureAwait(false)
                                 ?? throw new KeyNotFoundException($"Conversation {conversationId} not found.");
 
@@ -137,10 +184,9 @@ public sealed partial class ConversationService : IConversationService, IDisposa
 
         // Reached only on successful completion (a failed/cancelled stream throws out of the loop).
         await this.PersistTurnAsync(
-                conversationId, conversation, loadedCount, turnId, conversation.LastTurnResponses, client, cancellationToken)
+                conversation, loadedCount, turnId, conversation.LastTurnResponses, telemetry, cancellationToken)
             .ConfigureAwait(false);
 
-        RecordTurnMetrics(conversation.LastTurnResponses.Count);
         this.MaybeTriggerNaming(data, userMessage);
     }
 
@@ -179,20 +225,28 @@ public sealed partial class ConversationService : IConversationService, IDisposa
 
         Guid turnId = Guid.NewGuid();
         Conversation conversation = new(client, this.timeProvider, path) { ContextBuilder = this.contextBuilder };
-
-        // Run the first turn in memory. If it throws, nothing below runs — so nothing is persisted.
-        IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(initialMessage, options, cancellationToken).ConfigureAwait(false);
-
-        EnsureMessageIds(conversation.Messages);
-        await this.store.CreateAsync(conversation, cancellationToken).ConfigureAwait(false);
-        await this.RecordTurnUsageAsync(conversation.Id, turnId, responses, client, cancellationToken).ConfigureAwait(false);
-
-        if (this.summarizer is not null && conversation.Name is null)
+        using TurnTelemetry telemetry = new(conversation.Id, turnId, client);
+        try
         {
-            this.TriggerAutoNaming(conversation.Id, initialMessage);
-        }
+            IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(initialMessage, options, cancellationToken).ConfigureAwait(false);
 
-        return conversation.Id;
+            EnsureMessageIds(conversation.Messages);
+            await this.store.CreateAsync(conversation, cancellationToken).ConfigureAwait(false);
+            telemetry.RecordHistoryCommit(responses.Count);
+            await this.RecordTurnUsageAsync(conversation.Id, turnId, responses, client, cancellationToken).ConfigureAwait(false);
+
+            if (this.summarizer is not null && conversation.Name is null)
+            {
+                this.TriggerAutoNaming(conversation.Id, initialMessage);
+            }
+
+            return conversation.Id;
+        }
+        catch (Exception error)
+        {
+            telemetry.RecordFailure(error);
+            throw;
+        }
     }
 
     /// <summary>
@@ -226,33 +280,69 @@ public sealed partial class ConversationService : IConversationService, IDisposa
         }
     }
 
-    /// <summary>
-    /// Starts the turn-level telemetry span, tagging it with conversation, turn, and client info.
-    /// </summary>
-    private static Activity? StartTurnActivity(Guid conversationId, Guid turnId, IChatClient client)
+    private sealed class TurnTelemetry : IDisposable
     {
-        Activity? activity = Telemetry.ActivitySource.StartActivity("Conversation.Turn");
-        if (activity is not null)
+        private readonly Activity? activity;
+        private bool historyCommitted;
+        private string outcome = "abandoned";
+
+        internal TurnTelemetry(Guid conversationId, Guid turnId, IChatClient client, string operationName = "Conversation.Turn")
         {
-            (string provider, string? defaultModel) = GetClientInfo(client);
-            activity.SetTag(Telemetry.TagConversationId, conversationId);
-            activity.SetTag(Telemetry.TagTurnId, turnId);
-            activity.SetTag(Telemetry.TagProvider, provider);
-            activity.SetTag(Telemetry.TagModelId, defaultModel);
+            this.activity = Telemetry.ActivitySource.StartActivity(operationName);
+            if (this.activity is null)
+            {
+                return;
+            }
+
+            this.activity.SetTag(Telemetry.TagConversationId, conversationId);
+            this.activity.SetTag(Telemetry.TagTurnId, turnId);
+            try
+            {
+                (string provider, string? defaultModel) = GetClientInfo(client);
+                this.activity.SetTag(Telemetry.TagProvider, provider);
+                this.activity.SetTag(Telemetry.TagModelId, defaultModel);
+            }
+            catch (Exception)
+            {
+                // Client metadata is optional for tracing.
+            }
         }
 
-        return activity;
-    }
-
-    /// <summary>
-    /// Increments the turns-completed and model-calls counters for a completed turn.
-    /// </summary>
-    private static void RecordTurnMetrics(int modelCalls)
-    {
-        Telemetry.TurnsCompleted.Add(1);
-        if (modelCalls > 0)
+        internal void MakeCurrent()
         {
-            Telemetry.ModelCalls.Add(modelCalls);
+            if (this.activity is not null)
+            {
+                Activity.Current = this.activity;
+            }
+        }
+
+        internal void RecordHistoryCommit(int responseCount)
+        {
+            this.historyCommitted = true;
+            this.outcome = "completed";
+            Telemetry.TurnsCompleted.Add(1);
+            if (responseCount > 0)
+            {
+                Telemetry.ModelCalls.Add(responseCount);
+            }
+        }
+
+        internal void RecordFailure(Exception error)
+        {
+            this.outcome = this.historyCommitted ? "post_commit_error"
+                : error is OperationCanceledException ? "cancelled" : "failed";
+        }
+
+        public void Dispose()
+        {
+            this.activity?.SetTag("turn.outcome", this.outcome);
+            this.activity?.SetStatus(this.outcome switch
+            {
+                "completed" => ActivityStatusCode.Ok,
+                "failed" or "post_commit_error" => ActivityStatusCode.Error,
+                _ => ActivityStatusCode.Unset
+            });
+            this.activity?.Dispose();
         }
     }
 
@@ -311,25 +401,21 @@ public sealed partial class ConversationService : IConversationService, IDisposa
 
     /// <summary>
     /// Persists the messages appended during a turn (those past <paramref name="loadedCount"/>) and
-    /// records per-call usage. Skips the append when the turn produced no new messages.
+    /// records telemetry at the confirmed append, then records per-call usage.
     /// </summary>
     private async Task PersistTurnAsync(
-        Guid conversationId,
         Conversation conversation,
         int loadedCount,
         Guid turnId,
         IReadOnlyList<ChatResponse> responses,
-        IChatClient client,
+        TurnTelemetry telemetry,
         CancellationToken cancellationToken)
     {
         List<ChatMessage> newMessages = conversation.Messages.Skip(loadedCount).ToList();
-        if (newMessages.Count > 0)
-        {
-            EnsureMessageIds(newMessages);
-            await this.store.AppendMessagesAsync(conversationId, newMessages, loadedCount, cancellationToken).ConfigureAwait(false);
-        }
-
-        await this.RecordTurnUsageAsync(conversationId, turnId, responses, client, cancellationToken).ConfigureAwait(false);
+        EnsureMessageIds(newMessages);
+        await this.store.AppendMessagesAsync(conversation.Id, newMessages, loadedCount, cancellationToken).ConfigureAwait(false);
+        telemetry.RecordHistoryCommit(responses.Count);
+        await this.RecordTurnUsageAsync(conversation.Id, turnId, responses, conversation.ChatClient, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

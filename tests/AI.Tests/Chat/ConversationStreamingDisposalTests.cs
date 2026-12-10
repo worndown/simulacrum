@@ -1,5 +1,6 @@
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Chat;
+using Simulacrum.AI.Core.Tests.Utilities;
 
 namespace Simulacrum.AI.Tests.Chat;
 
@@ -53,6 +54,37 @@ public sealed class ConversationStreamingDisposalTests
         Assert.AreEqual("completed", conversation.LastTurnResponses.Single().Text);
         await conversation.CompleteAsync(new(ChatRole.User, "next"));
         Assert.HasCount(4, conversation.Messages);
+    }
+
+    [TestMethod]
+    public async Task ServiceStream_WhenEarlyDisposalThrows_RecordsFailureAndNoCommit()
+    {
+        using ConversationTelemetryListener telemetry = new();
+        using ConversationServiceHarness harness = ConversationServiceHarness.Create(withSummarizer: false);
+        Guid id = harness.SeedConversation();
+        IOException disposalError = new("private disposal error");
+        async IAsyncEnumerable<ChatResponseUpdate> Stream()
+        {
+            try
+            {
+                await Task.Yield();
+                yield return new(ChatRole.Assistant, "partial");
+            }
+            finally
+            {
+                throw disposalError;
+            }
+        }
+
+        using StreamClient client = new(Stream);
+        await using IAsyncEnumerator<ChatResponseUpdate> enumerator = harness.Service
+            .CompleteStreamingAsync(id, client, new(ChatRole.User, "start")).GetAsyncEnumerator();
+        Assert.IsTrue(await enumerator.MoveNextAsync());
+        Assert.AreSame(disposalError, await Assert.ThrowsExactlyAsync<IOException>(() => enumerator.DisposeAsync().AsTask()));
+        Assert.AreEqual("failed", telemetry.Turns.Single().GetTagItem("turn.outcome"));
+        Assert.IsEmpty(telemetry.CompletedTurns);
+        Assert.IsEmpty(telemetry.ModelCalls);
+        Assert.IsEmpty((await harness.Store.GetConversationAsync(id))!.Messages);
     }
 
     private sealed class StreamClient(Func<IAsyncEnumerable<ChatResponseUpdate>> stream) : IChatClient

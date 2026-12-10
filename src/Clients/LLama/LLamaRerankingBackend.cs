@@ -29,6 +29,7 @@ internal sealed class LLamaNativeRerankingBackend : ILLamaRerankingBackend
 
     internal LLamaNativeRerankingBackend(LLamaRerankerClient.ExecutionParameters execution, Qwen3RerankingProfile profile)
     {
+        LLamaNativeLogging.EnsureInitialized();
         ModelParams parameters = new(execution.ModelPath)
         {
             ContextSize = (uint)execution.ContextSize,

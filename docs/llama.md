@@ -40,6 +40,15 @@ A null `ModelsDirectoryPath` uses `LLAMA_MODELS_PATH`.
 `gpuLayerCount` selects full offloading (`-1`, the default), CPU loading (`0`), or
 a positive number of layers. Without an explicit context size, the client uses the model's reported capacity; choose a size that fits your hardware.
 
+## Native logging
+
+Simulacrum.AI discards llama.cpp and GGML log messages during model loading and
+inference. The first native chat, embedding, or reranking load replaces any existing
+process-wide llama.cpp log callback with a no-op. The callback stays in place after
+client disposal. A host can register its own callback afterward with
+`NativeLogConfig.llama_log_set`, and later Simulacrum clients use that callback.
+MTMD projector diagnostics use a separate native callback.
+
 ## Chat console sample
 
 From the repository root, point `LLAMA_MODELS_PATH` at the GGUF directory. Running the sample with full GPU offloading requires the CUDA 13 backend and a compatible driver.

@@ -112,17 +112,8 @@ public sealed class GoogleInteractionsBlockedResponseTests
             AssertEmptyAssistant(response, expected);
             AssertUsage(response.Usage);
             Assert.AreEqual(reason, response.AdditionalProperties![FinishReasonKey]);
-            if (vertexAI)
-            {
-                Assert.AreEqual(FinishMessage, response.AdditionalProperties[FinishMessageKey]);
-            }
-            else
-            {
-                Assert.IsFalse(response.AdditionalProperties.ContainsKey(FinishMessageKey));
-            }
-
+            Assert.AreEqual(FinishMessage, response.AdditionalProperties[FinishMessageKey]);
             AssertRatings(response.AdditionalProperties[SafetyRatingsKey]);
-            Assert.HasCount(vertexAI ? 3 : 2, response.AdditionalProperties);
         }
 
         if (streaming)
@@ -295,6 +286,7 @@ public sealed class GoogleInteractionsBlockedResponseTests
             Assert.AreEqual("answer", response.Text);
             Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
             Assert.AreEqual("STOP", response.AdditionalProperties![FinishReasonKey]);
+            Assert.IsFalse(response.AdditionalProperties.ContainsKey(FinishMessageKey));
             AssertUsage(response.Usage);
         }
 

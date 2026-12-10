@@ -177,7 +177,6 @@ internal static class GoogleInteractionsTestSupport
     internal static ScriptedHttpHandler Handler(bool streaming, params string[] events)
         => new((_, _) => Task.FromResult(streaming ? EventStream(events) : ScriptedHttpHandler.JsonResponse(events.Single())));
 
-    // Gemini's SDK conversion omits finishMessage; Vertex retains it. Both use local HTTP fixtures.
     internal static GoogleInteractionsChatClient ChatClient(ScriptedHttpHandler handler, bool vertexAI = false)
         => vertexAI
             ? new GoogleInteractionsChatClient(new Client(

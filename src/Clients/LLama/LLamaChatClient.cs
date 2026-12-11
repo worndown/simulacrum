@@ -242,13 +242,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
                     weights.NativeHandle.IsDiffusion,
                     TemplateVerified: true));
 
-            projector = LLamaProjector.Load(modelInfo, projectorPath =>
-            {
-                MtmdContextParams parameters = MtmdContextParams.Default();
-                parameters.UseGpu = gpuLayerCount != 0;
-                parameters.Warmup = false;
-                return new LLamaProjector(MtmdWeights.LoadFromFile(projectorPath, weights, parameters));
-            });
+            projector = LLamaProjector.Load(modelInfo, weights, gpuLayerCount);
 
             effective = LLamaModelCapabilities.VerifyImages(effective, projector);
             ValidateContextSize(effective, contextSize);

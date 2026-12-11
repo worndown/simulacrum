@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Providers.LLama;
 using static Simulacrum.AI.LLama.Tests.GgufTestFiles;
@@ -48,7 +49,9 @@ public sealed class EmbeddingDiscoveryTests
         Assert.AreEqual(ModelOperations.Embeddings, Options(model).Operations);
         Assert.AreEqual(384, Options(model).EmbeddingDimensions);
         Assert.IsNull(Options(model).ProjectorPath);
-        Assert.IsFalse(model.Properties.ContainsKey("llama.capabilities"));
+        LLamaCapability image = LLamaModelCapabilities.GetReport(model).Image;
+        Assert.AreEqual(LLamaSupportState.Unknown, image.ModelSupport);
+        Assert.IsFalse(image.IsSupported);
         Assert.ThrowsExactly<NotSupportedException>(() => ((IDictionary<string, object>)model.Properties).Clear());
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IEmbeddingModelInfo>)entryPoint.SupportedEmbeddingModels).Clear());
     }
@@ -568,7 +571,9 @@ public sealed class EmbeddingDiscoveryTests
         string excluded = files.Model("excluded.gguf");
         files.Embedding("rank.gguf", pooling: 4);
         string projector = files.Projector();
-        foreach (string path in new[] { embedding, secondEmbedding, incomplete, excluded })
+        File.WriteAllText(embedding + ".simulacrum.json",
+            """{"schemaVersion":1,"toolProfile":"unimplemented","projectorPath":"projector.gguf","enableVision":true}""");
+        foreach (string path in new[] { incomplete, excluded })
         {
             File.WriteAllText(path + ".simulacrum.json",
                 $$"""{"schemaVersion":1,"toolProfile":"unimplemented","projectorPath":"missing.gguf","enableVision":true{{(path == excluded ? ",\"operations\":\"None\"" : "")}}}""");
@@ -579,9 +584,63 @@ public sealed class EmbeddingDiscoveryTests
         Assert.HasCount(2, provider.SupportedEmbeddingModels);
         IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == embedding);
         Assert.AreEqual("unimplemented", Options(model).ToolProfile);
-        Assert.AreEqual("missing.gguf", Options(model).ProjectorPath);
+        Assert.AreEqual(projector, Options(model).ProjectorPath);
         Assert.IsTrue(Options(model).EnableVision);
         Assert.AreEqual(ModelOperations.Embeddings, model.Operations);
+        Assert.IsNull(Options(provider.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == secondEmbedding)).ProjectorPath);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void UniqueEmbeddingPair_ReportsDeclaredModalitiesEvenWhenVisionIsDisabled(bool disabled)
+    {
+        using GgufTestFiles files = new();
+        string embedding = files.Embedding("Nemotron-3.5-Embed-1B-BF16.gguf", architecture: "mistral3", dimensions: 2048);
+        string projector = files.Write("mmproj-Nemotron-3.5-Embed-1B-BF16.gguf",
+            String("general.architecture", "clip"), String("general.type", "mmproj"),
+            Bool("clip.has_vision_encoder", true), Bool("clip.has_audio_encoder", false));
+        if (disabled)
+        {
+            File.WriteAllText(embedding + ".simulacrum.json", """{"schemaVersion":1,"enableVision":false}""");
+        }
+
+        using LLamaProvider provider = Create(files);
+        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single();
+        Assert.IsEmpty(provider.SupportedModels);
+        Assert.AreEqual(projector, Options(model).ProjectorPath);
+        Assert.AreEqual(2048, model.DefaultDimensions);
+        Assert.AreEqual(Modalities.Text, model.InputModality);
+        LLamaCapabilityReport report = (LLamaCapabilityReport)model.Properties!["llama.capabilities"];
+        Assert.AreEqual(LLamaSupportState.Supported, report.Image.ModelSupport);
+        Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Image.Verification);
+        Assert.IsFalse(report.Image.IsSupported);
+        Assert.AreEqual(LLamaSupportState.Unsupported, report.Audio.ModelSupport);
+    }
+
+    [TestMethod]
+    [DataRow("chat")]
+    [DataRow("embedding")]
+    [DataRow("projector")]
+    public void AmbiguousEmbeddingPair_RequiresExplicitProjector(string additionalFile)
+    {
+        using GgufTestFiles files = new();
+        string embedding = files.Embedding();
+        files.Projector("first-projector.gguf");
+        switch (additionalFile)
+        {
+            case "chat": files.Model(); break;
+            case "embedding": files.Embedding("second-embedding.gguf"); break;
+            case "projector": files.Projector("second-projector.gguf"); break;
+        }
+
+        using LLamaProvider provider = Create(files);
+        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == embedding);
+        Assert.IsNull(Options(model).ProjectorPath);
+        File.WriteAllText(embedding + ".simulacrum.json", """{"schemaVersion":1,"enableVision":true}""");
+        InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => Create(files));
+        Assert.Contains(embedding, error.Message);
+        Assert.Contains("enableVision=true", error.Message);
     }
 
     [TestMethod]

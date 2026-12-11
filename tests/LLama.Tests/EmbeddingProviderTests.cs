@@ -12,6 +12,33 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class EmbeddingProviderTests
 {
     [TestMethod]
+    public void LoadedEmbeddingProjector_VerifiesVisionWithoutChangingTheStringContract()
+    {
+        using GgufTestFiles files = new();
+        files.Embedding();
+        string path = files.Projector(audio: true);
+        using LLamaProvider provider = new(files.DirectoryPath, files.CacheDirectory);
+        IEmbeddingModelInfo discovered = provider.SupportedEmbeddingModels.Single();
+
+        using ILLamaProjector projector = LLamaProjector.Load(discovered, candidate =>
+        {
+            Assert.AreEqual(path, candidate);
+            return new ScriptedProjector { SupportsAudio = true };
+        })!;
+        IEmbeddingModelInfo verified = LLamaModelCapabilities.VerifyEmbeddingProjector(discovered, projector);
+
+        LLamaCapabilityReport report = LLamaModelCapabilities.GetReport(verified);
+        Assert.AreEqual(LLamaSupportState.Supported, report.Image.ModelSupport);
+        Assert.AreEqual(LLamaVerificationStatus.Verified, report.Image.Verification);
+        Assert.AreEqual(LLamaVerificationStatus.Verified, report.Audio.Verification);
+        Assert.IsFalse(report.Image.IsSupported);
+        Assert.IsFalse(report.Audio.IsSupported);
+        Assert.AreEqual(Modalities.Text, verified.InputModality);
+        Assert.AreEqual(discovered.DefaultDimensions, verified.DefaultDimensions);
+        Assert.AreEqual(LLamaVerificationStatus.Unverified, LLamaModelCapabilities.GetReport(discovered).Image.Verification);
+    }
+
+    [TestMethod]
     public void Factories_ValidateEmbeddingSettingsWithoutCreatingChatClientOrLoadingWeights()
     {
         using GgufTestFiles files = new();

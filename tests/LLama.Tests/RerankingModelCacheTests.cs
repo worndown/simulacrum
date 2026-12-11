@@ -60,7 +60,7 @@ public sealed class RerankingModelCacheTests
         DateTime lastWrite = File.GetLastWriteTimeUtc(cachePath);
         JsonNode envelope = JsonNode.Parse(cache)!;
         Assert.AreEqual(1, envelope["version"]!.GetValue<int>());
-        Assert.AreEqual(5, envelope["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(6, envelope["payload"]!["version"]!.GetValue<int>());
         WithLockedInputs(files, () =>
         {
             using LLamaProvider warm = Create(files);
@@ -133,7 +133,7 @@ public sealed class RerankingModelCacheTests
         using LLamaProvider restored = Create(files);
         AssertEquivalent(cold, restored);
         Assert.HasCount(2, restored.SupportedRerankingModels);
-        Assert.AreEqual(5, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(6, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
         WithLockedInputs(files, () =>
         {
             using LLamaProvider warm = Create(files);
@@ -146,7 +146,7 @@ public sealed class RerankingModelCacheTests
     [DataRow("labels")]
     [DataRow("pooling")]
     [DataRow("sidecar")]
-    public void ChangedRerankingInputs_InvalidateVersion5AndPreservePublishedSnapshot(string change)
+    public void ChangedRerankingInputs_InvalidateCacheAndPreservePublishedSnapshot(string change)
     {
         using GgufTestFiles files = new();
         string path = WriteQwen(files);

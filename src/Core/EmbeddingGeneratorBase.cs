@@ -24,7 +24,7 @@ public abstract class EmbeddingGeneratorBase
     /// <summary>
     /// Model information.
     /// </summary>
-    public IEmbeddingModelInfo ModelInfo { get; }
+    public IEmbeddingModelInfo ModelInfo { get; protected init; }
 
     /// <summary>
     /// The hosting service, when known, independently of the model's publisher.

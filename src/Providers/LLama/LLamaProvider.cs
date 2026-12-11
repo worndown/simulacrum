@@ -184,7 +184,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Classifies local models, resolves eligible chat settings, and builds a metadata-only cache payload.
+    /// Classifies local models, resolves projector and chat settings, and builds a metadata-only cache payload.
     /// </summary>
     private ModelCatalog EnumerateModels(CancellationToken cancellationToken)
     {
@@ -242,6 +242,10 @@ internal class LLamaProvider : AIProvider, IAIProvider
 
         GgufModelFile[] chatModels = classified.Where(m => m.Configuration.Options.Operations == ModelOperations.Chat)
             .Select(m => m.Model).ToArray();
+        // A sibling projector in a mixed directory may belong to a chat model.
+        GgufModelFile[] projectorModels = classified
+            .Where(m => m.Configuration.Options.Operations is ModelOperations.Chat or ModelOperations.Embeddings)
+            .Select(m => m.Model).ToArray();
         List<IModelInfo> catalog = [];
         List<LLamaCatalogCache.CachedModel> cachedModels = [];
         foreach (LLamaCatalogCache.CachedModel entry in classified)
@@ -254,10 +258,12 @@ internal class LLamaProvider : AIProvider, IAIProvider
                 continue;
             }
 
-            if (configuration.Options.Operations == ModelOperations.Chat)
+            configuration = configuration.Options.Operations switch
             {
-                configuration = LLamaConfiguration.ResolveChat(model, directory, configuration, files, chatModels);
-            }
+                ModelOperations.Chat => LLamaConfiguration.ResolveChat(model, directory, configuration, files, chatModels),
+                ModelOperations.Embeddings => LLamaConfiguration.ResolveProjector(model, directory, configuration, files, projectorModels),
+                _ => configuration
+            };
 
             catalog.Add(LLamaModel.Discover(model, configuration, this.options.Input with { }));
             cachedModels.Add(new LLamaCatalogCache.CachedModel(model, configuration));

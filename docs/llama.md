@@ -165,19 +165,20 @@ Dimensions resolve from `EmbeddingDimensions`, then a declared
 output width never silently falls back to hidden width. A dimension override by
 itself does not change operation classification. Remaining eligible files retain
 the positive-context chat fallback; native chat creation verifies decoder compatibility.
-Classification precedes chat tool/profile/projector settings, and automatic projector
-pairing counts only eligible chat models.
+Classification precedes projector pairing and chat tool-profile validation.
 
 An embedding-only directory has an empty chat catalog. Embedding descriptors retain
 `Properties["arch"]`, `Properties["path"]`, resolved `LLamaModelOptions` in
 `Properties["llama.options"]`, and the retained architecture-specific metadata in
-read-only properties. Local dimension reduction defaults to false. Chat capability
-updates preserve the embedding and reranking collections, and previous catalog snapshots remain unchanged.
+read-only properties. Local dimension reduction defaults to false. When a vision
+projector is selected, `Properties["llama.capabilities"]` reports inferred vision
+support through `Image.ModelSupport`. The string-based generator reports
+`InputModality = Text`.
 
-The local metadata snapshot is version 5 inside the existing version-1 cache envelope.
-Older snapshots, including version 4 that omitted rank files and named rerank templates,
-trigger rediscovery even when files are unchanged. Valid version-5 warm loading restores all three
-catalogs without reading GGUF or sidecar contents; operation/dimension overrides
+The local metadata snapshot is version 6 inside the version-1 cache envelope.
+Older snapshots trigger rediscovery even when files are unchanged so the provider
+can resolve embedding projectors. A valid snapshot restores all three catalogs
+without reading GGUF or sidecar contents. Operation and dimension overrides
 participate in cache scope identity. Failed refreshes preserve the previous cache
 and all three catalogs.
 
@@ -269,6 +270,9 @@ Both metadata overloads load
 weights and produce one normalized sequence vector per input. `LLamaEmbeddingOptions`
 configures context, GPU layers, and batch sizes. Invalid options and unequal resolved
 batch sizes fail before native initialization.
+Both factories also load a selected vision projector when vision is enabled.
+After native loading, `GetService(typeof(IEmbeddingModelInfo))` exposes the generator's
+model snapshot with verified projector support in `Properties["llama.capabilities"]`.
 Null context uses the model context length; null batch sizes independently retain
 the SDK defaults, currently 512 each. Pooling and attention use model/native defaults,
 with both `ModelParams` settings left unset. Native initialization resolves effective
@@ -299,13 +303,16 @@ Optional sidecars are named `<model-file>.gguf.simulacrum.json`:
 Non-null programmatic fields override sidecar fields individually. Override keys identify
 canonical model paths. Relative keys and programmatic projector paths use the configured
 model directory; sidecar projector paths use the sidecar's directory. Automatic pairing
-requires exactly one eligible text model and one vision projector in the same directory.
-Ambiguous directories need an explicit projector path. `EnableVision = false` prevents
-projector loading. Missing or incompatible configured projectors fail during client creation.
+uses a single vision projector in the model's directory. Chat pairing requires a
+single eligible chat model there. Embedding pairing requires a single eligible
+model across the chat and embedding catalogs. Use an explicit projector path in
+ambiguous directories. `EnableVision = false` prevents projector loading.
+An explicit path must identify a readable vision projector. An incompatible pair
+fails during native loading.
 
 `Properties["llama.capabilities"]` contains an immutable `LLamaCapabilityReport` with
 provider availability, model support evidence, verification status, and evidence sources.
-Discovery reports inferred support. Client creation verifies the loaded model/projector
+Discovery reports inferred support. Chat client creation verifies the loaded model/projector
 and exposes effective snapshots through `GetService(typeof(IModelInfo))` and
 `GetService(typeof(LLamaCapabilityReport))`, then refreshes the provider catalog entry.
 Previously returned descriptors remain unchanged. PDF support describes provider

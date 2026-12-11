@@ -135,16 +135,44 @@ internal static class LLamaModelCapabilities
     /// </summary>
     internal static IModelInfo VerifyImages(IModelInfo model, ILLamaProjector? projector)
     {
+        LLamaCapabilityReport report = VerifyProjector(GetReport(model), projector, acceptsImages: true) with
+        {
+            Pdf = PdfCapability(
+                model.Properties?.GetValueOrDefault("llama.input_options") as LLamaInputOptions ?? new LLamaInputOptions(),
+                projector is not null,
+                LLamaVerificationStatus.Verified)
+        };
+
+        Dictionary<string, object> properties = model.Properties?.ToDictionary() ?? [];
+        properties["llama.capabilities"] = report;
+        return new ModelInfo(model.Publisher, model.Id, model.Name, model.ContextLength, model.MaxTokens,
+            model.Features, Modalities.Text | (projector is null ? (Modalities)0 : Modalities.Image) |
+                            (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
+            model.OutputModality, new ReadOnlyDictionary<string, object>(properties), model.Reasoning);
+    }
+
+    /// <summary>
+    /// Records native projector support in the embedding generator's model snapshot.
+    /// </summary>
+    internal static IEmbeddingModelInfo VerifyEmbeddingProjector(IEmbeddingModelInfo model, ILLamaProjector projector)
+    {
+        Dictionary<string, object> properties = model.Properties?.ToDictionary() ?? [];
+        properties["llama.capabilities"] = VerifyProjector(GetReport(model), projector, acceptsImages: false);
+        return new EmbeddingModelInfo(model.Publisher, model.Id, model.Name, model.ContextLength, model.DefaultDimensions,
+            model.SupportsDimensionReduction, properties);
+    }
+
+    private static LLamaCapabilityReport VerifyProjector(LLamaCapabilityReport existing, ILLamaProjector? projector, bool acceptsImages)
+    {
         if (projector is not null && !projector.SupportsVision)
         {
             throw new NotSupportedException("The loaded projector does not support vision.");
         }
 
-        LLamaCapabilityReport existing = GetReport(model);
-        LLamaCapabilityReport report = existing with
+        return existing with
         {
             Image = new LLamaCapability(
-                projector is not null,
+                acceptsImages && projector is not null,
                 projector is null ? LLamaSupportState.Unsupported : LLamaSupportState.Supported,
                 LLamaVerificationStatus.Verified,
                 [
@@ -155,10 +183,6 @@ internal static class LLamaModelCapabilities
                             ? "No vision projector loaded; this client accepts text input."
                             : "Matching model/projector pair loaded successfully; MtmdWeights.SupportsVision=true.")
                 ]),
-            Pdf = PdfCapability(
-                model.Properties?.GetValueOrDefault("llama.input_options") as LLamaInputOptions ?? new LLamaInputOptions(),
-                projector is not null,
-                LLamaVerificationStatus.Verified),
             Audio = projector is null
                 ? existing.Audio
                 : new LLamaCapability(
@@ -172,13 +196,6 @@ internal static class LLamaModelCapabilities
                             $"MtmdWeights.SupportsAudio={projector.SupportsAudio}; audio preprocessing is unavailable.")
                     ])
         };
-
-        Dictionary<string, object> properties = model.Properties?.ToDictionary() ?? [];
-        properties["llama.capabilities"] = report;
-        return new ModelInfo(model.Publisher, model.Id, model.Name, model.ContextLength, model.MaxTokens,
-            model.Features, Modalities.Text | (projector is null ? (Modalities)0 : Modalities.Image) |
-                            (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
-            model.OutputModality, new ReadOnlyDictionary<string, object>(properties), model.Reasoning);
     }
 
     /// <summary>

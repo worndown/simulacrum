@@ -197,6 +197,7 @@ public sealed class RerankingDiscoveryTests
     {
         using GgufTestFiles files = new();
         string path = files.Embedding("nested/model.gguf", architecture: "qwen3", pooling: 1);
+        string projector = files.Projector();
         File.WriteAllText(path + ".simulacrum.json", """{"schemaVersion":1,"operations":"Reranking","embeddingDimensions":128,"toolProfile":"unimplemented","projectorPath":"missing.gguf","enableVision":true}""");
         string relative = "nested/./model.gguf";
         using LLamaProvider inherited = Create(files, new() { EmbeddingDimensions = 256 }, relative);
@@ -206,8 +207,13 @@ public sealed class RerankingDiscoveryTests
         Assert.AreEqual("missing.gguf", Options(model).ProjectorPath);
         Assert.IsTrue(Options(model).EnableVision);
         Assert.AreEqual("explicit-override", model.Properties!["llama.reranking_detection"]);
-        using LLamaProvider embeddings = Create(files, new() { Operations = ModelOperations.Embeddings }, path);
-        Assert.AreEqual(128, embeddings.SupportedEmbeddingModels.Single().DefaultDimensions);
+        using LLamaProvider embeddings = Create(files, new()
+        {
+            Operations = ModelOperations.Embeddings, ProjectorPath = "projector.gguf"
+        }, path);
+        IEmbeddingModelInfo embedding = embeddings.SupportedEmbeddingModels.Single();
+        Assert.AreEqual(128, embedding.DefaultDimensions);
+        Assert.AreEqual(projector, Options(embedding).ProjectorPath);
         Assert.IsEmpty(embeddings.SupportedRerankingModels);
         using LLamaProvider excluded = Create(files, new() { Operations = ModelOperations.None },
             OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path);

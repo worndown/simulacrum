@@ -183,9 +183,10 @@ projector is selected, `Properties["llama.capabilities"]` reports inferred visio
 support through `Image.ModelSupport`. The string-based generator reports
 `InputModality = Text`.
 
-The local metadata snapshot is version 6 inside the version-1 cache envelope.
+The local metadata snapshot is version 7 inside the version-1 cache envelope.
 Older snapshots trigger rediscovery even when files are unchanged so the provider
-can resolve embedding projectors. A valid snapshot restores all three catalogs
+can resolve reranking projectors and apply consistent pairing across all three catalogs.
+A valid snapshot restores all three catalogs
 without reading GGUF or sidecar contents. Operation and dimension overrides
 participate in cache scope identity. Failed refreshes preserve the previous cache
 and all three catalogs.
@@ -221,7 +222,10 @@ fields retain precedence over sidecars, which continue to use schema version 1:
 }
 ```
 
-Rerankers bypass chat tool-profile validation and projector pairing. A supplied
+Rerankers bypass chat tool-profile validation and resolve projectors using the same
+rules as chat and embedding models. Client creation loads a selected vision projector
+unless `EnableVision = false`; reranking continues to accept text queries and candidates.
+The client owns the projector and releases it before the model weights. A supplied
 `EmbeddingDimensions` value must be positive but has no reranking effect.
 Read-only descriptors retain `path`, `arch`, `llama.options`, relevant pooling,
 attention and width metadata, the exact rerank template, and bounded classifier
@@ -312,10 +316,9 @@ Optional sidecars are named `<model-file>.gguf.simulacrum.json`:
 Non-null programmatic fields override sidecar fields individually. Override keys identify
 canonical model paths. Relative keys and programmatic projector paths use the configured
 model directory; sidecar projector paths use the sidecar's directory. Automatic pairing
-uses a single vision projector in the model's directory. Chat pairing requires a
-single eligible chat model there. Embedding pairing requires a single eligible
-model across the chat and embedding catalogs. Use an explicit projector path in
-ambiguous directories. `EnableVision = false` prevents projector loading.
+requires a single vision projector and a single eligible model in the model's
+directory, counting chat, embedding, and reranking models together. Use an explicit
+projector path in ambiguous directories. `EnableVision = false` prevents projector loading.
 An explicit path must identify a readable vision projector. An incompatible pair
 fails during native loading.
 

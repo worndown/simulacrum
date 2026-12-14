@@ -142,16 +142,16 @@ internal static class LLamaConfiguration
     }
 
     /// <summary>
-    /// Resolves chat settings after classification, counting only eligible chat models for automatic pairing.
+    /// Resolves chat settings after classification and projector selection across eligible models.
     /// </summary>
     public static LLamaModelConfiguration ResolveChat(
         GgufModelFile model,
         string directory,
         LLamaModelConfiguration configuration,
         IReadOnlyList<GgufModelFile> files,
-        IReadOnlyList<GgufModelFile> chatModels)
+        IReadOnlyList<GgufModelFile> eligibleModels)
     {
-        LLamaModelConfiguration resolved = ResolveProjector(model, directory, configuration, files, chatModels);
+        LLamaModelConfiguration resolved = ResolveProjector(model, directory, configuration, files, eligibleModels);
         try
         {
             _ = LLamaToolProfile.Select(resolved.Options.ToolProfile!, model.Metadata);

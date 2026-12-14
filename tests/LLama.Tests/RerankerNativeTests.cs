@@ -127,6 +127,53 @@ public sealed class RerankerNativeTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task QwenProjector_LoadsWithTheModelAndHonorsVisionDisable(bool disabled)
+    {
+        IRerankingModelInfo discovered = Model();
+        LLamaModelOptions options = (LLamaModelOptions)discovered.Properties!["llama.options"];
+        if (options.ProjectorPath is null)
+            Assert.Inconclusive("Place the matching vision projector alongside the pinned Qwen3-VL reranker GGUF.");
+        Dictionary<string, object> properties = discovered.Properties.ToDictionary();
+        properties["llama.options"] = options with { EnableVision = !disabled };
+        IRerankingModelInfo model = new RerankingModelInfo(discovered.Publisher, discovered.Id, discovered.Name,
+            discovered.ContextLength, properties);
+        Qwen3RerankingProfile profile = new(model, (string)properties["path"]);
+        LLamaRerankerClient.ExecutionParameters execution = LLamaRerankerClient.ValidateOptions(model,
+            new() { ContextSize = 256, GpuLayerCount = 0, BatchSize = 32, MicroBatchSize = 16 });
+        LLamaNativeRerankingBackend backend = new(model, execution, profile);
+        using LLamaRerankerClient client = new(model, backend, profile);
+        if (disabled) Assert.IsNull(backend.Projector);
+        else
+        {
+            Assert.IsNotNull(backend.Projector);
+            Assert.IsTrue(backend.Projector.SupportsVision);
+        }
+
+        RerankResponse response = await client.RerankAsync("What is a panda?",
+            ["A bicycle has two wheels.", "The giant panda is a bear species endemic to China."]);
+        CollectionAssert.AreEqual(new[] { 1, 0 }, response.Results.Select(result => result.Index).ToArray());
+    }
+
+    [TestMethod]
+    public void QwenFactory_RejectsMissingProjectorDuringClientCreation()
+    {
+        IRerankingModelInfo discovered = Model();
+        Dictionary<string, object> properties = discovered.Properties!.ToDictionary();
+        properties["llama.options"] = new LLamaModelOptions { ProjectorPath = (string)properties["path"] + ".missing" };
+        IRerankingModelInfo model = new RerankingModelInfo(discovered.Publisher, discovered.Id, discovered.Name,
+            discovered.ContextLength, properties);
+        using LLamaProvider provider = new(new LLamaProviderOptions
+        {
+            ModelsDirectoryPath = Path.GetDirectoryName((string)properties["path"])
+        });
+        SimulacrumException error = Assert.ThrowsExactly<SimulacrumException>(() => provider.GetReranker(model,
+            new LLamaRerankingOptions { ContextSize = 256, GpuLayerCount = 0 }));
+        StringAssert.Contains(error.Message, "matching model/projector pair");
+    }
+
+    [TestMethod]
     public async Task QwenExactContextAndCancellation_RejectBeforeScoringAndRecover()
     {
         IRerankingModelInfo model = Model();
@@ -135,7 +182,7 @@ public sealed class RerankerNativeTests
         LLamaRerankerClient.ExecutionParameters settings = LLamaRerankerClient.ValidateOptions(model,
             new() { ContextSize = 256, GpuLayerCount = 0, BatchSize = 32, MicroBatchSize = 16 });
         using CancellationTokenSource cancellation = new();
-        ObservedBackend backend = new(new LLamaNativeRerankingBackend(settings, profile), cancellation);
+        ObservedBackend backend = new(new LLamaNativeRerankingBackend(model, settings, profile), cancellation);
         using LLamaRerankerClient client = new(model, backend, profile);
         const string query = "What is a panda?";
         string exact = "";

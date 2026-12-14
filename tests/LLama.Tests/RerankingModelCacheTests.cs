@@ -60,7 +60,7 @@ public sealed class RerankingModelCacheTests
         DateTime lastWrite = File.GetLastWriteTimeUtc(cachePath);
         JsonNode envelope = JsonNode.Parse(cache)!;
         Assert.AreEqual(1, envelope["version"]!.GetValue<int>());
-        Assert.AreEqual(6, envelope["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(7, envelope["payload"]!["version"]!.GetValue<int>());
         WithLockedInputs(files, () =>
         {
             using LLamaProvider warm = Create(files);
@@ -86,16 +86,17 @@ public sealed class RerankingModelCacheTests
     [DataRow(null, true)]
     [DataRow(2, true)]
     [DataRow(4, true)]
-    public void WarmDiscovery_PreservesInferenceSourceAndUnrelatedChatSettings(int? pooling, bool explicitOverride)
+    public void WarmDiscovery_PreservesInferenceSourceAndProjectorSettings(int? pooling, bool explicitOverride)
     {
         using GgufTestFiles files = new();
         List<GgufEntry> entries = [String("tokenizer.chat_template.rerank", Template), StringArray("qwen3.classifier.output_labels", "no", "yes")];
         if (pooling is { } value) entries.Add(Int("qwen3.pooling_type", value));
         string path = files.Model(name: "Qwen3 Reranker", architecture: "qwen3", additionalMetadata: entries.ToArray());
+        string projector = files.Projector();
         File.WriteAllText(path + ".simulacrum.json", JsonSerializer.Serialize(new
         {
             schemaVersion = 1, operations = explicitOverride ? "Reranking" : null,
-            toolProfile = "unimplemented", projectorPath = "missing.gguf", enableVision = true
+            toolProfile = "unimplemented", projectorPath = "projector.gguf", enableVision = true
         }));
         using LLamaProvider cold = Create(files);
         WithLockedInputs(files, () =>
@@ -106,7 +107,7 @@ public sealed class RerankingModelCacheTests
             Assert.AreEqual(explicitOverride ? "explicit-override" : "template-and-name", model.Properties!["llama.reranking_detection"]);
             CollectionAssert.AreEqual(new[] { "no", "yes" }, ((IReadOnlyList<string>)model.Properties["qwen3.classifier.output_labels"]).ToArray());
             Assert.AreEqual("unimplemented", Options(model).ToolProfile);
-            Assert.AreEqual("missing.gguf", Options(model).ProjectorPath);
+            Assert.AreEqual(projector, Options(model).ProjectorPath);
             Assert.IsTrue(Options(model).EnableVision);
         });
     }
@@ -133,7 +134,7 @@ public sealed class RerankingModelCacheTests
         using LLamaProvider restored = Create(files);
         AssertEquivalent(cold, restored);
         Assert.HasCount(2, restored.SupportedRerankingModels);
-        Assert.AreEqual(6, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(7, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
         WithLockedInputs(files, () =>
         {
             using LLamaProvider warm = Create(files);

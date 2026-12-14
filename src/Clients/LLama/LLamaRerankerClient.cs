@@ -43,7 +43,7 @@ public sealed class LLamaRerankerClient : RerankerBase
         // reference acceptance first; Qwen's format and yes/no outputs are model-specific.
         Qwen3RerankingProfile selected = new(modelInfo, execution.ModelPath);
         this.profile = selected;
-        this.backend = new LLamaNativeRerankingBackend(execution, selected);
+        this.backend = new LLamaNativeRerankingBackend(modelInfo, execution, selected);
     }
 
     /// <summary>

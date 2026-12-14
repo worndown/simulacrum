@@ -240,11 +240,9 @@ internal class LLamaProvider : AIProvider, IAIProvider
                 LLamaConfiguration.Classify(file, overrides.GetValueOrDefault(file.Path))));
         }
 
-        GgufModelFile[] chatModels = classified.Where(m => m.Configuration.Options.Operations == ModelOperations.Chat)
-            .Select(m => m.Model).ToArray();
-        // A sibling projector in a mixed directory may belong to a chat model.
+        // A sibling projector in a mixed directory may belong to any eligible model.
         GgufModelFile[] projectorModels = classified
-            .Where(m => m.Configuration.Options.Operations is ModelOperations.Chat or ModelOperations.Embeddings)
+            .Where(m => m.Configuration.Options.Operations is ModelOperations.Chat or ModelOperations.Embeddings or ModelOperations.Reranking)
             .Select(m => m.Model).ToArray();
         List<IModelInfo> catalog = [];
         List<LLamaCatalogCache.CachedModel> cachedModels = [];
@@ -260,8 +258,8 @@ internal class LLamaProvider : AIProvider, IAIProvider
 
             configuration = configuration.Options.Operations switch
             {
-                ModelOperations.Chat => LLamaConfiguration.ResolveChat(model, directory, configuration, files, chatModels),
-                ModelOperations.Embeddings => LLamaConfiguration.ResolveProjector(model, directory, configuration, files, projectorModels),
+                ModelOperations.Chat => LLamaConfiguration.ResolveChat(model, directory, configuration, files, projectorModels),
+                ModelOperations.Embeddings or ModelOperations.Reranking => LLamaConfiguration.ResolveProjector(model, directory, configuration, files, projectorModels),
                 _ => configuration
             };
 

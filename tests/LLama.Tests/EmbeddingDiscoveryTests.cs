@@ -578,7 +578,7 @@ public sealed class EmbeddingDiscoveryTests
     }
 
     [TestMethod]
-    public void Classification_PrecedesChatSettingsAndCountsOnlyEligibleChatModelsForPairing()
+    public void Classification_PrecedesChatSettingsAndAvoidsAmbiguousProjectorPairing()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -597,7 +597,7 @@ public sealed class EmbeddingDiscoveryTests
         }
 
         using LLamaProvider provider = Create(files);
-        Assert.AreEqual(projector, Options(provider.SupportedModels.Single()).ProjectorPath);
+        Assert.IsNull(Options(provider.SupportedModels.Single()).ProjectorPath);
         Assert.HasCount(2, provider.SupportedEmbeddingModels);
         IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == embedding);
         Assert.AreEqual("unimplemented", Options(model).ToolProfile);

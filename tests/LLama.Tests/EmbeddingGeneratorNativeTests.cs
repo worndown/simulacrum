@@ -43,6 +43,13 @@ public sealed class EmbeddingGeneratorNativeTests
         IEmbeddingModelInfo effective = (IEmbeddingModelInfo)generator.GetService(typeof(IEmbeddingModelInfo))!;
         Assert.IsTrue(model.SupportsDimensionReduction);
         Assert.IsTrue(effective.SupportsDimensionReduction);
+        if (((LLamaModelOptions)model.Properties!["llama.options"]).ProjectorPath is not null)
+        {
+            LLamaCapability image = LLamaModelCapabilities.GetReport(effective).Image;
+            Assert.AreEqual(LLamaSupportState.Supported, image.ModelSupport);
+            Assert.AreEqual(LLamaVerificationStatus.Verified, image.Verification);
+            Assert.IsFalse(image.IsSupported);
+        }
         GeneratedEmbeddings<Embedding<float>> full = await generator.GenerateAsync(input);
         GeneratedEmbeddings<Embedding<float>> explicitDefault = await generator.GenerateAsync(input, new() { Dimensions = model.DefaultDimensions });
         Assert.HasCount(input.Length, full);

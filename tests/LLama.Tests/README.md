@@ -55,6 +55,10 @@ the model identity, architecture, advertised context length, rank-head width, sc
 token-fixture indices, reference, tolerance, and execution constraints. This acceptance
 covers text candidates. Other exports need their own reviewed manifests before
 extending this pinned baseline; 4B/8B metadata discovery remains covered offline.
+With a matching vision projector beside the model, the native tests also verify
+projector loading, `EnableVision = false`, and rejection of a missing configured
+projector during factory creation. Projector discovery and cache restoration cover
+chat, embedding, and reranking models in the offline suite.
 
 Nemotron native acceptance is deferred until the next LLamaSharp release. The current
 LLamaSharp 0.30.0 and llama.cpp backend lack model support. TODO: inspect the selected

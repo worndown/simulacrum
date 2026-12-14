@@ -42,11 +42,11 @@ dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQuali
 These tests use CPU execution, rank pooling, causal attention, FP32 KV caches, and
 disabled flash attention. They compare prompt tokens against Qwen's pinned tokenizer,
 and scores against an independently prepared, direct llama.cpp full-prompt evaluation.
-The tokenizer fixture was captured from Qwen3 Reranker 0.6B; its recorded text cases
-also match this Qwen3-VL export. They exercise batches 512/512, 32/32, and 64/16
-(logical/physical), a 512-token context, exact 256/257-token boundaries, cancellation
-between chunks, and recovery. Missing model paths make the tests inconclusive;
-tests never download weights.
+The tokenizer fixture uses Qwen3-VL-Reranker-2B's pinned author tokenizer, with its
+source revision recorded alongside the text cases. They exercise batches 512/512,
+32/32, and 64/16 (logical/physical), a 512-token context, exact 256/257-token boundaries,
+cancellation between chunks, and recovery. Missing model paths make the tests
+inconclusive; tests never download weights.
 The tests verify the file length and SHA-256 before native loading, then compare both
 native probability outputs against the recorded CPU baseline as well as checking
 full-prompt/chunked equivalence. Top-N preserves full prepared-input usage.

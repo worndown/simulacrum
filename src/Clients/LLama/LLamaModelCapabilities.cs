@@ -162,6 +162,18 @@ internal static class LLamaModelCapabilities
             model.SupportsDimensionReduction, properties);
     }
 
+    /// <summary>
+    /// Reports the dimension reduction available through the local embedding generator.
+    /// </summary>
+    internal static IEmbeddingModelInfo WithEmbeddingDimensionReduction(IEmbeddingModelInfo model)
+    {
+        bool supportsDimensionReduction = model.DefaultDimensions > LLamaEmbeddingGenerator.MinimumDimensions;
+        return model.SupportsDimensionReduction == supportsDimensionReduction
+            ? model
+            : new EmbeddingModelInfo(model.Publisher, model.Id, model.Name, model.ContextLength, model.DefaultDimensions,
+                supportsDimensionReduction, model.Properties);
+    }
+
     private static LLamaCapabilityReport VerifyProjector(LLamaCapabilityReport existing, ILLamaProjector? projector, bool acceptsImages)
     {
         if (projector is not null && !projector.SupportsVision)

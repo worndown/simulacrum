@@ -198,13 +198,13 @@ public sealed class RerankingDiscoveryTests
         using GgufTestFiles files = new();
         string path = files.Embedding("nested/model.gguf", architecture: "qwen3", pooling: 1);
         string projector = files.Projector();
-        File.WriteAllText(path + ".simulacrum.json", """{"schemaVersion":1,"operations":"Reranking","embeddingDimensions":128,"toolProfile":"unimplemented","projectorPath":"missing.gguf","enableVision":true}""");
+        File.WriteAllText(path + ".simulacrum.json", """{"schemaVersion":1,"operations":"Reranking","embeddingDimensions":128,"toolProfile":"unimplemented","projectorPath":"../projector.gguf","enableVision":true}""");
         string relative = "nested/./model.gguf";
         using LLamaProvider inherited = Create(files, new() { EmbeddingDimensions = 256 }, relative);
         IRerankingModelInfo model = OnlyReranker(inherited);
         Assert.AreEqual(256, Options(model).EmbeddingDimensions);
         Assert.AreEqual("unimplemented", Options(model).ToolProfile);
-        Assert.AreEqual("missing.gguf", Options(model).ProjectorPath);
+        Assert.AreEqual(projector, Options(model).ProjectorPath);
         Assert.IsTrue(Options(model).EnableVision);
         Assert.AreEqual("explicit-override", model.Properties!["llama.reranking_detection"]);
         using LLamaProvider embeddings = Create(files, new()
@@ -221,14 +221,15 @@ public sealed class RerankingDiscoveryTests
     }
 
     [TestMethod]
-    public void Rerankers_DoNotCountTowardChatProjectorPairing()
+    public void Rerankers_CountTowardChatProjectorPairing()
     {
         using GgufTestFiles files = new();
         files.Model();
-        string projector = files.Projector();
+        files.Projector();
         files.Embedding("reranker.gguf", pooling: 4);
         using LLamaProvider provider = Create(files);
-        Assert.AreEqual(projector, Options(provider.SupportedModels.Single()).ProjectorPath);
+        Assert.IsNull(Options(provider.SupportedModels.Single()).ProjectorPath);
+        Assert.IsNull(Options(provider.SupportedRerankingModels.Single()).ProjectorPath);
         Assert.HasCount(1, provider.SupportedRerankingModels);
     }
 

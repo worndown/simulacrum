@@ -134,8 +134,23 @@ generator construction.
 See [local embedding configuration](llama.md#embedding-models) for sidecar and
 programmatic examples, classification rules, dimension resolution, and cache behavior.
 Discovery is metadata-only and needs no native model loading. Use the existing
-`Properties["path"]` to distinguish duplicate filename IDs. Local dimension
-reduction defaults to false.
+`Properties["path"]` to distinguish duplicate filename IDs. Local models report
+`SupportsDimensionReduction = true` when `DefaultDimensions > 64`.
+
+For local generation, `EmbeddingGenerationOptions.Dimensions` accepts any integer
+from 64 through `DefaultDimensions`, inclusive. Omitted dimensions use the default;
+explicit default dimensions preserve the full-width output. Every explicit request
+must satisfy the range, including for models with a default width below 64.
+Requests for positive dimensions outside this range throw `ArgumentException`
+naming `options` before inputs are enumerated, tokenized, or embedded. Microsoft's
+options type rejects zero and negative dimensions when the property is assigned.
+
+Reduced output contains the first requested number of components, L2-normalized
+again; a zero-norm prefix remains zero. LLamaSharp still computes the full native
+embedding, so reduction saves vector storage and downstream work without reducing
+native inference work. This capability is available for all local sequence-embedding
+models without a GGUF capability marker. Retrieval quality at reduced widths depends
+on the model's training; Qwen3-VL-Embedding-2B and -8B support Matryoshka reduction.
 
 `LLamaModelOptions.Operations` and `EmbeddingDimensions` configure **discovery**.
 `LLamaEmbeddingOptions` configures local **execution** settings:
@@ -197,8 +212,9 @@ that effective pooling is `Mean`, `CLS`, or `Last`. Per-token, rank, unspecified
 unknown results throw `NotSupportedException`: supported model-default sequence
 pooling is required. Each input must return exactly one
 vector with `DefaultDimensions` components, or generation throws
-`InvalidOperationException`. LLamaSharp unconditionally L2-normalizes each vector;
-the generator adds no normalization pass. Requests on a
+`InvalidOperationException`, even when fewer dimensions are requested.
+LLamaSharp unconditionally L2-normalizes each full vector; the generator only adds
+a normalization pass when reducing its width. Requests on a
 generator are serialized, including token counting and input-limit validation.
 
 ## Offline validation

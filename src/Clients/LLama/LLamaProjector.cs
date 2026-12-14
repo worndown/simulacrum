@@ -102,7 +102,7 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
     }
 
     private static SimulacrumException ConfigurationError(IModelInfo model, string message, Exception? cause = null) =>
-        model is IEmbeddingModelInfo
+        model is IEmbeddingModelInfo or IRerankingModelInfo
             ? new SimulacrumException(Provider.LLama, message, cause)
             : new SimulacrumChatException(model, message, cause, Provider.LLama);
 }

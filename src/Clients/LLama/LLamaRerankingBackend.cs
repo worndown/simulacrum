@@ -18,16 +18,17 @@ internal interface ILLamaRerankingBackend : IDisposable
 }
 
 /// <summary>
-/// Owns one model and context; evaluates sequence zero without sampling or generation.
+/// Owns one model, optional projector, and context; evaluates sequence zero without sampling or generation.
 /// </summary>
 internal sealed class LLamaNativeRerankingBackend : ILLamaRerankingBackend
 {
     private readonly LLamaBatch batch = new();
     private readonly LLamaContext context;
+    private readonly LLamaModelResources modelResources;
     private readonly int outputWidth;
     private readonly LLamaWeights weights;
 
-    internal LLamaNativeRerankingBackend(LLamaRerankerClient.ExecutionParameters execution, Qwen3RerankingProfile profile)
+    internal LLamaNativeRerankingBackend(IRerankingModelInfo model, LLamaRerankerClient.ExecutionParameters execution, Qwen3RerankingProfile profile)
     {
         LLamaNativeLogging.EnsureInitialized();
         ModelParams parameters = new(execution.ModelPath)
@@ -54,7 +55,7 @@ internal sealed class LLamaNativeRerankingBackend : ILLamaRerankingBackend
         LLamaContext? created = null;
         try
         {
-            if (this.weights.Metadata.GetValueOrDefault("general.architecture") != "qwen3" ||
+            if (this.weights.Metadata.GetValueOrDefault("general.architecture") != profile.Architecture ||
                 !this.weights.NativeHandle.HasDecoder || this.weights.NativeHandle.HasEncoder || this.weights.EmbeddingSize != profile.HeadInputWidth)
             {
                 throw new NotSupportedException("Qwen3 requires a decoder-only model and a classification head matching its hidden width.");
@@ -75,6 +76,8 @@ internal sealed class LLamaNativeRerankingBackend : ILLamaRerankingBackend
             }
 
             this.outputWidth = profile.OutputWidth;
+            this.Projector = LLamaProjector.Load(model, this.weights, execution.GpuLayerCount);
+            this.modelResources = new LLamaModelResources(this.weights, this.Projector);
             this.context = created;
         }
         catch
@@ -85,7 +88,7 @@ internal sealed class LLamaNativeRerankingBackend : ILLamaRerankingBackend
             }
             finally
             {
-                this.weights.Dispose();
+                (this.modelResources ?? new LLamaModelResources(this.weights, this.Projector)).Dispose();
             }
 
             throw;
@@ -94,6 +97,8 @@ internal sealed class LLamaNativeRerankingBackend : ILLamaRerankingBackend
 
     public int ContextSize { get; }
     public int BatchSize { get; }
+
+    internal ILLamaProjector? Projector { get; }
 
     public LLamaToken[] Tokenize(string text) => this.context.Tokenize(text, addBos: false, special: true);
 
@@ -133,7 +138,7 @@ internal sealed class LLamaNativeRerankingBackend : ILLamaRerankingBackend
         }
         finally
         {
-            this.weights.Dispose();
+            this.modelResources.Dispose();
         }
     }
 }

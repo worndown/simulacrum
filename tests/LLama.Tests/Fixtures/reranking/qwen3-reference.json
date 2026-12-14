@@ -1,6 +1,6 @@
 {
-  "model": "Qwen/Qwen3-Reranker-0.6B",
-  "revision": "e61197ed45024b0ed8a2d74b80b4d909f1255473",
+  "model": "Qwen/Qwen3-VL-Reranker-2B",
+  "revision": "4bd860ac4f15ad1897a214615cccc700f8f71818",
   "tokenizer": "Hugging Face tokenizers",
   "addSpecialTokens": false,
   "segmentation": [

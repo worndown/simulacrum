@@ -32,26 +32,33 @@ and disposal using a scripted backend. Tensor-descriptor tests read managed head
 
 ## Native tests
 
-Run step 7's Qwen3 rank-head acceptance against the existing pinned 0.6B BF16 GGUF:
+Run Qwen rank-head acceptance against the existing pinned Qwen3-VL 2B BF16 GGUF:
 
 ```powershell
-$env:LLAMA_RERANKING_MODEL_PATH = './models/Qwen3-Reranker-0.6B-BF16.gguf'
+$env:LLAMA_RERANKING_MODEL_PATH = './models/Qwen3-VL-Reranker-2B-BF16.gguf'
 dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~RerankerNativeTests" --results-directory artifacts/reranking-native --logger trx
 ```
 
 These tests use CPU execution, rank pooling, causal attention, FP32 KV caches, and
 disabled flash attention. They compare prompt tokens against Qwen's pinned tokenizer,
 and scores against an independently prepared, direct llama.cpp full-prompt evaluation.
-They exercise batches 512/512, 32/32, and 64/16 (logical/physical), a 512-token context,
-exact 256/257-token boundaries, cancellation between chunks, and recovery. Missing
-model paths make the tests inconclusive; tests never download weights.
+The tokenizer fixture uses Qwen3-VL-Reranker-2B's pinned author tokenizer, with its
+source revision recorded alongside the text cases. They exercise batches 512/512,
+32/32, and 64/16 (logical/physical), a 512-token context, exact 256/257-token boundaries,
+cancellation between chunks, and recovery. Missing model paths make the tests
+inconclusive; tests never download weights.
 The tests verify the file length and SHA-256 before native loading, then compare both
 native probability outputs against the recorded CPU baseline as well as checking
 full-prompt/chunked equivalence. Top-N preserves full prepared-input usage.
 The [native reference manifest](Fixtures/reranking/qwen3-native-reference.json) records
-the model identity, scores, token-fixture indices, reference, tolerance, and execution
-constraints. Other exports need their own reviewed manifests before extending this
-pinned baseline; 4B/8B metadata discovery remains covered offline.
+the model identity, architecture, advertised context length, rank-head width, scores,
+token-fixture indices, reference, tolerance, and execution constraints. This acceptance
+covers text candidates. Other exports need their own reviewed manifests before
+extending this pinned baseline; 4B/8B metadata discovery remains covered offline.
+With a matching vision projector beside the model, the native tests also verify
+projector loading, `EnableVision = false`, and rejection of a missing configured
+projector during factory creation. Projector discovery and cache restoration cover
+chat, embedding, and reranking models in the offline suite.
 
 Nemotron native acceptance is deferred until the next LLamaSharp release. The current
 LLamaSharp 0.30.0 and llama.cpp backend lack model support. TODO: inspect the selected
@@ -98,6 +105,20 @@ Model ID lookup in this suite is case-sensitive, including on Windows. It reques
 and sufficient memory; vocabulary-only checks use zero GPU layers. Models are not downloaded
 by tests. Run selected classes with `FullyQualifiedName` filters when only their fixtures
 are available.
+
+To validate full and reduced sequence embeddings, set `LLAMA_EMBEDDING_MODEL_PATH`
+to a complete embedding GGUF with supported sequence pooling and more than 64
+default dimensions, then run:
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~EmbeddingGeneratorNativeTests.CompleteEmbeddingModel_ReducedDimensionsMatchNormalizedFullPrefixes"
+```
+
+The test checks full-width output and normalized prefixes at 64, up to 1024, and
+default-minus-one dimensions. Run it against both Qwen3-VL-Embedding-2B and -8B
+GGUFs to exercise their 2048- and 4096-component native outputs. It uses GPU
+offloading by default and loads an accompanying projector when discovery selects
+one; missing models are reported as inconclusive and are never downloaded.
 
 Run the Phi reasoning regression in both response modes with:
 

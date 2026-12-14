@@ -5,10 +5,10 @@ texts against one query. Results contain relevance scores and zero-based indices
 into the original collection. Install the unified `Simulacrum.AI` package; no
 separate reranking package is required.
 
-The local LLaMA provider implements reranking for Qwen3 two-class rank-head GGUF
-exports. Cloud providers return an empty `SupportedRerankingModels` catalog and
-throw `NotSupportedException` from both `GetReranker` overloads. Existing provider
-implementations inherit those defaults.
+The local LLaMA provider implements text reranking for Qwen3 and Qwen3-VL two-class
+rank-head GGUF exports. Cloud providers return an empty `SupportedRerankingModels`
+catalog and throw `NotSupportedException` from both `GetReranker` overloads.
+Existing provider implementations inherit those defaults.
 
 ## Discover and rerank
 
@@ -25,7 +25,7 @@ using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new()
 });
 
 IRerankingModelInfo model = provider.SupportedRerankingModels.Single(
-    candidate => candidate.Id == "Qwen3-Reranker-0.6B-BF16");
+    candidate => candidate.Id == "Qwen3-VL-Reranker-2B-BF16");
 using IReranker reranker = provider.GetReranker(model, new LLamaRerankingOptions
 {
     GpuLayerCount = 0,
@@ -79,7 +79,8 @@ before loading weights, then owns a new weights/context pair.
 
 ## Supported exports and validation
 
-The implemented profile requires Qwen3 reranker identity, architecture `qwen3`,
+The implemented profile requires Qwen3 reranker identity with architecture `qwen3`
+or Qwen3-VL reranker identity with architecture `qwen3vl`,
 causal attention, exactly the labels `yes` and `no` in metadata order, and
 `cls.output.weight` with shape `[hidden width, 2]`. It selects the `yes` output by
 label rather than assuming a fixed positive-class index. An unsupported identity,
@@ -89,11 +90,12 @@ loading. Discovery alone does not establish executable support.
 | Model/export | Validation status |
 |---|---|
 | `Qwen3-Reranker-0.6B-BF16.gguf` | Windows x64 CPU acceptance passed against the author's pinned tokenizer and independent direct llama.cpp rank-head evaluation through LLamaSharp 0.30.0 |
+| `Qwen3-VL-Reranker-2B-BF16.gguf` | Windows x64 CPU text acceptance passed against matching tokenizer cases and independent direct llama.cpp rank-head evaluation through LLamaSharp 0.30.0 |
 | Qwen3 Reranker 4B and 8B BF16 GGUFs | Managed metadata discovery covered; native execution has not been validated |
 | Nemotron rerankers | Deferred until the next LLamaSharp release; current LLamaSharp 0.30.0 and its llama.cpp backend lack model support |
 
-The validated 0.6B export has SHA-256
-`f3826995c67b97681f2cda6d569304b61fe2cd0d81a4419e07ec8f9499dcd97d`.
+The pinned Qwen3-VL 2B export has SHA-256
+`7c849a05dd82f9171edfbe01148de98a6313b3e29a54f0bbe2dfefb1dac1a3ef`.
 CPU checks compared complete-prompt evaluation with logical/physical batches
 512/512, 32/32, and 64/16 within an absolute probability tolerance of `0.0001`.
 They also checked exact context boundaries, cancellation, and recovery. The reference
@@ -112,8 +114,8 @@ currently reject it with `NotSupportedException` before loading native weights.
 The profile renders the reviewed Qwen format, preserving whitespace and special
 markers, including the two newlines after `</think>`. It tokenizes the reference
 prefix/body/suffix with special-token recognition and no automatic BOS/EOS additions.
-A missing named template uses the known reference only for a recognized Qwen3
-profile; arbitrary Jinja or alternative template layouts are unsupported.
+A missing named template uses the known reference only for a recognized Qwen3 or
+Qwen3-VL profile; arbitrary Jinja or alternative template layouts are unsupported.
 
 ## Requests, scores, and usage
 

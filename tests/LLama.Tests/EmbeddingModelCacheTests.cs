@@ -47,13 +47,13 @@ public sealed class EmbeddingModelCacheTests
         Assert.HasCount(1, cold.SupportedRerankingModels);
         IEmbeddingModelInfo discovered = cold.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == embedding);
         Assert.AreEqual(384, discovered.DefaultDimensions);
-        Assert.IsFalse(discovered.SupportsDimensionReduction);
+        Assert.IsTrue(discovered.SupportsDimensionReduction);
         string cachePath = CachePath(files);
         string previous = File.ReadAllText(cachePath);
         DateTime lastWrite = File.GetLastWriteTimeUtc(cachePath);
         JsonNode envelope = JsonNode.Parse(previous)!;
         Assert.AreEqual(1, envelope["version"]!.GetValue<int>());
-        Assert.AreEqual(6, envelope["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(7, envelope["payload"]!["version"]!.GetValue<int>());
 
         // Deny content access to every GGUF, sidecar, and the external projector.
         List<FileStream> locks = Directory.GetFiles(files.DirectoryPath, "*.gguf", SearchOption.AllDirectories)
@@ -64,6 +64,7 @@ public sealed class EmbeddingModelCacheTests
             using LLamaProvider warm = Create(files, options);
             AssertEquivalentCatalogs(cold, warm);
             IEmbeddingModelInfo restored = warm.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == embedding);
+            Assert.IsTrue(restored.SupportsDimensionReduction);
             Assert.AreEqual("768", restored.Properties![$"{architecture}.embedding_length"]);
             Assert.AreEqual("384", restored.Properties[$"{architecture}.embedding_length_out"]);
             Assert.AreEqual(pooling.ToString(), restored.Properties[$"{architecture}.pooling_type"]);
@@ -119,7 +120,7 @@ public sealed class EmbeddingModelCacheTests
         using LLamaProvider restored = Create(files);
         AssertEquivalentCatalogs(cold, restored);
         Assert.AreEqual(384, restored.SupportedEmbeddingModels.Single().DefaultDimensions);
-        Assert.AreEqual(6, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(7, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
         AssertWarmCatalog(files, restored);
     }
 
@@ -152,7 +153,7 @@ public sealed class EmbeddingModelCacheTests
         Assert.AreEqual(decoder, restored.SupportedEmbeddingModels.Single().Properties!["path"]);
         Assert.AreEqual(1024, restored.SupportedEmbeddingModels.Single().DefaultDimensions);
         Assert.AreEqual(1, JsonNode.Parse(File.ReadAllText(cachePath))!["version"]!.GetValue<int>());
-        Assert.AreEqual(6, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
+        Assert.AreEqual(7, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
         AssertWarmCatalog(files, restored);
     }
 

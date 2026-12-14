@@ -4,9 +4,10 @@ from pathlib import Path
 from urllib.request import urlopen
 from tokenizers import Tokenizer
 
-revision = "e61197ed45024b0ed8a2d74b80b4d909f1255473"
+model_id = "Qwen/Qwen3-VL-Reranker-2B"
+revision = "4bd860ac4f15ad1897a214615cccc700f8f71818"
 tokenizer = Tokenizer.from_str(urlopen(
-    f"https://huggingface.co/Qwen/Qwen3-Reranker-0.6B/resolve/{revision}/tokenizer.json"
+    f"https://huggingface.co/{model_id}/resolve/{revision}/tokenizer.json"
 ).read().decode("utf-8"))
 prefix = '<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be "yes" or "no".<|im_end|>\n<|im_start|>user\n'
 suffix = '<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n'
@@ -23,7 +24,7 @@ for query, document, instruction in [
               for token in tokenizer.encode(part, add_special_tokens=False).ids]
     cases.append(dict(query=query, document=document, instruction=instruction,
                       prompt=prefix + body + suffix, tokens=tokens))
-output = dict(model='Qwen/Qwen3-Reranker-0.6B', revision=revision,
+output = dict(model=model_id, revision=revision,
               tokenizer='Hugging Face tokenizers', addSpecialTokens=False,
               segmentation=['prefix', 'body', 'suffix'], cases=cases)
 Path(__file__).with_name('qwen3-reference.json').write_text(

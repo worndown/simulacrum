@@ -11,6 +11,8 @@ namespace Simulacrum.AI.Clients.LLama;
 /// </summary>
 public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerator<string, Embedding<float>>
 {
+    internal const int MinimumDimensions = 64;
+
     private readonly SemaphoreSlim generationGate = new(1, 1);
     private readonly LLamaModelResources? modelResources;
     private readonly LLamaEmbedder? embedder;
@@ -34,7 +36,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// <param name="modelInfo">Embedding model info.</param>
     /// <param name="options">Embedding options</param>
     public LLamaEmbeddingGenerator(IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions? options)
-        : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Provider.LLama)
+        : base(LLamaModelCapabilities.WithEmbeddingDimensionReduction(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo))), Provider.LLama)
     {
         ExecutionParameters execution = ValidateOptions(modelInfo, options);
         this.contextSize = execution.ContextSize;
@@ -73,7 +75,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
             projector = LLamaProjector.Load(modelInfo, weights, execution.GpuLayerCount);
             if (projector is not null)
             {
-                this.ModelInfo = LLamaModelCapabilities.VerifyEmbeddingProjector(modelInfo, projector);
+                this.ModelInfo = LLamaModelCapabilities.VerifyEmbeddingProjector(this.ModelInfo, projector);
             }
 
             this.modelResources = new LLamaModelResources(weights, projector);
@@ -96,7 +98,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
         Func<string, int> countTokens,
         uint contextSize,
         uint batchSize)
-        : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Provider.LLama)
+        : base(LLamaModelCapabilities.WithEmbeddingDimensionReduction(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo))), Provider.LLama)
     {
         this.getEmbeddings = getEmbeddings ?? throw new ArgumentNullException(nameof(getEmbeddings));
         this.countTokens = countTokens ?? throw new ArgumentNullException(nameof(countTokens));
@@ -124,13 +126,19 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// <summary>Generates embeddings for each of the supplied <paramref name="values" />.</summary>
     /// <param name="values">The sequence of values for which to generate embeddings.</param>
     /// <param name="options">The embedding generation options with which to configure the request.</param>
-    /// <param name="cancellationToken">The <see cref="T:System.Threading.CancellationToken" /> to monitor for cancellation requests.</param>
+    /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
     /// <returns>The generated embeddings.</returns>
+    /// <remarks>
+    /// Requested dimensions must be between 64 and the model's default width.
+    /// Reduced vectors use the L2-normalized prefix of the full native embedding.
+    /// </remarks>
     public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        if (options?.Dimensions is { } dimensions && dimensions != this.ModelInfo.DefaultDimensions)
+        int? requestedDimensions = options?.Dimensions;
+        int dimensions = requestedDimensions ?? this.ModelInfo.DefaultDimensions;
+        if (requestedDimensions is not null && (dimensions < MinimumDimensions || dimensions > this.ModelInfo.DefaultDimensions))
         {
-            throw new ArgumentException($"Invalid number of dimensions. Model {this.ModelInfo.Id} has embedding length {this.ModelInfo.DefaultDimensions}.");
+            throw new ArgumentException($"Invalid number of dimensions. Model {this.ModelInfo.Id} accepts requested dimensions from {MinimumDimensions} to {this.ModelInfo.DefaultDimensions}.", nameof(options));
         }
 
         int inputTokens = 0;
@@ -167,7 +175,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
                     throw new InvalidOperationException($"Model {this.ModelInfo.Id} returned an embedding with {embedding[0]?.Length ?? 0} dimensions; expected {this.ModelInfo.DefaultDimensions}.");
                 }
 
-                embeddings.Add(new Embedding<float>(vector));
+                embeddings.Add(new Embedding<float>(dimensions < vector.Length ? ReduceDimensions(vector, dimensions) : vector));
                 inputIndex++;
             }
         }
@@ -184,6 +192,37 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
                 TotalTokenCount = inputTokens
             }
         };
+    }
+
+    /// <summary>
+    /// Reduces an embedding using Matryoshka prefix truncation followed by L2 normalization.
+    /// </summary>
+    /// <param name="vector">The full-width embedding vector, which is left unchanged.</param>
+    /// <param name="dimensions">The number of leading components to retain.</param>
+    /// <returns>A normalized copy of the requested prefix, or a zero vector when its norm is zero.</returns>
+    /// <remarks>
+    /// Retrieval quality at reduced widths depends on the model's training;
+    /// Matryoshka-trained models are designed to support prefix truncation.
+    /// </remarks>
+    private static float[] ReduceDimensions(float[] vector, int dimensions)
+    {
+        float[] reduced = vector.AsSpan(0, dimensions).ToArray();
+        double squaredNorm = 0;
+        foreach (float component in reduced)
+        {
+            squaredNorm += (double)component * component;
+        }
+
+        if (squaredNorm > 0)
+        {
+            double norm = Math.Sqrt(squaredNorm);
+            for (int i = 0; i < reduced.Length; i++)
+            {
+                reduced[i] = (float)(reduced[i] / norm);
+            }
+        }
+
+        return reduced;
     }
 
     /// <summary>

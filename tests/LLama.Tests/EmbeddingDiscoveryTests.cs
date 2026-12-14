@@ -35,7 +35,7 @@ public sealed class EmbeddingDiscoveryTests
         Assert.AreEqual(ModelPublishers.Unknown, model.Publisher);
         Assert.AreEqual(512, model.ContextLength);
         Assert.AreEqual(384, model.DefaultDimensions);
-        Assert.IsFalse(model.SupportsDimensionReduction);
+        Assert.IsTrue(model.SupportsDimensionReduction);
         Assert.AreEqual(0, model.MaxTokens);
         Assert.AreEqual(Features.None, model.Features);
         Assert.AreEqual(Modalities.Text, model.InputModality);
@@ -54,6 +54,23 @@ public sealed class EmbeddingDiscoveryTests
         Assert.IsFalse(image.IsSupported);
         Assert.ThrowsExactly<NotSupportedException>(() => ((IDictionary<string, object>)model.Properties).Clear());
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IEmbeddingModelInfo>)entryPoint.SupportedEmbeddingModels).Clear());
+    }
+
+    [TestMethod]
+    [DataRow(3, false)]
+    [DataRow(64, false)]
+    [DataRow(65, true)]
+    public void DimensionReduction_UsesResolvedWidthOnColdAndWarmDiscovery(int dimensions, bool expectedSupport)
+    {
+        using GgufTestFiles files = new();
+        files.Embedding(outputDimensions: dimensions);
+        using LLamaProvider cold = Create(files);
+        using LLamaProvider warm = Create(files);
+
+        Assert.AreEqual(dimensions, cold.SupportedEmbeddingModels.Single().DefaultDimensions);
+        Assert.AreEqual(expectedSupport, cold.SupportedEmbeddingModels.Single().SupportsDimensionReduction);
+        Assert.AreEqual(dimensions, warm.SupportedEmbeddingModels.Single().DefaultDimensions);
+        Assert.AreEqual(expectedSupport, warm.SupportedEmbeddingModels.Single().SupportsDimensionReduction);
     }
 
     [TestMethod]
@@ -561,7 +578,7 @@ public sealed class EmbeddingDiscoveryTests
     }
 
     [TestMethod]
-    public void Classification_PrecedesChatSettingsAndCountsOnlyEligibleChatModelsForPairing()
+    public void Classification_PrecedesChatSettingsAndAvoidsAmbiguousProjectorPairing()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -580,7 +597,7 @@ public sealed class EmbeddingDiscoveryTests
         }
 
         using LLamaProvider provider = Create(files);
-        Assert.AreEqual(projector, Options(provider.SupportedModels.Single()).ProjectorPath);
+        Assert.IsNull(Options(provider.SupportedModels.Single()).ProjectorPath);
         Assert.HasCount(2, provider.SupportedEmbeddingModels);
         IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == embedding);
         Assert.AreEqual("unimplemented", Options(model).ToolProfile);

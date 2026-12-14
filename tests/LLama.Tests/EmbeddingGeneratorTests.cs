@@ -16,6 +16,9 @@ public sealed class EmbeddingGeneratorTests
             ["path"] = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "missing.gguf")
         });
 
+    private static readonly IEmbeddingModelInfo ReductionModel = new EmbeddingModelInfo(
+        "Test", "reduction", "Reduction", 512, 128, properties: Model.Properties);
+
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
@@ -328,7 +331,7 @@ public sealed class EmbeddingGeneratorTests
     [DataRow(2)]
     [DataRow(3)]
     [DataRow(4)]
-    public async Task RequestedDimensions_MustMatchModelBeforeTokenizationOrEmbedding(int dimensions)
+    public async Task ExplicitDimensionsBelow64_AreRejectedEvenWhenMatchingTheDefault(int dimensions)
     {
         List<string> calls = [];
         int tokenizations = 0;
@@ -339,17 +342,202 @@ public sealed class EmbeddingGeneratorTests
         }, 4096, 512);
         EmbeddingGenerationOptions options = new() { Dimensions = dimensions };
 
-        if (dimensions == Model.DefaultDimensions)
+        ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() => generator.GenerateAsync(["input"], options));
+        Assert.AreEqual("options", exception.ParamName);
+        Assert.AreEqual(0, tokenizations);
+        Assert.HasCount(0, calls);
+        Assert.HasCount(1, await generator.GenerateAsync(["input"]));
+    }
+
+    [TestMethod]
+    [DataRow(null, false)]
+    [DataRow(null, true)]
+    [DataRow(64, true)]
+    [DataRow(65, true)]
+    [DataRow(127, true)]
+    [DataRow(128, true)]
+    public async Task DimensionRequests_ReturnNormalizedPrefixesAndPreserveDefaults(int? dimensions, bool supplyOptions)
+    {
+        float[] first = new float[ReductionModel.DefaultDimensions];
+        first[0] = 3f / 13;
+        first[1] = 4f / 13;
+        first[64] = 12f / 13;
+        float[] second = new float[ReductionModel.DefaultDimensions];
+        second[1] = 1;
+        float[] originalFirst = (float[])first.Clone();
+        float[] originalSecond = (float[])second.Clone();
+        List<string> calls = [];
+        using LLamaEmbeddingGenerator generator = new((value, _) =>
         {
-            Assert.HasCount(1, await generator.GenerateAsync(["input"], options));
-            Assert.AreEqual(1, tokenizations);
-            CollectionAssert.AreEqual(new[] { "input" }, calls);
+            calls.Add(value);
+            return Task.FromResult<IReadOnlyList<float[]>>([value == "first" ? first : second]);
+        }, ReductionModel, value => value.Length, 512, 512);
+
+        GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync(
+            ["first", "second"], supplyOptions ? new() { Dimensions = dimensions } : null);
+
+        int expectedWidth = dimensions ?? ReductionModel.DefaultDimensions;
+        Assert.HasCount(2, result);
+        CollectionAssert.AreEqual(new[] { "first", "second" }, calls);
+        Assert.AreEqual(expectedWidth, result[0].Vector.Length);
+        Assert.AreEqual(expectedWidth, result[1].Vector.Length);
+        Assert.AreEqual(expectedWidth == 64 ? 0.6f : first[0], result[0].Vector.Span[0], 0.000001f);
+        Assert.AreEqual(expectedWidth == 64 ? 0.8f : first[1], result[0].Vector.Span[1], 0.000001f);
+        Assert.AreEqual(1f, result[1].Vector.Span[1]);
+        for (int i = 2; i < expectedWidth; i++)
+        {
+            Assert.AreEqual(first[i], result[0].Vector.Span[i], 0.000001f);
+            Assert.AreEqual(second[i], result[1].Vector.Span[i]);
+        }
+
+        double squaredNorm = result[0].Vector.ToArray().Sum(component => (double)component * component);
+        Assert.AreEqual(1d, Math.Sqrt(squaredNorm), 0.000001d);
+        CollectionAssert.AreEqual(originalFirst, first);
+        CollectionAssert.AreEqual(originalSecond, second);
+        if (expectedWidth == ReductionModel.DefaultDimensions)
+        {
+            CollectionAssert.AreEqual(originalFirst, result[0].Vector.ToArray());
+            CollectionAssert.AreEqual(originalSecond, result[1].Vector.ToArray());
+        }
+
+        Assert.IsNotNull(result.Usage);
+        Assert.AreEqual(11L, result.Usage.InputTokenCount);
+        Assert.AreEqual(11L, result.Usage.TotalTokenCount);
+    }
+
+    [TestMethod]
+    [DataRow(int.MinValue)]
+    [DataRow(-1)]
+    [DataRow(0)]
+    [DataRow(63)]
+    [DataRow(129)]
+    [DataRow(int.MaxValue)]
+    public async Task InvalidDimensions_FailBeforeEnumerationTokenizationOrEmbedding(int dimensions)
+    {
+        int enumerations = 0;
+        int tokenizations = 0;
+        int embeddings = 0;
+        IEnumerable<string> values = new[] { "input" }.Select(value =>
+        {
+            enumerations++;
+            return value;
+        });
+        using LLamaEmbeddingGenerator generator = new((_, _) =>
+        {
+            embeddings++;
+            return Task.FromResult<IReadOnlyList<float[]>>([new float[ReductionModel.DefaultDimensions]]);
+        }, ReductionModel, _ => ++tokenizations, 512, 512);
+
+        ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => generator.GenerateAsync(values, new() { Dimensions = dimensions }));
+
+        // Microsoft options rejects nonpositive dimensions before the generator receives them.
+        if (dimensions > 0)
+        {
+            Assert.AreEqual(typeof(ArgumentException), exception.GetType());
+            Assert.AreEqual("options", exception.ParamName);
+            StringAssert.Contains(exception.Message, ReductionModel.Id);
+            StringAssert.Contains(exception.Message, "from 64 to 128");
         }
         else
         {
-            await Assert.ThrowsExactlyAsync<ArgumentException>(() => generator.GenerateAsync(["input"], options));
-            Assert.AreEqual(0, tokenizations);
-            Assert.HasCount(0, calls);
+            Assert.IsInstanceOfType<ArgumentOutOfRangeException>(exception);
+        }
+        Assert.AreEqual(0, enumerations);
+        Assert.AreEqual(0, tokenizations);
+        Assert.AreEqual(0, embeddings);
+        Assert.HasCount(1, await generator.GenerateAsync(["valid"]).WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [TestMethod]
+    public async Task DefaultWidth64_AcceptsExplicitDefaultWithoutReduction()
+    {
+        IEmbeddingModelInfo model = new EmbeddingModelInfo("Test", "minimum", "Minimum", 512, 64);
+        float[] vector = new float[64];
+        vector[0] = 3;
+        vector[1] = 4;
+        using LLamaEmbeddingGenerator generator = new((_, _) => Task.FromResult<IReadOnlyList<float[]>>([vector]),
+            model, _ => 1, 512, 512);
+
+        Embedding<float> result = (await generator.GenerateAsync(["input"], new() { Dimensions = 64 }))[0];
+
+        Assert.IsFalse(generator.ModelInfo.SupportsDimensionReduction);
+        CollectionAssert.AreEqual(vector, result.Vector.ToArray());
+    }
+
+    [TestMethod]
+    [DataRow(0f)]
+    [DataRow(float.Epsilon)]
+    [DataRow(float.MaxValue)]
+    public async Task ReducedPrefixes_HandleZeroAndExtremeNormsWithoutChangingTheSource(float scale)
+    {
+        float[] vector = new float[ReductionModel.DefaultDimensions];
+        vector[0] = scale;
+        vector[1] = scale;
+        vector[^1] = 1;
+        float[] original = (float[])vector.Clone();
+        using LLamaEmbeddingGenerator generator = new((_, _) => Task.FromResult<IReadOnlyList<float[]>>([vector]),
+            ReductionModel, _ => 1, 512, 512);
+
+        Embedding<float> result = (await generator.GenerateAsync(["input"], new() { Dimensions = 64 }))[0];
+
+        float expected = scale == 0 ? 0 : (float)Math.Sqrt(0.5);
+        Assert.AreEqual(expected, result.Vector.Span[0], 0.000001f);
+        Assert.AreEqual(expected, result.Vector.Span[1], 0.000001f);
+        Assert.IsTrue(result.Vector.ToArray().All(float.IsFinite));
+        Assert.IsTrue(result.Vector.Span[2..].ToArray().All(component => component == 0));
+        CollectionAssert.AreEqual(original, vector);
+    }
+
+    [TestMethod]
+    [DataRow(0, 128)]
+    [DataRow(2, 128)]
+    [DataRow(1, 0)]
+    [DataRow(1, 64)]
+    [DataRow(1, 127)]
+    [DataRow(1, 129)]
+    public async Task ReducedRequests_ValidateNativeCountAndWidthBeforeTruncation(int count, int width)
+    {
+        using LLamaEmbeddingGenerator generator = new((value, _) => Task.FromResult<IReadOnlyList<float[]>>(
+            value == "invalid" ? Enumerable.Range(0, count).Select(_ => new float[width]).ToArray() : [new float[128]]),
+            ReductionModel, _ => 1, 512, 512);
+
+        InvalidOperationException exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => generator.GenerateAsync(["invalid"], new() { Dimensions = 64 }));
+
+        StringAssert.Contains(exception.Message, count == 1 ? $"with {width} dimensions; expected 128" : $"returned {count} embedding vectors");
+        Embedding<float> result = (await generator.GenerateAsync(["valid"], new() { Dimensions = 64 })
+            .WaitAsync(TimeSpan.FromSeconds(10)))[0];
+        Assert.AreEqual(64, result.Vector.Length);
+    }
+
+    [TestMethod]
+    [DataRow(3, true)]
+    [DataRow(64, true)]
+    [DataRow(65, false)]
+    [DataRow(128, false)]
+    [DataRow(128, true)]
+    public void GeneratorMetadata_ReportsLocalReductionAndPreservesProperties(int width, bool declaredSupport)
+    {
+        object evidence = new();
+        IEmbeddingModelInfo model = new EmbeddingModelInfo("Test", "metadata", "Metadata", 512, width, declaredSupport,
+            new Dictionary<string, object> { ["evidence"] = evidence });
+        using LLamaEmbeddingGenerator generator = new((_, _) => Task.FromResult<IReadOnlyList<float[]>>([new float[width]]),
+            model, _ => 1, 512, 512);
+
+        IEmbeddingModelInfo snapshot = generator.ModelInfo;
+        Assert.AreEqual(width > 64, snapshot.SupportsDimensionReduction);
+        Assert.AreEqual(model.Publisher, snapshot.Publisher);
+        Assert.AreEqual(model.Id, snapshot.Id);
+        Assert.AreEqual(model.Name, snapshot.Name);
+        Assert.AreEqual(model.ContextLength, snapshot.ContextLength);
+        Assert.AreEqual(width, snapshot.DefaultDimensions);
+        Assert.AreSame(evidence, snapshot.Properties!["evidence"]);
+        Assert.AreSame(snapshot, generator.GetService(typeof(IEmbeddingModelInfo)));
+        Assert.AreEqual(declaredSupport, model.SupportsDimensionReduction);
+        if (declaredSupport == (width > 64))
+        {
+            Assert.AreSame(model, snapshot);
         }
     }
 

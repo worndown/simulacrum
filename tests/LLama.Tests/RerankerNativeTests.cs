@@ -30,11 +30,11 @@ public sealed class RerankerNativeTests
     {
         string? path = Environment.GetEnvironmentVariable("LLAMA_RERANKING_MODEL_PATH");
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-            Assert.Inconclusive("Set LLAMA_RERANKING_MODEL_PATH to a complete Qwen3 reranker GGUF. Models are never downloaded.");
+            Assert.Inconclusive("Set LLAMA_RERANKING_MODEL_PATH to the complete pinned Qwen3 or Qwen3-VL reranker GGUF. Models are never downloaded.");
         path = Path.GetFullPath(path);
         // Check the complete pinned export before entering native code. Hash once per test process.
         Assert.AreEqual(NativeReference.GetProperty("bytes").GetInt64(), new FileInfo(path).Length,
-            "Native acceptance requires the complete pinned Qwen3 0.6B BF16 export.");
+            $"Native acceptance requires the complete pinned {NativeReference.GetProperty("export").GetString()} export.");
         using (FileStream stream = File.OpenRead(path))
             Assert.AreEqual(NativeReference.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)),
                 "Native acceptance export differs from qwen3-native-reference.json.");
@@ -46,15 +46,17 @@ public sealed class RerankerNativeTests
     public void QwenDiscovery_MatchesThePinnedExportWithoutOverrides()
     {
         IRerankingModelInfo model = Model();
+        string architecture = NativeReference.GetProperty("architecture").GetString()!;
         Assert.AreEqual(ModelOperations.Reranking, model.Operations);
-        Assert.AreEqual(40960, model.ContextLength);
-        Assert.AreEqual("qwen3", model.Properties!["arch"]);
-        Assert.AreEqual("4", model.Properties["qwen3.pooling_type"]);
+        Assert.AreEqual(NativeReference.GetProperty("contextLength").GetInt32(), model.ContextLength);
+        Assert.AreEqual(architecture, model.Properties!["arch"]);
+        Assert.AreEqual("4", model.Properties[$"{architecture}.pooling_type"]);
         Assert.AreEqual("rank-pooling", model.Properties["llama.reranking_detection"]);
         Assert.AreEqual(LLamaRerankTemplate.Reference, model.Properties["tokenizer.chat_template.rerank"]);
-        CollectionAssert.AreEqual(new[] { "yes", "no" }, ((IEnumerable<string>)model.Properties["qwen3.classifier.output_labels"]).ToArray());
+        CollectionAssert.AreEqual(new[] { "yes", "no" }, ((IEnumerable<string>)model.Properties[$"{architecture}.classifier.output_labels"]).ToArray());
         Qwen3RerankingProfile profile = new(model, (string)model.Properties["path"]);
-        Assert.AreEqual(1024, profile.HeadInputWidth);
+        Assert.AreEqual(architecture, profile.Architecture);
+        Assert.AreEqual(NativeReference.GetProperty("headInputWidth").GetInt32(), profile.HeadInputWidth);
         Assert.AreEqual(2, profile.OutputWidth);
         Assert.IsTrue(profile.IsCausal);
         Assert.AreEqual(RerankScoreKind.Probability, profile.ScoreKind);
@@ -112,8 +114,8 @@ public sealed class RerankerNativeTests
         Qwen3RerankingProfile profile = new(model, path);
         using LLamaWeights weights = LLamaWeights.LoadFromFile(new ModelParams(path) { GpuLayerCount = 0, VocabOnly = true });
         ScriptedRerankingBackend tokenizer = new() { Tokenizer = text => weights.Tokenize(text, false, true, Encoding.UTF8) };
-        using JsonDocument fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "reranking", "qwen3-reference.json")));
-        foreach (JsonElement pair in fixture.RootElement.GetProperty("cases").EnumerateArray())
+        JsonElement fixture = ReadFixture(NativeReference.GetProperty("tokenizerReference").GetString()!);
+        foreach (JsonElement pair in fixture.GetProperty("cases").EnumerateArray())
         {
             string query = pair.GetProperty("query").GetString()!;
             string document = pair.GetProperty("document").GetString()!;
@@ -125,6 +127,53 @@ public sealed class RerankerNativeTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task QwenProjector_LoadsWithTheModelAndHonorsVisionDisable(bool disabled)
+    {
+        IRerankingModelInfo discovered = Model();
+        LLamaModelOptions options = (LLamaModelOptions)discovered.Properties!["llama.options"];
+        if (options.ProjectorPath is null)
+            Assert.Inconclusive("Place the matching vision projector alongside the pinned Qwen3-VL reranker GGUF.");
+        Dictionary<string, object> properties = discovered.Properties.ToDictionary();
+        properties["llama.options"] = options with { EnableVision = !disabled };
+        IRerankingModelInfo model = new RerankingModelInfo(discovered.Publisher, discovered.Id, discovered.Name,
+            discovered.ContextLength, properties);
+        Qwen3RerankingProfile profile = new(model, (string)properties["path"]);
+        LLamaRerankerClient.ExecutionParameters execution = LLamaRerankerClient.ValidateOptions(model,
+            new() { ContextSize = 256, GpuLayerCount = 0, BatchSize = 32, MicroBatchSize = 16 });
+        LLamaNativeRerankingBackend backend = new(model, execution, profile);
+        using LLamaRerankerClient client = new(model, backend, profile);
+        if (disabled) Assert.IsNull(backend.Projector);
+        else
+        {
+            Assert.IsNotNull(backend.Projector);
+            Assert.IsTrue(backend.Projector.SupportsVision);
+        }
+
+        RerankResponse response = await client.RerankAsync("What is a panda?",
+            ["A bicycle has two wheels.", "The giant panda is a bear species endemic to China."]);
+        CollectionAssert.AreEqual(new[] { 1, 0 }, response.Results.Select(result => result.Index).ToArray());
+    }
+
+    [TestMethod]
+    public void QwenFactory_RejectsMissingProjectorDuringClientCreation()
+    {
+        IRerankingModelInfo discovered = Model();
+        Dictionary<string, object> properties = discovered.Properties!.ToDictionary();
+        properties["llama.options"] = new LLamaModelOptions { ProjectorPath = (string)properties["path"] + ".missing" };
+        IRerankingModelInfo model = new RerankingModelInfo(discovered.Publisher, discovered.Id, discovered.Name,
+            discovered.ContextLength, properties);
+        using LLamaProvider provider = new(new LLamaProviderOptions
+        {
+            ModelsDirectoryPath = Path.GetDirectoryName((string)properties["path"])
+        });
+        SimulacrumException error = Assert.ThrowsExactly<SimulacrumException>(() => provider.GetReranker(model,
+            new LLamaRerankingOptions { ContextSize = 256, GpuLayerCount = 0 }));
+        StringAssert.Contains(error.Message, "matching model/projector pair");
+    }
+
+    [TestMethod]
     public async Task QwenExactContextAndCancellation_RejectBeforeScoringAndRecover()
     {
         IRerankingModelInfo model = Model();
@@ -133,7 +182,7 @@ public sealed class RerankerNativeTests
         LLamaRerankerClient.ExecutionParameters settings = LLamaRerankerClient.ValidateOptions(model,
             new() { ContextSize = 256, GpuLayerCount = 0, BatchSize = 32, MicroBatchSize = 16 });
         using CancellationTokenSource cancellation = new();
-        ObservedBackend backend = new(new LLamaNativeRerankingBackend(settings, profile), cancellation);
+        ObservedBackend backend = new(new LLamaNativeRerankingBackend(model, settings, profile), cancellation);
         using LLamaRerankerClient client = new(model, backend, profile);
         const string query = "What is a panda?";
         string exact = "";
@@ -181,7 +230,8 @@ public sealed class RerankerNativeTests
         IRerankingModelInfo model = Model();
         string path = (string)model.Properties!["path"];
         Assert.AreEqual(LLamaRerankTemplate.Reference, model.Properties["tokenizer.chat_template.rerank"]);
-        CollectionAssert.AreEqual(new[] { "yes", "no" }, ((IEnumerable<string>)model.Properties["qwen3.classifier.output_labels"]).ToArray());
+        string architecture = NativeReference.GetProperty("architecture").GetString()!;
+        CollectionAssert.AreEqual(new[] { "yes", "no" }, ((IEnumerable<string>)model.Properties[$"{architecture}.classifier.output_labels"]).ToArray());
         ModelParams parameters = new(path)
         {
             GpuLayerCount = 0, ContextSize = 512, BatchSize = 512, UBatchSize = 512,
@@ -204,7 +254,7 @@ public sealed class RerankerNativeTests
             string.Concat(Enumerable.Repeat("Pandas eat mostly bamboo. ", 25))];
         List<float> reference = [];
         long usage = 0;
-        // Independently spell out the model-author format and segmentation (Qwen3 model card).
+        // Independently spell out the export's reviewed Qwen format and segmentation.
         const string prefix = "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n";
         const string suffix = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
         Qwen3RerankingProfile profile = new(model, path);

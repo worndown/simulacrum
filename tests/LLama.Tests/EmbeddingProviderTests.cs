@@ -35,6 +35,10 @@ public sealed class EmbeddingProviderTests
         Assert.IsFalse(report.Audio.IsSupported);
         Assert.AreEqual(Modalities.Text, verified.InputModality);
         Assert.AreEqual(discovered.DefaultDimensions, verified.DefaultDimensions);
+        Assert.IsTrue(discovered.SupportsDimensionReduction);
+        Assert.IsTrue(verified.SupportsDimensionReduction);
+        Assert.AreEqual(discovered.Properties!["path"], verified.Properties!["path"]);
+        Assert.AreSame(discovered.Properties["llama.options"], verified.Properties["llama.options"]);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, LLamaModelCapabilities.GetReport(discovered).Image.Verification);
     }
 

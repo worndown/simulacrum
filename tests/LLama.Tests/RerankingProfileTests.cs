@@ -1,4 +1,5 @@
 using Simulacrum.AI.Clients.LLama;
+using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.LLama.Tests;
@@ -92,6 +93,41 @@ public sealed class RerankingProfileTests
         Assert.ThrowsExactly<ArgumentException>(() => new LLamaRerankerClient(new InvalidDescriptor(ModelOperations.Chat, 4096)));
         Assert.ThrowsExactly<ArgumentException>(() => new LLamaRerankerClient(new InvalidDescriptor(ModelOperations.Embeddings, 4096)));
         Assert.ThrowsExactly<ArgumentException>(() => new LLamaRerankerClient(new InvalidDescriptor(ModelOperations.Reranking, 0)));
+    }
+
+    [TestMethod]
+    [DataRow("qwen3", "Qwen3-Reranker", 1024)]
+    [DataRow("qwen3vl", "Qwen3-VL-Reranker", 2048)]
+    public void QwenArchitecture_RequiresMatchingRerankerIdentityLabelsAndCausalAttention(string architecture, string identity, int width)
+    {
+        using GgufTestFiles files = new();
+        string path = RerankerTestSupport.HeadFile(files, (ulong)width, 2);
+        Dictionary<string, object> metadata = new()
+        {
+            ["path"] = path, ["arch"] = architecture,
+            [$"{architecture}.classifier.output_labels"] = new[] { "no", "yes" },
+            [$"{architecture}.attention.causal"] = "true",
+            ["tokenizer.chat_template.rerank"] = LLamaRerankTemplate.Reference
+        };
+        IRerankingModelInfo Model(string name) => new RerankingModelInfo(ModelPublishers.Unknown, name, name, 4096, metadata);
+        Qwen3RerankingProfile profile = new(Model(identity), path);
+        Assert.AreEqual(architecture, profile.Architecture);
+        Assert.AreEqual(width, profile.HeadInputWidth);
+        Assert.AreEqual(0.9f, profile.ReadScore([0.1f, 0.9f]));
+        ScriptedRerankingBackend tokenizer = new();
+        Assert.HasCount(9, profile.Prepare(tokenizer, "query", "document", null));
+        CollectionAssert.AreEqual(new[] { LLamaRerankTemplate.Prefix,
+            "<Instruct>: Given a web search query, retrieve relevant passages that answer the query\n<Query>: query\n<Document>: document",
+            LLamaRerankTemplate.Suffix }, tokenizer.Prompts);
+
+        foreach (string wrongIdentity in new[] { "Qwen3-VL-2B-Instruct", "Qwen3-Embedding", architecture == "qwen3" ? "Qwen3-VL-Reranker" : "Qwen3-Reranker" })
+            Assert.ThrowsExactly<NotSupportedException>(() => new LLamaRerankerClient(Model(wrongIdentity)));
+        metadata[$"{architecture}.attention.causal"] = "false";
+        Assert.ThrowsExactly<NotSupportedException>(() => new LLamaRerankerClient(Model(identity)));
+        metadata[$"{architecture}.attention.causal"] = "true";
+        metadata.Remove($"{architecture}.classifier.output_labels");
+        metadata[$"{(architecture == "qwen3" ? "qwen3vl" : "qwen3")}.classifier.output_labels"] = new[] { "yes", "no" };
+        Assert.ThrowsExactly<NotSupportedException>(() => new LLamaRerankerClient(Model(identity)));
     }
 
     private sealed class InvalidDescriptor(ModelOperations operations, int context) : IRerankingModelInfo

@@ -4,7 +4,7 @@ The local provider uses GGUF models through LLamaSharp and supports text, image,
 PDF, and function-calling requests through `IChatClient`, including streaming and
 conversation continuation.
 
-It also creates embedding generators and text rerankers. Qwen3 rank-head GGUF
+It also creates embedding generators and text rerankers. Qwen3 and Qwen3-VL rank-head GGUF
 rerankers return ordered candidate indices and native relevance probabilities through
 `IReranker`; see the [reranking guide](reranking.md) for usage and validated exports.
 
@@ -170,14 +170,23 @@ Classification precedes projector pairing and chat tool-profile validation.
 An embedding-only directory has an empty chat catalog. Embedding descriptors retain
 `Properties["arch"]`, `Properties["path"]`, resolved `LLamaModelOptions` in
 `Properties["llama.options"]`, and the retained architecture-specific metadata in
-read-only properties. Local dimension reduction defaults to false. When a vision
+read-only properties. Models with `DefaultDimensions > 64` report dimension reduction
+support. Request any integer from 64 through the default width using
+`EmbeddingGenerationOptions.Dimensions`; omitted dimensions retain the default.
+The generator validates the full native width, then copies and L2-normalizes the
+requested prefix. A zero-norm prefix stays zero. Native inference still computes
+the full vector. Reduction availability requires no GGUF capability metadata;
+retrieval quality at reduced widths depends on model training. See the
+[embedding guide](embeddings.md#local-discovery-and-execution-options) for validation
+and execution details. When a vision
 projector is selected, `Properties["llama.capabilities"]` reports inferred vision
 support through `Image.ModelSupport`. The string-based generator reports
 `InputModality = Text`.
 
-The local metadata snapshot is version 6 inside the version-1 cache envelope.
+The local metadata snapshot is version 7 inside the version-1 cache envelope.
 Older snapshots trigger rediscovery even when files are unchanged so the provider
-can resolve embedding projectors. A valid snapshot restores all three catalogs
+can resolve reranking projectors and apply consistent pairing across all three catalogs.
+A valid snapshot restores all three catalogs
 without reading GGUF or sidecar contents. Operation and dimension overrides
 participate in cache scope identity. Failed refreshes preserve the previous cache
 and all three catalogs.
@@ -213,7 +222,10 @@ fields retain precedence over sidecars, which continue to use schema version 1:
 }
 ```
 
-Rerankers bypass chat tool-profile validation and projector pairing. A supplied
+Rerankers bypass chat tool-profile validation and resolve projectors using the same
+rules as chat and embedding models. Client creation loads a selected vision projector
+unless `EnableVision = false`; reranking continues to accept text queries and candidates.
+The client owns the projector and releases it before the model weights. A supplied
 `EmbeddingDimensions` value must be positive but has no reranking effect.
 Read-only descriptors retain `path`, `arch`, `llama.options`, relevant pooling,
 attention and width metadata, the exact rerank template, and bounded classifier
@@ -279,7 +291,8 @@ with both `ModelParams` settings left unset. Native initialization resolves effe
 pooling, including when its metadata is missing; the application supplies no fallback.
 A temporary live context requires effective pooling to be Mean, CLS, or Last;
 per-token, rank, unspecified, and unknown results throw `NotSupportedException`.
-LLamaSharp unconditionally L2-normalizes output, and the generator adds no normalization pass.
+LLamaSharp unconditionally L2-normalizes full output; the generator only adds a
+normalization pass when reducing the requested width.
 Every input, including special tokens, must fit within both the configured context
 and one resolved batch, regardless of effective pooling or attention. A larger context
 alone retains the default 512-token input limit; increase both batch sizes together
@@ -303,10 +316,9 @@ Optional sidecars are named `<model-file>.gguf.simulacrum.json`:
 Non-null programmatic fields override sidecar fields individually. Override keys identify
 canonical model paths. Relative keys and programmatic projector paths use the configured
 model directory; sidecar projector paths use the sidecar's directory. Automatic pairing
-uses a single vision projector in the model's directory. Chat pairing requires a
-single eligible chat model there. Embedding pairing requires a single eligible
-model across the chat and embedding catalogs. Use an explicit projector path in
-ambiguous directories. `EnableVision = false` prevents projector loading.
+requires a single vision projector and a single eligible model in the model's
+directory, counting chat, embedding, and reranking models together. Use an explicit
+projector path in ambiguous directories. `EnableVision = false` prevents projector loading.
 An explicit path must identify a readable vision projector. An incompatible pair
 fails during native loading.
 

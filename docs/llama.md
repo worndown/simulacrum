@@ -4,7 +4,7 @@ The local provider uses GGUF models through LLamaSharp and supports text, image,
 PDF, and function-calling requests through `IChatClient`, including streaming and
 conversation continuation.
 
-It also creates embedding generators and text rerankers. Qwen3 rank-head GGUF
+It also creates embedding generators and text rerankers. Qwen3 and Qwen3-VL rank-head GGUF
 rerankers return ordered candidate indices and native relevance probabilities through
 `IReranker`; see the [reranking guide](reranking.md) for usage and validated exports.
 

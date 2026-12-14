@@ -6,7 +6,7 @@ using Simulacrum.AI.Core.Utilities;
 namespace Simulacrum.AI.Clients.LLama;
 
 /// <summary>
-/// Qwen3 reranker exports with a two-class rank head, in metadata label order.
+/// Text reranking with Qwen3 and Qwen3-VL exports with a two-class rank head, in metadata label order.
 /// </summary>
 internal sealed class Qwen3RerankingProfile : ILLamaRerankingProfile
 {
@@ -18,18 +18,23 @@ internal sealed class Qwen3RerankingProfile : ILLamaRerankingProfile
         IReadOnlyDictionary<string, object>? metadata = model.Properties;
         string? architecture = metadata?.GetValueOrDefault("arch") as string;
         string identity = model.Id + " " + model.Name + " " + metadata?.GetValueOrDefault("general.name") + " " + metadata?.GetValueOrDefault("general.basename");
-        if (architecture != "qwen3" || !Regex.IsMatch(identity, @"\bQwen3[\W_]+Rerank(?:er|ing)?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        string identityPattern = architecture == "qwen3vl"
+            ? @"\bQwen3[\W_]+VL[\W_]+Rerank(?:er|ing)?\b"
+            : @"\bQwen3[\W_]+Rerank(?:er|ing)?\b";
+        if (architecture is not ("qwen3" or "qwen3vl") ||
+            !Regex.IsMatch(identity, identityPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
         {
-            throw new NotSupportedException("No implemented reranking profile matches this model. Qwen3 reranker identity and qwen3 architecture metadata are required.");
+            throw new NotSupportedException("No implemented reranking profile matches this model. Qwen3 or Qwen3-VL reranker identity and matching qwen3 or qwen3vl architecture metadata are required.");
         }
 
-        if (metadata?.TryGetValue("qwen3.attention.causal", out object? causal) == true &&
+        this.Architecture = architecture;
+        if (metadata?.TryGetValue($"{architecture}.attention.causal", out object? causal) == true &&
             !string.Equals(causal?.ToString(), "true", StringComparison.OrdinalIgnoreCase) && causal?.ToString() != "1")
         {
             throw new NotSupportedException("The Qwen3 rank-head profile requires causal attention.");
         }
 
-        string[]? labels = ReadLabels(metadata?.GetValueOrDefault("qwen3.classifier.output_labels"));
+        string[]? labels = ReadLabels(metadata?.GetValueOrDefault($"{architecture}.classifier.output_labels"));
         if (labels is not { Length: 2 } || !labels.Contains("yes") || !labels.Contains("no"))
         {
             throw new NotSupportedException("The Qwen3 rank-head export requires exactly two classifier output labels: yes and no.");
@@ -52,6 +57,7 @@ internal sealed class Qwen3RerankingProfile : ILLamaRerankingProfile
         this.HeadInputWidth = checked((int)head[0]);
     }
 
+    internal string Architecture { get; }
     internal int HeadInputWidth { get; }
     public bool IsCausal => true;
     public int OutputWidth => 2;

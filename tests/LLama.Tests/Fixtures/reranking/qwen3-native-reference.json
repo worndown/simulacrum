@@ -1,15 +1,18 @@
 {
-  "model": "Qwen/Qwen3-Reranker-0.6B",
-  "export": "Qwen3-Reranker-0.6B-BF16.gguf",
-  "bytes": 1197634336,
-  "sha256": "f3826995c67b97681f2cda6d569304b61fe2cd0d81a4419e07ec8f9499dcd97d",
+  "model": "Qwen/Qwen3-VL-Reranker-2B",
+  "export": "Qwen3-VL-Reranker-2B-BF16.gguf",
+  "bytes": 3447362208,
+  "sha256": "7c849a05dd82f9171edfbe01148de98a6313b3e29a54f0bbe2dfefb1dac1a3ef",
+  "architecture": "qwen3vl",
+  "contextLength": 262144,
+  "headInputWidth": 2048,
   "tokenizerReference": "qwen3-reference.json",
   "reference": {
-    "method": "Independently prepared Qwen model-card prompt, direct LLamaContext.DecodeAsync, two native rank outputs in yes/no metadata order; no Simulacrum scoring or LLamaReranker helper",
+    "method": "Independently prepared prompt matching the GGUF's named Qwen rerank template, direct LLamaContext.DecodeAsync, two native rank outputs in yes/no metadata order; no Simulacrum scoring or LLamaReranker helper",
     "managedVersion": "LLamaSharp 0.30.0",
     "backendVersion": "LLamaSharp.Backend.Cpu 0.30.0",
     "platform": "Windows x64 CPU",
-    "captureDate": "2026-12-09",
+    "captureDate": "2026-12-14",
     "contextSize": 512,
     "batchSize": 512,
     "microBatchSize": 512,
@@ -18,8 +21,8 @@
     "absoluteTolerance": 0.0001
   },
   "cases": [
-    { "tokenizerCaseIndex": 0, "tokenCount": 87, "probabilities": [0.5380006, 0.4619994] },
-    { "tokenizerCaseIndex": 1, "tokenCount": 82, "probabilities": [0.0003396189, 0.9996604] },
-    { "tokenizerCaseIndex": 2, "tokenCount": 227, "probabilities": [0.04556064, 0.95443934] }
+    { "tokenizerCaseIndex": 0, "tokenCount": 87, "probabilities": [0.64352053, 0.35647947] },
+    { "tokenizerCaseIndex": 1, "tokenCount": 82, "probabilities": [0.3253401, 0.6746599] },
+    { "tokenizerCaseIndex": 2, "tokenCount": 227, "probabilities": [0.54838043, 0.45161963] }
   ]
 }

@@ -54,7 +54,7 @@ internal sealed class LLamaNativeRerankingBackend : ILLamaRerankingBackend
         LLamaContext? created = null;
         try
         {
-            if (this.weights.Metadata.GetValueOrDefault("general.architecture") != "qwen3" ||
+            if (this.weights.Metadata.GetValueOrDefault("general.architecture") != profile.Architecture ||
                 !this.weights.NativeHandle.HasDecoder || this.weights.NativeHandle.HasEncoder || this.weights.EmbeddingSize != profile.HeadInputWidth)
             {
                 throw new NotSupportedException("Qwen3 requires a decoder-only model and a classification head matching its hidden width.");

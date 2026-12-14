@@ -99,6 +99,20 @@ and sufficient memory; vocabulary-only checks use zero GPU layers. Models are no
 by tests. Run selected classes with `FullyQualifiedName` filters when only their fixtures
 are available.
 
+To validate full and reduced sequence embeddings, set `LLAMA_EMBEDDING_MODEL_PATH`
+to a complete embedding GGUF with supported sequence pooling and more than 64
+default dimensions, then run:
+
+```powershell
+dotnet test tests/LLama.Tests/LLama.Tests.csproj -c Release --filter "FullyQualifiedName~EmbeddingGeneratorNativeTests.CompleteEmbeddingModel_ReducedDimensionsMatchNormalizedFullPrefixes"
+```
+
+The test checks full-width output and normalized prefixes at 64, up to 1024, and
+default-minus-one dimensions. Run it against both Qwen3-VL-Embedding-2B and -8B
+GGUFs to exercise their 2048- and 4096-component native outputs. It uses GPU
+offloading by default and loads an accompanying projector when discovery selects
+one; missing models are reported as inconclusive and are never downloaded.
+
 Run the Phi reasoning regression in both response modes with:
 
 ```powershell

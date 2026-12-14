@@ -188,12 +188,12 @@ IEmbeddingModelInfo encoder = cold.SupportedEmbeddingModels.Single(model => mode
 IEmbeddingModelInfo decoder = cold.SupportedEmbeddingModels.Single(model => model.Id == "decoder");
 IEmbeddingModelInfo automaticDecoder = cold.SupportedEmbeddingModels.Single(model => model.Id == "pooled-decoder");
 Check(encoder.DefaultDimensions == 384 && encoder.ContextLength == 512 &&
-      !encoder.SupportsDimensionReduction && (string)encoder.Properties!["path"] == encoderPath,
+      encoder.SupportsDimensionReduction && (string)encoder.Properties!["path"] == encoderPath,
     "Automatic encoder/output width discovery");
-Check(decoder.DefaultDimensions == 128 &&
+Check(decoder.DefaultDimensions == 128 && decoder.SupportsDimensionReduction &&
       ((LLamaModelOptions)decoder.Properties!["llama.options"]).Operations == ModelOperations.Embeddings,
     "Sidecar/programmatic precedence");
-Check(automaticDecoder.DefaultDimensions == 1024 && automaticDecoder.ContextLength == 32768 &&
+Check(automaticDecoder.DefaultDimensions == 1024 && automaticDecoder.SupportsDimensionReduction && automaticDecoder.ContextLength == 32768 &&
       (string)automaticDecoder.Properties!["qwen3.pooling_type"] == "3" &&
       !automaticDecoder.Properties.ContainsKey("qwen3.embedding_length_out") &&
       ((LLamaModelOptions)automaticDecoder.Properties["llama.options"]).Operations == ModelOperations.Embeddings,
@@ -241,8 +241,8 @@ try
         locks.Add(new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None));
     using IAIProvider warm = AIProviderFactory.Default.CreateLLamaProvider(discovery);
     Check(warm.SupportedModels.Single().Id == "chat", "Warm chat restoration");
-    Check(warm.SupportedEmbeddingModels.Select(model => (model.Id, model.ContextLength, model.DefaultDimensions))
-        .SequenceEqual(cold.SupportedEmbeddingModels.Select(model => (model.Id, model.ContextLength, model.DefaultDimensions))),
+    Check(warm.SupportedEmbeddingModels.Select(model => (model.Id, model.ContextLength, model.DefaultDimensions, model.SupportsDimensionReduction))
+        .SequenceEqual(cold.SupportedEmbeddingModels.Select(model => (model.Id, model.ContextLength, model.DefaultDimensions, model.SupportsDimensionReduction))),
         "Cold/warm embedding equivalence");
     Check(warm.SupportedRerankingModels.Select(model => (model.Id, model.ContextLength))
         .SequenceEqual(cold.SupportedRerankingModels.Select(model => (model.Id, model.ContextLength))),

@@ -13,19 +13,81 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class EmbeddingGeneratorNativeTests
 {
     [TestMethod]
-    public async Task CompleteEmbeddingModel_RejectsBatchAndContextOverflowAndMatchesFullBatchReference()
+    public async Task CompleteEmbeddingModel_ReducedDimensionsMatchNormalizedFullPrefixes()
     {
-        string? modelPath = Environment.GetEnvironmentVariable("LLAMA_EMBEDDING_MODEL_PATH");
-        if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
-        {
-            Assert.Inconclusive("Set LLAMA_EMBEDDING_MODEL_PATH to an available complete embedding GGUF with supported sequence pooling. Models are not downloaded.");
-        }
-
-        modelPath = Path.GetFullPath(modelPath);
+        string modelPath = GetEmbeddingModelPath();
+        using GgufTestFiles cache = new();
         using LLamaProvider provider = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = Path.GetDirectoryName(modelPath)
+        }, cache.CacheDirectory);
+        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(
+            candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));
+        if (model.DefaultDimensions <= 64)
+        {
+            Assert.Inconclusive("This test requires an embedding model with more than 64 default dimensions.");
+        }
+
+        string[] input =
+        [
+            "Machine learning is part of the artificial intelligence.",
+            "The quick brown fox jumps over the lazy dog.",
+            "All women like receiving flowers from their husbands."
+        ];
+        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, new()
+        {
+            ContextSize = Math.Min(256, model.ContextLength),
+            BatchSize = 256,
+            MicroBatchSize = 256
         });
+        IEmbeddingModelInfo effective = (IEmbeddingModelInfo)generator.GetService(typeof(IEmbeddingModelInfo))!;
+        Assert.IsTrue(model.SupportsDimensionReduction);
+        Assert.IsTrue(effective.SupportsDimensionReduction);
+        GeneratedEmbeddings<Embedding<float>> full = await generator.GenerateAsync(input);
+        GeneratedEmbeddings<Embedding<float>> explicitDefault = await generator.GenerateAsync(input, new() { Dimensions = model.DefaultDimensions });
+        Assert.HasCount(input.Length, full);
+        Assert.HasCount(input.Length, explicitDefault);
+        for (int index = 0; index < input.Length; index++)
+        {
+            AssertNormalizedVector(model, full[index]);
+            AssertNormalizedVector(model, explicitDefault[index]);
+            for (int i = 0; i < model.DefaultDimensions; i++)
+            {
+                Assert.AreEqual(full[index].Vector.Span[i], explicitDefault[index].Vector.Span[i], 0.00001f);
+            }
+        }
+
+        foreach (int dimensions in new[] { 64, Math.Min(1024, model.DefaultDimensions - 1), model.DefaultDimensions - 1 }.Distinct())
+        {
+            GeneratedEmbeddings<Embedding<float>> reduced = await generator.GenerateAsync(input, new() { Dimensions = dimensions });
+            Assert.HasCount(input.Length, reduced);
+            Assert.IsNotNull(full.Usage);
+            Assert.IsNotNull(reduced.Usage);
+            Assert.AreEqual(full.Usage.InputTokenCount, reduced.Usage.InputTokenCount);
+            Assert.AreEqual(full.Usage.TotalTokenCount, reduced.Usage.TotalTokenCount);
+            for (int index = 0; index < input.Length; index++)
+            {
+                AssertNormalizedVector(dimensions, reduced[index]);
+                float[] prefix = full[index].Vector.Span[..dimensions].ToArray();
+                double norm = Math.Sqrt(prefix.Sum(component => (double)component * component));
+                for (int i = 0; i < dimensions; i++)
+                {
+                    Assert.AreEqual((float)(prefix[i] / norm), reduced[index].Vector.Span[i], 0.00001f,
+                        $"Input {index}, component {i}, requested dimensions {dimensions} differs from the normalized full prefix.");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task CompleteEmbeddingModel_RejectsBatchAndContextOverflowAndMatchesFullBatchReference()
+    {
+        string modelPath = GetEmbeddingModelPath();
+        using GgufTestFiles cache = new();
+        using LLamaProvider provider = new(new LLamaProviderOptions
+        {
+            ModelsDirectoryPath = Path.GetDirectoryName(modelPath)
+        }, cache.CacheDirectory);
 
         IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(
             candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));
@@ -134,9 +196,23 @@ public sealed class EmbeddingGeneratorNativeTests
         return input;
     }
 
-    private static void AssertNormalizedVector(IEmbeddingModelInfo model, Embedding<float> embedding)
+    private static string GetEmbeddingModelPath()
     {
-        Assert.AreEqual(model.DefaultDimensions, embedding.Vector.Length);
+        string? modelPath = Environment.GetEnvironmentVariable("LLAMA_EMBEDDING_MODEL_PATH");
+        if (string.IsNullOrWhiteSpace(modelPath) || !File.Exists(modelPath))
+        {
+            Assert.Inconclusive("Set LLAMA_EMBEDDING_MODEL_PATH to an available complete embedding GGUF with supported sequence pooling. Models are not downloaded.");
+        }
+
+        return Path.GetFullPath(modelPath);
+    }
+
+    private static void AssertNormalizedVector(IEmbeddingModelInfo model, Embedding<float> embedding) =>
+        AssertNormalizedVector(model.DefaultDimensions, embedding);
+
+    private static void AssertNormalizedVector(int dimensions, Embedding<float> embedding)
+    {
+        Assert.AreEqual(dimensions, embedding.Vector.Length);
         double squaredNorm = 0;
         foreach (float component in embedding.Vector.ToArray())
         {

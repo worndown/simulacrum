@@ -47,7 +47,7 @@ public sealed class EmbeddingModelCacheTests
         Assert.HasCount(1, cold.SupportedRerankingModels);
         IEmbeddingModelInfo discovered = cold.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == embedding);
         Assert.AreEqual(384, discovered.DefaultDimensions);
-        Assert.IsFalse(discovered.SupportsDimensionReduction);
+        Assert.IsTrue(discovered.SupportsDimensionReduction);
         string cachePath = CachePath(files);
         string previous = File.ReadAllText(cachePath);
         DateTime lastWrite = File.GetLastWriteTimeUtc(cachePath);
@@ -64,6 +64,7 @@ public sealed class EmbeddingModelCacheTests
             using LLamaProvider warm = Create(files, options);
             AssertEquivalentCatalogs(cold, warm);
             IEmbeddingModelInfo restored = warm.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == embedding);
+            Assert.IsTrue(restored.SupportsDimensionReduction);
             Assert.AreEqual("768", restored.Properties![$"{architecture}.embedding_length"]);
             Assert.AreEqual("384", restored.Properties[$"{architecture}.embedding_length_out"]);
             Assert.AreEqual(pooling.ToString(), restored.Properties[$"{architecture}.pooling_type"]);

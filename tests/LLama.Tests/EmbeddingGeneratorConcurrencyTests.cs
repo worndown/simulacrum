@@ -13,6 +13,62 @@ public sealed class EmbeddingGeneratorConcurrencyTests
     private static readonly IEmbeddingModelInfo Model = new EmbeddingModelInfo("Test", "embedding", "Embedding", 512, 1);
 
     [TestMethod]
+    [DataRow(64, 65)]
+    [DataRow(65, 64)]
+    public async Task OverlappingDimensionRequests_KeepTheirResolvedWidths(int firstDimensions, int secondDimensions)
+    {
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConcurrentQueue<string> calls = new();
+        IEmbeddingModelInfo model = new EmbeddingModelInfo("Test", "reduction", "Reduction", 512, 128);
+        using LLamaEmbeddingGenerator generator = new(async (value, token) =>
+        {
+            calls.Enqueue(value);
+            if (value == "first")
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+            }
+
+            float[] vector = new float[128];
+            vector[0] = 3;
+            vector[1] = 4;
+            vector[64] = 12;
+            return [vector];
+        }, model, _ => 1, 512, 512);
+        EmbeddingGenerationOptions firstOptions = new() { Dimensions = firstDimensions };
+        EmbeddingGenerationOptions secondOptions = new() { Dimensions = secondDimensions };
+        Task<GeneratedEmbeddings<Embedding<float>>> first = generator.GenerateAsync(["first"], firstOptions);
+        Task<GeneratedEmbeddings<Embedding<float>>>? second = null;
+        try
+        {
+            await entered.Task.WaitAsync(TestTimeout);
+            second = generator.GenerateAsync(["second"], secondOptions);
+            firstOptions.Dimensions = 128;
+            secondOptions.Dimensions = 128;
+            Assert.IsFalse(second.IsCompleted);
+            CollectionAssert.AreEqual(new[] { "first" }, calls.ToArray());
+        }
+        finally
+        {
+            release.TrySetResult();
+            await first.WaitAsync(TestTimeout);
+            if (second is not null)
+            {
+                await second.WaitAsync(TestTimeout);
+            }
+        }
+
+        Embedding<float> firstResult = (await first)[0];
+        Embedding<float> secondResult = (await second!)[0];
+        CollectionAssert.AreEqual(new[] { "first", "second" }, calls.ToArray());
+        Assert.AreEqual(firstDimensions, firstResult.Vector.Length);
+        Assert.AreEqual(secondDimensions, secondResult.Vector.Length);
+        Assert.AreEqual(firstDimensions == 64 ? 0.6f : 3f / 13, firstResult.Vector.Span[0], 0.000001f);
+        Assert.AreEqual(secondDimensions == 64 ? 0.6f : 3f / 13, secondResult.Vector.Span[0], 0.000001f);
+    }
+
+    [TestMethod]
     public async Task OverlappingCalls_SerializeEmbeddingOperationAndPreserveResults()
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -170,7 +170,15 @@ Classification precedes projector pairing and chat tool-profile validation.
 An embedding-only directory has an empty chat catalog. Embedding descriptors retain
 `Properties["arch"]`, `Properties["path"]`, resolved `LLamaModelOptions` in
 `Properties["llama.options"]`, and the retained architecture-specific metadata in
-read-only properties. Local dimension reduction defaults to false. When a vision
+read-only properties. Models with `DefaultDimensions > 64` report dimension reduction
+support. Request any integer from 64 through the default width using
+`EmbeddingGenerationOptions.Dimensions`; omitted dimensions retain the default.
+The generator validates the full native width, then copies and L2-normalizes the
+requested prefix. A zero-norm prefix stays zero. Native inference still computes
+the full vector. Reduction availability requires no GGUF capability metadata;
+retrieval quality at reduced widths depends on model training. See the
+[embedding guide](embeddings.md#local-discovery-and-execution-options) for validation
+and execution details. When a vision
 projector is selected, `Properties["llama.capabilities"]` reports inferred vision
 support through `Image.ModelSupport`. The string-based generator reports
 `InputModality = Text`.
@@ -279,7 +287,8 @@ with both `ModelParams` settings left unset. Native initialization resolves effe
 pooling, including when its metadata is missing; the application supplies no fallback.
 A temporary live context requires effective pooling to be Mean, CLS, or Last;
 per-token, rank, unspecified, and unknown results throw `NotSupportedException`.
-LLamaSharp unconditionally L2-normalizes output, and the generator adds no normalization pass.
+LLamaSharp unconditionally L2-normalizes full output; the generator only adds a
+normalization pass when reducing the requested width.
 Every input, including special tokens, must fit within both the configured context
 and one resolved batch, regardless of effective pooling or attention. A larger context
 alone retains the default 512-token input limit; increase both batch sizes together

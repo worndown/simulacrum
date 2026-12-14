@@ -289,8 +289,9 @@ internal static class LLamaModel
                 Capability(false, LLamaSupportState.Unsupported, []),
                 Capability(false, LLamaSupportState.Unknown, []));
 
+            int dimensions = configuration.Options.EmbeddingDimensions!.Value;
             return new EmbeddingModelInfo(publisher, id, $"{name} : {label}", contextLength,
-                configuration.Options.EmbeddingDimensions!.Value, properties: properties);
+                dimensions, supportsDimensionReduction: dimensions > LLamaEmbeddingGenerator.MinimumDimensions, properties: properties);
         }
 
         bool hasTemplate = metadata.GetValueOrDefault("tokenizer.chat_template") is { Length: > 0 };

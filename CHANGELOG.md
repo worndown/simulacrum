@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Discovering and loading of multimodal projectors for LLama reranker models.
+- Added support for dimension reduction to local LLama embedding models.
+
 ## [1.7.2] - 2026-12-10
 
 - Added vision projector discovery and loading for local LLama embedding models. Discovery pairs unambiguous sibling GGUF files or uses an explicit `ProjectorPath`. It reports inferred vision support in `llama.capabilities`, and generator creation verifies support when the native backend can load the pair.

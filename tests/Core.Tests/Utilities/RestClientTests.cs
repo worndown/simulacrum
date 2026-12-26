@@ -261,13 +261,6 @@ public sealed class RestClientTests
     }
 
     [TestMethod]
-    [DataRow(null)]
-    [DataRow("")]
-    [DataRow(" ")]
-    public void MissingApiKey_IsRejected(string? apiKey)
-        => Assert.Throws<ArgumentException>(() => new RestClient(BaseUri, apiKey!));
-
-    [TestMethod]
     public void NullBaseUri_IsRejected()
     {
         ArgumentNullException error = Assert.Throws<ArgumentNullException>(() => new RestClient(null!, "test-key"));

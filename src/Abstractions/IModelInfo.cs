@@ -68,6 +68,11 @@ public interface IModelInfo : IEquatable<IModelInfo>
 public enum Modalities
 {
     /// <summary>
+    /// Modality is not defined.
+    /// </summary>
+    Undefined = 0,
+
+    /// <summary>
     /// Text content.
     /// </summary>
     Text = 1,

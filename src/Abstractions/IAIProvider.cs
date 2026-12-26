@@ -24,12 +24,12 @@ public interface IAIProvider : IDisposable
     /// <summary>
     /// Gets the embedding model catalog. Providers without embedding support return an empty collection.
     /// </summary>
-    IReadOnlyList<IEmbeddingModelInfo> SupportedEmbeddingModels => Array.Empty<IEmbeddingModelInfo>();
+    IReadOnlyList<IEmbeddingModelInfo> SupportedEmbeddingModels => [];
 
     /// <summary>
     /// Gets the reranking model catalog. Providers without reranking support return an empty collection.
     /// </summary>
-    IReadOnlyList<IRerankingModelInfo> SupportedRerankingModels => Array.Empty<IRerankingModelInfo>();
+    IReadOnlyList<IRerankingModelInfo> SupportedRerankingModels => [];
 
     /// <summary>
     /// Enumerates models and updates the cached catalog asynchronously.

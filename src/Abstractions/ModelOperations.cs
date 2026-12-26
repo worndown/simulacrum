@@ -22,7 +22,7 @@ public enum ModelOperations
     Embeddings = 2,
 
     /// <summary>
-    /// Ranks candidate texts by relevance to a query through <see cref="IReranker"/>.
+    /// Ranks candidate texts by relevance.
     /// </summary>
     Reranking = 4
 }

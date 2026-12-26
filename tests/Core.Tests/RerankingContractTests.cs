@@ -311,7 +311,7 @@ public sealed class RerankingContractTests
     [TestMethod]
     public void ScalarModality_IsAdditiveAndPreservesExistingNumericValues()
     {
-        CollectionAssert.AreEqual(new[] { 1, 2, 4, 8, 16, 32, 64, 128 },
+        CollectionAssert.AreEqual(new[] { 0, 1, 2, 4, 8, 16, 32, 64, 128 },
             Enum.GetValues<Modalities>().Select(modality => (int)modality).ToArray());
         Modalities legacy = Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video |
             Modalities.Pdf | Modalities.File | Modalities.Vector;

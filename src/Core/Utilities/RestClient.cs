@@ -10,7 +10,7 @@ namespace Simulacrum.AI.Core.Utilities;
 internal sealed class RestClient : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly string apiKey;
+    private readonly string? apiKey;
 
     private readonly Uri baseUri;
     private readonly HttpClient httpClient;
@@ -20,7 +20,7 @@ internal sealed class RestClient : IDisposable
     /// <summary>
     /// Initializes an authenticated REST client, using the supplied HTTP client or creating an owned client.
     /// </summary>
-    public RestClient(Uri baseUri, string apiKey, HttpClient? httpClient = null)
+    public RestClient(Uri baseUri, string? apiKey, HttpClient? httpClient = null)
     {
         ArgumentNullException.ThrowIfNull(baseUri);
         if (!baseUri.IsAbsoluteUri ||
@@ -28,11 +28,6 @@ internal sealed class RestClient : IDisposable
             baseUri.UserInfo.Length != 0)
         {
             throw new ArgumentException("The base URI must be an absolute HTTP or HTTPS URI without user information.", nameof(baseUri));
-        }
-
-        if (string.IsNullOrWhiteSpace(apiKey))
-        {
-            throw new ArgumentException("Missing API key.", nameof(apiKey));
         }
 
         this.baseUri = baseUri;
@@ -84,7 +79,11 @@ internal sealed class RestClient : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         using HttpRequestMessage request = new(method, this.ResolveEndpoint(endpoint));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", this.apiKey);
+        if (!string.IsNullOrEmpty(this.apiKey))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", this.apiKey);
+        }
+
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         if (body is not null)
         {

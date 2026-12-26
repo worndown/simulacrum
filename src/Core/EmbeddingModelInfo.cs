@@ -90,7 +90,7 @@ public sealed class EmbeddingModelInfo : IEmbeddingModelInfo
     /// <summary>
     /// Gets the text input modality.
     /// </summary>
-    public Modalities InputModality => Modalities.Text;
+    public Modalities InputModality { get; internal set; } = Modalities.Text;
 
     /// <summary>
     /// Gets the vector output modality.

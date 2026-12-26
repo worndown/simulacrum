@@ -173,7 +173,10 @@ public partial class ModelRegistry
         /// <summary>
         /// The built-in definition of GPT-6.1 Sol.
         /// </summary>
-        public static readonly IModelInfo Gpt61Sol = new ModelInfo(ModelPublishers.OpenAI, "gpt-6.1-sol", "GPT-6.1 Sol", 128000, 1050000,
+        public static readonly IModelInfo Gpt61Sol = new ModelInfo(
+            ModelPublishers.OpenAI,
+            "gpt-6.1-sol", "GPT-6.1 Sol",
+            128000, 1050000,
             Features.Functions,
             Modalities.Text | Modalities.Image,
             Modalities.Text,
@@ -182,7 +185,10 @@ public partial class ModelRegistry
         /// <summary>
         /// The built-in definition of GPT-6.2 Sol.
         /// </summary>
-        public static readonly IModelInfo Gpt62Sol = new ModelInfo(ModelPublishers.OpenAI, "gpt-6.2-sol", "GPT-6.2 Sol", 128000, 1050000,
+        public static readonly IModelInfo Gpt62Sol = new ModelInfo(
+            ModelPublishers.OpenAI,
+            "gpt-6.2-sol", "GPT-6.2 Sol",
+            128000, 1050000,
             Features.Functions,
             Modalities.Text | Modalities.Image,
             Modalities.Text,
@@ -191,9 +197,24 @@ public partial class ModelRegistry
         /// <summary>
         /// The built-in definition of GPT-6.2 Astra.
         /// </summary>
-        public static readonly IModelInfo Gpt62Astra = new ModelInfo(ModelPublishers.OpenAI, "gpt-6.2-astra", "GPT-6.2 Astra", 128000, 1050000,
+        public static readonly IModelInfo Gpt62Astra = new ModelInfo(
+            ModelPublishers.OpenAI,
+            "gpt-6.2-astra", "GPT-6.2 Astra",
+            128000, 1050000,
             Features.Functions,
             Modalities.Text | Modalities.Image,
+            Modalities.Text,
+            reasoning: ReasoningCapabilities.MandatoryMax);
+
+        /// <summary>
+        /// The built-in definition of GPT-6.3 Astra.
+        /// </summary>
+        public static readonly IModelInfo Gpt63Astra = new ModelInfo(
+            ModelPublishers.OpenAI,
+            "gpt-6.3-astra", "GPT-6.3 Astra",
+            128000, 1050000,
+            Features.Functions,
+            Modalities.Text | Modalities.Image | Modalities.Audio,
             Modalities.Text,
             reasoning: ReasoningCapabilities.MandatoryMax);
 
@@ -225,7 +246,8 @@ public partial class ModelRegistry
             Gpt61Terra,
             Gpt61Sol,
             Gpt62Sol,
-            Gpt62Astra
+            Gpt62Astra,
+            Gpt63Astra
         ];
     }
 }

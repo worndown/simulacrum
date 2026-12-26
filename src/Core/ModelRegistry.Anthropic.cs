@@ -35,11 +35,35 @@ public partial class ModelRegistry
             reasoning: ReasoningCapabilities.MandatoryMax);
 
         /// <summary>
+        /// The built-in definition of Claude Sonnet 5.6.
+        /// </summary>
+        public static readonly IModelInfo ClaudeSonnet56 = new ModelInfo(
+            ModelPublishers.Anthropic,
+            "claude-sonnet-5-6", "Claude Sonnet 5.5",
+            128000, 1000000,
+            Features.Functions,
+            Modalities.Text | Modalities.Pdf | Modalities.Image,
+            Modalities.Text,
+            reasoning: ReasoningCapabilities.MandatoryMax);
+
+        /// <summary>
         /// The built-in definition of Claude Opus 5.5.
         /// </summary>
         public static readonly IModelInfo ClaudeOpus55 = new ModelInfo(
             ModelPublishers.Anthropic,
             "claude-opus-5-5", "Claude Opus 5.5",
+            128000, 1000000,
+            Features.Functions,
+            Modalities.Text | Modalities.Pdf | Modalities.Image,
+            Modalities.Text,
+            reasoning: ReasoningCapabilities.MandatoryMax);
+
+        /// <summary>
+        /// The built-in definition of Claude Opus 5.6.
+        /// </summary>
+        public static readonly IModelInfo ClaudeOpus56 = new ModelInfo(
+            ModelPublishers.Anthropic,
+            "claude-opus-5-6", "Claude Opus 5.6",
             128000, 1000000,
             Features.Functions,
             Modalities.Text | Modalities.Pdf | Modalities.Image,
@@ -89,7 +113,9 @@ public partial class ModelRegistry
         [
             ClaudeHaiku55,
             ClaudeSonnet55,
+            ClaudeSonnet56,
             ClaudeOpus55,
+            ClaudeOpus56,
             ClaudeFable51,
             ClaudeMythos51,
             ClaudeFable52

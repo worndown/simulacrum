@@ -218,8 +218,8 @@ public sealed class GenericFunctionTests
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ToolProfile = "generic-json" } }
         });
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IModelInfo discovery = provider.SupportedModels.Single();
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IModelInfo discovery = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
         Assert.AreEqual(Features.Functions, discovery.Features);
         IModelInfo effective = LLamaModelCapabilities.VerifyText(discovery, new LLamaLoadedModelChecks(new Dictionary<string, string>(), 4096, false, true, false, true));
         Assert.AreEqual(Features.Functions, effective.Features);

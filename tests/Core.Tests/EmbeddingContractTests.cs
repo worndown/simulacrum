@@ -7,15 +7,15 @@ namespace Simulacrum.AI.Core.Tests;
 public sealed class EmbeddingContractTests
 {
     [TestMethod]
-    public void LegacySourceProvider_DefaultsToEmptyCatalogAndUnsupportedFactories()
+    public async Task LegacySourceProvider_DefaultsToEmptyCatalogAndUnsupportedFactories()
     {
         using IModelProvider provider = new LegacyModelProvider();
         IEmbeddingModelInfo model = new EmbeddingModelInfo("Publisher", "embedding", "Model", 1, 1);
 
-        Assert.HasCount(0, provider.SupportedEmbeddingModels);
+        Assert.HasCount(0, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(model));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(model, new LLamaEmbeddingOptions()));
-        Assert.HasCount(0, provider.SupportedModels);
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
     }
 
     [TestMethod]
@@ -95,7 +95,7 @@ public sealed class EmbeddingContractTests
     }
 
     [TestMethod]
-    public void VectorModality_PreservesExistingEnumValuesAndFlags()
+    public async Task VectorModality_PreservesExistingEnumValuesAndFlags()
     {
         Modalities legacy = Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf | Modalities.File;
         Assert.AreEqual(63, (int)legacy);
@@ -108,8 +108,11 @@ public sealed class EmbeddingContractTests
     private sealed class LegacyModelProvider : IModelProvider
     {
         public Provider Type => Provider.OpenAI;
-        public IReadOnlyList<IModelInfo> SupportedModels => Array.Empty<IModelInfo>();
-        public Task RefreshModelsAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<IModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<IModelInfo>>(Array.AsReadOnly<IModelInfo>([]));
+        }
         public IChatClient GetChatClient(IModelInfo modelInfo) => throw new NotSupportedException();
         public void Dispose() { }
     }

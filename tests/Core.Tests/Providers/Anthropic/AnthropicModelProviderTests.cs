@@ -173,18 +173,19 @@ public sealed class AnthropicModelProviderTests
         invalid[field] = value;
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(Source("original")), Page(Source(), invalid));
         using AnthropicModelProvider provider = new("test-key", Client(handler));
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IReadOnlyList<IModelInfo> original = provider.SupportedModels;
+        await provider.GetModelsAsync();
+        IReadOnlyList<IModelInfo> originalSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
         if (value > int.MaxValue)
         {
-            await Assert.ThrowsAsync<OverflowException>(() => provider.RefreshModelsAsync());
+            await Assert.ThrowsAsync<OverflowException>(() => provider.GetModelsAsync(refresh: true));
         }
         else
         {
-            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => provider.RefreshModelsAsync());
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => provider.GetModelsAsync(refresh: true));
         }
 
-        Assert.AreSame(original, provider.SupportedModels);
+        Assert.AreSame(originalSnapshot, (await provider.GetModelsAsync()));
     }
 
     [TestMethod]
@@ -194,10 +195,11 @@ public sealed class AnthropicModelProviderTests
     {
         JsonObject source = Source();
         source[field] = " ";
-        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(source));
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(source), Page(Source("recovered")));
         using AnthropicModelProvider provider = new("test-key", Client(handler));
-        await Assert.ThrowsExactlyAsync<ArgumentException>(() => provider.RefreshModelsAsync(CancellationToken.None));
-        Assert.IsEmpty(provider.SupportedModels);
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
+        Assert.AreEqual("recovered", (await provider.GetModelsAsync()).Single().Id);
+        Assert.HasCount(2, handler.Requests);
         Assert.IsFalse(handler.Disposed);
         provider.Dispose();
         Assert.IsTrue(handler.Disposed);
@@ -222,21 +224,21 @@ public sealed class AnthropicModelProviderTests
             Page(true, Source("first"), deprecated, retired, old),
             Page(noThinking, unknown, known, Source("last")), Page(Source("replacement")), Page());
         using AnthropicModelProvider provider = new("test-key", Client(handler));
-        await provider.RefreshModelsAsync(CancellationToken.None);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         CollectionAssert.AreEqual(new[] { "first", known["id"]!.GetValue<string>(), "last" },
-            provider.SupportedModels.Select(model => model.Id).ToArray());
+            (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Select(model => model.Id).ToArray());
         Assert.HasCount(2, handler.Requests);
         Assert.AreEqual(HttpMethod.Get, handler.Requests[0].Method);
         Assert.AreEqual("/v1/models", handler.Requests[0].Uri!.AbsolutePath);
         StringAssert.Contains(Uri.UnescapeDataString(handler.Requests[0].Uri!.Query), "limit=1000");
         StringAssert.Contains(Uri.UnescapeDataString(handler.Requests[0].Uri!.Query), "active");
         StringAssert.Contains(Uri.UnescapeDataString(handler.Requests[1].Uri!.Query), "after_id=" + old["id"]!.GetValue<string>());
-        IReadOnlyList<IModelInfo> first = provider.SupportedModels;
-        await provider.RefreshModelsAsync();
-        Assert.AreEqual("replacement", provider.SupportedModels.Single().Id);
+        IReadOnlyList<IModelInfo> first = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        await provider.GetModelsAsync(refresh: true);
+        Assert.AreEqual("replacement", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
         Assert.HasCount(3, first);
-        await provider.RefreshModelsAsync();
-        Assert.IsEmpty(provider.SupportedModels);
+        await provider.GetModelsAsync(refresh: true);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
     }
 
     [TestMethod]
@@ -250,10 +252,11 @@ public sealed class AnthropicModelProviderTests
             _ => ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)
         }));
         using AnthropicModelProvider provider = new("test-key", Client(handler));
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IReadOnlyList<IModelInfo> original = provider.SupportedModels;
-        await Assert.ThrowsAsync<AnthropicServiceUnavailableException>(() => provider.RefreshModelsAsync());
-        Assert.AreSame(original, provider.SupportedModels);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IReadOnlyList<IModelInfo> originalSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        await Assert.ThrowsAsync<AnthropicServiceUnavailableException>(() => provider.GetModelsAsync(refresh: true));
+        Assert.AreSame(originalSnapshot, (await provider.GetModelsAsync()));
         Assert.HasCount(3, handler.Requests);
     }
 
@@ -279,16 +282,17 @@ public sealed class AnthropicModelProviderTests
             return ScriptedHttpHandler.JsonResponse(Page());
         });
         using AnthropicModelProvider provider = new("test-key", Client(handler));
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IReadOnlyList<IModelInfo> original = provider.SupportedModels;
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IReadOnlyList<IModelInfo> originalSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
         using CancellationTokenSource cancellation = new();
-        Task refresh = provider.RefreshModelsAsync(cancellation.Token);
+        Task refresh = provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token);
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => refresh.WaitAsync(TimeSpan.FromSeconds(5)));
-            Assert.AreSame(original, provider.SupportedModels);
+            Assert.AreSame(originalSnapshot, (await provider.GetModelsAsync()));
         }
         finally
         {
@@ -314,21 +318,22 @@ public sealed class AnthropicModelProviderTests
             return ScriptedHttpHandler.JsonResponse(Page(Source("refresh-" + index)));
         });
         using AnthropicModelProvider provider = new("test-key", Client(handler));
-        Task first = provider.RefreshModelsAsync();
+        Task first = provider.GetModelsAsync(refresh: true);
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             using CancellationTokenSource cancellation = new();
-            Task cancelled = provider.RefreshModelsAsync(cancellation.Token);
+            Task cancelled = provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token);
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => cancelled);
-            Task second = provider.RefreshModelsAsync();
+            Task second = provider.GetModelsAsync(refresh: true);
             Assert.HasCount(1, handler.Requests);
-            Assert.IsEmpty(provider.SupportedModels);
+            Task<IReadOnlyList<IModelInfo>> initialRead = provider.GetModelsAsync();
+            Assert.IsFalse(initialRead.IsCompleted);
             release.TrySetResult();
-            await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.WhenAll(first, second, initialRead).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.HasCount(2, handler.Requests);
-            Assert.AreEqual("refresh-2", provider.SupportedModels.Single().Id);
+            Assert.AreEqual("refresh-2", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
         }
         finally
         {
@@ -346,12 +351,12 @@ public sealed class AnthropicModelProviderTests
             ? ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)
             : ScriptedHttpHandler.JsonResponse(Page(model))));
         using AnthropicModelProvider provider = new("test-key", Client(handler));
-        await Assert.ThrowsExactlyAsync<AnthropicServiceUnavailableException>(() => provider.RefreshModelsAsync());
-        Assert.IsEmpty(provider.SupportedModels);
+        await Assert.ThrowsExactlyAsync<AnthropicServiceUnavailableException>(() => provider.GetModelsAsync(refresh: true));
+        Assert.HasCount(1, handler.Requests);
         Assert.IsFalse(handler.Disposed);
 
-        await provider.RefreshModelsAsync();
-        Assert.AreEqual("available", provider.SupportedModels.Single().Id);
+        await provider.GetModelsAsync();
+        Assert.AreEqual("available", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
         provider.Dispose();
         Assert.IsTrue(handler.Disposed);
     }

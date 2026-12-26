@@ -93,10 +93,15 @@ internal sealed class SampleProviderFactory : IModelProviderFactory
 
     internal sealed class SampleProvider(SampleProviderFactory owner, Provider type, IReadOnlyList<IModelInfo> models, IModelProvider? metadata = null) : IModelProvider
     {
+        private readonly IReadOnlyList<IModelInfo> modelSnapshot = Array.AsReadOnly(models.ToArray());
+
         public int DisposeCalls { get; private set; }
         public Provider Type => type;
-        public IReadOnlyList<IModelInfo> SupportedModels => metadata?.SupportedModels ?? models;
-        public Task RefreshModelsAsync(CancellationToken cancellationToken) => metadata?.RefreshModelsAsync(cancellationToken) ?? Task.CompletedTask;
+        public Task<IReadOnlyList<IModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return metadata?.GetModelsAsync(refresh, cancellationToken) ?? Task.FromResult(this.modelSnapshot);
+        }
         public IChatClient GetChatClient(IModelInfo modelInfo) => this.Create(modelInfo, null, null);
         public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount) => this.Create(modelInfo, contextSize, gpuLayerCount);
 

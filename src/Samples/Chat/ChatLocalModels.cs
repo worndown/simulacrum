@@ -10,12 +10,13 @@ internal static class ChatLocalModels
     internal static string ModelPath(IModelInfo model) => model.Properties?.GetValueOrDefault("path") as string
                                                           ?? throw new InvalidOperationException($"Local model '{model.Id}' has no file path.");
 
-    internal static IModelInfo[] Catalog(IModelProvider provider, string directory) => provider.SupportedModels
+    internal static IModelInfo[] Catalog(IReadOnlyList<IModelInfo> models, string directory) => models
+        .Where(model => (model.Operations & ModelOperations.Chat) != 0)
         .OrderBy(model => Path.GetRelativePath(directory, ModelPath(model)), PathComparer).ToArray();
 
     internal static IModelInfo? FindByPath(IReadOnlyList<IModelInfo> models, string? path) => path is null
         ? null
-        : models.SingleOrDefault(model => PathComparer.Equals(ModelPath(model), path));
+        : models.SingleOrDefault(model => (model.Operations & ModelOperations.Chat) != 0 && PathComparer.Equals(ModelPath(model), path));
 
     internal static IModelInfo Select(IReadOnlyList<IModelInfo> models, string directory, string value, bool allowNumber)
     {

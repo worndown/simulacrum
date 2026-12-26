@@ -29,8 +29,8 @@ using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider
     },
     Input = new() { PdfMode = PdfMode.Auto }
 });
-await provider.RefreshModelsAsync();
-IModelInfo model = provider.SupportedModels.Single(m => m.Id == "model");
+IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync();
+IModelInfo model = models.Single(m => (m.Operations & ModelOperations.Chat) != 0 && m.Id == "model");
 using IChatClient client = provider.GetChatClient(model, contextSize: 8192, gpuLayerCount: -1);
 ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "Hello.")]);
 Console.WriteLine(response.Text);
@@ -78,19 +78,21 @@ with the loaded client, `/history` prints the transcript, and `/exit` ends the s
 
 ## Model discovery
 
-Provider creation validates the configured directory and input options. All three
-catalogs start empty. Call `await provider.RefreshModelsAsync()` to scan the directory
-recursively. Discovery reads GGUF metadata without
-loading native libraries or weights. Classification excludes projectors and incomplete
-candidates, puts identified embedding models only in `SupportedEmbeddingModels`, and
-puts identified rerankers only in `SupportedRerankingModels`.
+Provider creation validates the configured directory and input options. The first
+`await provider.GetModelsAsync()` call scans the directory recursively; later calls
+reuse the cached snapshot, including successful empty results. Discovery reads GGUF
+metadata without loading native libraries or weights. Classification excludes
+projectors and incomplete candidates and returns chat, embedding, and reranking
+descriptors together. Filter by `ModelOperations.Chat` for chat models,
+`OfType<IEmbeddingModelInfo>()` for embeddings, and `OfType<IRerankingModelInfo>()`
+for rerankers.
 IDs are filenames without `.gguf`; names and quantization labels come from metadata.
 Publisher comes from `general.organization`, then `general.base_model.0.organization`,
 otherwise `ModelPublishers.Unknown`.
 Malformed or unsupported files are skipped. Use `Properties["path"]` to distinguish
 models with duplicate IDs. IDs preserve filename casing.
 
-Each refresh rereads GGUF metadata, sidecars, and configured projectors. An empty
+`GetModelsAsync(refresh: true)` rereads GGUF metadata, sidecars, and configured projectors. An empty
 directory yields empty catalogs. Overrides must still identify readable models.
 The provider keeps its [snapshot in memory](packages.md#refreshing-catalogs) until
 the next successful refresh. It does not watch files. Creating a client loads
@@ -151,8 +153,8 @@ using IModelProvider embeddings = ModelProviderFactory.Default.CreateLLamaProvid
         }
     }
 });
-await embeddings.RefreshModelsAsync();
-foreach (IEmbeddingModelInfo model in embeddings.SupportedEmbeddingModels)
+IReadOnlyList<IModelInfo> models = await embeddings.GetModelsAsync();
+foreach (IEmbeddingModelInfo model in models.OfType<IEmbeddingModelInfo>())
 {
     Console.WriteLine($"{model.Properties!["path"]}: {model.DefaultDimensions} dimensions");
 }

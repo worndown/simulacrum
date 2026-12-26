@@ -8,18 +8,24 @@ public sealed class LegacyModelProvider : IModelProvider
 {
     public Provider Type => Provider.OpenAI;
 
-    public IReadOnlyList<IModelInfo> SupportedModels { get; } =
+    private readonly IReadOnlyList<IModelInfo> models =
         Array.AsReadOnly<IModelInfo>([new LegacyModelInfo()]);
+
+    private bool discovered;
 
     public int RefreshCount { get; private set; }
 
     public bool IsDisposed { get; private set; }
 
-    public Task RefreshModelsAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<IModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        this.RefreshCount++;
-        return Task.CompletedTask;
+        if (!this.discovered || refresh)
+        {
+            this.RefreshCount++;
+            this.discovered = true;
+        }
+        return Task.FromResult(this.models);
     }
 
     public IChatClient GetChatClient(IModelInfo modelInfo) =>

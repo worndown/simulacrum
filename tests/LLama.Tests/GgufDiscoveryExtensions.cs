@@ -13,7 +13,7 @@ internal static class GgufDiscoveryExtensions
         }, (_, _, _) => throw new AssertFailedException("Metadata discovery must not create a native chat client."));
 
         // Local discovery completes synchronously without loading native weights.
-        provider.RefreshModelsAsync(CancellationToken.None).GetAwaiter().GetResult();
+        provider.GetModelsAsync().GetAwaiter().GetResult();
         return provider;
     }
 }

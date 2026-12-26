@@ -27,7 +27,6 @@ public sealed class OpenRouterModelProviderTests
         Assert.AreEqual(new Uri("https://openrouter.ai/api/v1/models?offset=100&limit=100"), handler.Requests[1].Uri);
         Assert.IsTrue(handler.Requests.All(r => r.Method == HttpMethod.Get && r.Authorization == "Bearer test-key"));
         Assert.AreEqual(Provider.OpenRouter, provider.Type);
-        Assert.IsEmpty(provider.SupportedModels);
     }
 
     [TestMethod]

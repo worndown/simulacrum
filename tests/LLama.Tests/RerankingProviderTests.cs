@@ -13,14 +13,14 @@ public sealed class RerankingProviderTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void Factories_ValidateDescriptorsBeforeLoadingWeights(bool explicitOptions)
+    public async Task Factories_ValidateDescriptorsBeforeLoadingWeights(bool explicitOptions)
     {
         using GgufTestFiles files = new();
         string path = files.Model();
         using LLamaModelProvider concrete = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
             (_, _, _) => throw new AssertFailedException("Reranking factories must not create a chat client."));
         IModelProvider provider = concrete;
-        Assert.IsEmpty(provider.SupportedRerankingModels);
+        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
         IReranker CreateClient(IRerankingModelInfo model) => explicitOptions
             ? provider.GetReranker(model, new LLamaRerankingOptions())
             : provider.GetReranker(model);
@@ -119,7 +119,7 @@ public sealed class RerankingProviderTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void NemotronDiscovery_DoesNotEnableAnUnimplementedNativeProfile(bool explicitOptions)
+    public async Task NemotronDiscovery_DoesNotEnableAnUnimplementedNativeProfile(bool explicitOptions)
     {
         using GgufTestFiles files = new();
         // Synthetic discovery intent only, not an inspected Nemotron export contract.
@@ -127,9 +127,9 @@ public sealed class RerankingProviderTests
             architecture: "nemotron", additionalMetadata: [GgufTestFiles.Int("nemotron.pooling_type", 4)]);
         using LLamaModelProvider concrete = files.Discover();
         IModelProvider provider = concrete;
-        Assert.IsEmpty(provider.SupportedModels);
-        Assert.IsEmpty(provider.SupportedEmbeddingModels);
-        IRerankingModelInfo model = provider.SupportedRerankingModels.Single();
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        IRerankingModelInfo model = (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().Single();
         Assert.AreEqual("rank-pooling", model.Properties!["llama.reranking_detection"]);
 
         NotSupportedException error = Assert.ThrowsExactly<NotSupportedException>(() => explicitOptions
@@ -148,16 +148,19 @@ public sealed class RerankingProviderTests
         files.Embedding();
         WriteQwen(files, "rank.gguf");
         using LLamaModelProvider provider = files.Discover();
-        IReadOnlyList<IModelInfo> chat = provider.SupportedModels;
-        IReadOnlyList<IEmbeddingModelInfo> embeddings = provider.SupportedEmbeddingModels;
-        IReadOnlyList<IRerankingModelInfo> reranking = provider.SupportedRerankingModels;
+        IReadOnlyList<IModelInfo> chatSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> chat = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<IModelInfo> embeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IEmbeddingModelInfo> embeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
+        IReadOnlyList<IModelInfo> rerankingSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IRerankingModelInfo> reranking = (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray();
         files.Model("chat-two.gguf");
         files.Embedding("embedding-two.gguf");
         WriteQwen(files, "rank-two.gguf");
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        Assert.HasCount(2, provider.SupportedModels);
-        Assert.HasCount(2, provider.SupportedEmbeddingModels);
-        Assert.HasCount(2, provider.SupportedRerankingModels);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.HasCount(2, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(2, (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
         Assert.HasCount(1, chat);
         Assert.HasCount(1, embeddings);
         Assert.HasCount(1, reranking);
@@ -173,28 +176,31 @@ public sealed class RerankingProviderTests
         files.Embedding();
         string rank = WriteQwen(files, "rank.gguf");
         using LLamaModelProvider provider = files.Discover();
-        IReadOnlyList<IModelInfo> chat = provider.SupportedModels;
-        IReadOnlyList<IEmbeddingModelInfo> embeddings = provider.SupportedEmbeddingModels;
-        IReadOnlyList<IRerankingModelInfo> reranking = provider.SupportedRerankingModels;
+        IReadOnlyList<IModelInfo> chatSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> chat = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<IModelInfo> embeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IEmbeddingModelInfo> embeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
+        IReadOnlyList<IModelInfo> rerankingSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IRerankingModelInfo> reranking = (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray();
         WriteQwen(files, "rank-two.gguf");
         switch (failure)
         {
             case "configuration":
                 File.WriteAllText(rank + ".simulacrum.json", """{"schemaVersion":1,"operations":"Chat"}""");
-                await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => provider.RefreshModelsAsync(CancellationToken.None));
+                await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
                 break;
             case "cancellation":
                 using (CancellationTokenSource cancellation = new())
                 {
                     cancellation.Cancel();
-                    await Assert.ThrowsAsync<OperationCanceledException>(() => provider.RefreshModelsAsync(cancellation.Token));
+                    await Assert.ThrowsAsync<OperationCanceledException>(() => provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token));
                 }
                 break;
         }
 
-        Assert.AreSame(chat, provider.SupportedModels);
-        Assert.AreSame(embeddings, provider.SupportedEmbeddingModels);
-        Assert.AreSame(reranking, provider.SupportedRerankingModels);
+        Assert.AreSame(chatSnapshot, (await provider.GetModelsAsync()));
+        Assert.AreSame(embeddingsSnapshot, (await provider.GetModelsAsync()));
+        Assert.AreSame(rerankingSnapshot, (await provider.GetModelsAsync()));
     }
 
     private sealed class CustomDescriptor(ModelOperations operations, int context, object? path) : IRerankingModelInfo

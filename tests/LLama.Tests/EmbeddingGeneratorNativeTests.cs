@@ -20,8 +20,8 @@ public sealed class EmbeddingGeneratorNativeTests
         {
             ModelsDirectoryPath = Path.GetDirectoryName(modelPath)
         });
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IEmbeddingModelInfo model = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single(
             candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));
         if (model.DefaultDimensions <= 64)
         {
@@ -94,9 +94,9 @@ public sealed class EmbeddingGeneratorNativeTests
         {
             ModelsDirectoryPath = Path.GetDirectoryName(modelPath)
         });
-        await provider.RefreshModelsAsync(CancellationToken.None);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
 
-        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(
+        IEmbeddingModelInfo model = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single(
             candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));
         string architecture = (string)model.Properties!["arch"];
         LLamaPoolingType declaredPooling = (LLamaPoolingType)int.Parse(

@@ -15,19 +15,21 @@ using Simulacrum.AI;
 
 // Reads OPENAI_API_KEY.
 using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.OpenAI);
-await provider.RefreshModelsAsync();
-foreach (IEmbeddingModelInfo model in provider.SupportedEmbeddingModels)
+IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync();
+foreach (IEmbeddingModelInfo model in models.OfType<IEmbeddingModelInfo>())
 {
     Console.WriteLine($"{model.Id}: {model.DefaultDimensions} dimensions, " +
                       $"{model.ContextLength} input tokens, reduction={model.SupportsDimensionReduction}");
 }
 ```
 
-`SupportedModels` remains the chat catalog. `SupportedEmbeddingModels` contains
-only embedding descriptors; Azure, Anthropic, DeepSeek, and OpenRouter return an
-empty embedding catalog. All three catalogs start empty. Each refresh performs fresh discovery
-and replaces the read-only collections together. Previously returned lists remain
-unchanged. Failure or cancellation preserves the current snapshot.
+`GetModelsAsync()` returns one immutable snapshot of all discovered descriptors.
+Use `OfType<IEmbeddingModelInfo>()` to select embeddings and filter by
+`ModelOperations.Chat` for chat models. Azure, Anthropic, DeepSeek, and OpenRouter
+discover no embedding descriptors. The first call discovers models; subsequent
+calls reuse the cached snapshot, including empty results. Pass `refresh: true`
+to repeat discovery. Previously returned snapshots remain unchanged, and failed
+or cancelled discovery preserves the previous snapshot.
 
 Catalog entries require known, valid metadata and are not exhaustive provider
 inventories. Use `Id` as the request identifier and `Name` for display. IDs retain
@@ -62,8 +64,8 @@ See [provider discovery and refresh](packages.md#model-discovery) for the full l
 `IEmbeddingModelInfo` extends `IModelInfo` with `DefaultDimensions` and
 `SupportsDimensionReduction`. It reports `ModelOperations.Embeddings` even through
 `IModelInfo`. Legacy `IModelInfo` implementations and `ModelInfo` report `Chat`.
-Built-in descriptors have one operation. Local rerankers use the separate
-`SupportedRerankingModels` catalog; combined operations remain unsupported for
+Built-in descriptors have one operation. Select local rerankers from the same
+snapshot using `OfType<IRerankingModelInfo>()`; combined operations remain unsupported for
 built-in local models. Rerankers score query/document pairs and return scalar relevance
 scores and original indices; embedding generators return vectors. See the
 [reranking guide](reranking.md) for the local Qwen3 profile and execution limits.

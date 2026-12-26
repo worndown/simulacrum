@@ -17,8 +17,8 @@ public sealed class EmbeddingProviderTests
         files.Embedding();
         string path = files.Projector(audio: true);
         using LLamaModelProvider provider = new(files.DirectoryPath);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IEmbeddingModelInfo discovered = provider.SupportedEmbeddingModels.Single();
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IEmbeddingModelInfo discovered = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
 
         using ILLamaProjector projector = LLamaProjector.Load(discovered, candidate =>
         {
@@ -43,7 +43,7 @@ public sealed class EmbeddingProviderTests
     }
 
     [TestMethod]
-    public void Factories_ValidateEmbeddingSettingsWithoutCreatingChatClientOrLoadingWeights()
+    public async Task Factories_ValidateEmbeddingSettingsWithoutCreatingChatClientOrLoadingWeights()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -60,7 +60,7 @@ public sealed class EmbeddingProviderTests
         {
             ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0
         };
-        Assert.HasCount(0, provider.SupportedEmbeddingModels);
+        Assert.HasCount(0, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
 
         Assert.ThrowsExactly<InvalidOperationException>(() => provider.GetEmbeddingGenerator(model));
         Assert.ThrowsExactly<ArgumentNullException>(() => provider.GetEmbeddingGenerator((IEmbeddingModelInfo)null!));
@@ -71,38 +71,63 @@ public sealed class EmbeddingProviderTests
     }
 
     [TestMethod]
-    public async Task VerifiedChatUpdate_PreservesEmbeddings()
+    public async Task VerifiedChatUpdate_PreservesOtherModelsAndPreviouslyReturnedSnapshot()
     {
         using GgufTestFiles files = new();
-        files.Model();
+        string chatPath = files.Model("one/same.gguf");
+        files.Model("two/same.gguf");
         files.Embedding();
+        files.Embedding("rank.gguf", pooling: 4);
         using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
             (model, context, _) => new LLamaChatClient(
                 LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(
                     new Dictionary<string, string> { ["general.architecture"] = "llama" }, 8192, false, true, false, true)),
                 context, _ => new ScriptedBackend()));
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IModelInfo discovery = provider.SupportedModels.Single();
-        IEmbeddingModelInfo embedding = provider.SupportedEmbeddingModels.Single();
-        IReadOnlyList<IModelInfo> previousChat = provider.SupportedModels;
-        IReadOnlyList<IEmbeddingModelInfo> embeddings = provider.SupportedEmbeddingModels;
-        IModelProvider publicProvider = provider;
-        Assert.AreSame(embeddings, publicProvider.SupportedEmbeddingModels);
-
+        IReadOnlyList<IModelInfo> previous = await provider.GetModelsAsync();
+        IModelInfo discovery = previous.Single(model => (string)model.Properties!["path"] == chatPath);
         using IChatClient client = provider.GetChatClient(discovery, 2048);
         IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
-
-        Assert.AreSame(effective, provider.SupportedModels.Single());
+        IReadOnlyList<IModelInfo> current = await provider.GetModelsAsync();
+        Assert.AreNotSame(previous, current);
+        Assert.AreSame(effective, current.Single(model => (string)model.Properties!["path"] == chatPath));
         Assert.AreEqual(8192, effective.ContextLength);
         Assert.AreEqual(LLamaVerificationStatus.Verified, LLamaModelCapabilities.GetReport(effective).Text.Verification);
-        Assert.AreSame(embeddings, provider.SupportedEmbeddingModels);
-        Assert.AreSame(embeddings, publicProvider.SupportedEmbeddingModels);
-        Assert.AreSame(effective, publicProvider.SupportedModels.Single());
-        Assert.AreSame(embedding, embeddings.Single());
-        Assert.AreSame(discovery, previousChat.Single());
+        Assert.HasCount(1, current.OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(1, current.OfType<IRerankingModelInfo>().ToArray());
+        for (int index = 0; index < previous.Count; index++)
+        {
+            Assert.AreSame(ReferenceEquals(previous[index], discovery) ? effective : previous[index], current[index]);
+        }
         Assert.AreEqual(LLamaVerificationStatus.Unverified, LLamaModelCapabilities.GetReport(discovery).Text.Verification);
-        await provider.RefreshModelsAsync(CancellationToken.None);
+        IReadOnlyList<IModelInfo> refreshed = await provider.GetModelsAsync(refresh: true);
         Assert.AreEqual(LLamaVerificationStatus.Unverified,
-            LLamaModelCapabilities.GetReport(provider.SupportedModels.Single()).Text.Verification);
+            LLamaModelCapabilities.GetReport(refreshed.Single(model => (string)model.Properties!["path"] == chatPath)).Text.Verification);
+    }
+
+    [TestMethod]
+    public async Task ClientCreationBeforeDiscovery_DoesNotSuppressTheFirstScan()
+    {
+        using GgufTestFiles files = new();
+        files.Model();
+        using LLamaModelProvider source = files.Discover();
+        IModelInfo known = (await source.GetModelsAsync()).Single();
+        int clientCreations = 0;
+        using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
+            (model, context, _) =>
+            {
+                clientCreations++;
+                return new LLamaChatClient(model, context, _ => new ScriptedBackend());
+            });
+        using IChatClient client = provider.GetChatClient(known, 2048);
+        files.Model("added.gguf");
+        files.Embedding();
+        files.Embedding("rank.gguf", pooling: 4);
+        IReadOnlyList<IModelInfo> discovered = await provider.GetModelsAsync();
+        Assert.HasCount(4, discovered);
+        Assert.HasCount(2, discovered.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.HasCount(1, discovered.OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(1, discovered.OfType<IRerankingModelInfo>().ToArray());
+        Assert.AreSame(discovered, await provider.GetModelsAsync());
+        Assert.AreEqual(1, clientCreations);
     }
 }

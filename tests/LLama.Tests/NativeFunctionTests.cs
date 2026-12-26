@@ -23,8 +23,8 @@ public sealed class NativeFunctionTests
         using GgufTestFiles files = new();
         files.Model(template: File.ReadAllText(Fixture(profile + ".jinja")), architecture: LLamaConverter.GetArchitecture(model));
         using LLamaModelProvider provider = new(files.DirectoryPath);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IModelInfo inferred = provider.SupportedModels.Single();
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IModelInfo inferred = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
         Assert.IsTrue(inferred.Features.HasFlag(Features.Functions));
         LLamaCapabilityReport report = LLamaModelCapabilities.GetReport(inferred);
         Assert.AreEqual(LLamaSupportState.Supported, report.Functions.ModelSupport);

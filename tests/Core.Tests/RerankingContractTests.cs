@@ -7,19 +7,19 @@ namespace Simulacrum.AI.Core.Tests;
 public sealed class RerankingContractTests
 {
     [TestMethod]
-    public void LegacySourceProvider_DefaultsToEmptyCatalogAndUnsupportedFactories()
+    public async Task LegacySourceProvider_DefaultsToEmptyCatalogAndUnsupportedFactories()
     {
         using IModelProvider provider = new LegacyModelProvider();
         IRerankingModelInfo model = new RerankingModelInfoTests.ExternalRerankingModelInfo();
 
-        Assert.HasCount(0, provider.SupportedRerankingModels);
+        Assert.HasCount(0, (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
         NotSupportedException defaultException = Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(model));
         Assert.AreEqual("Reranking is not supported by this provider.", defaultException.Message);
         NotSupportedException optionsException = Assert.ThrowsExactly<NotSupportedException>(
             () => provider.GetReranker(model, new LLamaRerankingOptions()));
         Assert.AreEqual("Local reranking execution options are not supported by this provider.", optionsException.Message);
-        Assert.HasCount(0, provider.SupportedModels);
-        Assert.HasCount(0, provider.SupportedEmbeddingModels);
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.HasCount(0, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
     }
 
     [TestMethod]
@@ -309,7 +309,7 @@ public sealed class RerankingContractTests
     }
 
     [TestMethod]
-    public void ScalarModality_IsAdditiveAndPreservesExistingNumericValues()
+    public async Task ScalarModality_IsAdditiveAndPreservesExistingNumericValues()
     {
         CollectionAssert.AreEqual(new[] { 0, 1, 2, 4, 8, 16, 32, 64, 128 },
             Enum.GetValues<Modalities>().Select(modality => (int)modality).ToArray());
@@ -325,8 +325,11 @@ public sealed class RerankingContractTests
     private sealed class LegacyModelProvider : IModelProvider
     {
         public Provider Type => Provider.OpenAI;
-        public IReadOnlyList<IModelInfo> SupportedModels => Array.Empty<IModelInfo>();
-        public Task RefreshModelsAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<IModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<IModelInfo>>(Array.AsReadOnly<IModelInfo>([]));
+        }
         public IChatClient GetChatClient(IModelInfo modelInfo) => throw new NotSupportedException();
         public void Dispose() { }
     }

@@ -89,12 +89,11 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     }
 
     /// <summary>
-    /// Refreshes the local model catalog synchronously, returning a completed task.
+    /// Scans local model metadata synchronously, returning a completed task.
     /// </summary>
-    public Task RefreshModelsAsync(CancellationToken cancellationToken)
+    protected override Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
-        this.RefreshModelCatalog(() => this.EnumerateModels(cancellationToken), cancellationToken);
-        return Task.CompletedTask;
+        return Task.FromResult(this.EnumerateModels(cancellationToken));
     }
 
     /// <summary>
@@ -119,12 +118,11 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
         if (effective.Properties?.GetValueOrDefault("path") is string path)
         {
             // Replace chat entries under the refresh gate, preserving old snapshots, embeddings, and rerankers.
-            this.UpdateChatModels(models => Array.AsReadOnly(
-                models.Select(model =>
-                    model.Properties?.GetValueOrDefault("path") is string modelPath &&
-                    LLamaConfiguration.PathComparer.Equals(modelPath, path)
-                        ? effective
-                        : model).ToArray()));
+            this.UpdateChatModels(model =>
+                model.Properties?.GetValueOrDefault("path") is string modelPath &&
+                LLamaConfiguration.PathComparer.Equals(modelPath, path)
+                    ? effective
+                    : model);
         }
 
         return client;

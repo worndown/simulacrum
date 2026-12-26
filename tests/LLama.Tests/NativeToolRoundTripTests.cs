@@ -18,8 +18,8 @@ public sealed class NativeToolRoundTripTests
     {
         Util.ConfigureLogging();
         using IModelProvider catalog = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
-        await catalog.RefreshModelsAsync(CancellationToken.None);
-        IModelInfo descriptor = catalog.SupportedModels.Single(m => m.Id == modelId);
+        await catalog.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IModelInfo descriptor = (await catalog.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(m => m.Id == modelId);
         string path = (string)descriptor.Properties!["path"];
         string manifestPath = NativeFunctionTests.Fixture("models.json");
         using JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
@@ -35,8 +35,8 @@ public sealed class NativeToolRoundTripTests
             ModelsDirectoryPath = Path.GetDirectoryName(path),
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { [path] = new() { ToolProfile = profile, EnableVision = false } }
         });
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        using IChatClient client = provider.GetChatClient(provider.SupportedModels.Single(m => m.Id == modelId), 8192, -1);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        using IChatClient client = provider.GetChatClient((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(m => m.Id == modelId), 8192, -1);
         LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;
         Assert.IsTrue(report.Functions.IsSupported);
         Assert.AreEqual(LLamaVerificationStatus.Verified, report.Functions.Verification);

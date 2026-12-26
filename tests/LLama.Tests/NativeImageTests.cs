@@ -46,8 +46,8 @@ public sealed class NativeImageTests
         });
         try
         {
-            await provider.RefreshModelsAsync();
-            client = provider.GetChatClient(provider.SupportedModels.Single(model => model.Id == FixtureModelId), 8192, -1);
+            await provider.GetModelsAsync(refresh: true);
+            client = provider.GetChatClient((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(model => model.Id == FixtureModelId), 8192, -1);
         }
         catch
         {
@@ -89,7 +89,7 @@ public sealed class NativeImageTests
         LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;
         Assert.IsTrue(report.Image.IsSupported);
         Assert.AreEqual(LLamaVerificationStatus.Verified, report.Image.Verification);
-        Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Pdf, provider.SupportedModels.Single(model => model.Id == FixtureModelId).InputModality);
+        Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Pdf, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(model => model.Id == FixtureModelId).InputModality);
     }
 
     [TestMethod]
@@ -123,8 +123,8 @@ public sealed class NativeImageTests
     public async Task IncompatibleProjector_FailsClearlyDuringClientCreation()
     {
         using IModelProvider text = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
-        await text.RefreshModelsAsync(CancellationToken.None);
-        IModelInfo model = text.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
+        await text.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IModelInfo model = (await text.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         Dictionary<string, object> properties = model.Properties!.ToDictionary();
         properties["llama.options"] = new LLamaModelOptions { ProjectorPath = Path.Combine(FixtureDirectory, "mmproj-F16.gguf") };
         IModelInfo incompatible = new ModelInfo(model.Publisher, model.Id, model.Name, model.MaxTokens, model.ContextLength,

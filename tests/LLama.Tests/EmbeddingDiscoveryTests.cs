@@ -19,14 +19,14 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow("jina-bert-v2", 1)]
     [DataRow("jina-bert-v2", 2)]
     [DataRow("jina-bert-v2", 3)]
-    public void PooledEncoders_PublishOnlyEmbeddingDescriptorsWithoutNativeLoading(string architecture, int pooling)
+    public async Task PooledEncoders_PublishOnlyEmbeddingDescriptorsWithoutNativeLoading(string architecture, int pooling)
     {
         using GgufTestFiles files = new();
         string path = files.Embedding("renamed.GGUF", architecture, outputDimensions: 384, pooling: pooling);
         using LLamaModelProvider provider = files.Discover();
         IModelProvider entryPoint = provider;
-        Assert.IsEmpty(entryPoint.SupportedModels);
-        IEmbeddingModelInfo model = entryPoint.SupportedEmbeddingModels.Single();
+        Assert.IsEmpty((await entryPoint.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        IEmbeddingModelInfo model = (await entryPoint.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
         Assert.IsInstanceOfType<EmbeddingModelInfo>(model);
         Assert.AreEqual(ModelOperations.Embeddings, ((IModelInfo)model).Operations);
         Assert.AreEqual("renamed", model.Id);
@@ -52,31 +52,31 @@ public sealed class EmbeddingDiscoveryTests
         Assert.AreEqual(LLamaSupportState.Unknown, image.ModelSupport);
         Assert.IsFalse(image.IsSupported);
         Assert.ThrowsExactly<NotSupportedException>(() => ((IDictionary<string, object>)model.Properties).Clear());
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IEmbeddingModelInfo>)entryPoint.SupportedEmbeddingModels).Clear());
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IEmbeddingModelInfo>)entryPoint.GetModelsAsync().GetAwaiter().GetResult().OfType<IEmbeddingModelInfo>().ToArray()).Clear());
     }
 
     [TestMethod]
     [DataRow(3, false)]
     [DataRow(64, false)]
     [DataRow(65, true)]
-    public void DimensionReduction_UsesResolvedWidthOnRepeatedDiscovery(int dimensions, bool expectedSupport)
+    public async Task DimensionReduction_UsesResolvedWidthOnRepeatedDiscovery(int dimensions, bool expectedSupport)
     {
         using GgufTestFiles files = new();
         files.Embedding(outputDimensions: dimensions);
         using LLamaModelProvider first = files.Discover();
         using LLamaModelProvider second = files.Discover();
 
-        Assert.AreEqual(dimensions, first.SupportedEmbeddingModels.Single().DefaultDimensions);
-        Assert.AreEqual(expectedSupport, first.SupportedEmbeddingModels.Single().SupportsDimensionReduction);
-        Assert.AreEqual(dimensions, second.SupportedEmbeddingModels.Single().DefaultDimensions);
-        Assert.AreEqual(expectedSupport, second.SupportedEmbeddingModels.Single().SupportsDimensionReduction);
+        Assert.AreEqual(dimensions, (await first.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().DefaultDimensions);
+        Assert.AreEqual(expectedSupport, (await first.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().SupportsDimensionReduction);
+        Assert.AreEqual(dimensions, (await second.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().DefaultDimensions);
+        Assert.AreEqual(expectedSupport, (await second.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().SupportsDimensionReduction);
     }
 
     [TestMethod]
     [DataRow("bert")]
     [DataRow("nomic-bert")]
     [DataRow("jina-bert-v2")]
-    public void IncompleteEncoders_NeverFallBackToChat(string architecture)
+    public async Task IncompleteEncoders_NeverFallBackToChat(string architecture)
     {
         using GgufTestFiles files = new();
         files.Embedding("hidden-only.gguf", architecture, pooling: null);
@@ -88,15 +88,15 @@ public sealed class EmbeddingDiscoveryTests
         files.Embedding("zero-context.gguf", architecture, contextLength: 0);
         files.Embedding("negative-context.gguf", architecture, contextLength: -1);
         using LLamaModelProvider provider = files.Discover();
-        Assert.IsEmpty(provider.SupportedModels);
-        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
     }
 
     [TestMethod]
     [DataRow("qwen3")]
     [DataRow("mistral3")]
     [DataRow("unfamiliar")]
-    public void IncompletePooledDecoders_NeverFallBackToChat(string architecture)
+    public async Task IncompletePooledDecoders_NeverFallBackToChat(string architecture)
     {
         using GgufTestFiles files = new();
         files.Embedding("missing-width.gguf", architecture, dimensions: null);
@@ -109,11 +109,11 @@ public sealed class EmbeddingDiscoveryTests
         files.Write("missing-architecture.gguf", Int($"{architecture}.context_length", 512),
             Int($"{architecture}.embedding_length", 768), Int($"{architecture}.pooling_type", 1));
         using LLamaModelProvider provider = files.Discover();
-        Assert.IsEmpty(provider.SupportedModels);
-        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
         using LLamaModelProvider dimensionsOnly = files.Discover(new LLamaModelOptions { EmbeddingDimensions = 256 }, "missing-width.gguf");
-        Assert.IsEmpty(dimensionsOnly.SupportedModels);
-        Assert.AreEqual(256, dimensionsOnly.SupportedEmbeddingModels.Single().DefaultDimensions);
+        Assert.IsEmpty((await dimensionsOnly.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.AreEqual(256, (await dimensionsOnly.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().DefaultDimensions);
     }
 
     [TestMethod]
@@ -124,14 +124,14 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow("1.5")]
     [DataRow("invalid")]
     [DataRow("")]
-    public void InvalidDeclaredOutputWidth_DoesNotFallBackToHiddenWidth(string width)
+    public async Task InvalidDeclaredOutputWidth_DoesNotFallBackToHiddenWidth(string width)
     {
         using GgufTestFiles files = new();
         files.Model(architecture: "qwen3", additionalMetadata:
         [Int("qwen3.embedding_length", 768), String("qwen3.embedding_length_out", width), Int("qwen3.pooling_type", 1)]);
         using LLamaModelProvider provider = files.Discover();
-        Assert.IsEmpty(provider.SupportedModels);
-        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
         InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => files.Discover(new LLamaModelOptions { Operations = ModelOperations.Embeddings }));
         Assert.Contains("model.gguf", error.Message);
         Assert.Contains("dimensions", error.Message);
@@ -139,11 +139,11 @@ public sealed class EmbeddingDiscoveryTests
         {
             Operations = ModelOperations.Embeddings, EmbeddingDimensions = 256
         });
-        Assert.AreEqual(256, overridden.SupportedEmbeddingModels.Single().DefaultDimensions);
+        Assert.AreEqual(256, (await overridden.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().DefaultDimensions);
     }
 
     [TestMethod]
-    public void ArrayOutputWidth_IsAnInvalidDeclarationDespiteValidHiddenWidth()
+    public async Task ArrayOutputWidth_IsAnInvalidDeclarationDespiteValidHiddenWidth()
     {
         using GgufTestFiles files = new();
         files.Model(architecture: "qwen3", additionalMetadata:
@@ -157,8 +157,8 @@ public sealed class EmbeddingDiscoveryTests
             })
         ]);
         using LLamaModelProvider provider = files.Discover();
-        Assert.IsEmpty(provider.SupportedEmbeddingModels);
-        Assert.IsEmpty(provider.SupportedModels);
+        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
     }
 
     [TestMethod]
@@ -166,7 +166,7 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow("qwen3.embedding_length")]
     [DataRow("qwen3.embedding_length_out")]
     [DataRow("qwen3.pooling_type")]
-    public void OverflowedNumericMetadata_IsNotTruncatedOrInferred(string key)
+    public async Task OverflowedNumericMetadata_IsNotTruncatedOrInferred(string key)
     {
         using GgufTestFiles files = new();
         GgufEntry[] entries =
@@ -175,8 +175,8 @@ public sealed class EmbeddingDiscoveryTests
         files.Write("overflow.gguf", entries.Where(e => e.Key != key)
             .Append(new GgufEntry(key, 10, writer => writer.Write(ulong.MaxValue))).ToArray());
         using LLamaModelProvider provider = files.Discover();
-        Assert.IsEmpty(provider.SupportedModels);
-        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
     }
 
     [TestMethod]
@@ -186,7 +186,7 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow("unfamiliar", 1, null)]
     [DataRow("unfamiliar", 2, true)]
     [DataRow("unfamiliar", 3, false)]
-    public void SequencePooling_ClassifiesAnyArchitectureRegardlessOfNameTemplateOrCausality(
+    public async Task SequencePooling_ClassifiesAnyArchitectureRegardlessOfNameTemplateOrCausality(
         string architecture, int pooling, bool? causal)
     {
         using GgufTestFiles files = new();
@@ -194,17 +194,17 @@ public sealed class EmbeddingDiscoveryTests
         if (causal is { } attention) entries.Add(Bool($"{architecture}.attention.causal", attention));
         files.Model(architecture: architecture, additionalMetadata: entries.ToArray());
         using LLamaModelProvider automatic = files.Discover();
-        Assert.IsEmpty(automatic.SupportedModels);
-        IEmbeddingModelInfo model = automatic.SupportedEmbeddingModels.Single();
+        Assert.IsEmpty((await automatic.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        IEmbeddingModelInfo model = (await automatic.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
         Assert.AreEqual(768, model.DefaultDimensions);
         if (causal is not null) Assert.AreEqual(causal.ToString(), model.Properties![$"{architecture}.attention.causal"]);
         else Assert.IsFalse(model.Properties!.ContainsKey($"{architecture}.attention.causal"));
         using LLamaModelProvider dimensionsOnly = files.Discover(new LLamaModelOptions { EmbeddingDimensions = 256 });
-        Assert.IsEmpty(dimensionsOnly.SupportedModels);
-        Assert.AreEqual(256, dimensionsOnly.SupportedEmbeddingModels.Single().DefaultDimensions);
+        Assert.IsEmpty((await dimensionsOnly.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.AreEqual(256, (await dimensionsOnly.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().DefaultDimensions);
         using LLamaModelProvider explicitChat = files.Discover(new LLamaModelOptions { Operations = ModelOperations.Chat });
-        Assert.HasCount(1, explicitChat.SupportedModels);
-        Assert.IsEmpty(explicitChat.SupportedEmbeddingModels);
+        Assert.HasCount(1, (await explicitChat.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await explicitChat.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
     }
 
     [TestMethod]
@@ -213,15 +213,15 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow("Qwen3-Embedding-0.6B", "qwen3", 3, 1024)]
     [DataRow("Qwen3-Embedding-4B", "qwen3", 3, 2560)]
     [DataRow("Qwen3-Embedding-8B", "qwen3", 3, 4096)]
-    public void LocalDecoderEmbeddingMetadata_ResolvesHiddenWidthWithoutOverrides(
+    public async Task LocalDecoderEmbeddingMetadata_ResolvesHiddenWidthWithoutOverrides(
         string name, string architecture, int pooling, int dimensions)
     {
         using GgufTestFiles files = new();
         files.Model(name + ".gguf", name: name, template: null, architecture: architecture,
             additionalMetadata: [Int($"{architecture}.embedding_length", dimensions), Int($"{architecture}.pooling_type", pooling)]);
         using LLamaModelProvider provider = files.Discover();
-        Assert.IsEmpty(provider.SupportedModels);
-        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single();
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        IEmbeddingModelInfo model = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
         Assert.AreEqual(dimensions, model.DefaultDimensions);
         Assert.AreEqual(dimensions, Options(model).EmbeddingDimensions);
         Assert.IsFalse(model.Properties!.ContainsKey($"{architecture}.embedding_length_out"));
@@ -232,16 +232,16 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow(0, false)]
     [DataRow(null, null)]
     [DataRow(0, null)]
-    public void OrdinaryDecoders_HiddenWidthAndDimensionsAloneRetainChatFallback(int? pooling, bool? causal)
+    public async Task OrdinaryDecoders_HiddenWidthAndDimensionsAloneRetainChatFallback(int? pooling, bool? causal)
     {
         using GgufTestFiles files = new();
         files.Embedding("model.gguf", architecture: "qwen3", pooling: pooling, causal: causal);
         using LLamaModelProvider automatic = files.Discover();
-        Assert.AreEqual(ModelOperations.Chat, automatic.SupportedModels.Single().Operations);
-        Assert.IsEmpty(automatic.SupportedEmbeddingModels);
+        Assert.AreEqual(ModelOperations.Chat, (await automatic.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Operations);
+        Assert.IsEmpty((await automatic.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
         using LLamaModelProvider dimensionsOnly = files.Discover(new LLamaModelOptions { EmbeddingDimensions = 256 });
-        Assert.HasCount(1, dimensionsOnly.SupportedModels);
-        Assert.IsEmpty(dimensionsOnly.SupportedEmbeddingModels);
+        Assert.HasCount(1, (await dimensionsOnly.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await dimensionsOnly.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
     }
 
     [TestMethod]
@@ -253,18 +253,18 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow("1.5")]
     [DataRow("invalid")]
     [DataRow("")]
-    public void InvalidDeclaredPooling_NeverFallsBackToChatButAllowsExplicitOperations(string pooling)
+    public async Task InvalidDeclaredPooling_NeverFallsBackToChatButAllowsExplicitOperations(string pooling)
     {
         using GgufTestFiles files = new();
         files.Model(additionalMetadata: [Int("llama.embedding_length", 768), String("llama.pooling_type", pooling)]);
         using LLamaModelProvider automatic = files.Discover();
-        Assert.IsEmpty(automatic.SupportedModels);
-        Assert.IsEmpty(automatic.SupportedEmbeddingModels);
+        Assert.IsEmpty((await automatic.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await automatic.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
         foreach (ModelOperations operation in new[] { ModelOperations.Chat, ModelOperations.Embeddings })
         {
             using LLamaModelProvider overridden = files.Discover(new LLamaModelOptions { Operations = operation });
-            Assert.HasCount(operation == ModelOperations.Chat ? 1 : 0, overridden.SupportedModels);
-            Assert.HasCount(operation == ModelOperations.Embeddings ? 1 : 0, overridden.SupportedEmbeddingModels);
+            Assert.HasCount(operation == ModelOperations.Chat ? 1 : 0, (await overridden.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+            Assert.HasCount(operation == ModelOperations.Embeddings ? 1 : 0, (await overridden.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
         }
     }
 
@@ -272,7 +272,7 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow(6u)]
     [DataRow(12u)]
     [DataRow(9u)]
-    public void FractionalAndArrayPooling_AreInvalidDeclarations(uint type)
+    public async Task FractionalAndArrayPooling_AreInvalidDeclarations(uint type)
     {
         using GgufTestFiles files = new();
         files.Model(additionalMetadata:
@@ -290,8 +290,8 @@ public sealed class EmbeddingDiscoveryTests
             })
         ]);
         using LLamaModelProvider provider = files.Discover();
-        Assert.IsEmpty(provider.SupportedModels);
-        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
     }
 
     [TestMethod]
@@ -309,7 +309,7 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow("filename", "embeddings2", false)]
     [DataRow("name", "preembed", false)]
     [DataRow("basename", "embedding模型", false)]
-    public void EmbeddingNameHints_MatchIndependentDelimitedTokens(string source, string hint, bool excluded)
+    public async Task EmbeddingNameHints_MatchIndependentDelimitedTokens(string source, string hint, bool excluded)
     {
         using GgufTestFiles files = new();
         foreach (int? pooling in new int?[] { null, 0 })
@@ -320,21 +320,21 @@ public sealed class EmbeddingDiscoveryTests
             files.Model(source == "filename" ? hint + ".gguf" : "model.gguf",
                 name: source == "name" ? hint : "Ordinary Model", additionalMetadata: entries.ToArray());
             using LLamaModelProvider provider = files.Discover();
-            Assert.HasCount(excluded ? 0 : 1, provider.SupportedModels);
-            Assert.IsEmpty(provider.SupportedEmbeddingModels);
+            Assert.HasCount(excluded ? 0 : 1, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+            Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
         }
     }
 
     [TestMethod]
-    public void ParentDirectoriesAndBaseModelNames_DoNotSupplyEmbeddingHints()
+    public async Task ParentDirectoriesAndBaseModelNames_DoNotSupplyEmbeddingHints()
     {
         using GgufTestFiles files = new();
         files.Model("embedding/embeddings/embed/model.gguf", additionalMetadata:
         [String("general.base_model.0.name", "Embedding"), String("general.base_model.0.basename", "Embed"),
             Int("llama.embedding_length", 768)]);
         using LLamaModelProvider provider = files.Discover();
-        Assert.HasCount(1, provider.SupportedModels);
-        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
         IReadOnlyDictionary<string, string> metadata = new Dictionary<string, string>
         {
             ["general.architecture"] = "llama", ["llama.context_length"] = "512",
@@ -346,22 +346,22 @@ public sealed class EmbeddingDiscoveryTests
     [TestMethod]
     [DataRow(null)]
     [DataRow(0)]
-    public void NameOnlyHints_RequireOperationOverridesEvenWithDimensionOverrides(int? pooling)
+    public async Task NameOnlyHints_RequireOperationOverridesEvenWithDimensionOverrides(int? pooling)
     {
         using GgufTestFiles files = new();
         string path = files.Embedding("Qwen-Embedding.gguf", architecture: "qwen3", pooling: pooling);
         using LLamaModelProvider automatic = files.Discover(new LLamaModelOptions { EmbeddingDimensions = 256 }, path);
-        Assert.IsEmpty(automatic.SupportedModels);
-        Assert.IsEmpty(automatic.SupportedEmbeddingModels);
+        Assert.IsEmpty((await automatic.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await automatic.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
         foreach (ModelOperations operation in new[] { ModelOperations.Chat, ModelOperations.Embeddings })
         {
             using LLamaModelProvider overridden = files.Discover(new LLamaModelOptions { Operations = operation }, path);
-            Assert.HasCount(operation == ModelOperations.Chat ? 1 : 0, overridden.SupportedModels);
-            Assert.HasCount(operation == ModelOperations.Embeddings ? 1 : 0, overridden.SupportedEmbeddingModels);
+            Assert.HasCount(operation == ModelOperations.Chat ? 1 : 0, (await overridden.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+            Assert.HasCount(operation == ModelOperations.Embeddings ? 1 : 0, (await overridden.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
             File.WriteAllText(path + ".simulacrum.json", $$"""{"schemaVersion":1,"operations":"{{operation}}"}""");
             using LLamaModelProvider sidecar = files.Discover();
-            Assert.HasCount(overridden.SupportedModels.Count, sidecar.SupportedModels);
-            Assert.HasCount(overridden.SupportedEmbeddingModels.Count, sidecar.SupportedEmbeddingModels);
+            Assert.HasCount((await overridden.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Count(), (await sidecar.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+            Assert.HasCount((await overridden.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Count(), (await sidecar.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
         }
     }
 
@@ -370,7 +370,7 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow(768, null, null, 768)]
     [DataRow(768, 384, null, 384)]
     [DataRow(768, 384, 256, 256)]
-    public void ExplicitEmbeddingDimensions_UseOverrideThenOutputThenHiddenWidth(
+    public async Task ExplicitEmbeddingDimensions_UseOverrideThenOutputThenHiddenWidth(
         int? hidden, int? output, int? configured, int expected)
     {
         using GgufTestFiles files = new();
@@ -379,23 +379,23 @@ public sealed class EmbeddingDiscoveryTests
         {
             Operations = ModelOperations.Embeddings, EmbeddingDimensions = configured
         });
-        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single();
+        IEmbeddingModelInfo model = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
         Assert.AreEqual(expected, model.DefaultDimensions);
         Assert.AreEqual(expected, Options(model).EmbeddingDimensions);
-        Assert.IsEmpty(provider.SupportedModels);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
     }
 
     [TestMethod]
     [DataRow("bert")]
     [DataRow("llama")]
-    public void RankPooling_PublishesOnlyRerankersAndRejectsChatAndEmbeddingOverrides(string architecture)
+    public async Task RankPooling_PublishesOnlyRerankersAndRejectsChatAndEmbeddingOverrides(string architecture)
     {
         using GgufTestFiles files = new();
         string path = files.Embedding("model.gguf", architecture, pooling: 4);
         using LLamaModelProvider automatic = files.Discover();
-        Assert.IsEmpty(automatic.SupportedModels);
-        Assert.IsEmpty(automatic.SupportedEmbeddingModels);
-        Assert.HasCount(1, automatic.SupportedRerankingModels);
+        Assert.IsEmpty((await automatic.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await automatic.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(1, (await automatic.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
         foreach (ModelOperations operation in new[] { ModelOperations.Chat, ModelOperations.Embeddings })
         {
             InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => files.Discover(new LLamaModelOptions { Operations = operation, EmbeddingDimensions = 256 }));
@@ -404,37 +404,37 @@ public sealed class EmbeddingDiscoveryTests
         }
 
         using LLamaModelProvider excluded = files.Discover(new LLamaModelOptions { Operations = ModelOperations.None });
-        Assert.IsEmpty(excluded.SupportedModels);
-        Assert.IsEmpty(excluded.SupportedEmbeddingModels);
-        Assert.IsEmpty(excluded.SupportedRerankingModels);
+        Assert.IsEmpty((await excluded.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await excluded.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.IsEmpty((await excluded.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
     }
 
     [TestMethod]
-    public void SidecarAndProgrammaticFields_HaveIndependentPrecedence()
+    public async Task SidecarAndProgrammaticFields_HaveIndependentPrecedence()
     {
         using GgufTestFiles files = new();
         string path = files.Embedding("nested/model.gguf", architecture: "llama", outputDimensions: 384);
         File.WriteAllText(path + ".simulacrum.json",
             """{"schemaVersion":1,"operations":"Embeddings","embeddingDimensions":128}""");
         using LLamaModelProvider inherited = files.Discover();
-        Assert.AreEqual(128, inherited.SupportedEmbeddingModels.Single().DefaultDimensions);
+        Assert.AreEqual(128, (await inherited.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().DefaultDimensions);
 
         using LLamaModelProvider widthOverride = files.Discover(new LLamaModelOptions { EmbeddingDimensions = 256 }, "nested/./model.gguf");
-        Assert.AreEqual(ModelOperations.Embeddings, Options(widthOverride.SupportedEmbeddingModels.Single()).Operations);
-        Assert.AreEqual(256, widthOverride.SupportedEmbeddingModels.Single().DefaultDimensions);
+        Assert.AreEqual(ModelOperations.Embeddings, Options((await widthOverride.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single()).Operations);
+        Assert.AreEqual(256, (await widthOverride.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().DefaultDimensions);
 
         using LLamaModelProvider operationOverride = files.Discover(new LLamaModelOptions { Operations = ModelOperations.Chat }, path);
-        Assert.IsEmpty(operationOverride.SupportedEmbeddingModels);
-        Assert.AreEqual(128, Options(operationOverride.SupportedModels.Single()).EmbeddingDimensions);
+        Assert.IsEmpty((await operationOverride.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.AreEqual(128, Options((await operationOverride.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single()).EmbeddingDimensions);
 
         using LLamaModelProvider both = files.Discover(new LLamaModelOptions
         {
             Operations = ModelOperations.Embeddings, EmbeddingDimensions = 512
         }, path);
-        Assert.AreEqual(512, both.SupportedEmbeddingModels.Single().DefaultDimensions);
+        Assert.AreEqual(512, (await both.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().DefaultDimensions);
         using LLamaModelProvider excluded = files.Discover(new LLamaModelOptions { Operations = ModelOperations.None }, path);
-        Assert.IsEmpty(excluded.SupportedModels);
-        Assert.IsEmpty(excluded.SupportedEmbeddingModels);
+        Assert.IsEmpty((await excluded.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await excluded.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
     }
 
     [TestMethod]
@@ -442,16 +442,16 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow("Chat", 1, 0)]
     [DataRow("Embeddings", 0, 1)]
     [DataRow("Reranking", 0, 0)]
-    public void SidecarOperations_AcceptSupportedStringNames(string operation, int chats, int embeddings)
+    public async Task SidecarOperations_AcceptSupportedStringNames(string operation, int chats, int embeddings)
     {
         using GgufTestFiles files = new();
         string path = files.Model();
         File.WriteAllText(path + ".simulacrum.json",
             $$"""{"schemaVersion":1,"operations":"{{operation}}","embeddingDimensions":256}""");
         using LLamaModelProvider provider = files.Discover();
-        Assert.HasCount(chats, provider.SupportedModels);
-        Assert.HasCount(embeddings, provider.SupportedEmbeddingModels);
-        Assert.HasCount(operation == "Reranking" ? 1 : 0, provider.SupportedRerankingModels);
+        Assert.HasCount(chats, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.HasCount(embeddings, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(operation == "Reranking" ? 1 : 0, (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
     }
 
     [TestMethod]
@@ -508,7 +508,7 @@ public sealed class EmbeddingDiscoveryTests
     [TestMethod]
     [DataRow(0)]
     [DataRow(-1)]
-    public void ExplicitOperations_RequirePositiveContextLength(int contextLength)
+    public async Task ExplicitOperations_RequirePositiveContextLength(int contextLength)
     {
         using GgufTestFiles files = new();
         string path = files.Model(contextLength: contextLength);
@@ -520,7 +520,7 @@ public sealed class EmbeddingDiscoveryTests
         }
 
         using LLamaModelProvider excluded = files.Discover(new LLamaModelOptions { Operations = ModelOperations.None });
-        Assert.IsEmpty(excluded.SupportedModels);
+        Assert.IsEmpty((await excluded.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
     }
 
     [TestMethod]
@@ -569,7 +569,7 @@ public sealed class EmbeddingDiscoveryTests
     }
 
     [TestMethod]
-    public void Classification_PrecedesChatSettingsAndAvoidsAmbiguousProjectorPairing()
+    public async Task Classification_PrecedesChatSettingsAndAvoidsAmbiguousProjectorPairing()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -588,20 +588,20 @@ public sealed class EmbeddingDiscoveryTests
         }
 
         using LLamaModelProvider provider = files.Discover();
-        Assert.IsNull(Options(provider.SupportedModels.Single()).ProjectorPath);
-        Assert.HasCount(2, provider.SupportedEmbeddingModels);
-        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == embedding);
+        Assert.IsNull(Options((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single()).ProjectorPath);
+        Assert.HasCount(2, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        IEmbeddingModelInfo model = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single(model => (string)model.Properties!["path"] == embedding);
         Assert.AreEqual("unimplemented", Options(model).ToolProfile);
         Assert.AreEqual(projector, Options(model).ProjectorPath);
         Assert.IsTrue(Options(model).EnableVision);
         Assert.AreEqual(ModelOperations.Embeddings, model.Operations);
-        Assert.IsNull(Options(provider.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == secondEmbedding)).ProjectorPath);
+        Assert.IsNull(Options((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single(model => (string)model.Properties!["path"] == secondEmbedding)).ProjectorPath);
     }
 
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void UniqueEmbeddingPair_ReportsDeclaredModalitiesEvenWhenVisionIsDisabled(bool disabled)
+    public async Task UniqueEmbeddingPair_ReportsDeclaredModalitiesEvenWhenVisionIsDisabled(bool disabled)
     {
         using GgufTestFiles files = new();
         string embedding = files.Embedding("Nemotron-3.5-Embed-1B-BF16.gguf", architecture: "mistral3", dimensions: 2048);
@@ -614,8 +614,8 @@ public sealed class EmbeddingDiscoveryTests
         }
 
         using LLamaModelProvider provider = files.Discover();
-        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single();
-        Assert.IsEmpty(provider.SupportedModels);
+        IEmbeddingModelInfo model = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
         Assert.AreEqual(projector, Options(model).ProjectorPath);
         Assert.AreEqual(2048, model.DefaultDimensions);
         Assert.AreEqual(Modalities.Text, model.InputModality);
@@ -630,7 +630,7 @@ public sealed class EmbeddingDiscoveryTests
     [DataRow("chat")]
     [DataRow("embedding")]
     [DataRow("projector")]
-    public void AmbiguousEmbeddingPair_RequiresExplicitProjector(string additionalFile)
+    public async Task AmbiguousEmbeddingPair_RequiresExplicitProjector(string additionalFile)
     {
         using GgufTestFiles files = new();
         string embedding = files.Embedding();
@@ -643,7 +643,7 @@ public sealed class EmbeddingDiscoveryTests
         }
 
         using LLamaModelProvider provider = files.Discover();
-        IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(model => (string)model.Properties!["path"] == embedding);
+        IEmbeddingModelInfo model = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single(model => (string)model.Properties!["path"] == embedding);
         Assert.IsNull(Options(model).ProjectorPath);
         File.WriteAllText(embedding + ".simulacrum.json", """{"schemaVersion":1,"enableVision":true}""");
         InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => files.Discover());
@@ -652,7 +652,7 @@ public sealed class EmbeddingDiscoveryTests
     }
 
     [TestMethod]
-    public void DuplicateFilenameIds_RetainDistinctPathsAndDisplayConventions()
+    public async Task DuplicateFilenameIds_RetainDistinctPathsAndDisplayConventions()
     {
         using GgufTestFiles files = new();
         string one = files.Embedding("one/same.gguf");
@@ -661,10 +661,10 @@ public sealed class EmbeddingDiscoveryTests
             [Int("nomic-bert.embedding_length", 1024), Int("nomic-bert.pooling_type", 2),
                 String("general.base_model.0.organization", "Embedding Publisher")]);
         using LLamaModelProvider provider = files.Discover();
-        Assert.IsEmpty(provider.SupportedModels);
-        Assert.HasCount(2, provider.SupportedEmbeddingModels);
-        IEmbeddingModelInfo first = provider.SupportedEmbeddingModels.Single(m => (string)m.Properties!["path"] == one);
-        IEmbeddingModelInfo second = provider.SupportedEmbeddingModels.Single(m => (string)m.Properties!["path"] == two);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.HasCount(2, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        IEmbeddingModelInfo first = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single(m => (string)m.Properties!["path"] == one);
+        IEmbeddingModelInfo second = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single(m => (string)m.Properties!["path"] == two);
         Assert.AreEqual("same", first.Id);
         Assert.AreEqual("same", second.Id);
         Assert.AreEqual("same : GUESSED", second.Name);
@@ -679,14 +679,16 @@ public sealed class EmbeddingDiscoveryTests
         files.Model();
         string embedding = files.Embedding();
         using LLamaModelProvider provider = files.Discover();
-        IReadOnlyList<IModelInfo> chats = provider.SupportedModels;
-        IReadOnlyList<IEmbeddingModelInfo> embeddings = provider.SupportedEmbeddingModels;
+        IReadOnlyList<IModelInfo> chatsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> chats = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<IModelInfo> embeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IEmbeddingModelInfo> embeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
         File.WriteAllText(embedding + ".simulacrum.json", """{"schemaVersion":1,"operations":"Embeddings","embeddingDimensions":0}""");
         InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-            () => provider.RefreshModelsAsync(CancellationToken.None));
+            () => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
         Assert.Contains(embedding, error.Message);
-        Assert.AreSame(chats, provider.SupportedModels);
-        Assert.AreSame(embeddings, provider.SupportedEmbeddingModels);
+        Assert.AreSame(chatsSnapshot, (await provider.GetModelsAsync()));
+        Assert.AreSame(embeddingsSnapshot, (await provider.GetModelsAsync()));
     }
 
     [TestMethod]
@@ -696,13 +698,15 @@ public sealed class EmbeddingDiscoveryTests
         string chat = files.Model();
         string embedding = files.Embedding();
         using LLamaModelProvider provider = files.Discover();
-        IReadOnlyList<IModelInfo> chats = provider.SupportedModels;
-        IReadOnlyList<IEmbeddingModelInfo> embeddings = provider.SupportedEmbeddingModels;
+        IReadOnlyList<IModelInfo> chatsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> chats = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<IModelInfo> embeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IEmbeddingModelInfo> embeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
         File.WriteAllText(embedding + ".simulacrum.json", """{"schemaVersion":1,"operations":"None"}""");
         File.WriteAllText(chat + ".simulacrum.json", """{"schemaVersion":1,"operations":"Embeddings","embeddingDimensions":256}""");
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        Assert.IsEmpty(provider.SupportedModels);
-        IEmbeddingModelInfo current = provider.SupportedEmbeddingModels.Single();
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        IEmbeddingModelInfo current = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
         Assert.AreEqual(chat, current.Properties!["path"]);
         Assert.AreEqual(256, current.DefaultDimensions);
         Assert.HasCount(1, chats);
@@ -712,16 +716,16 @@ public sealed class EmbeddingDiscoveryTests
     }
 
     [TestMethod]
-    public void IndependentProviders_DiscoverTheSameClassification()
+    public async Task IndependentProviders_DiscoverTheSameClassification()
     {
         using GgufTestFiles files = new();
         files.Model();
         files.Embedding();
         using LLamaModelProvider first = files.Discover();
         using LLamaModelProvider second = files.Discover();
-        Assert.AreEqual(first.SupportedModels.Single().Id, second.SupportedModels.Single().Id);
-        IEmbeddingModelInfo rediscovered = second.SupportedEmbeddingModels.Single();
-        Assert.AreEqual(first.SupportedEmbeddingModels.Single().DefaultDimensions, rediscovered.DefaultDimensions);
+        Assert.AreEqual((await first.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id, (await second.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
+        IEmbeddingModelInfo rediscovered = (await second.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
+        Assert.AreEqual((await first.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().DefaultDimensions, rediscovered.DefaultDimensions);
         Assert.AreEqual(ModelOperations.Embeddings, Options(rediscovered).Operations);
         Assert.ThrowsExactly<NotSupportedException>(() => ((IDictionary<string, object>)rediscovered.Properties!).Clear());
     }

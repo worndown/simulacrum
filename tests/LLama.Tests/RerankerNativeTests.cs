@@ -39,8 +39,8 @@ public sealed class RerankerNativeTests
             Assert.AreEqual(NativeReference.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)),
                 "Native acceptance export differs from qwen3-native-reference.json.");
         using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(path) });
-        provider.RefreshModelsAsync(CancellationToken.None).GetAwaiter().GetResult();
-        return provider.SupportedRerankingModels.Single(model => string.Equals((string)model.Properties!["path"], path, StringComparison.OrdinalIgnoreCase));
+        provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None).GetAwaiter().GetResult();
+        return provider.GetModelsAsync().GetAwaiter().GetResult().OfType<IRerankingModelInfo>().Single(model => string.Equals((string)model.Properties!["path"], path, StringComparison.OrdinalIgnoreCase));
     }
 
     [TestMethod]
@@ -77,8 +77,9 @@ public sealed class RerankerNativeTests
         {
             ModelsDirectoryPath = Path.GetDirectoryName((string)model.Properties!["path"])
         });
-        await provider.RefreshModelsAsync();
-        IReadOnlyList<IRerankingModelInfo> catalog = provider.SupportedRerankingModels;
+        await provider.GetModelsAsync(refresh: true);
+        IReadOnlyList<IModelInfo> catalogSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IRerankingModelInfo> catalog = (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray();
         Assert.IsFalse(catalog.Any(candidate => candidate.Id == model.Id));
         using IReranker reranker = explicitOptions
             ? provider.GetReranker(model, new LLamaRerankingOptions
@@ -92,7 +93,7 @@ public sealed class RerankerNativeTests
         Assert.AreEqual("LLama", metadata.ProviderName);
         Assert.AreEqual(model.Id, metadata.DefaultModelId);
         Assert.IsNull(metadata.ProviderUri);
-        Assert.AreSame(catalog, provider.SupportedRerankingModels);
+        Assert.AreSame(catalogSnapshot, (await provider.GetModelsAsync()));
 
         provider.Dispose();
         RerankResponse response = await reranker.RerankAsync("What is a panda?",

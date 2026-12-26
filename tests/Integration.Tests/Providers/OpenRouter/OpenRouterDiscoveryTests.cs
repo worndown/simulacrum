@@ -17,16 +17,17 @@ public sealed class OpenRouterDiscoveryTests
         using HttpClient http = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
         using OpenRouterModelProvider provider = new(apiKey, http);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
-        await provider.RefreshModelsAsync(cancellation.Token);
-        AssertValidCatalog(provider);
+        IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
+        IModelInfo[] chatModels = models.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        AssertValidCatalog(chatModels);
 
         OpenRouterModel[] sources = handler.Pages
             .SelectMany(page => page.Deserialize<OpenRouterModelsResponse>(JsonSerializerOptions.Web)!.Data!).ToArray();
         string[] expectedIds = sources.Select(model => model.Id)
             .Where(id => !id.EndsWith(":batch", StringComparison.Ordinal) &&
                          !id.EndsWith(":free", StringComparison.Ordinal) && !id.StartsWith("~", StringComparison.Ordinal)).ToArray();
-        CollectionAssert.AreEqual(expectedIds, provider.SupportedModels.Select(model => model.Id).ToArray());
-        foreach (IModelInfo model in provider.SupportedModels)
+        CollectionAssert.AreEqual(expectedIds, chatModels.Select(model => model.Id).ToArray());
+        foreach (IModelInfo model in chatModels)
         {
             OpenRouterModel source = sources.Single(entry => entry.Id == model.Id);
             Assert.AreEqual(source.Name, model.Name);

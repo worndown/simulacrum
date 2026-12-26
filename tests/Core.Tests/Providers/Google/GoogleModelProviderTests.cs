@@ -189,34 +189,36 @@ public sealed class GoogleModelProviderTests
             Page(Source("replacement")), Page(EmbeddingSource()), Page());
         List<TrackingHttpClient> clients = [];
         using GoogleModelProvider provider = new("test-key", Factory(handler, clients));
-        Assert.IsEmpty(provider.SupportedModels);
+        Assert.IsEmpty(handler.Requests);
         Assert.IsEmpty(clients);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        CollectionAssert.AreEqual(new[] { "first", "second" }, provider.SupportedModels.Select(model => model.Id).ToArray());
+        await provider.GetModelsAsync();
+        CollectionAssert.AreEqual(new[] { "first", "second" }, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Select(model => model.Id).ToArray());
         CollectionAssert.AreEqual(new[] { "First embedding", "Second embedding" },
-            provider.SupportedEmbeddingModels.Select(model => model.Name).ToArray());
-        Assert.AreEqual(1024, provider.SupportedEmbeddingModels[0].ContextLength);
-        Assert.AreEqual(2048, provider.SupportedEmbeddingModels[1].ContextLength);
+            (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Select(model => model.Name).ToArray());
+        Assert.AreEqual(1024, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray()[0].ContextLength);
+        Assert.AreEqual(2048, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray()[1].ContextLength);
         Assert.HasCount(3, handler.Requests);
         Assert.AreEqual(HttpMethod.Get, handler.Requests[0].Method);
         Assert.AreEqual("/v1/models", handler.Requests[0].Uri!.AbsolutePath);
         StringAssert.Contains(handler.Requests[0].Uri!.Query, "pageSize=50");
         StringAssert.Contains(handler.Requests[1].Uri!.Query, "pageToken=next");
         StringAssert.Contains(handler.Requests[2].Uri!.Query, "pageToken=last");
-        IReadOnlyList<IModelInfo> original = provider.SupportedModels;
-        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = provider.SupportedEmbeddingModels;
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        Assert.AreEqual("replacement", provider.SupportedModels.Single().Id);
+        IReadOnlyList<IModelInfo> originalSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<IModelInfo> originalEmbeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.AreEqual("replacement", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
         Assert.HasCount(2, original);
-        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
         Assert.HasCount(2, originalEmbeddings);
         Assert.AreEqual("First embedding", originalEmbeddings[0].Name);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        Assert.IsEmpty(provider.SupportedModels);
-        Assert.AreEqual("gemini-embedding-001", provider.SupportedEmbeddingModels.Single().Id);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        Assert.IsEmpty(provider.SupportedModels);
-        Assert.IsEmpty(provider.SupportedEmbeddingModels);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.AreEqual("gemini-embedding-001", (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().Id);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
         Assert.HasCount(6, handler.Requests);
         Assert.HasCount(4, clients);
         Assert.IsTrue(clients.All(client => client.Disposed));
@@ -239,9 +241,9 @@ public sealed class GoogleModelProviderTests
         try
         {
             using GoogleModelProvider provider = new("test-key", Factory(handler));
-            await provider.RefreshModelsAsync(CancellationToken.None);
-            CollectionAssert.AreEqual(new[] { "first", "last" }, provider.SupportedModels.Select(model => model.Id).ToArray());
-            Assert.AreEqual("gemini-embedding-001", provider.SupportedEmbeddingModels.Single().Id);
+            await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+            CollectionAssert.AreEqual(new[] { "first", "last" }, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Select(model => model.Id).ToArray());
+            Assert.AreEqual("gemini-embedding-001", (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().Id);
             StringAssert.Contains(warnings.ToString(), "Skipping Google model 'models/zero-output'");
             StringAssert.Contains(warnings.ToString(), "Skipping Google model 'models/negative-input'");
             StringAssert.Contains(warnings.ToString(), "Missing model ID.");
@@ -266,12 +268,14 @@ public sealed class GoogleModelProviderTests
             ? ScriptedHttpHandler.JsonResponse(Page("next", Source("partial"), EmbeddingSource() with { InputTokenLimit = 512 }))
             : ScriptedHttpHandler.JsonResponse(Error, HttpStatusCode.ServiceUnavailable)));
         using GoogleModelProvider provider = new("test-key", Factory(handler));
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IReadOnlyList<IModelInfo> original = provider.SupportedModels;
-        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = provider.SupportedEmbeddingModels;
-        await Assert.ThrowsAsync<ServerError>(() => provider.RefreshModelsAsync(CancellationToken.None));
-        Assert.AreSame(original, provider.SupportedModels);
-        Assert.AreSame(originalEmbeddings, provider.SupportedEmbeddingModels);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IReadOnlyList<IModelInfo> originalSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<IModelInfo> originalEmbeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
+        await Assert.ThrowsAsync<ServerError>(() => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
+        Assert.AreSame(originalSnapshot, (await provider.GetModelsAsync()));
+        Assert.AreSame(originalEmbeddingsSnapshot, (await provider.GetModelsAsync()));
         Assert.HasCount(3, handler.Requests);
     }
 
@@ -297,18 +301,20 @@ public sealed class GoogleModelProviderTests
             return ScriptedHttpHandler.JsonResponse(Page());
         });
         using GoogleModelProvider provider = new("test-key", Factory(handler));
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IReadOnlyList<IModelInfo> original = provider.SupportedModels;
-        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = provider.SupportedEmbeddingModels;
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IReadOnlyList<IModelInfo> originalSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<IModelInfo> originalEmbeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
         using CancellationTokenSource cancellation = new();
-        Task refresh = provider.RefreshModelsAsync(cancellation.Token);
+        Task refresh = provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token);
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => refresh.WaitAsync(TimeSpan.FromSeconds(5)));
-            Assert.AreSame(original, provider.SupportedModels);
-            Assert.AreSame(originalEmbeddings, provider.SupportedEmbeddingModels);
+            Assert.AreSame(originalSnapshot, (await provider.GetModelsAsync()));
+            Assert.AreSame(originalEmbeddingsSnapshot, (await provider.GetModelsAsync()));
             Assert.HasCount(3, handler.Requests);
         }
         finally
@@ -335,21 +341,22 @@ public sealed class GoogleModelProviderTests
             return ScriptedHttpHandler.JsonResponse(Page(Source("refresh-" + index)));
         });
         using GoogleModelProvider provider = new("test-key", Factory(handler));
-        Task first = provider.RefreshModelsAsync(CancellationToken.None);
+        Task first = provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             using CancellationTokenSource cancellation = new();
-            Task cancelled = provider.RefreshModelsAsync(cancellation.Token);
+            Task cancelled = provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token);
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => cancelled);
-            Task second = provider.RefreshModelsAsync(CancellationToken.None);
+            Task second = provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
             Assert.HasCount(1, handler.Requests);
-            Assert.IsEmpty(provider.SupportedModels);
+            Task<IReadOnlyList<IModelInfo>> initialRead = provider.GetModelsAsync();
+            Assert.IsFalse(initialRead.IsCompleted);
             release.TrySetResult();
-            await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.WhenAll(first, second, initialRead).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.HasCount(2, handler.Requests);
-            Assert.AreEqual("refresh-2", provider.SupportedModels.Single().Id);
+            Assert.AreEqual("refresh-2", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
         }
         finally
         {
@@ -364,8 +371,8 @@ public sealed class GoogleModelProviderTests
             ScriptedHttpHandler.JsonResponse(Error, HttpStatusCode.ServiceUnavailable)));
         List<TrackingHttpClient> clients = [];
         using GoogleModelProvider provider = new("test-key", Factory(handler, clients));
-        await Assert.ThrowsExactlyAsync<ServerError>(() => provider.RefreshModelsAsync(CancellationToken.None));
-        Assert.IsEmpty(provider.SupportedModels);
+        await Assert.ThrowsExactlyAsync<ServerError>(() => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
+        Assert.HasCount(1, handler.Requests);
         Assert.HasCount(1, clients);
         Assert.IsTrue(clients[0].Disposed);
     }

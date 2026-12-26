@@ -14,6 +14,32 @@ namespace Simulacrum.AI.Core.Tests;
 public sealed class ModelProviderFactoryTests
 {
     [TestMethod]
+    public void DiscoveryApi_UsesOneAsyncMethodWithOptionalRefreshAndCancellation()
+    {
+        MethodInfo discovery = typeof(IModelProvider).GetMethod(nameof(IModelProvider.GetModelsAsync))!;
+        Assert.AreEqual(typeof(Task<IReadOnlyList<IModelInfo>>), discovery.ReturnType);
+        ParameterInfo[] parameters = discovery.GetParameters();
+        Assert.HasCount(2, parameters);
+        Assert.AreEqual(typeof(bool), parameters[0].ParameterType);
+        Assert.IsTrue(parameters[0].IsOptional);
+        Assert.AreEqual(false, parameters[0].DefaultValue);
+        Assert.AreEqual(typeof(CancellationToken), parameters[1].ParameterType);
+        Assert.IsTrue(parameters[1].IsOptional);
+        Assert.IsNull(parameters[1].DefaultValue);
+
+        Assert.IsNull(typeof(IModelProvider).GetMethod("RefreshModelsAsync"));
+        foreach (string name in new[] { "SupportedModels", "SupportedEmbeddingModels", "SupportedRerankingModels" })
+        {
+            Assert.IsNull(typeof(IModelProvider).GetProperty(name));
+        }
+        foreach (Type type in new[] { typeof(OpenAIModelProvider), typeof(AzureModelProvider), typeof(AnthropicModelProvider),
+                     typeof(GoogleModelProvider), typeof(DeepSeekModelProvider), typeof(LLamaModelProvider), typeof(OpenRouterModelProvider) })
+        {
+            Assert.AreEqual(typeof(ModelProvider), type.GetMethod(nameof(IModelProvider.GetModelsAsync))!.DeclaringType);
+        }
+    }
+
+    [TestMethod]
     [DataRow(Provider.OpenAI, typeof(OpenAIModelProvider))]
     [DataRow(Provider.Azure, typeof(AzureModelProvider))]
     [DataRow(Provider.Anthropic, typeof(AnthropicModelProvider))]
@@ -31,9 +57,6 @@ public sealed class ModelProviderFactoryTests
                 type == Provider.LLama ? directory : "test-key", new Uri("https://azure.invalid/"));
             Assert.AreEqual(implementation, provider.GetType());
             Assert.AreEqual(type, provider.Type);
-            Assert.HasCount(0, provider.SupportedModels);
-            Assert.HasCount(0, provider.SupportedEmbeddingModels);
-            Assert.HasCount(0, provider.SupportedRerankingModels);
         }
         finally
         {
@@ -52,7 +75,6 @@ public sealed class ModelProviderFactoryTests
                 new LLamaProviderOptions { ModelsDirectoryPath = directory });
             Assert.IsInstanceOfType<LLamaModelProvider>(provider);
             Assert.AreEqual(Provider.LLama, provider.Type);
-            Assert.HasCount(0, provider.SupportedModels);
         }
         finally
         {

@@ -10,99 +10,164 @@ namespace Simulacrum.AI.Core.Tests;
 public sealed class ModelCatalogTests
 {
     private static readonly IModelInfo Chat = new ModelInfo("Publisher", "chat", "Chat", 1024, 4096, Features.None, Modalities.Text, Modalities.Text);
-    private static readonly IModelInfo ReplacementChat = new ModelInfo("Publisher", "replacement-chat", "Chat", 1024, 4096, Features.Functions, Modalities.Text, Modalities.Text);
+    private static readonly IModelInfo ReplacementChat = new ModelInfo("Publisher", "chat", "Updated chat", 1024, 4096, Features.Functions, Modalities.Text, Modalities.Text);
     private static readonly IEmbeddingModelInfo Embedding = new EmbeddingModelInfo("Publisher", "embedding", "Embedding", 4096, 384);
-    private static readonly IEmbeddingModelInfo ReplacementEmbedding = new EmbeddingModelInfo("Publisher", "replacement-embedding", "Embedding", 8192, 768);
     private static readonly IRerankingModelInfo Reranking = new RerankingModelInfo("Publisher", "reranking", "Reranking", 40960);
-    private static readonly IRerankingModelInfo ReplacementReranking = new RerankingModelInfo("Publisher", "replacement-reranking", "Reranking", 8192);
-    private static readonly IModelInfo[] Initial = [Chat, Embedding, Reranking];
-    private static readonly IModelInfo[] Replacement = [ReplacementReranking, ReplacementEmbedding, ReplacementChat];
+    private static readonly IModelInfo[] Initial = [Reranking, Chat, Embedding];
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     [TestMethod]
-    public void Refresh_PublishesIndependentImmutableCatalogsInDiscoveryOrder()
+    public async Task FirstCall_DiscoversAndCachesPerInstanceIncludingEmptyResults()
     {
         using CatalogProvider provider = new();
-        AssertCatalog(provider, [], [], []);
-        IModelInfo[] descriptors = [Reranking, Embedding, Chat, ReplacementReranking, ReplacementEmbedding, ReplacementChat];
-        provider.RefreshModelCatalog(() => descriptors, default);
-        descriptors[0] = Chat;
-        AssertCatalog(provider, [Chat, ReplacementChat], [Embedding, ReplacementEmbedding], [Reranking, ReplacementReranking]);
+        Assert.AreEqual(0, provider.Discoveries);
+        IReadOnlyList<IModelInfo> first = await provider.GetModelsAsync();
+        CollectionAssert.AreEqual(Initial, first.ToArray());
+        Assert.AreSame(first, await provider.GetModelsAsync());
+        Assert.AreEqual(1, provider.Discoveries);
 
-        using CatalogProvider other = new();
-        AssertCatalog(other, [], [], []);
-        Assert.AreSame(provider.SupportedRerankingModels, ((IModelProvider)provider).SupportedRerankingModels);
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IModelInfo>)provider.SupportedModels).Clear());
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IEmbeddingModelInfo>)provider.SupportedEmbeddingModels).Clear());
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IRerankingModelInfo>)provider.SupportedRerankingModels).Clear());
+        using CatalogProvider other = new() { Enumerate = _ => Task.FromResult<IReadOnlyList<IModelInfo>>([]) };
+        Assert.AreEqual(0, other.Discoveries);
+        IReadOnlyList<IModelInfo> empty = await other.GetModelsAsync();
+        Assert.IsEmpty(empty);
+        Assert.AreSame(empty, await other.GetModelsAsync());
+        Assert.AreEqual(1, other.Discoveries);
+        Assert.AreSame(first, await provider.GetModelsAsync());
+    }
+
+    [TestMethod]
+    public async Task Refresh_ReturnsCopiedImmutableSnapshotPreservingOrderAndDuplicateIds()
+    {
+        MultiOperationModel combined = new();
+        IModelInfo duplicate = new ModelInfo("Publisher", "chat", "Other chat", 1, 2, Features.None, Modalities.Text, Modalities.Text);
+        List<IModelInfo> descriptors = [Reranking, combined, Embedding, Chat, duplicate];
+        using CatalogProvider provider = new() { Enumerate = _ => Task.FromResult<IReadOnlyList<IModelInfo>>(descriptors) };
+        IReadOnlyList<IModelInfo> first = await provider.GetModelsAsync();
+        descriptors.Clear();
+        CollectionAssert.AreEqual(new IModelInfo[] { Reranking, combined, Embedding, Chat, duplicate }, first.ToArray());
+        CollectionAssert.AreEqual(new IModelInfo[] { combined, Chat, duplicate }, first.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        CollectionAssert.AreEqual(new IEmbeddingModelInfo[] { combined, Embedding }, first.OfType<IEmbeddingModelInfo>().ToArray());
+        CollectionAssert.AreEqual(new IRerankingModelInfo[] { Reranking, combined }, first.OfType<IRerankingModelInfo>().ToArray());
+        Assert.AreEqual(1, first.Count(model => ReferenceEquals(model, combined)));
+        IList<IModelInfo> mutable = (IList<IModelInfo>)first;
+        Assert.IsTrue(mutable.IsReadOnly);
+        Assert.ThrowsExactly<NotSupportedException>(() => mutable.Clear());
+        Assert.ThrowsExactly<NotSupportedException>(() => mutable.Add(Chat));
+        Assert.ThrowsExactly<NotSupportedException>(() => mutable[0] = Chat);
+
+        IReadOnlyList<IModelInfo> empty = await provider.GetModelsAsync(refresh: true);
+        Assert.IsEmpty(empty);
+        Assert.AreNotSame(first, empty);
+        Assert.AreSame(empty, await provider.GetModelsAsync());
+        Assert.HasCount(5, first);
+        Assert.AreEqual(2, provider.Discoveries);
     }
 
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task Refresh_ReplacesThreeCatalogsAndPreservesPreviouslyReturnedCollections(bool asynchronous)
+    public async Task ConcurrentInitialCalls_ShareTheFirstSuccessfulDiscovery(bool empty)
     {
-        using CatalogProvider provider = new();
-        provider.RefreshModelCatalog(() => Initial, default);
-        ModelCatalogSnapshot previous = Capture(provider);
-        List<IModelInfo> replacement = [.. Replacement];
-        await provider.Refresh(replacement, asynchronous);
-        replacement.Clear();
-
-        AssertCatalog(provider, [ReplacementChat], [ReplacementEmbedding], [ReplacementReranking]);
-        Assert.AreNotSame(previous.Models, provider.SupportedModels);
-        Assert.AreNotSame(previous.EmbeddingModels, provider.SupportedEmbeddingModels);
-        Assert.AreNotSame(previous.RerankingModels, provider.SupportedRerankingModels);
-        Assert.AreSame(Chat, previous.Models.Single());
-        Assert.AreSame(Embedding, previous.EmbeddingModels.Single());
-        Assert.AreSame(Reranking, previous.RerankingModels.Single());
+        TaskCompletionSource<IReadOnlyList<IModelInfo>> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CatalogProvider provider = new() { Enumerate = _ => result.Task };
+        Task<IReadOnlyList<IModelInfo>>[] calls = Enumerable.Range(0, 12).Select(_ => provider.GetModelsAsync()).ToArray();
+        Assert.AreEqual(1, provider.Discoveries);
+        result.SetResult(empty ? [] : Initial);
+        IReadOnlyList<IModelInfo>[] snapshots = await Task.WhenAll(calls).WaitAsync(Timeout);
+        Assert.IsTrue(snapshots.All(snapshot => ReferenceEquals(snapshot, snapshots[0])));
+        Assert.AreEqual(1, provider.Discoveries);
     }
 
     [TestMethod]
-    [DataRow(0)]
-    [DataRow(1)]
-    [DataRow(2)]
-    [DataRow(3)]
-    public async Task Refresh_ClearsCatalogsAbsentFromNewResults(int operation)
+    public async Task ExplicitRefreshes_SerializeWhileCachedReadsReturnImmediately()
     {
         using CatalogProvider provider = new();
-        provider.RefreshModelCatalog(() => Initial, default);
-        IModelInfo[] descriptors = operation switch
+        IReadOnlyList<IModelInfo> initial = await provider.GetModelsAsync();
+        TaskCompletionSource<IReadOnlyList<IModelInfo>> firstResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<IReadOnlyList<IModelInfo>> secondResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource secondStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        provider.Enumerate = _ => provider.Discoveries == 2 ? firstResult.Task : StartSecond();
+        Task<IReadOnlyList<IModelInfo>> StartSecond()
         {
-            1 => [ReplacementChat], 2 => [ReplacementEmbedding], 3 => [ReplacementReranking], _ => []
-        };
-        await provider.Refresh(descriptors, asynchronous: true);
-        IModelInfo[] chat = operation == 1 ? [ReplacementChat] : [];
-        IEmbeddingModelInfo[] embeddings = operation == 2 ? [ReplacementEmbedding] : [];
-        IRerankingModelInfo[] rerankers = operation == 3 ? [ReplacementReranking] : [];
-        AssertCatalog(provider, chat, embeddings, rerankers);
+            secondStarted.SetResult();
+            return secondResult.Task;
+        }
+        Task<IReadOnlyList<IModelInfo>> first = provider.GetModelsAsync(refresh: true);
+        Task<IReadOnlyList<IModelInfo>> second = provider.GetModelsAsync(refresh: true);
+        try
+        {
+            Assert.IsFalse(secondStarted.Task.IsCompleted);
+            Task<IReadOnlyList<IModelInfo>> read = provider.GetModelsAsync();
+            Assert.IsTrue(read.IsCompletedSuccessfully);
+            Assert.AreSame(initial, await read);
+            firstResult.SetResult([ReplacementChat, Embedding]);
+            await secondStarted.Task.WaitAsync(Timeout);
+            IReadOnlyList<IModelInfo> firstSnapshot = await first.WaitAsync(Timeout);
+            Assert.AreSame(firstSnapshot, await provider.GetModelsAsync());
+            Assert.AreSame(ReplacementChat, firstSnapshot[0]);
+        }
+        finally
+        {
+            firstResult.TrySetResult([]);
+            secondResult.TrySetResult([Reranking]);
+            await Task.WhenAll(first, second).WaitAsync(Timeout);
+        }
+        Assert.AreSame(await second, await provider.GetModelsAsync());
+        Assert.AreSame(Reranking, (await second).Single());
+        Assert.AreEqual(3, provider.Discoveries);
+        CollectionAssert.AreEqual(Initial, initial.ToArray());
     }
 
     [TestMethod]
-    public void InvalidEmbeddingDescriptor_PreservesAllCatalogs()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task FailedDiscovery_PreservesSnapshotOrLeavesFirstCallUninitialized(bool initialized)
     {
         using CatalogProvider provider = new();
-        provider.RefreshModelCatalog(() => Initial, default);
-        ModelCatalogSnapshot previous = Capture(provider);
+        IReadOnlyList<IModelInfo>? previous = initialized ? await provider.GetModelsAsync() : null;
+        provider.Enumerate = _ => throw new InvalidOperationException("Discovery failed.");
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => provider.GetModelsAsync(refresh: initialized));
+        provider.Enumerate = _ => Task.FromResult<IReadOnlyList<IModelInfo>>([ReplacementChat]);
+        if (initialized)
+        {
+            Assert.AreSame(previous, await provider.GetModelsAsync());
+        }
+        IReadOnlyList<IModelInfo> recovered = await provider.GetModelsAsync(refresh: initialized);
+        Assert.AreSame(ReplacementChat, recovered.Single());
+        Assert.AreSame(recovered, await provider.GetModelsAsync());
+        Assert.AreEqual(initialized ? 3 : 2, provider.Discoveries);
+    }
+
+    [TestMethod]
+    public async Task WaitingInitialCall_RetriesAfterTheFirstDiscoveryFails()
+    {
+        TaskCompletionSource<IReadOnlyList<IModelInfo>> failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CatalogProvider provider = new();
+        provider.Enumerate = _ => provider.Discoveries == 1 ? failed.Task : Task.FromResult<IReadOnlyList<IModelInfo>>(Initial);
+        Task<IReadOnlyList<IModelInfo>> first = provider.GetModelsAsync();
+        Task<IReadOnlyList<IModelInfo>> queued = provider.GetModelsAsync();
+        failed.SetException(new InvalidOperationException("Discovery failed."));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => first.WaitAsync(Timeout));
+        IReadOnlyList<IModelInfo> recovered = await queued.WaitAsync(Timeout);
+        CollectionAssert.AreEqual(Initial, recovered.ToArray());
+        Assert.AreSame(recovered, await provider.GetModelsAsync());
+        Assert.AreEqual(2, provider.Discoveries);
+    }
+
+    [TestMethod]
+    [DataRow(ModelOperations.Embeddings)]
+    [DataRow(ModelOperations.Reranking)]
+    public async Task InvalidDescriptor_PreservesTheEntireSnapshot(ModelOperations operation)
+    {
+        using CatalogProvider provider = new();
+        IReadOnlyList<IModelInfo> previous = await provider.GetModelsAsync();
         Mock<IModelInfo> invalid = new();
-        invalid.SetupGet(model => model.Operations).Returns(ModelOperations.Chat | ModelOperations.Embeddings);
-
-        ArgumentException error = Assert.ThrowsExactly<ArgumentException>(() =>
-            provider.RefreshModelCatalog(() => [.. Replacement, invalid.Object], default));
-        StringAssert.Contains(error.Message, nameof(IEmbeddingModelInfo));
-        AssertUnchanged(provider, previous);
-    }
-
-    [TestMethod]
-    public void Partitioning_UsesOperationFlagsIncludingDescriptorsSupportingAllThreeOperations()
-    {
-        MultiOperationModel combined = new();
-        Mock<IRerankingModelInfo> excluded = new();
-        excluded.SetupGet(model => model.Operations).Returns(ModelOperations.None);
-        ModelCatalogSnapshot snapshot = ModelCatalogSnapshot.Create([excluded.Object, Reranking, combined, Embedding, Chat]);
-        CollectionAssert.AreEqual(new IModelInfo[] { combined, Chat }, snapshot.Models.ToArray());
-        CollectionAssert.AreEqual(new IEmbeddingModelInfo[] { combined, Embedding }, snapshot.EmbeddingModels.ToArray());
-        CollectionAssert.AreEqual(new IRerankingModelInfo[] { Reranking, combined }, snapshot.RerankingModels.ToArray());
+        invalid.SetupGet(model => model.Operations).Returns(ModelOperations.Chat | operation);
+        provider.Enumerate = _ => Task.FromResult<IReadOnlyList<IModelInfo>>([ReplacementChat, invalid.Object]);
+        ArgumentException error = await Assert.ThrowsExactlyAsync<ArgumentException>(() => provider.GetModelsAsync(refresh: true));
+        Assert.AreEqual("descriptors", error.ParamName);
+        StringAssert.Contains(error.Message, operation == ModelOperations.Embeddings ? nameof(IEmbeddingModelInfo) : nameof(IRerankingModelInfo));
+        Assert.AreSame(previous, await provider.GetModelsAsync());
     }
 
     [TestMethod]
@@ -110,218 +175,161 @@ public sealed class ModelCatalogTests
     [DataRow(true, false)]
     [DataRow(false, true)]
     [DataRow(true, true)]
-    public async Task InvalidRerankingDescriptor_FailsBeforePublishingAnyPartition(bool asynchronous, bool embeddingDescriptor)
+    public async Task CancellationAfterEnumerationOrDuringCopy_DoesNotPublish(bool initialized, bool duringCopy)
     {
         using CatalogProvider provider = new();
-        provider.RefreshModelCatalog(() => Initial, default);
-        ModelCatalogSnapshot previous = Capture(provider);
-        Mock<IModelInfo> invalid = embeddingDescriptor ? new Mock<IEmbeddingModelInfo>().As<IModelInfo>() : new();
-        invalid.SetupGet(model => model.Operations).Returns(ModelOperations.Reranking | ModelOperations.Chat);
-        IModelInfo[] failed = [.. Replacement, invalid.Object];
-
-        ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() => provider.Refresh(failed, asynchronous));
-        Assert.AreEqual("descriptors", exception.ParamName);
-        StringAssert.Contains(exception.Message, nameof(IRerankingModelInfo));
-        AssertUnchanged(provider, previous);
-        await provider.Refresh(Replacement, asynchronous);
-        AssertCatalog(provider, [ReplacementChat], [ReplacementEmbedding], [ReplacementReranking]);
-    }
-
-    [TestMethod]
-    [DataRow(false, false)]
-    [DataRow(true, false)]
-    [DataRow(false, true)]
-    [DataRow(true, true)]
-    public async Task FailedEnumeration_PreservesThreeCatalogs(bool asynchronous, bool duringPartitioning)
-    {
-        using CatalogProvider provider = new();
-        provider.RefreshModelCatalog(() => Initial, default);
-        ModelCatalogSnapshot previous = Capture(provider);
-        IReadOnlyList<IModelInfo> Enumerate()
-        {
-            if (!duringPartitioning)
-            {
-                throw new InvalidOperationException("Discovery failed.");
-            }
-
-            return new DeferredDescriptors(() => throw new InvalidOperationException("Descriptor enumeration failed."));
-        }
-
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => provider.Refresh(Enumerate, asynchronous));
-        AssertUnchanged(provider, previous);
-        await provider.Refresh(Replacement, asynchronous);
-        AssertCatalog(provider, [ReplacementChat], [ReplacementEmbedding], [ReplacementReranking]);
-    }
-
-    [TestMethod]
-    [DataRow(false, false)]
-    [DataRow(true, false)]
-    [DataRow(false, true)]
-    [DataRow(true, true)]
-    public async Task CancellationAfterEnumeration_PreservesThreeCatalogs(bool asynchronous, bool duringPartitioning)
-    {
-        using CatalogProvider provider = new();
-        provider.RefreshModelCatalog(() => Initial, default);
-        ModelCatalogSnapshot previous = Capture(provider);
+        IReadOnlyList<IModelInfo>? previous = initialized ? await provider.GetModelsAsync() : null;
         using CancellationTokenSource cancellation = new();
-        IReadOnlyList<IModelInfo> Enumerate()
+        provider.Enumerate = _ =>
         {
-            if (duringPartitioning)
+            if (duringCopy)
             {
-                return new DeferredDescriptors(cancellation.Cancel);
+                return Task.FromResult<IReadOnlyList<IModelInfo>>(new DeferredDescriptors(cancellation.Cancel));
             }
-
             cancellation.Cancel();
-            return Replacement;
+            return Task.FromResult<IReadOnlyList<IModelInfo>>([ReplacementChat]);
+        };
+        await Assert.ThrowsAsync<OperationCanceledException>(() => provider.GetModelsAsync(refresh: initialized, cancellationToken: cancellation.Token));
+        provider.Enumerate = _ => Task.FromResult<IReadOnlyList<IModelInfo>>(Initial);
+        if (initialized)
+        {
+            Assert.AreSame(previous, await provider.GetModelsAsync());
         }
-
-        await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => provider.Refresh(Enumerate, asynchronous, cancellation.Token));
-        AssertUnchanged(provider, previous);
-        await provider.Refresh([], asynchronous);
-        AssertCatalog(provider, [], [], []);
+        CollectionAssert.AreEqual(Initial, (await provider.GetModelsAsync(refresh: initialized)).ToArray());
     }
 
     [TestMethod]
-    public async Task QueuedCancellationAndChatUpdate_ShareRefreshGateWithoutLosingOtherCatalogs()
+    public async Task FailureDuringCopy_PreservesSnapshotAndAllowsRecovery()
     {
         using CatalogProvider provider = new();
-        provider.RefreshModelCatalog(() => Initial, default);
-        ModelCatalogSnapshot previous = Capture(provider);
-        TaskCompletionSource<IReadOnlyList<IModelInfo>> enumeration = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task refresh = provider.RefreshModelCatalogAsync(_ => enumeration.Task, default);
+        IReadOnlyList<IModelInfo> previous = await provider.GetModelsAsync();
+        provider.Enumerate = _ => Task.FromResult<IReadOnlyList<IModelInfo>>(new DeferredDescriptors(() => throw new InvalidOperationException("Copy failed.")));
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => provider.GetModelsAsync(refresh: true));
+        Assert.AreSame(previous, await provider.GetModelsAsync());
+        provider.Enumerate = _ => Task.FromResult<IReadOnlyList<IModelInfo>>([]);
+        Assert.IsEmpty(await provider.GetModelsAsync(refresh: true));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task PreCanceledCalls_ThrowBeforeDiscoveryOrCachedRetrieval(bool initialized)
+    {
+        using CatalogProvider provider = new();
+        IReadOnlyList<IModelInfo>? previous = initialized ? await provider.GetModelsAsync() : null;
+        int discoveries = provider.Discoveries;
         using CancellationTokenSource cancellation = new();
-        Task queued = provider.RefreshModelCatalogAsync(_ => throw new AssertFailedException("A cancelled waiter must not enumerate."), cancellation.Token);
+        cancellation.Cancel();
+        foreach (bool refresh in new[] { false, true })
+        {
+            await Assert.ThrowsAsync<OperationCanceledException>(() => provider.GetModelsAsync(refresh, cancellation.Token));
+            Assert.AreEqual(discoveries, provider.Discoveries);
+        }
+        if (initialized)
+        {
+            Assert.AreSame(previous, await provider.GetModelsAsync());
+        }
+        else
+        {
+            Assert.HasCount(3, await provider.GetModelsAsync());
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task QueuedCancellation_DoesNotEnumerateOrDisruptDiscovery(bool refresh)
+    {
+        TaskCompletionSource<IReadOnlyList<IModelInfo>> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CatalogProvider provider = new() { Enumerate = _ => result.Task };
+        Task<IReadOnlyList<IModelInfo>> first = provider.GetModelsAsync();
+        using CancellationTokenSource cancellation = new();
+        Task<IReadOnlyList<IModelInfo>> queued = provider.GetModelsAsync(refresh, cancellation.Token);
+        cancellation.Cancel();
+        try
+        {
+            await Assert.ThrowsAsync<OperationCanceledException>(() => queued.WaitAsync(Timeout));
+            Assert.AreEqual(1, provider.Discoveries);
+        }
+        finally
+        {
+            result.TrySetResult(Initial);
+            await first.WaitAsync(Timeout);
+        }
+        Assert.AreSame(await first, await provider.GetModelsAsync());
+    }
+
+    [TestMethod]
+    public async Task ChatCapabilityUpdates_SerializeWithRefreshAndPreserveOtherEntriesAndSnapshots()
+    {
+        using CatalogProvider provider = new();
+        IReadOnlyList<IModelInfo> previous = await provider.GetModelsAsync();
+        TaskCompletionSource<IReadOnlyList<IModelInfo>> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        provider.Enumerate = _ => result.Task;
+        Task refresh = provider.GetModelsAsync(refresh: true);
         TaskCompletionSource updateStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Task update = Task.Run(() =>
         {
             updateStarted.SetResult();
-            provider.UpdateChatModels(models =>
+            provider.UpdateChatModels(model =>
             {
-                Assert.AreSame(ReplacementChat, models.Single());
-                return [Chat];
+                Assert.AreSame(Chat, model);
+                return ReplacementChat;
             });
         });
         try
         {
             await updateStarted.Task.WaitAsync(Timeout);
-            cancellation.Cancel();
-            await Assert.ThrowsAsync<OperationCanceledException>(() => queued.WaitAsync(Timeout));
             Assert.IsFalse(update.IsCompleted);
-            AssertUnchanged(provider, previous);
+            Assert.AreSame(previous, await provider.GetModelsAsync());
         }
         finally
         {
-            enumeration.TrySetResult(Replacement);
+            result.TrySetResult(Initial);
             await Task.WhenAll(refresh, update).WaitAsync(Timeout);
         }
-
-        AssertCatalog(provider, [Chat], [ReplacementEmbedding], [ReplacementReranking]);
+        IReadOnlyList<IModelInfo> current = await provider.GetModelsAsync();
+        CollectionAssert.AreEqual(new IModelInfo[] { Reranking, ReplacementChat, Embedding }, current.ToArray());
+        CollectionAssert.AreEqual(Initial, previous.ToArray());
+        Assert.AreNotSame(previous, current);
     }
 
     [TestMethod]
-    public async Task ConcurrentRefreshes_SerializeEnumerationAndPublishCompleteCatalogGenerations()
+    public async Task ChatCapabilityUpdateBeforeDiscovery_DoesNotInitializeCache()
     {
         using CatalogProvider provider = new();
-        provider.RefreshModelCatalog(() => Initial, default);
-        TaskCompletionSource<IReadOnlyList<IModelInfo>> firstResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource<IReadOnlyList<IModelInfo>> secondResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource secondStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task first = provider.RefreshModelCatalogAsync(_ => firstResult.Task, default);
-        Task second = provider.RefreshModelCatalogAsync(_ =>
-        {
-            secondStarted.SetResult();
-            return secondResult.Task;
-        }, default);
-        try
-        {
-            Assert.IsFalse(secondStarted.Task.IsCompleted);
-            AssertCatalog(provider, [Chat], [Embedding], [Reranking]);
-            firstResult.SetResult(Replacement);
-            await secondStarted.Task.WaitAsync(Timeout);
-            await first.WaitAsync(Timeout);
-            AssertCatalog(provider, [ReplacementChat], [ReplacementEmbedding], [ReplacementReranking]);
-        }
-        finally
-        {
-            firstResult.TrySetResult(Replacement);
-            secondResult.TrySetResult([Reranking]);
-            await Task.WhenAll(first, second).WaitAsync(Timeout);
-        }
-
-        AssertCatalog(provider, [], [], [Reranking]);
-    }
-
-    [TestMethod]
-    public void ProtectedChatSetter_CopiesEntriesAndPreservesBothOtherCollections()
-    {
-        using CatalogProvider provider = new();
-        provider.RefreshModelCatalog(() => Initial, default);
-        ModelCatalogSnapshot previous = Capture(provider);
-        List<IModelInfo> replacement = [ReplacementChat];
-        provider.ReplaceChat(replacement);
-        replacement.Clear();
-
-        AssertCatalog(provider, [ReplacementChat], [Embedding], [Reranking]);
-        Assert.AreSame(Chat, previous.Models.Single());
-        Assert.AreSame(previous.EmbeddingModels, provider.SupportedEmbeddingModels);
-        Assert.AreSame(previous.RerankingModels, provider.SupportedRerankingModels);
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IModelInfo>)provider.SupportedModels).Clear());
-    }
-
-    private static ModelCatalogSnapshot Capture(CatalogProvider provider)
-        => new(provider.SupportedModels, provider.SupportedEmbeddingModels, provider.SupportedRerankingModels);
-
-    private static void AssertUnchanged(CatalogProvider provider, ModelCatalogSnapshot previous)
-    {
-        Assert.AreSame(previous.Models, provider.SupportedModels);
-        Assert.AreSame(previous.EmbeddingModels, provider.SupportedEmbeddingModels);
-        Assert.AreSame(previous.RerankingModels, provider.SupportedRerankingModels);
-    }
-
-    private static void AssertCatalog(CatalogProvider provider, IModelInfo[] chat, IEmbeddingModelInfo[] embeddings, IRerankingModelInfo[] rerankers)
-    {
-        CollectionAssert.AreEqual(chat, provider.SupportedModels.ToArray());
-        CollectionAssert.AreEqual(embeddings, provider.SupportedEmbeddingModels.ToArray());
-        CollectionAssert.AreEqual(rerankers, provider.SupportedRerankingModels.ToArray());
+        provider.UpdateChatModels(_ => throw new AssertFailedException("No models have been discovered."));
+        Assert.AreEqual(0, provider.Discoveries);
+        CollectionAssert.AreEqual(Initial, (await provider.GetModelsAsync()).ToArray());
+        Assert.AreEqual(1, provider.Discoveries);
     }
 
     private sealed class CatalogProvider : ModelProvider, IModelProvider
     {
         internal CatalogProvider() : base(Provider.LLama) { }
-
-        internal void ReplaceChat(IReadOnlyList<IModelInfo> models) => this.SupportedModels = models;
-        internal Task Refresh(IReadOnlyList<IModelInfo> catalog, bool asynchronous) => this.Refresh(() => catalog, asynchronous);
-        internal async Task Refresh(Func<IReadOnlyList<IModelInfo>> enumerate, bool asynchronous, CancellationToken cancellationToken = default)
+        internal Func<CancellationToken, Task<IReadOnlyList<IModelInfo>>> Enumerate { get; set; } = _ => Task.FromResult<IReadOnlyList<IModelInfo>>(Initial);
+        internal int Discoveries { get; private set; }
+        protected override Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
         {
-            if (asynchronous)
-            {
-                await this.RefreshModelCatalogAsync(_ => Task.FromResult(enumerate()), cancellationToken);
-            }
-            else
-            {
-                this.RefreshModelCatalog(enumerate, cancellationToken);
-            }
+            this.Discoveries++;
+            return this.Enumerate(cancellationToken);
         }
-
-        public Task RefreshModelsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public IChatClient GetChatClient(IModelInfo modelInfo) => throw new NotSupportedException();
         public void Dispose() { }
     }
 
     private sealed class DeferredDescriptors(Action onEnumerated) : IReadOnlyList<IModelInfo>
     {
-        public int Count => Replacement.Length;
+        public int Count => Initial.Length;
         public IModelInfo this[int index] => throw new NotSupportedException();
         public IEnumerator<IModelInfo> GetEnumerator()
         {
-            foreach (IModelInfo descriptor in Replacement)
+            foreach (IModelInfo descriptor in Initial)
             {
                 yield return descriptor;
             }
-
             onEnumerated();
         }
-
         IEnumerator IEnumerable.GetEnumerator() => this.GetEnumerator();
     }
 

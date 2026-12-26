@@ -18,15 +18,16 @@ public sealed class DeepSeekDiscoveryTests
         using HttpClient http = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
         using DeepSeekModelProvider provider = new(apiKey, http);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
-        await provider.RefreshModelsAsync(cancellation.Token);
-        AssertValidCatalog(provider);
+        IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
+        IModelInfo[] chatModels = models.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        AssertValidCatalog(chatModels);
 
         JsonElement raw = handler.Pages.Single();
         JsonElement data = raw.GetProperty("data");
-        Assert.HasCount(data.GetArrayLength(), provider.SupportedModels);
+        Assert.HasCount(data.GetArrayLength(), chatModels);
         for (int i = 0; i < data.GetArrayLength(); i++)
         {
-            IModelInfo model = provider.SupportedModels[i];
+            IModelInfo model = chatModels[i];
             Assert.AreEqual(data[i].GetProperty("id").GetString(), model.Id);
             string? name = data[i].TryGetProperty("name", out JsonElement displayName) ? displayName.GetString() : null;
             Assert.AreEqual(string.IsNullOrWhiteSpace(name) ? model.Id : name, model.Name);

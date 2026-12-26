@@ -12,7 +12,7 @@ public sealed class LocalDiscoveryTests
         bool llamaWasLoaded = NativeLibraryConfig.LLama.LibraryHasLoaded;
         bool mtmdWasLoaded = NativeLibraryConfig.Mtmd.LibraryHasLoaded;
         using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
-        await provider.RefreshModelsAsync(CancellationToken.None);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         foreach ((string id, string label, bool functions) in new[]
                  {
                      ("Llama-3.1-8B-Instruct-BF16", "BF16", true),
@@ -22,7 +22,7 @@ public sealed class LocalDiscoveryTests
                      ("Qwen3.8-27B-BF16", "BF16", true)
                  })
         {
-            IModelInfo model = provider.SupportedModels.Single(m => m.Id == id);
+            IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(m => m.Id == id);
             Assert.EndsWith(" : " + label, model.Name);
 
             if (id.StartsWith("Qwen3.8-27B"))
@@ -40,7 +40,7 @@ public sealed class LocalDiscoveryTests
             Console.WriteLine($"{model.Id} | {model.Name} | context={model.ContextLength} | {model.Properties!["path"]}");
         }
 
-        Assert.IsTrue(provider.SupportedModels.All(m => (string)m.Properties!["arch"] != "clip"));
+        Assert.IsTrue((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).All(m => (string)m.Properties!["arch"] != "clip"));
         Assert.AreEqual(llamaWasLoaded, NativeLibraryConfig.LLama.LibraryHasLoaded);
         Assert.AreEqual(mtmdWasLoaded, NativeLibraryConfig.Mtmd.LibraryHasLoaded);
         Console.WriteLine($"Native initialized before/after discovery: llama.cpp={llamaWasLoaded}, MTMD={mtmdWasLoaded} (unchanged).");

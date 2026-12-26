@@ -64,7 +64,7 @@ public sealed class RerankingDiscoveryTests
     [DataRow("incidental-name-and-template")]
     [DataRow("parent-name-and-template")]
     [DataRow("base-model-name-and-template")]
-    public void AmbiguousEvidence_DoesNotFallBackToChat(string scenario)
+    public async Task AmbiguousEvidence_DoesNotFallBackToChat(string scenario)
     {
         foreach (int? pooling in new int?[] { null, 0 })
         {
@@ -88,9 +88,9 @@ public sealed class RerankingDiscoveryTests
             files.Model(scenario == "parent-name-and-template" ? "Reranker/model.gguf" : "model.gguf",
                 name: name, architecture: "qwen3", additionalMetadata: entries.ToArray());
             using LLamaModelProvider provider = files.Discover();
-            Assert.IsEmpty(provider.SupportedModels);
-            Assert.IsEmpty(provider.SupportedEmbeddingModels);
-            Assert.IsEmpty(provider.SupportedRerankingModels);
+            Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+            Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+            Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
         }
     }
 
@@ -99,14 +99,14 @@ public sealed class RerankingDiscoveryTests
     [DataRow("preranker")]
     [DataRow("Reranker2")]
     [DataRow("qwen3")]
-    public void IncidentalAndUnrelatedNames_RetainOrdinaryChatFallback(string name)
+    public async Task IncidentalAndUnrelatedNames_RetainOrdinaryChatFallback(string name)
     {
         using GgufTestFiles files = new();
         files.Model("Reranker/model.gguf", name: name, architecture: "qwen3",
             additionalMetadata: [String("general.base_model.0.name", "Reranker")]);
         using LLamaModelProvider provider = files.Discover();
-        Assert.HasCount(1, provider.SupportedModels);
-        Assert.IsEmpty(provider.SupportedRerankingModels);
+        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
     }
 
     [TestMethod]
@@ -114,15 +114,15 @@ public sealed class RerankingDiscoveryTests
     [DataRow(ModelOperations.Chat)]
     [DataRow(ModelOperations.Embeddings)]
     [DataRow(ModelOperations.Reranking)]
-    public void ExplicitOperations_PrecedeTemplateAndNameEvidence(ModelOperations operation)
+    public async Task ExplicitOperations_PrecedeTemplateAndNameEvidence(ModelOperations operation)
     {
         using GgufTestFiles files = new();
         string path = files.Model(name: "Qwen3 Reranker", architecture: "qwen3", additionalMetadata:
             [String("tokenizer.chat_template.rerank", Template), Int("qwen3.pooling_type", 1), Int("qwen3.embedding_length", 1024)]);
         using LLamaModelProvider provider = files.Discover(new() { Operations = operation, EmbeddingDimensions = 256 }, path);
-        Assert.HasCount(operation == ModelOperations.Chat ? 1 : 0, provider.SupportedModels);
-        Assert.HasCount(operation == ModelOperations.Embeddings ? 1 : 0, provider.SupportedEmbeddingModels);
-        Assert.HasCount(operation == ModelOperations.Reranking ? 1 : 0, provider.SupportedRerankingModels);
+        Assert.HasCount(operation == ModelOperations.Chat ? 1 : 0, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.HasCount(operation == ModelOperations.Embeddings ? 1 : 0, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(operation == ModelOperations.Reranking ? 1 : 0, (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
         if (operation == ModelOperations.Reranking)
         {
             IRerankingModelInfo model = OnlyReranker(provider);
@@ -150,16 +150,16 @@ public sealed class RerankingDiscoveryTests
     [DataRow("5")]
     [DataRow("2147483648")]
     [DataRow("array")]
-    public void InvalidPooling_IsExcludedAutomaticallyAndRejectsExplicitReranking(string pooling)
+    public async Task InvalidPooling_IsExcludedAutomaticallyAndRejectsExplicitReranking(string pooling)
     {
         using GgufTestFiles files = new();
         GgufEntry entry = pooling == "array" ? StringArray("qwen3.pooling_type", "4") : String("qwen3.pooling_type", pooling);
         string path = files.Model(name: "Qwen3 Reranker", architecture: "qwen3", additionalMetadata:
             [entry, String("tokenizer.chat_template.rerank", Template)]);
         using LLamaModelProvider automatic = files.Discover();
-        Assert.IsEmpty(automatic.SupportedModels);
-        Assert.IsEmpty(automatic.SupportedEmbeddingModels);
-        Assert.IsEmpty(automatic.SupportedRerankingModels);
+        Assert.IsEmpty((await automatic.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await automatic.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.IsEmpty((await automatic.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
         InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() =>
             files.Discover(new() { Operations = ModelOperations.Reranking }, path));
         Assert.Contains(path, error.Message);
@@ -173,7 +173,7 @@ public sealed class RerankingDiscoveryTests
     [DataRow("zero-context")]
     [DataRow("negative-context")]
     [DataRow("invalid-context")]
-    public void InvalidRequiredMetadata_IsExcludedAutomaticallyAndRejectsExplicitReranking(string scenario)
+    public async Task InvalidRequiredMetadata_IsExcludedAutomaticallyAndRejectsExplicitReranking(string scenario)
     {
         using GgufTestFiles files = new();
         List<GgufEntry> entries = [Int("qwen3.pooling_type", 4)];
@@ -184,8 +184,8 @@ public sealed class RerankingDiscoveryTests
         }));
         string path = files.Write("model.gguf", entries.ToArray());
         using LLamaModelProvider automatic = files.Discover();
-        Assert.IsEmpty(automatic.SupportedRerankingModels);
-        Assert.IsEmpty(automatic.SupportedModels);
+        Assert.IsEmpty((await automatic.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
+        Assert.IsEmpty((await automatic.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
         InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() =>
             files.Discover(new() { Operations = ModelOperations.Reranking }, path));
         Assert.Contains(path, error.Message);
@@ -193,7 +193,7 @@ public sealed class RerankingDiscoveryTests
     }
 
     [TestMethod]
-    public void ProgrammaticFields_OverrideSidecarIndependentlyAndByCanonicalPath()
+    public async Task ProgrammaticFields_OverrideSidecarIndependentlyAndByCanonicalPath()
     {
         using GgufTestFiles files = new();
         string path = files.Embedding("nested/model.gguf", architecture: "qwen3", pooling: 1);
@@ -211,26 +211,26 @@ public sealed class RerankingDiscoveryTests
         {
             Operations = ModelOperations.Embeddings, ProjectorPath = "projector.gguf"
         }, path);
-        IEmbeddingModelInfo embedding = embeddings.SupportedEmbeddingModels.Single();
+        IEmbeddingModelInfo embedding = (await embeddings.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
         Assert.AreEqual(128, embedding.DefaultDimensions);
         Assert.AreEqual(projector, Options(embedding).ProjectorPath);
-        Assert.IsEmpty(embeddings.SupportedRerankingModels);
+        Assert.IsEmpty((await embeddings.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
         using LLamaModelProvider excluded = files.Discover(new() { Operations = ModelOperations.None },
             OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path);
-        Assert.IsEmpty(excluded.SupportedRerankingModels);
+        Assert.IsEmpty((await excluded.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
     }
 
     [TestMethod]
-    public void Rerankers_CountTowardChatProjectorPairing()
+    public async Task Rerankers_CountTowardChatProjectorPairing()
     {
         using GgufTestFiles files = new();
         files.Model();
         files.Projector();
         files.Embedding("reranker.gguf", pooling: 4);
         using LLamaModelProvider provider = files.Discover();
-        Assert.IsNull(Options(provider.SupportedModels.Single()).ProjectorPath);
-        Assert.IsNull(Options(provider.SupportedRerankingModels.Single()).ProjectorPath);
-        Assert.HasCount(1, provider.SupportedRerankingModels);
+        Assert.IsNull(Options((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single()).ProjectorPath);
+        Assert.IsNull(Options((await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().Single()).ProjectorPath);
+        Assert.HasCount(1, (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
     }
 
     [TestMethod]
@@ -259,9 +259,9 @@ public sealed class RerankingDiscoveryTests
 
     internal static IRerankingModelInfo OnlyReranker(LLamaModelProvider provider)
     {
-        Assert.IsEmpty(provider.SupportedModels);
-        Assert.IsEmpty(provider.SupportedEmbeddingModels);
-        return provider.SupportedRerankingModels.Single();
+        Assert.IsEmpty(provider.GetModelsAsync().GetAwaiter().GetResult().Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty(provider.GetModelsAsync().GetAwaiter().GetResult().OfType<IEmbeddingModelInfo>().ToArray());
+        return provider.GetModelsAsync().GetAwaiter().GetResult().OfType<IRerankingModelInfo>().Single();
     }
 
     internal static LLamaModelOptions Options(IModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];

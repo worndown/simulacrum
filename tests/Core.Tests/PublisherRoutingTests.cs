@@ -17,10 +17,10 @@ public sealed class PublisherRoutingTests
     public async Task AzureCatalog_ReusesOpenAIRegistryDefinitions()
     {
         using AzureModelProvider provider = new("test-key", new Uri("https://azure.invalid/"));
-        await provider.RefreshModelsAsync(CancellationToken.None);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         Assert.AreEqual(Provider.Azure, provider.Type);
-        CollectionAssert.AreEqual(ModelRegistry.OpenAI.AllModels.ToArray(), provider.SupportedModels.ToArray());
-        Assert.AreSame(ModelRegistry.OpenAI.Gpt54Mini, provider.SupportedModels.Single(m => m.Id == "gpt-5.4-mini"));
+        CollectionAssert.AreEqual(ModelRegistry.OpenAI.AllModels.ToArray(), (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.AreSame(ModelRegistry.OpenAI.Gpt54Mini, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(m => m.Id == "gpt-5.4-mini"));
     }
 
     [TestMethod]
@@ -60,7 +60,6 @@ public sealed class PublisherRoutingTests
         using OpenAIModelProvider provider = new("test-key", http);
         IModelInfo model = Model("OpenAI", "unregistered-model");
         using IChatClient client = provider.GetChatClient(model);
-        Assert.IsEmpty(provider.SupportedModels);
         Assert.AreSame(model, client.GetService(typeof(IModelInfo)));
         Assert.AreEqual("OpenAI", ((ChatClientMetadata)client.GetService(typeof(ChatClientMetadata))!).ProviderName);
         Assert.ThrowsExactly<ArgumentException>(() => provider.GetChatClient(Model(ModelPublishers.Anthropic, model.Id)));
@@ -73,10 +72,10 @@ public sealed class PublisherRoutingTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"data":[{"id":"openai/custom-model","context_length":8192},{"id":"unqualified-model","context_length":4096}]}""");
         using HttpClient http = new(handler);
         using OpenRouterModelProvider provider = new("test-key", http);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        Assert.AreEqual("openai", provider.SupportedModels[0].Publisher);
-        Assert.AreEqual("openai/custom-model", provider.SupportedModels[0].Id);
-        Assert.AreEqual(ModelPublishers.Unknown, provider.SupportedModels[1].Publisher);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.AreEqual("openai", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[0].Publisher);
+        Assert.AreEqual("openai/custom-model", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[0].Id);
+        Assert.AreEqual(ModelPublishers.Unknown, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[1].Publisher);
         IModelInfo custom = Model("new-publisher", "new-publisher/outside-catalog");
         using IChatClient client = provider.GetChatClient(custom);
         ChatClientMetadata metadata = (ChatClientMetadata)client.GetService(typeof(ChatClientMetadata))!;

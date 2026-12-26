@@ -17,8 +17,9 @@ public sealed class OpenAIDiscoveryTests
         using HttpClient http = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
         using OpenAIModelProvider provider = new(apiKey, http);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
-        await provider.RefreshModelsAsync(cancellation.Token);
-        AssertValidCatalog(provider);
+        IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
+        IModelInfo[] chatModels = models.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        AssertValidCatalog(chatModels);
 
         JsonElement raw = handler.Pages.Single();
         HashSet<string> registeredIds = Core.ModelRegistry.OpenAI.AllModels.Select(model => model.Id)
@@ -26,8 +27,8 @@ public sealed class OpenAIDiscoveryTests
         string[] expectedIds = raw.GetProperty("data").EnumerateArray()
             .Select(model => model.GetProperty("id").GetString()!)
             .Where(registeredIds.Contains).ToArray();
-        CollectionAssert.AreEqual(expectedIds, provider.SupportedModels.Select(model => model.Id).ToArray());
-        foreach (IModelInfo model in provider.SupportedModels)
+        CollectionAssert.AreEqual(expectedIds, chatModels.Select(model => model.Id).ToArray());
+        foreach (IModelInfo model in chatModels)
         {
             Assert.AreSame(Core.ModelRegistry.OpenAI.AllModels.Single(entry => entry.Id == model.Id), model);
         }

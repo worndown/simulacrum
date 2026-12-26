@@ -6,8 +6,7 @@ into the original collection. Install the unified `Simulacrum.AI` package; no
 separate reranking package is required.
 
 The local LLaMA provider implements text reranking for Qwen3 and Qwen3-VL two-class
-rank-head GGUF exports. Cloud providers return an empty `SupportedRerankingModels`
-catalog and throw `NotSupportedException` from both `GetReranker` overloads.
+rank-head GGUF exports. Cloud providers discover no reranking descriptors and throw `NotSupportedException` from both `GetReranker` overloads.
 Existing provider implementations inherit those defaults.
 
 ## Discover and rerank
@@ -24,8 +23,8 @@ using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider
     ModelsDirectoryPath = Environment.GetEnvironmentVariable("LLAMA_MODELS_PATH")
 });
 
-await provider.RefreshModelsAsync();
-IRerankingModelInfo model = provider.SupportedRerankingModels.Single(
+IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync();
+IRerankingModelInfo model = models.OfType<IRerankingModelInfo>().Single(
     candidate => candidate.Id == "Qwen3-VL-Reranker-2B-BF16");
 using IReranker reranker = provider.GetReranker(model, new LLamaRerankingOptions
 {
@@ -56,11 +55,12 @@ foreach (RerankResult result in response.Results)
 }
 ```
 
-The chat, embedding, and reranking catalogs start empty. Each call to
-`RefreshModelsAsync()` rescans GGUF metadata without loading native libraries or
-weights. Success replaces all three in-memory catalogs together. Previously
-returned lists remain immutable snapshots. Failed or cancelled refreshes
-preserve the previous catalogs.
+The first `GetModelsAsync()` call scans GGUF metadata without loading native
+libraries or weights and returns one immutable snapshot of all model types.
+Later calls reuse it, including empty results. `GetModelsAsync(refresh: true)`
+rescans the directory and returns a replacement snapshot. Previously returned
+snapshots remain unchanged. Failed or cancelled discovery preserves the previous
+snapshot and leaves an unsuccessful first discovery uninitialized.
 
 Rank pooling (`<arch>.pooling_type = 4`) with valid architecture and context metadata
 identifies a reranker without requiring embedding dimensions. A named rerank template

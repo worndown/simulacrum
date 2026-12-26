@@ -22,7 +22,7 @@ public sealed class DeepSeekModelProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Fixture());
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        await provider.RefreshModelsAsync(CancellationToken.None);
+        await provider.GetModelsAsync();
 
         RecordedRequest request = handler.Requests.Single();
         Assert.AreEqual(HttpMethod.Get, request.Method);
@@ -32,15 +32,15 @@ public sealed class DeepSeekModelProviderTests
         Assert.IsNull(request.Body);
         Assert.AreEqual(Provider.DeepSeek, provider.Type);
         CollectionAssert.AreEqual(new[] { "deepseek-flash", "deepseek-v4-pro" },
-            provider.SupportedModels.Select(model => model.Id).ToArray());
-        CollectionAssert.AreEqual(ModelRegistry.DeepSeek.AllModels.ToArray(), provider.SupportedModels.ToArray());
+            (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Select(model => model.Id).ToArray());
+        CollectionAssert.AreEqual(ModelRegistry.DeepSeek.AllModels.ToArray(), (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
 
-        IModelInfo flash = provider.SupportedModels[0];
+        IModelInfo flash = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[0];
         Assert.AreEqual("DeepSeek-V4.1-Flash", flash.Name);
         Assert.AreEqual(Modalities.Text | Modalities.Image, flash.InputModality);
-        Assert.AreEqual("DeepSeek-V4-Pro", provider.SupportedModels[1].Name);
-        Assert.AreEqual(Modalities.Text, provider.SupportedModels[1].InputModality);
-        foreach (IModelInfo model in provider.SupportedModels)
+        Assert.AreEqual("DeepSeek-V4-Pro", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[1].Name);
+        Assert.AreEqual(Modalities.Text, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[1].InputModality);
+        foreach (IModelInfo model in (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray())
         {
             Assert.AreEqual(1048576, model.ContextLength);
             Assert.AreEqual(393216, model.MaxTokens);
@@ -74,8 +74,8 @@ public sealed class DeepSeekModelProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Fixture());
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient(provider.SupportedModels[0]);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[0]);
         JsonElement unspecified = SerializeOptions(client, new ChatOptions());
         Assert.IsFalse(unspecified.TryGetProperty("reasoning_effort", out _));
         Assert.IsFalse(unspecified.TryGetProperty("thinking", out _));
@@ -93,8 +93,8 @@ public sealed class DeepSeekModelProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OriginalResponse);
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IModelInfo model = provider.SupportedModels.Single();
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
         Assert.AreEqual("original", model.Name);
         Assert.AreEqual(Modalities.Text, model.InputModality);
         Assert.AreEqual(Modalities.Text, model.OutputModality);
@@ -113,8 +113,8 @@ public sealed class DeepSeekModelProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(response);
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IModelInfo model = provider.SupportedModels.Single();
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
         Assert.AreEqual("future-model", model.Name);
         Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf | Modalities.File,
             model.InputModality);
@@ -131,8 +131,8 @@ public sealed class DeepSeekModelProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(response);
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        ReasoningCapabilities reasoning = provider.SupportedModels.Single().Reasoning;
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ReasoningCapabilities reasoning = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Reasoning;
         CollectionAssert.AreEqual(new[]
         {
             ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium,
@@ -152,8 +152,8 @@ public sealed class DeepSeekModelProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(response);
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IModelInfo model = provider.SupportedModels.Single();
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
         Assert.IsTrue(model.Reasoning.IsSupported);
         Assert.IsTrue(model.Reasoning.CanDisable);
         Assert.IsNull(model.Reasoning.SupportedEfforts);
@@ -174,8 +174,8 @@ public sealed class DeepSeekModelProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(response);
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient(provider.SupportedModels.Single());
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single());
         Assert.AreEqual(level, SerializeOptions(client, new ChatOptions { ReasoningEffortOverride = level })
             .GetProperty("reasoning_effort").GetString());
     }
@@ -190,14 +190,15 @@ public sealed class DeepSeekModelProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OriginalResponse, replacement, EmptyResponse);
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
-        await provider.RefreshModelsAsync();
-        CollectionAssert.AreEqual(new[] { "new-model", "original" }, provider.SupportedModels.Select(model => model.Id).ToArray());
-        Assert.AreEqual(4096, provider.SupportedModels[1].ContextLength);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IReadOnlyList<IModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> previous = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        await provider.GetModelsAsync(refresh: true);
+        CollectionAssert.AreEqual(new[] { "new-model", "original" }, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Select(model => model.Id).ToArray());
+        Assert.AreEqual(4096, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[1].ContextLength);
         Assert.AreEqual(8192, previous.Single().ContextLength);
-        await provider.RefreshModelsAsync();
-        Assert.IsEmpty(provider.SupportedModels);
+        await provider.GetModelsAsync(refresh: true);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
         Assert.HasCount(3, handler.Requests);
     }
 
@@ -223,12 +224,13 @@ public sealed class DeepSeekModelProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OriginalResponse, invalid, EmptyResponse);
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
-        await Assert.ThrowsAsync<JsonException>(() => provider.RefreshModelsAsync());
-        Assert.AreSame(previous, provider.SupportedModels);
-        await provider.RefreshModelsAsync();
-        Assert.IsEmpty(provider.SupportedModels);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IReadOnlyList<IModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> previous = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        await Assert.ThrowsAsync<JsonException>(() => provider.GetModelsAsync(refresh: true));
+        Assert.AreSame(previousSnapshot, (await provider.GetModelsAsync()));
+        await provider.GetModelsAsync(refresh: true);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
     }
 
     [TestMethod]
@@ -242,11 +244,12 @@ public sealed class DeepSeekModelProviderTests
             : ScriptedHttpHandler.JsonResponse("error", status)));
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
-        HttpRequestException error = await Assert.ThrowsAsync<HttpRequestException>(() => provider.RefreshModelsAsync());
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IReadOnlyList<IModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> previous = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        HttpRequestException error = await Assert.ThrowsAsync<HttpRequestException>(() => provider.GetModelsAsync(refresh: true));
         Assert.AreEqual(status, error.StatusCode);
-        Assert.AreSame(previous, provider.SupportedModels);
+        Assert.AreSame(previousSnapshot, (await provider.GetModelsAsync()));
     }
 
     [TestMethod]
@@ -261,23 +264,24 @@ public sealed class DeepSeekModelProviderTests
             : ScriptedHttpHandler.JsonResponse(EmptyResponse)));
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IReadOnlyList<IModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<IModelInfo> previous = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
-        await Assert.ThrowsAsync<OperationCanceledException>(() => provider.RefreshModelsAsync(cancellation.Token));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token));
         Assert.HasCount(1, handler.Requests);
         using CancellationTokenSource reading = new();
-        Task refresh = provider.RefreshModelsAsync(reading.Token);
+        Task refresh = provider.GetModelsAsync(refresh: true, cancellationToken: reading.Token);
         try
         {
             await stream.ReadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             reading.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => refresh.WaitAsync(TimeSpan.FromSeconds(5)));
-            Assert.AreSame(previous, provider.SupportedModels);
+            Assert.AreSame(previousSnapshot, (await provider.GetModelsAsync()));
             Assert.IsTrue(stream.Disposed);
-            await provider.RefreshModelsAsync();
-            Assert.IsEmpty(provider.SupportedModels);
+            await provider.GetModelsAsync(refresh: true);
+            Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
         }
         finally
         {
@@ -304,20 +308,21 @@ public sealed class DeepSeekModelProviderTests
         });
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        Task first = provider.RefreshModelsAsync();
+        Task first = provider.GetModelsAsync(refresh: true);
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             using CancellationTokenSource cancellation = new();
-            Task cancelled = provider.RefreshModelsAsync(cancellation.Token);
+            Task cancelled = provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token);
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => cancelled);
-            Task second = provider.RefreshModelsAsync();
+            Task second = provider.GetModelsAsync(refresh: true);
             Assert.HasCount(1, handler.Requests);
-            Assert.IsEmpty(provider.SupportedModels);
+            Task<IReadOnlyList<IModelInfo>> initialRead = provider.GetModelsAsync();
+            Assert.IsFalse(initialRead.IsCompleted);
             release.TrySetResult();
-            await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.AreEqual("refresh-2", provider.SupportedModels.Single().Id);
+            await Task.WhenAll(first, second, initialRead).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual("refresh-2", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
             Assert.HasCount(2, handler.Requests);
         }
         finally
@@ -347,7 +352,7 @@ public sealed class DeepSeekModelProviderTests
         using DeepSeekModelProvider provider = new("test-key", http);
         provider.Dispose();
         provider.Dispose();
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => provider.RefreshModelsAsync());
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => provider.GetModelsAsync(refresh: true));
         Assert.IsEmpty(handler.Requests);
         Assert.IsFalse(handler.Disposed);
         using HttpResponseMessage response = await http.GetAsync("https://api.deepseek.com/models");
@@ -360,8 +365,8 @@ public sealed class DeepSeekModelProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("{", EmptyResponse);
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
-        await Assert.ThrowsExactlyAsync<JsonException>(() => provider.RefreshModelsAsync(CancellationToken.None));
-        Assert.IsEmpty(provider.SupportedModels);
+        await Assert.ThrowsExactlyAsync<JsonException>(() => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
+        Assert.HasCount(1, handler.Requests);
         Assert.IsFalse(handler.Disposed);
         using HttpResponseMessage response = await http.GetAsync("https://api.deepseek.com/models");
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);

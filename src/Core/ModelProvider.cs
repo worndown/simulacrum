@@ -8,7 +8,7 @@ namespace Simulacrum.AI.Core;
 internal abstract class ModelProvider
 {
     private readonly SemaphoreSlim refreshGate = new(1, 1);
-    private ModelCatalogSnapshot catalogSnapshot = ModelCatalogSnapshot.Empty;
+    private IReadOnlyList<IModelInfo>? catalogSnapshot;
 
     /// <summary>
     /// Initializes a new instance of the ModelProvider class.
@@ -25,25 +25,45 @@ internal abstract class ModelProvider
     public Provider Type { get; }
 
     /// <summary>
-    /// Returns an immutable snapshot of supported chat models.
+    /// Discovers models once per instance unless an explicit refresh is requested.
     /// </summary>
-    public IReadOnlyList<IModelInfo> SupportedModels
+    public async Task<IReadOnlyList<IModelInfo>> GetModelsAsync(
+        bool refresh = false, CancellationToken cancellationToken = default)
     {
-        get => Volatile.Read(ref this.catalogSnapshot).Models;
-        protected set => this.UpdateChatModels(_ => value);
+        cancellationToken.ThrowIfCancellationRequested();
+        IReadOnlyList<IModelInfo>? snapshot = Volatile.Read(ref this.catalogSnapshot);
+        if (!refresh && snapshot is not null)
+        {
+            return snapshot;
+        }
+
+        await this.refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            snapshot = this.catalogSnapshot;
+            if (!refresh && snapshot is not null)
+            {
+                return snapshot;
+            }
+
+            IReadOnlyList<IModelInfo> descriptors = await this.EnumerateModelsAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            snapshot = ModelCatalogSnapshot.Create(descriptors);
+            cancellationToken.ThrowIfCancellationRequested();
+            Volatile.Write(ref this.catalogSnapshot, snapshot);
+            return snapshot;
+        }
+        finally
+        {
+            this.refreshGate.Release();
+        }
     }
 
     /// <summary>
-    /// Returns an immutable snapshot of supported embedding models.
+    /// Retrieves descriptors from the provider's discovery source.
     /// </summary>
-    public IReadOnlyList<IEmbeddingModelInfo> SupportedEmbeddingModels
-        => Volatile.Read(ref this.catalogSnapshot).EmbeddingModels;
-
-    /// <summary>
-    /// Returns an immutable snapshot of supported reranking models.
-    /// </summary>
-    public IReadOnlyList<IRerankingModelInfo> SupportedRerankingModels
-        => Volatile.Read(ref this.catalogSnapshot).RerankingModels;
+    protected abstract Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken);
 
     /// <summary>
     /// Throws if the model's publisher does not match the expected publisher.
@@ -58,69 +78,26 @@ internal abstract class ModelProvider
     }
 
     /// <summary>
-    /// Serializes asynchronous catalog refreshes and publishes the resulting catalog.
+    /// Updates discovered chat entries under the discovery gate, preserving other entries and old snapshots.
     /// </summary>
-    internal async Task RefreshModelCatalogAsync(
-        Func<CancellationToken, Task<IReadOnlyList<IModelInfo>>> enumerate,
-        CancellationToken cancellationToken)
-    {
-        await this.refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-
-        try
-        {
-            IReadOnlyList<IModelInfo> descriptors = await enumerate(cancellationToken).ConfigureAwait(false);
-            this.PublishCatalog(descriptors, cancellationToken);
-        }
-        finally
-        {
-            this.refreshGate.Release();
-        }
-    }
-
-    /// <summary>
-    /// Serializes synchronous catalog refreshes and publishes the resulting catalog.
-    /// </summary>
-    internal void RefreshModelCatalog(Func<IReadOnlyList<IModelInfo>> enumerate, CancellationToken cancellationToken)
-    {
-        this.refreshGate.Wait(cancellationToken);
-
-        try
-        {
-            this.PublishCatalog(enumerate(), cancellationToken);
-        }
-        finally
-        {
-            this.refreshGate.Release();
-        }
-    }
-
-    /// <summary>
-    /// Serializes chat capability updates with refreshes and preserves embedding and reranking entries.
-    /// </summary>
-    internal void UpdateChatModels(Func<IReadOnlyList<IModelInfo>, IReadOnlyList<IModelInfo>> update)
+    internal void UpdateChatModels(Func<IModelInfo, IModelInfo> update)
     {
         this.refreshGate.Wait();
         try
         {
-            ModelCatalogSnapshot current = this.catalogSnapshot;
-            Volatile.Write(ref this.catalogSnapshot, current.WithModels(update(current.Models)));
+            // Creating a client before discovery must not initialize the cache.
+            if (this.catalogSnapshot is not { } current)
+            {
+                return;
+            }
+
+            IReadOnlyList<IModelInfo> snapshot = ModelCatalogSnapshot.Create(current.Select(model =>
+                (model.Operations & ModelOperations.Chat) != 0 ? update(model) : model));
+            Volatile.Write(ref this.catalogSnapshot, snapshot);
         }
         finally
         {
             this.refreshGate.Release();
         }
-    }
-
-    /// <summary>
-    /// Publishes a catalog after checking for cancellation.
-    /// </summary>
-    private void PublishCatalog(IReadOnlyList<IModelInfo> descriptors, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        // Fully enumerate, validate, and copy all three collections before committing any state.
-        ModelCatalogSnapshot snapshot = ModelCatalogSnapshot.Create(descriptors);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        Volatile.Write(ref this.catalogSnapshot, snapshot);
     }
 }

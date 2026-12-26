@@ -6,9 +6,10 @@ namespace Simulacrum.AI;
 /// Discovers supported models and creates clients configured for this provider's models.
 /// </summary>
 /// <remarks>
-/// The SDK's providers start with empty catalogs. Await <see cref="RefreshModelsAsync"/> before
-/// enumerating models. Reading a catalog performs no I/O. You can create clients from known model
-/// definitions without discovery. Applications control persistence, expiration, and offline access.
+/// Await <see cref="GetModelsAsync"/> to discover models on the first call and reuse the cached
+/// snapshot on subsequent calls. Request an explicit refresh to repeat discovery. You can create
+/// clients from known model definitions without discovery. Applications control persistence,
+/// expiration, and offline access.
 /// Cloud discovery uses the provider's default base URI through its SDK or the internal REST client.
 /// Azure uses the bundled model registry and a configured resource endpoint; local LLaMA scans GGUF files.
 /// </remarks>
@@ -20,30 +21,21 @@ public interface IModelProvider : IDisposable
     Provider Type { get; }
 
     /// <summary>
-    /// Gets the current read-only snapshot of chat models.
-    /// </summary>
-    IReadOnlyList<IModelInfo> SupportedModels { get; }
-
-    /// <summary>
-    /// Gets the current read-only snapshot of embedding models. Providers without embedding support return an empty collection.
-    /// </summary>
-    IReadOnlyList<IEmbeddingModelInfo> SupportedEmbeddingModels => [];
-
-    /// <summary>
-    /// Gets the current read-only snapshot of reranking models. Providers without reranking support return an empty collection.
-    /// </summary>
-    IReadOnlyList<IRerankingModelInfo> SupportedRerankingModels => [];
-
-    /// <summary>
-    /// Performs fresh discovery and atomically replaces all three in-memory catalogs, even for empty results.
+    /// Discovers models on the first call and returns a cached, immutable snapshot thereafter.
     /// </summary>
     /// <remarks>
-    /// Refreshes are serialized per provider instance. Failure or cancellation preserves the previous
-    /// snapshot. Read the catalog properties again after a refresh to obtain the new collections.
+    /// The snapshot includes chat, embedding, and reranking descriptors in discovery order, including
+    /// distinct entries with duplicate IDs. Filter chat models by <see cref="ModelOperations.Chat"/>,
+    /// embeddings by <see cref="IEmbeddingModelInfo"/>, and rerankers by <see cref="IRerankingModelInfo"/>.
+    /// Successful empty results are cached per provider instance. Concurrent initial calls share
+    /// discovery; every explicit refresh performs its own serialized discovery. Ordinary calls return
+    /// an existing snapshot immediately, including during a refresh. Failure or cancellation preserves
+    /// the previous snapshot and leaves an unsuccessful first discovery uninitialized.
     /// </remarks>
+    /// <param name="refresh">Whether to perform fresh discovery and replace the cached snapshot.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation.</param>
-    /// <returns>Task representing async operation.</returns>
-    Task RefreshModelsAsync(CancellationToken cancellationToken = default);
+    /// <returns>The immutable snapshot, which remains unchanged after later refreshes.</returns>
+    Task<IReadOnlyList<IModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Creates a chat client for a model hosted by this provider, using the provider's endpoint and chat protocol.

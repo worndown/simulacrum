@@ -21,12 +21,13 @@ public sealed class AnthropicDiscoveryTests
         AnthropicClient client = new() { ApiKey = apiKey, HttpClient = http, MaxRetries = 0 };
         using AnthropicModelProvider provider = new(apiKey, client);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
-        await provider.RefreshModelsAsync(cancellation.Token);
-        AssertValidCatalog(provider);
+        IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
+        IModelInfo[] chatModels = models.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        AssertValidCatalog(chatModels);
 
         AnthropicModelInfo[] sources = handler.Pages
             .SelectMany(page => page.GetProperty("data").Deserialize<AnthropicModelInfo[]>()!).ToArray();
-        foreach (IModelInfo model in provider.SupportedModels)
+        foreach (IModelInfo model in chatModels)
         {
             AnthropicModelInfo source = sources.Single(entry => entry.ID == model.Id);
             IModelInfo? registered = Core.ModelRegistry.Anthropic.AllModels.FirstOrDefault(entry => entry.Id == model.Id);

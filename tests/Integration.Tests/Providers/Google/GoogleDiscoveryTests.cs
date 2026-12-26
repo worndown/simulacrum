@@ -25,11 +25,12 @@ public sealed class GoogleDiscoveryTests
                 HttpClientFactory = () => new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(30) }
             }));
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
-        await provider.RefreshModelsAsync(cancellation.Token);
-        AssertValidCatalog(provider);
+        IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
+        IModelInfo[] chatModels = models.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        AssertValidCatalog(chatModels);
 
         JsonElement[] sources = handler.Pages.SelectMany(page => page.GetProperty("models").EnumerateArray()).ToArray();
-        foreach (IModelInfo model in provider.SupportedModels)
+        foreach (IModelInfo model in chatModels)
         {
             JsonElement source = sources.Single(entry =>
             {

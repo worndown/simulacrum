@@ -50,14 +50,14 @@ internal class AzureModelProvider : ModelProvider, IModelProvider
     }
 
     /// <summary>
-    /// Refreshes list of models asynchronously.
+    /// Reads the bundled model registry.
     /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation.</param>
     /// <returns>Task representing async operation.</returns>
-    public Task RefreshModelsAsync(CancellationToken cancellationToken)
+    protected override Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
-        this.RefreshModelCatalog(() => ModelRegistry.OpenAI.AllModels, cancellationToken);
-        return Task.CompletedTask;
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(ModelRegistry.OpenAI.AllModels);
     }
 
     /// <summary>

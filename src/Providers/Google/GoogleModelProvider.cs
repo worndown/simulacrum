@@ -56,14 +56,6 @@ internal class GoogleModelProvider : ModelProvider, IModelProvider
     }
 
     /// <summary>
-    /// Refreshes list of models asynchronously.
-    /// </summary>
-    /// <param name="cancellationToken">The token to monitor for cancellation.</param>
-    /// <returns>Task representing async operation.</returns>
-    public Task RefreshModelsAsync(CancellationToken cancellationToken)
-        => this.RefreshModelCatalogAsync(this.EnumerateModelsAsync, cancellationToken);
-
-    /// <summary>
     /// Gets chat client for the specified model.
     /// </summary>
     /// <param name="modelInfo">Model information.</param>
@@ -164,7 +156,7 @@ internal class GoogleModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Converts each page of SDK model metadata in API response order.
     /// </summary>
-    private async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
+    protected override async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         List<IModelInfo> models = [];
         await using Client client = this.clientFactory();

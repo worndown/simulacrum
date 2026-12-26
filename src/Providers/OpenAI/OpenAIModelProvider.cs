@@ -55,14 +55,6 @@ internal class OpenAIModelProvider : ModelProvider, IModelProvider
     }
 
     /// <summary>
-    /// Refreshes list of models asynchronously.
-    /// </summary>
-    /// <param name="cancellationToken">The token to monitor for cancellation.</param>
-    /// <returns>Task representing async operation.</returns>
-    public Task RefreshModelsAsync(CancellationToken cancellationToken)
-        => this.RefreshModelCatalogAsync(this.EnumerateModelsAsync, cancellationToken);
-
-    /// <summary>
     /// Gets chat client for the specified model.
     /// </summary>
     /// <param name="modelInfo">Model information.</param>
@@ -135,7 +127,7 @@ internal class OpenAIModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Retrieves and converts model metadata.
     /// </summary>
-    private async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
+    protected override async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         OpenAIModelsResponse response = await this.restClient.SendAsync<OpenAIModelsResponse>(
             HttpMethod.Get, "models", cancellationToken: cancellationToken).ConfigureAwait(false);

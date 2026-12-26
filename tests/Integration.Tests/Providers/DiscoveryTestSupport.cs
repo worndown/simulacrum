@@ -17,10 +17,10 @@ internal static class DiscoveryTestSupport
         return apiKey;
     }
 
-    internal static void AssertValidCatalog(IModelProvider provider)
+    internal static void AssertValidCatalog(IReadOnlyList<IModelInfo> models)
     {
-        Assert.IsNotEmpty(provider.SupportedModels);
-        foreach (IModelInfo model in provider.SupportedModels)
+        Assert.IsNotEmpty(models);
+        foreach (IModelInfo model in models)
         {
             Assert.IsFalse(string.IsNullOrWhiteSpace(model.Publisher));
             Assert.IsFalse(string.IsNullOrWhiteSpace(model.Id));

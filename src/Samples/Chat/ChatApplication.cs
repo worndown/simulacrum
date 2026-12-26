@@ -623,8 +623,8 @@ internal sealed class ChatApplication
         IModelInfo? model;
         if (settings.Provider == Provider.LLama)
         {
-            await provider.RefreshModelsAsync(cancellationToken).ConfigureAwait(false);
-            model = ChatLocalModels.FindByPath(provider.SupportedModels, settings.ModelPath)
+            IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            model = ChatLocalModels.FindByPath(models, settings.ModelPath)
                     ?? throw new InvalidOperationException($"Saved GGUF '{settings.ModelPath}' is not a discoverable chat model. Run `Chat config` again.");
             ChatLocalModels.ValidateContext(model, settings.ContextSize!.Value);
             settings = settings with { ModelId = model.Id };
@@ -814,8 +814,8 @@ internal sealed class ChatApplication
                 directory = Path.GetFullPath(directoryText.Trim());
 
                 using IModelProvider discovery = this.providerFactory.CreateLLamaProvider(new LLamaProviderOptions { ModelsDirectoryPath = directory });
-                await discovery.RefreshModelsAsync(cancellationToken).ConfigureAwait(false);
-                models = ChatLocalModels.Catalog(discovery, directory);
+                IReadOnlyList<IModelInfo> discovered = await discovery.GetModelsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+                models = ChatLocalModels.Catalog(discovered, directory);
                 if (models.Length == 0)
                 {
                     throw new InvalidOperationException($"No eligible GGUF chat models were found in '{directory}'.");

@@ -22,7 +22,7 @@ public sealed class ProjectorDiscoveryTests
         string projector = files.Projector();
         File.WriteAllText(path + ".simulacrum.json", $$"""{"schemaVersion":1,"enableVision":{{(!disabled).ToString().ToLowerInvariant()}}}""");
         using LLamaModelProvider provider = new(files.DirectoryPath);
-        await provider.RefreshModelsAsync(CancellationToken.None);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         IModelInfo model = Models(provider).Single();
         Assert.AreEqual(operation, model.Operations);
         Assert.AreEqual(projector, Options(model).ProjectorPath);
@@ -40,13 +40,13 @@ public sealed class ProjectorDiscoveryTests
         string two = WriteModel(files, second, "two.gguf");
         string projector = files.Projector();
         using LLamaModelProvider provider = new(files.DirectoryPath);
-        await provider.RefreshModelsAsync(CancellationToken.None);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         Assert.HasCount(2, Models(provider).ToArray());
         foreach (IModelInfo model in Models(provider)) Assert.IsNull(Options(model).ProjectorPath);
 
         foreach (string path in new[] { one, two })
             File.WriteAllText(path + ".simulacrum.json", """{"schemaVersion":1,"projectorPath":"projector.gguf"}""");
-        await provider.RefreshModelsAsync(CancellationToken.None);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         foreach (IModelInfo model in Models(provider)) Assert.AreEqual(projector, Options(model).ProjectorPath);
     }
 
@@ -66,13 +66,13 @@ public sealed class ProjectorDiscoveryTests
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { [path] = new() { ProjectorPath = projector } }
         };
         using LLamaModelProvider provider = new(options);
-        await provider.RefreshModelsAsync(CancellationToken.None);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         IModelInfo previous = Models(provider).Single();
         external.Projector(vision: false);
         File.SetLastWriteTimeUtc(projector, DateTime.UtcNow.AddSeconds(10));
 
         InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-            () => provider.RefreshModelsAsync(CancellationToken.None));
+            () => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
         Assert.AreSame(previous, Models(provider).Single());
         Assert.Contains(projector, error.Message);
     }
@@ -110,7 +110,7 @@ public sealed class ProjectorDiscoveryTests
     };
 
     private static IEnumerable<IModelInfo> Models(LLamaModelProvider provider) =>
-        provider.SupportedModels.Concat(provider.SupportedEmbeddingModels).Concat(provider.SupportedRerankingModels);
+        provider.GetModelsAsync().GetAwaiter().GetResult();
 
     private static LLamaModelOptions Options(IModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
 }

@@ -79,20 +79,21 @@ Direct construction does not discover models. Compatibility, including tools and
 
 ### Model discovery
 
-`SupportedModels` (chat), `SupportedEmbeddingModels`, and `SupportedRerankingModels` start empty. **When upgrading**, add `await provider.RefreshModelsAsync()` before the first enumeration and handle discovery errors at that call. Creating a provider and reading these properties never trigger discovery. You can still create clients directly from known model definitions.
+`GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)` returns one immutable collection containing chat, embedding, and reranking descriptors. The first call discovers models; later calls return the same cached snapshot, including successful empty results. **Breaking API change:** replace `RefreshModelsAsync` and the three `Supported*Models` properties with this method and recompile custom providers and consumers. Creating a provider or a client from a known definition does not trigger discovery.
 
-OpenAI, Google, and local LLaMA populate embedding catalogs and create generators. Local LLaMA discovers rerankers and creates clients for supported Qwen3 rank-head exports; cloud providers inherit an empty reranking catalog and throwing factory defaults. See the [embeddings guide](embeddings.md) and [reranking guide](reranking.md) for metadata, configuration, and factory behavior.
+OpenAI, Google, and local LLaMA populate embedding catalogs and create generators. Local LLaMA discovers rerankers and creates clients for supported Qwen3 rank-head exports; cloud providers discover no reranking descriptors and inherit throwing factory defaults. See the [embeddings guide](embeddings.md) and [reranking guide](reranking.md) for metadata, configuration, and factory behavior.
 
 ```csharp
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 
 using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.OpenAI);
-await provider.RefreshModelsAsync();
-foreach (IModelInfo model in provider.SupportedModels)
+IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync();
+IModelInfo[] chatModels = models.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+foreach (IModelInfo model in chatModels)
     Console.WriteLine($"{model.Id}: {model.Name}, context={model.ContextLength}, input={model.InputModality}");
 
-IModelInfo selected = provider.SupportedModels.Single(m => m.Id == "gpt-5.4-mini");
+IModelInfo selected = chatModels.Single(m => m.Id == "gpt-5.4-mini");
 using IChatClient client = provider.GetChatClient(selected);
 ```
 
@@ -100,7 +101,7 @@ using IChatClient client = provider.GetChatClient(selected);
 
 | Provider | Catalog rules |
 | --- | --- |
-| OpenAI | Calls `/v1/models`; matches exact IDs against the chat and embedding registries, which supply capabilities and dimensions, and publishes separate catalogs |
+| OpenAI | Calls `/v1/models`; matches exact IDs against the chat and embedding registries, which supply capabilities and dimensions, and preserves response order in the unified snapshot |
 | Anthropic | Lists all pages of active models; supplied capabilities must support adaptive thinking. Exact registry matches fill missing capabilities and limits; insufficient metadata is omitted |
 | Google | Lists all pages; removes `models/` and classifies `embedContent` as embeddings before chat actions, requiring exact registry dimensions. Other entries use chat conversion, excluding previews and models without `generateContent`. API limits/thinking metadata take precedence over registry fallbacks; missing required metadata causes omission |
 | DeepSeek | Calls `/models`; uses API metadata with no registry fallback. Missing IDs or positive token limits fail discovery |
@@ -114,15 +115,15 @@ Model identity compares publisher case-insensitively and request ID ordinally. `
 
 ### Refreshing catalogs
 
-Every call to `RefreshModelsAsync(cancellationToken)` queries the provider, reads the bundled registry for Azure, or rescans local files. Each provider instance serializes its own refreshes and keeps its own in-memory snapshot.
+Call `await provider.GetModelsAsync(refresh: true, cancellationToken: cancellationToken)` to query the provider again, read the bundled registry for Azure, or rescan local files. Each provider instance serializes discovery: concurrent initial calls share the first successful discovery, while every explicit refresh performs its own discovery. Ordinary calls return an existing snapshot immediately, even while a refresh runs. Cancellation is checked before returning cached results.
 
-A successful refresh replaces all three collections together, even when discovery returns no models. Read the properties again to see the new results. Previously returned lists remain unchanged. Failure or cancellation leaves the current snapshot intact.
+A successful refresh returns and caches a copied, read-only snapshot, even when discovery returns no models. It preserves discovery order and distinct descriptors with duplicate IDs; each descriptor supporting multiple operations appears once. Previously returned snapshots remain unchanged. Failure or cancellation throws and preserves the current snapshot; a failed first discovery leaves the cache uninitialized so a later call retries. Select embeddings with `models.OfType<IEmbeddingModelInfo>()` and rerankers with `models.OfType<IRerankingModelInfo>()`.
 
 Applications manage persistence, expiration, and offline availability. The SDK ignores existing catalog cache files and leaves them on disk.
 
 ### Azure configuration
 
-Set `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. The provider uses the bundled OpenAI registry and reloads it locally on `RefreshModelsAsync()`.
+Set `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. The provider uses the bundled OpenAI registry and reloads it locally on `GetModelsAsync(refresh: true)`.
 
 ```csharp
 using Microsoft.Extensions.AI;

@@ -72,16 +72,6 @@ internal class OpenRouterModelProvider : ModelProvider, IModelProvider
     }
 
     /// <summary>
-    /// Refreshes list of models asynchronously.
-    /// </summary>
-    /// <param name="cancellationToken">The token to monitor for cancellation.</param>
-    /// <returns>Task representing async operation.</returns>
-    public Task RefreshModelsAsync(CancellationToken cancellationToken = default)
-    {
-        return this.RefreshModelCatalogAsync(this.EnumerateModelsAsync, cancellationToken);
-    }
-
-    /// <summary>
     /// Retrieves all pages of raw OpenRouter model metadata.
     /// </summary>
     /// <param name="cancellationToken">Token used to cancel requests and deserialization.</param>
@@ -215,7 +205,7 @@ internal class OpenRouterModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Retrieves and converts model metadata.
     /// </summary>
-    private async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
+    protected override async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         List<OpenRouterModel> models = await this.GetModelList(cancellationToken).ConfigureAwait(false);
         List<IModelInfo> supported = [];

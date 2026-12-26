@@ -2,7 +2,7 @@ using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Providers.LLama;
 using static Simulacrum.AI.LLama.Tests.RerankingDiscoveryTests;
-using static Simulacrum.AI.LLama.Tests.RerankingModelCacheTests;
+using static Simulacrum.AI.LLama.Tests.RerankingRediscoveryTests;
 
 namespace Simulacrum.AI.LLama.Tests;
 
@@ -18,7 +18,7 @@ public sealed class RerankingProviderTests
         using GgufTestFiles files = new();
         string path = files.Model();
         using LLamaProvider concrete = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
-            (_, _, _) => throw new AssertFailedException("Reranking factories must not create a chat client."), files.CacheDirectory);
+            (_, _, _) => throw new AssertFailedException("Reranking factories must not create a chat client."));
         IAIProvider provider = concrete;
         Assert.IsEmpty(provider.SupportedRerankingModels);
         IReranker CreateClient(IRerankingModelInfo model) => explicitOptions
@@ -59,7 +59,7 @@ public sealed class RerankingProviderTests
     {
         using GgufTestFiles files = new();
         files.Model();
-        using LLamaProvider concrete = Create(files);
+        using LLamaProvider concrete = files.Discover();
         IAIProvider provider = concrete;
         IRerankingModelInfo model = new RerankingModelInfo("External publisher", "external", "External model", 4096);
         LLamaRerankingOptions options = scenario switch
@@ -86,7 +86,7 @@ public sealed class RerankingProviderTests
     {
         using GgufTestFiles files = new();
         files.Model();
-        using LLamaProvider concrete = Create(files);
+        using LLamaProvider concrete = files.Discover();
         IAIProvider provider = concrete;
         string path = RerankerTestSupport.HeadFile(files, 1024, scenario == "head" ? 3UL : 2UL);
         IRerankingModelInfo model = RerankerTestSupport.Model(properties: new()
@@ -125,7 +125,7 @@ public sealed class RerankingProviderTests
         // Synthetic discovery intent only, not an inspected Nemotron export contract.
         files.Model("Nemotron-Reranker-future.gguf", name: "Nemotron Reranker future",
             architecture: "nemotron", additionalMetadata: [GgufTestFiles.Int("nemotron.pooling_type", 4)]);
-        using LLamaProvider concrete = Create(files);
+        using LLamaProvider concrete = files.Discover();
         IAIProvider provider = concrete;
         Assert.IsEmpty(provider.SupportedModels);
         Assert.IsEmpty(provider.SupportedEmbeddingModels);
@@ -147,7 +147,7 @@ public sealed class RerankingProviderTests
         files.Model();
         files.Embedding();
         WriteQwen(files, "rank.gguf");
-        using LLamaProvider provider = Create(files);
+        using LLamaProvider provider = files.Discover();
         IReadOnlyList<IModelInfo> chat = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> embeddings = provider.SupportedEmbeddingModels;
         IReadOnlyList<IRerankingModelInfo> reranking = provider.SupportedRerankingModels;
@@ -165,33 +165,23 @@ public sealed class RerankingProviderTests
 
     [TestMethod]
     [DataRow("configuration")]
-    [DataRow("cache-storage")]
     [DataRow("cancellation")]
-    public async Task FailedRefresh_PreservesAllCatalogsAndCache(string failure)
+    public async Task FailedRefresh_PreservesAllCatalogs(string failure)
     {
         using GgufTestFiles files = new();
         files.Model();
         files.Embedding();
         string rank = WriteQwen(files, "rank.gguf");
-        using LLamaProvider provider = Create(files);
+        using LLamaProvider provider = files.Discover();
         IReadOnlyList<IModelInfo> chat = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> embeddings = provider.SupportedEmbeddingModels;
         IReadOnlyList<IRerankingModelInfo> reranking = provider.SupportedRerankingModels;
-        string cachePath = Directory.GetFiles(files.CacheDirectory, "*.models.json").Single();
-        string cache = File.ReadAllText(cachePath);
         WriteQwen(files, "rank-two.gguf");
         switch (failure)
         {
             case "configuration":
                 File.WriteAllText(rank + ".simulacrum.json", """{"schemaVersion":1,"operations":"Chat"}""");
                 await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => provider.RefreshModelsAsync(CancellationToken.None));
-                break;
-            case "cache-storage":
-                using (FileStream locked = new(cachePath, FileMode.Open, FileAccess.Read, FileShare.None))
-                {
-                    Exception error = await Assert.ThrowsAsync<Exception>(() => provider.RefreshModelsAsync(CancellationToken.None));
-                    Assert.IsTrue(error is IOException or UnauthorizedAccessException);
-                }
                 break;
             case "cancellation":
                 using (CancellationTokenSource cancellation = new())
@@ -205,8 +195,6 @@ public sealed class RerankingProviderTests
         Assert.AreSame(chat, provider.SupportedModels);
         Assert.AreSame(embeddings, provider.SupportedEmbeddingModels);
         Assert.AreSame(reranking, provider.SupportedRerankingModels);
-        Assert.AreEqual(cache, File.ReadAllText(cachePath));
-        Assert.IsEmpty(Directory.GetFiles(files.CacheDirectory, "*.tmp"));
     }
 
     private sealed class CustomDescriptor(ModelOperations operations, int context, object? path) : IRerankingModelInfo

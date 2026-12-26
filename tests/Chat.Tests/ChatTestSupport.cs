@@ -76,7 +76,7 @@ internal sealed class SampleProviderFactory : IAIProviderFactory
     {
         this.LocalOptions.Add(options);
         IAIProvider metadata = AIProviderFactory.Default.CreateLLamaProvider(options);
-        SampleProvider provider = new(this, Provider.LLama, metadata.SupportedModels, metadata);
+        SampleProvider provider = new(this, Provider.LLama, [], metadata);
         this.Providers.Add(provider);
         return provider;
     }
@@ -95,8 +95,8 @@ internal sealed class SampleProviderFactory : IAIProviderFactory
     {
         public int DisposeCalls { get; private set; }
         public Provider Type => type;
-        public IReadOnlyList<IModelInfo> SupportedModels => models;
-        public Task RefreshModelsAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public IReadOnlyList<IModelInfo> SupportedModels => metadata?.SupportedModels ?? models;
+        public Task RefreshModelsAsync(CancellationToken cancellationToken) => metadata?.RefreshModelsAsync(cancellationToken) ?? Task.CompletedTask;
         public IChatClient GetChatClient(IModelInfo modelInfo) => this.Create(modelInfo, null, null);
         public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount) => this.Create(modelInfo, contextSize, gpuLayerCount);
 

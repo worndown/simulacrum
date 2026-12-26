@@ -13,22 +13,21 @@ embedding package is needed.
 ```csharp
 using Simulacrum.AI;
 
-// Reads OPENAI_API_KEY. Creation loads a cache or performs model discovery.
+// Reads OPENAI_API_KEY.
 using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.OpenAI);
+await provider.RefreshModelsAsync();
 foreach (IEmbeddingModelInfo model in provider.SupportedEmbeddingModels)
 {
     Console.WriteLine($"{model.Id}: {model.DefaultDimensions} dimensions, " +
                       $"{model.ContextLength} input tokens, reduction={model.SupportsDimensionReduction}");
 }
-await provider.RefreshModelsAsync();
 ```
 
 `SupportedModels` remains the chat catalog. `SupportedEmbeddingModels` contains
 only embedding descriptors; Azure, Anthropic, DeepSeek, and OpenRouter return an
-empty embedding catalog. Initialization and refresh update the chat, embedding, and
-reranking catalogs through the same lifecycle. Previously returned collections remain
-unchanged after refresh; failed or cancelled refreshes preserve all three catalogs
-and the previous cache.
+empty embedding catalog. All three catalogs start empty. Each refresh performs fresh discovery
+and replaces the read-only collections together. Previously returned lists remain
+unchanged. Failure or cancellation preserves the current snapshot.
 
 Catalog entries require known, valid metadata and are not exhaustive provider
 inventories. Use `Id` as the request identifier and `Name` for display. IDs retain
@@ -56,9 +55,7 @@ and the registry limit otherwise; dimensions and reduction support require an
 exact registry match. Unknown dimensions and invalid required metadata are traced
 and skipped. The initial Google registry covers text-only `gemini-embedding-001`.
 
-Cloud caches keep their version-1 envelopes and raw responses. Updated decoders
-can expose newly registered embeddings from an existing valid cache without a
-network request. See [provider configuration and caching](packages.md#supported-providers).
+See [provider discovery and refresh](packages.md#model-discovery) for the full lifecycle.
 
 ## Metadata and compatibility
 
@@ -124,7 +121,7 @@ using IEmbeddingGenerator<string, Embedding<float>> generator =
 GeneratedEmbeddings<Embedding<float>> vectors = await generator.GenerateAsync(["Hello"]);
 ```
 
-Provider creation can perform discovery. Cloud generators accept model metadata
+Cloud generators accept model metadata
 independently of catalog completeness. LLaMA requires discovered metadata, including
 the model file path, validates execution settings, and loads local weights during
 generator construction.
@@ -132,7 +129,7 @@ generator construction.
 ## Local discovery and execution options
 
 See [local embedding configuration](llama.md#embedding-models) for sidecar and
-programmatic examples, classification rules, dimension resolution, and cache behavior.
+programmatic examples, classification rules, dimension resolution, and refresh behavior.
 Discovery is metadata-only and needs no native model loading. Use the existing
 `Properties["path"]` to distinguish duplicate filename IDs. Local models report
 `SupportsDimensionReduction = true` when `DefaultDimensions > 64`.
@@ -227,7 +224,7 @@ restore can access NuGet; test execution requires no cloud credentials or weight
 
 The [package consumer checks](packages.md#verifying-packages) verify Microsoft
 embedding types, both metadata factory overloads, legacy interface dispatch,
-registries, and cold/warm discovery using metadata-only GGUF fixtures. They also
+registries, and repeated discovery using metadata-only GGUF fixtures. They also
 exercise missing-path and invalid execution-option handling before native initialization.
 
 Multimodal embedding inputs, dual-operation built-in models, and retrieval storage

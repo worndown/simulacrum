@@ -209,7 +209,7 @@ public sealed class GenericFunctionTests
     }
 
     [TestMethod]
-    public void OptIn_AdvertisesSupportWithoutClaimingTrainingVerification()
+    public async Task OptIn_AdvertisesSupportWithoutClaimingTrainingVerification()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -217,7 +217,8 @@ public sealed class GenericFunctionTests
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ToolProfile = "generic-json" } }
-        }, cacheDirectory: files.CacheDirectory);
+        });
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo discovery = provider.SupportedModels.Single();
         Assert.AreEqual(Features.Functions, discovery.Features);
         IModelInfo effective = LLamaModelCapabilities.VerifyText(discovery, new LLamaLoadedModelChecks(new Dictionary<string, string>(), 4096, false, true, false, true));

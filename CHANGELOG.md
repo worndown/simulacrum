@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- **Breaking behavior change.** New providers start with empty catalogs. Call `await provider.RefreshModelsAsync()` before reading `SupportedModels`, `SupportedEmbeddingModels`, or `SupportedRerankingModels`. Each call performs fresh discovery. Clients created from known model definitions need no refresh.
+- Model catalogs now live only in memory per provider instance. The SDK leaves existing cache files untouched. Applications control persistence, expiration, and offline access.
+
 - Discovering and loading of multimodal projectors for LLama reranker models.
 - Added support for dimension reduction to local LLama embedding models.
 

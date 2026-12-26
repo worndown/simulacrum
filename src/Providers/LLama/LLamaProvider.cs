@@ -11,8 +11,15 @@ namespace Simulacrum.AI.Providers.LLama;
 internal class LLamaProvider : AIProvider, IAIProvider
 {
     public const string ModelsPathEnvVar = "LLAMA_MODELS_PATH";
+    private static readonly EnumerationOptions Enumeration = new()
+    {
+        RecurseSubdirectories = true,
+        MatchCasing = MatchCasing.CaseInsensitive,
+        MatchType = MatchType.Simple,
+        ReturnSpecialDirectories = false
+    };
+
     private readonly Func<IModelInfo, int, int, LLamaChatClient> createClient;
-    private readonly LLamaCatalogCache modelCatalogCache;
     private readonly LLamaProviderOptions options;
 
     /// <summary>
@@ -35,14 +42,6 @@ internal class LLamaProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Initializes a local provider with explicit models and cache directories.
-    /// </summary>
-    internal LLamaProvider(string modelsDirectoryPath, string cacheDirectory)
-        : this(new LLamaProviderOptions { ModelsDirectoryPath = modelsDirectoryPath }, cacheDirectory)
-    {
-    }
-
-    /// <summary>
     /// Initializes a local provider with the specified discovery and input options.
     /// </summary>
     public LLamaProvider(LLamaProviderOptions options)
@@ -51,32 +50,31 @@ internal class LLamaProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Initializes a local provider with a custom chat client factory and an optional cache directory.
+    /// Initializes a local provider with a custom chat client factory.
     /// </summary>
-    internal LLamaProvider(LLamaProviderOptions options, Func<IModelInfo, int, int, LLamaChatClient> createClient,
-        string? cacheDirectory = null)
-        : this(LLamaCatalogCache.Create(options, cacheDirectory), createClient)
+    internal LLamaProvider(LLamaProviderOptions options, Func<IModelInfo, int, int, LLamaChatClient> createClient)
+        : base(Provider.LLama)
     {
-    }
+        ArgumentNullException.ThrowIfNull(options);
+        string? directory = options.ModelsDirectoryPath ?? SystemUtil.GetEnvironmentVariableValue(ModelsPathEnvVar);
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            throw new ArgumentException($"The {ModelsPathEnvVar} environment variable or ModelsDirectoryPath must identify a valid directory.", nameof(options));
+        }
 
-    /// <summary>
-    /// Initializes a local provider with the specified options and cache directory.
-    /// </summary>
-    internal LLamaProvider(LLamaProviderOptions options, string cacheDirectory)
-        : this(options, (model, context, layers) => new LLamaChatClient(model, context, layers), cacheDirectory)
-    {
-    }
+        directory = Path.GetFullPath(directory);
+        if (!Directory.Exists(directory))
+        {
+            throw new DirectoryNotFoundException($"The LLaMA models directory '{directory}' does not exist.");
+        }
 
-    /// <summary>
-    /// Initializes a local provider from a validated cache configuration and chat client factory.
-    /// </summary>
-    private LLamaProvider(LLamaCatalogCache cache, Func<IModelInfo, int, int, LLamaChatClient> createClient)
-        : base(Provider.LLama, cache.Cache)
-    {
+        this.options = options with
+        {
+            ModelsDirectoryPath = directory,
+            ModelOverrides = LLamaConfiguration.SnapshotOverrides(options, directory),
+            Input = options.Input with { }
+        };
         this.createClient = createClient ?? throw new ArgumentNullException(nameof(createClient));
-        this.options = cache.Options;
-        this.modelCatalogCache = cache;
-        this.InitializeModels(this.RefreshModelsAsync);
     }
 
     /// <summary>
@@ -91,7 +89,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Refreshes the local model catalog and cache synchronously, returning a completed task.
+    /// Refreshes the local model catalog synchronously, returning a completed task.
     /// </summary>
     public Task RefreshModelsAsync(CancellationToken cancellationToken)
     {
@@ -184,9 +182,9 @@ internal class LLamaProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Classifies local models, resolves projector and chat settings, and builds a metadata-only cache payload.
+    /// Classifies local models, resolves projector and chat settings, and returns model descriptors.
     /// </summary>
-    private ModelCatalog EnumerateModels(CancellationToken cancellationToken)
+    private IReadOnlyList<IModelInfo> EnumerateModels(CancellationToken cancellationToken)
     {
         string directory = this.options.ModelsDirectoryPath!;
         if (!Directory.Exists(directory))
@@ -195,18 +193,14 @@ internal class LLamaProvider : AIProvider, IAIProvider
         }
 
         IReadOnlyDictionary<string, LLamaModelOptions> overrides = this.options.ModelOverrides;
-        string[] paths = this.modelCatalogCache.ModelPaths();
+        string[] paths = Directory.EnumerateFiles(directory, "*.gguf", Enumeration)
+            .Select(Path.GetFullPath).Order(LLamaConfiguration.PathComparer).ToArray();
         foreach (string path in overrides.Keys)
         {
             if (!paths.Contains(path, LLamaConfiguration.PathComparer))
             {
                 throw LLamaConfiguration.Error(path, "Overrides must identify a readable, non-projector GGUF in the models directory.");
             }
-        }
-
-        if (paths.Length == 0)
-        {
-            throw new InvalidOperationException("No local LLaMA models found in the specified directory.");
         }
 
         List<GgufModelFile> files = [];
@@ -232,12 +226,11 @@ internal class LLamaProvider : AIProvider, IAIProvider
             }
         }
 
-        List<LLamaCatalogCache.CachedModel> classified = [];
+        List<(GgufModelFile Model, LLamaModelConfiguration Configuration)> classified = [];
         foreach (GgufModelFile file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            classified.Add(new LLamaCatalogCache.CachedModel(file,
-                LLamaConfiguration.Classify(file, overrides.GetValueOrDefault(file.Path))));
+            classified.Add((file, LLamaConfiguration.Classify(file, overrides.GetValueOrDefault(file.Path))));
         }
 
         // A sibling projector in a mixed directory may belong to any eligible model.
@@ -245,28 +238,24 @@ internal class LLamaProvider : AIProvider, IAIProvider
             .Where(m => m.Configuration.Options.Operations is ModelOperations.Chat or ModelOperations.Embeddings or ModelOperations.Reranking)
             .Select(m => m.Model).ToArray();
         List<IModelInfo> catalog = [];
-        List<LLamaCatalogCache.CachedModel> cachedModels = [];
-        foreach (LLamaCatalogCache.CachedModel entry in classified)
+        foreach ((GgufModelFile model, LLamaModelConfiguration configuration) in classified)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            GgufModelFile model = entry.Model;
-            LLamaModelConfiguration configuration = entry.Configuration;
             if (configuration.Options.Operations == ModelOperations.None)
             {
                 continue;
             }
 
-            configuration = configuration.Options.Operations switch
+            LLamaModelConfiguration resolved = configuration.Options.Operations switch
             {
                 ModelOperations.Chat => LLamaConfiguration.ResolveChat(model, directory, configuration, files, projectorModels),
                 ModelOperations.Embeddings or ModelOperations.Reranking => LLamaConfiguration.ResolveProjector(model, directory, configuration, files, projectorModels),
                 _ => configuration
             };
 
-            catalog.Add(LLamaModel.Discover(model, configuration, this.options.Input with { }));
-            cachedModels.Add(new LLamaCatalogCache.CachedModel(model, configuration));
+            catalog.Add(LLamaModel.Discover(model, resolved, this.options.Input with { }));
         }
 
-        return new ModelCatalog(catalog.AsReadOnly(), this.modelCatalogCache.Payload(cachedModels));
+        return catalog;
     }
 }

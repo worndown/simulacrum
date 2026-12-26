@@ -623,6 +623,7 @@ internal sealed class ChatApplication
         IModelInfo? model;
         if (settings.Provider == Provider.LLama)
         {
+            await provider.RefreshModelsAsync(cancellationToken).ConfigureAwait(false);
             model = ChatLocalModels.FindByPath(provider.SupportedModels, settings.ModelPath)
                     ?? throw new InvalidOperationException($"Saved GGUF '{settings.ModelPath}' is not a discoverable chat model. Run `Chat config` again.");
             ChatLocalModels.ValidateContext(model, settings.ContextSize!.Value);
@@ -801,7 +802,7 @@ internal sealed class ChatApplication
                 directoryText = suggestedDirectory ?? string.Empty;
             }
 
-            IAIProvider discovery;
+            IModelInfo[] models;
             string directory;
             try
             {
@@ -812,8 +813,13 @@ internal sealed class ChatApplication
 
                 directory = Path.GetFullPath(directoryText.Trim());
 
-                // This creates a metadata catalog only. Native weights are loaded exclusively in run mode.
-                discovery = this.providerFactory.CreateLLamaProvider(new LLamaProviderOptions { ModelsDirectoryPath = directory });
+                using IAIProvider discovery = this.providerFactory.CreateLLamaProvider(new LLamaProviderOptions { ModelsDirectoryPath = directory });
+                await discovery.RefreshModelsAsync(cancellationToken).ConfigureAwait(false);
+                models = ChatLocalModels.Catalog(discovery, directory);
+                if (models.Length == 0)
+                {
+                    throw new InvalidOperationException($"No eligible GGUF chat models were found in '{directory}'.");
+                }
             }
             catch (Exception ex) when (!command.ModelsPath.IsSpecified &&
                                        (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException))
@@ -823,67 +829,58 @@ internal sealed class ChatApplication
                 continue;
             }
 
-            using (discovery)
+            IModelInfo suggestedModel = ChatLocalModels.FindByPath(models, current?.ModelPath) ?? models[0];
+            IModelInfo selected;
+            if (command.ModelId.IsSpecified)
             {
-                IModelInfo[] models = ChatLocalModels.Catalog(discovery, directory);
-                if (models.Length == 0)
-                {
-                    throw new InvalidOperationException($"No eligible GGUF chat models were found in '{directory}'.");
-                }
-
-                IModelInfo suggestedModel = ChatLocalModels.FindByPath(models, current?.ModelPath) ?? models[0];
-                IModelInfo selected;
-                if (command.ModelId.IsSpecified)
-                {
-                    selected = ChatLocalModels.Select(models, directory, command.ModelId.Value ?? string.Empty, allowNumber: false);
-                }
-                else
-                {
-                    Console.WriteLine("Available local models:");
-                    for (int index = 0; index < models.Length; index++)
-                    {
-                        IModelInfo model = models[index];
-                        string marker = ReferenceEquals(model, suggestedModel) ? " (default)" : string.Empty;
-                        Console.WriteLine($"  {index + 1}. {model.Id} | {model.Name} | {Path.GetRelativePath(directory, ChatLocalModels.ModelPath(model))}{marker}");
-                    }
-
-                    while (true)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        string value = this.Prompt($"Model number, ID, or GGUF path [{Path.GetRelativePath(directory, ChatLocalModels.ModelPath(suggestedModel))}]: ");
-                        try
-                        {
-                            selected = string.IsNullOrWhiteSpace(value) ? suggestedModel : ChatLocalModels.Select(models, directory, value, allowNumber: true);
-                            break;
-                        }
-                        catch (InvalidOperationException ex)
-                        {
-                            Console.Error.WriteLine(ex.Message);
-                            await Task.Yield();
-                        }
-                    }
-                }
-
-                int suggestedContext = current?.ContextSize is { } savedContext && savedContext > 0 && savedContext <= selected.ContextLength
-                    ? savedContext
-                    : Math.Min(8192, selected.ContextLength);
-                int context = await this.ResolveIntegerAsync(command.ContextSize, "Context size", suggestedContext,
-                    value => ChatLocalModels.ValidateContext(selected, value), cancellationToken).ConfigureAwait(false);
-                int layers = await this.ResolveIntegerAsync(command.GpuLayers, "GPU layers (-1 = all, 0 = CPU, positive = partial)",
-                    current?.GpuLayerCount is >= -1 ? current.GpuLayerCount.Value : -1,
-                    value =>
-                    {
-                        if (value < -1)
-                        {
-                            throw new InvalidOperationException("GPU layers must be -1, 0, or a positive integer.");
-                        }
-                    }, cancellationToken).ConfigureAwait(false);
-                return new ChatSettings
-                {
-                    Provider = Provider.LLama, ModelId = selected.Id, ModelsDirectoryPath = directory,
-                    ModelPath = Path.GetFullPath(ChatLocalModels.ModelPath(selected)), ContextSize = context, GpuLayerCount = layers
-                };
+                selected = ChatLocalModels.Select(models, directory, command.ModelId.Value ?? string.Empty, allowNumber: false);
             }
+            else
+            {
+                Console.WriteLine("Available local models:");
+                for (int index = 0; index < models.Length; index++)
+                {
+                    IModelInfo model = models[index];
+                    string marker = ReferenceEquals(model, suggestedModel) ? " (default)" : string.Empty;
+                    Console.WriteLine($"  {index + 1}. {model.Id} | {model.Name} | {Path.GetRelativePath(directory, ChatLocalModels.ModelPath(model))}{marker}");
+                }
+
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string value = this.Prompt($"Model number, ID, or GGUF path [{Path.GetRelativePath(directory, ChatLocalModels.ModelPath(suggestedModel))}]: ");
+                    try
+                    {
+                        selected = string.IsNullOrWhiteSpace(value) ? suggestedModel : ChatLocalModels.Select(models, directory, value, allowNumber: true);
+                        break;
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        Console.Error.WriteLine(ex.Message);
+                        await Task.Yield();
+                    }
+                }
+            }
+
+            int suggestedContext = current?.ContextSize is { } savedContext && savedContext > 0 && savedContext <= selected.ContextLength
+                ? savedContext
+                : Math.Min(8192, selected.ContextLength);
+            int context = await this.ResolveIntegerAsync(command.ContextSize, "Context size", suggestedContext,
+                value => ChatLocalModels.ValidateContext(selected, value), cancellationToken).ConfigureAwait(false);
+            int layers = await this.ResolveIntegerAsync(command.GpuLayers, "GPU layers (-1 = all, 0 = CPU, positive = partial)",
+                current?.GpuLayerCount is >= -1 ? current.GpuLayerCount.Value : -1,
+                value =>
+                {
+                    if (value < -1)
+                    {
+                        throw new InvalidOperationException("GPU layers must be -1, 0, or a positive integer.");
+                    }
+                }, cancellationToken).ConfigureAwait(false);
+            return new ChatSettings
+            {
+                Provider = Provider.LLama, ModelId = selected.Id, ModelsDirectoryPath = directory,
+                ModelPath = Path.GetFullPath(ChatLocalModels.ModelPath(selected)), ContextSize = context, GpuLayerCount = layers
+            };
         }
     }
 

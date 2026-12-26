@@ -13,12 +13,12 @@ public sealed class OpenRouterRefreshModelsTests
     private const string OriginalPage = """{"data":[{"id":"original/model","context_length":8192}]}""";
 
     [TestMethod]
-    public void FullFixture_ConvertsMetadataAndExcludesAliases()
+    public async Task FullFixture_ConvertsMetadataAndExcludesAliases()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OpenRouterFixture.Read(), """{"data":[]}""");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
+        await provider.RefreshModelsAsync(CancellationToken.None);
 
         Assert.HasCount(71, provider.SupportedModels);
         Assert.HasCount(2, handler.Requests);
@@ -49,12 +49,12 @@ public sealed class OpenRouterRefreshModelsTests
     }
 
     [TestMethod]
-    public void FullFixtureModels_CreateClientsIncludingUnknownEfforts()
+    public async Task FullFixtureModels_CreateClientsIncludingUnknownEfforts()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OpenRouterFixture.Read(), """{"data":[]}""");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
+        await provider.RefreshModelsAsync(CancellationToken.None);
 
         Assert.AreEqual(14, provider.SupportedModels.Count(model => model.Reasoning.IsSupported && model.Reasoning.SupportedEfforts is null));
         foreach (IModelInfo model in provider.SupportedModels)
@@ -167,8 +167,8 @@ public sealed class OpenRouterRefreshModelsTests
             """,
             OriginalPage, """{"data":[]}""");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
+        await provider.RefreshModelsAsync(CancellationToken.None);
 
         IReadOnlyList<IModelInfo> firstCatalog = provider.SupportedModels;
         CollectionAssert.AreEqual(
@@ -195,8 +195,8 @@ public sealed class OpenRouterRefreshModelsTests
             _ => ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)
         }));
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
 
         await Assert.ThrowsAsync<HttpRequestException>(() => provider.RefreshModelsAsync(CancellationToken.None));
@@ -222,8 +222,8 @@ public sealed class OpenRouterRefreshModelsTests
         });
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OriginalPage, json);
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => provider.RefreshModelsAsync(CancellationToken.None));
@@ -253,8 +253,8 @@ public sealed class OpenRouterRefreshModelsTests
             return ScriptedHttpHandler.JsonResponse("""{"data":[]}""");
         });
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
         using CancellationTokenSource cancellation = new();
         Task pending = provider.RefreshModelsAsync(cancellation.Token);
@@ -272,13 +272,13 @@ public sealed class OpenRouterRefreshModelsTests
         }
     }
 
-    private static Task<IModelInfo> ReadModelAsync(string json)
+    private static async Task<IModelInfo> ReadModelAsync(string json)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(json);
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         Assert.HasCount(1, provider.SupportedModels);
-        return Task.FromResult(provider.SupportedModels[0]);
+        return provider.SupportedModels[0];
     }
 }

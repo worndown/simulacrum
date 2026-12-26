@@ -33,6 +33,7 @@ public static class AcceptanceScenario
             },
             Input = new LLamaInputOptions { PdfMode = PdfMode.Auto }
         });
+        await provider.RefreshModelsAsync();
         IModelInfo discovered = provider.SupportedModels.Single(model => model.Id == modelId);
         using IChatClient client = provider.GetChatClient(discovered, 8192, -1);
         LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;

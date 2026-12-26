@@ -7,11 +7,12 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class LocalDiscoveryTests
 {
     [TestMethod]
-    public void KnownModels_AreDiscoveredWithoutNativeInitialization()
+    public async Task KnownModels_AreDiscoveredWithoutNativeInitialization()
     {
         bool llamaWasLoaded = NativeLibraryConfig.LLama.LibraryHasLoaded;
         bool mtmdWasLoaded = NativeLibraryConfig.Mtmd.LibraryHasLoaded;
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         foreach ((string id, string label, bool functions) in new[]
                  {
                      ("Llama-3.1-8B-Instruct-BF16", "BF16", true),

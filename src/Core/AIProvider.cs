@@ -7,8 +7,6 @@ namespace Simulacrum.AI.Core;
 /// </summary>
 internal abstract class AIProvider
 {
-    private readonly bool loadedModelCache;
-    private readonly ModelCatalogCache? modelCache;
     private readonly SemaphoreSlim refreshGate = new(1, 1);
     private ModelCatalogSnapshot catalogSnapshot = ModelCatalogSnapshot.Empty;
 
@@ -19,20 +17,6 @@ internal abstract class AIProvider
     protected AIProvider(Provider type)
     {
         this.Type = type;
-    }
-
-    /// <summary>
-    /// Initializes a provider and loads its supported models from the catalog cache when available.
-    /// </summary>
-    internal AIProvider(Provider type, ModelCatalogCache modelCache)
-        : this(type)
-    {
-        this.modelCache = modelCache;
-        this.loadedModelCache = modelCache.TryLoad(out IReadOnlyList<IModelInfo> models);
-        if (this.loadedModelCache)
-        {
-            this.catalogSnapshot = ModelCatalogSnapshot.Create(models);
-        }
     }
 
     /// <summary>
@@ -73,31 +57,19 @@ internal abstract class AIProvider
         }
     }
 
-    // Called only after derived clients and configuration are initialized.
-    /// <summary>
-    /// Refreshes the model catalog when no cached catalog was loaded, after provider initialization.
-    /// </summary>
-    internal void InitializeModels(Func<CancellationToken, Task> refresh)
-    {
-        if (!this.loadedModelCache)
-        {
-            Task.Run(() => refresh(CancellationToken.None)).GetAwaiter().GetResult();
-        }
-    }
-
     /// <summary>
     /// Serializes asynchronous catalog refreshes and publishes the resulting catalog.
     /// </summary>
     internal async Task RefreshModelCatalogAsync(
-        Func<CancellationToken, Task<ModelCatalog>> enumerate,
+        Func<CancellationToken, Task<IReadOnlyList<IModelInfo>>> enumerate,
         CancellationToken cancellationToken)
     {
         await this.refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
-            ModelCatalog catalog = await enumerate(cancellationToken).ConfigureAwait(false);
-            this.PublishCatalog(catalog, cancellationToken);
+            IReadOnlyList<IModelInfo> descriptors = await enumerate(cancellationToken).ConfigureAwait(false);
+            this.PublishCatalog(descriptors, cancellationToken);
         }
         finally
         {
@@ -108,7 +80,7 @@ internal abstract class AIProvider
     /// <summary>
     /// Serializes synchronous catalog refreshes and publishes the resulting catalog.
     /// </summary>
-    internal void RefreshModelCatalog(Func<ModelCatalog> enumerate, CancellationToken cancellationToken)
+    internal void RefreshModelCatalog(Func<IReadOnlyList<IModelInfo>> enumerate, CancellationToken cancellationToken)
     {
         this.refreshGate.Wait(cancellationToken);
 
@@ -140,17 +112,15 @@ internal abstract class AIProvider
     }
 
     /// <summary>
-    /// Stores and publishes a catalog after checking for cancellation.
+    /// Publishes a catalog after checking for cancellation.
     /// </summary>
-    private void PublishCatalog(ModelCatalog catalog, CancellationToken cancellationToken)
+    private void PublishCatalog(IReadOnlyList<IModelInfo> descriptors, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         // Fully enumerate, validate, and copy all three collections before committing any state.
-        ModelCatalogSnapshot snapshot = ModelCatalogSnapshot.Create(catalog.Models);
+        ModelCatalogSnapshot snapshot = ModelCatalogSnapshot.Create(descriptors);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Commit and publish together: cancellation cannot leave disk and memory out of sync.
-        this.modelCache?.Store(catalog.Payload, throwOnFailure: true);
         Volatile.Write(ref this.catalogSnapshot, snapshot);
     }
 }

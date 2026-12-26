@@ -36,29 +36,10 @@ internal class AzureProvider : AIProvider, IAIProvider
     /// <param name="apiKey">Azure API key.</param>
     /// <param name="endpoint">Azure endpoint URI.</param>
     public AzureProvider(string apiKey, Uri endpoint)
-        : this(apiKey, endpoint, null)
-    {
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the AzureProvider class.
-    /// </summary>
-    /// <param name="apiKey">Azure API key.</param>
-    /// <param name="endpoint">Azure endpoint.</param>
-    /// <param name="cacheDirectory">Path to model cache directory.</param>
-    internal AzureProvider(string apiKey, Uri endpoint, string? cacheDirectory)
-        : base(
-            Provider.Azure,
-            ModelCatalogCache.Registry(
-                Provider.Azure,
-                endpoint,
-                apiKey,
-                () => ModelRegistry.OpenAI.AllModels,
-                cacheDirectory))
+        : base(Provider.Azure)
     {
         this.apiKey = apiKey;
         this.endpoint = new UriBuilder(endpoint) { Path = endpoint.AbsolutePath.TrimEnd('/') + "/" }.Uri;
-        this.InitializeModels(this.RefreshModelsAsync);
     }
 
     /// <summary>
@@ -75,7 +56,7 @@ internal class AzureProvider : AIProvider, IAIProvider
     /// <returns>Task representing async operation.</returns>
     public Task RefreshModelsAsync(CancellationToken cancellationToken)
     {
-        this.RefreshModelCatalog(() => ModelCatalogCache.RegistryCatalog(ModelRegistry.OpenAI.AllModels), cancellationToken);
+        this.RefreshModelCatalog(() => ModelRegistry.OpenAI.AllModels, cancellationToken);
         return Task.CompletedTask;
     }
 

@@ -1,8 +1,6 @@
 using System.Text.Json;
 using Anthropic;
 using Anthropic.Models.Models;
-using Simulacrum.AI.Core.Tests.Utilities;
-using Simulacrum.AI.Core.Utilities;
 using Simulacrum.AI.Providers.Anthropic;
 using static Simulacrum.AI.Integration.Tests.Providers.DiscoveryTestSupport;
 using AnthropicModelInfo = Anthropic.Models.Models.ModelInfo;
@@ -15,19 +13,19 @@ namespace Simulacrum.AI.Integration.Tests.Providers.Anthropic;
 public sealed class AnthropicDiscoveryTests
 {
     [TestMethod]
-    public async Task Models_RefreshSupportedCloudMetadataAndRestoreOffline()
+    public async Task Models_RefreshSupportedCloudMetadata()
     {
         string apiKey = RequireApiKey(AnthropicProvider.ApiKeyEnvVar);
-        using ModelCacheTestDirectory directory = new();
-        using HttpClient http = new() { Timeout = TimeSpan.FromSeconds(30) };
+        using DiscoveryHandler handler = new();
+        using HttpClient http = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
         AnthropicClient client = new() { ApiKey = apiKey, HttpClient = http, MaxRetries = 0 };
-        using AnthropicProvider provider = new(apiKey, directory.Path, client);
+        using AnthropicProvider provider = new(apiKey, client);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
         await provider.RefreshModelsAsync(cancellation.Token);
         AssertValidCatalog(provider);
 
-        AnthropicModelInfo[] sources = ReadCachePayload(directory)
-            .Deserialize<AnthropicModelInfo[]>(ModelCatalogCache.JsonOptions)!;
+        AnthropicModelInfo[] sources = handler.Pages
+            .SelectMany(page => page.GetProperty("data").Deserialize<AnthropicModelInfo[]>()!).ToArray();
         foreach (IModelInfo model in provider.SupportedModels)
         {
             AnthropicModelInfo source = sources.Single(entry => entry.ID == model.Id);
@@ -43,14 +41,5 @@ public sealed class AnthropicDiscoveryTests
             Assert.AreEqual(source.MaxInputTokens ?? registered!.ContextLength, (long)model.ContextLength);
             Assert.AreEqual(source.MaxTokens ?? registered!.MaxTokens, (long)model.MaxTokens);
         }
-
-        using ScriptedHttpHandler offline = ScriptedHttpHandler.ForJson();
-        using HttpClient offlineHttp = new(offline);
-        using AnthropicProvider restored = new(apiKey, directory.Path, new AnthropicClient
-        {
-            ApiKey = apiKey, BaseUrl = client.BaseUrl, HttpClient = offlineHttp, MaxRetries = 0
-        });
-        AssertRestoredCatalog(provider, restored);
-        Assert.IsEmpty(offline.Requests);
     }
 }

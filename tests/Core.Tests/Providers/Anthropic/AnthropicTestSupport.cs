@@ -5,7 +5,6 @@ using System.Text.Json.Nodes;
 using Anthropic;
 using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Core.Tests.Utilities;
-using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Core.Tests.Providers.Anthropic;
 
@@ -85,9 +84,6 @@ internal static class AnthropicTestSupport
     }
 
     internal static JsonArray Models(JsonObject[] models) => new(models.Select(model => model.DeepClone()).ToArray());
-
-    internal static void Seed(ModelCatalogCache cache, params JsonObject[] models)
-        => cache.Store(JsonSerializer.SerializeToElement(Models(models)));
 
     internal static string Page(params JsonObject[] models) => Page(false, models);
 

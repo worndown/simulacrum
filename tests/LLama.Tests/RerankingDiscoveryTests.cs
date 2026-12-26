@@ -18,7 +18,7 @@ public sealed class RerankingDiscoveryTests
     {
         using GgufTestFiles files = new();
         string path = files.Embedding("renamed.gguf", architecture, dimensions: null, pooling: 4);
-        using LLamaProvider provider = Create(files);
+        using LLamaProvider provider = files.Discover();
         IRerankingModelInfo model = OnlyReranker(provider);
         Assert.AreEqual(path, model.Properties!["path"]);
         Assert.AreEqual(architecture, model.Properties["arch"]);
@@ -45,7 +45,7 @@ public sealed class RerankingDiscoveryTests
             if (pooling is { } value) entries.Add(Int("qwen3.pooling_type", value));
             files.Model(source == "filename" ? hint + ".gguf" : "renamed.gguf", name: null,
                 architecture: "qwen3", additionalMetadata: entries.ToArray());
-            using LLamaProvider provider = Create(files);
+            using LLamaProvider provider = files.Discover();
             IRerankingModelInfo model = OnlyReranker(provider);
             Assert.AreEqual("template-and-name", model.Properties!["llama.reranking_detection"]);
             Assert.AreEqual(Template, model.Properties["tokenizer.chat_template.rerank"]);
@@ -87,7 +87,7 @@ public sealed class RerankingDiscoveryTests
             if (scenario == "base-model-name-and-template") entries.Add(String("general.base_model.0.name", "Qwen3-Reranker"));
             files.Model(scenario == "parent-name-and-template" ? "Reranker/model.gguf" : "model.gguf",
                 name: name, architecture: "qwen3", additionalMetadata: entries.ToArray());
-            using LLamaProvider provider = Create(files);
+            using LLamaProvider provider = files.Discover();
             Assert.IsEmpty(provider.SupportedModels);
             Assert.IsEmpty(provider.SupportedEmbeddingModels);
             Assert.IsEmpty(provider.SupportedRerankingModels);
@@ -104,7 +104,7 @@ public sealed class RerankingDiscoveryTests
         using GgufTestFiles files = new();
         files.Model("Reranker/model.gguf", name: name, architecture: "qwen3",
             additionalMetadata: [String("general.base_model.0.name", "Reranker")]);
-        using LLamaProvider provider = Create(files);
+        using LLamaProvider provider = files.Discover();
         Assert.HasCount(1, provider.SupportedModels);
         Assert.IsEmpty(provider.SupportedRerankingModels);
     }
@@ -119,7 +119,7 @@ public sealed class RerankingDiscoveryTests
         using GgufTestFiles files = new();
         string path = files.Model(name: "Qwen3 Reranker", architecture: "qwen3", additionalMetadata:
             [String("tokenizer.chat_template.rerank", Template), Int("qwen3.pooling_type", 1), Int("qwen3.embedding_length", 1024)]);
-        using LLamaProvider provider = Create(files, new() { Operations = operation, EmbeddingDimensions = 256 }, path);
+        using LLamaProvider provider = files.Discover(new() { Operations = operation, EmbeddingDimensions = 256 }, path);
         Assert.HasCount(operation == ModelOperations.Chat ? 1 : 0, provider.SupportedModels);
         Assert.HasCount(operation == ModelOperations.Embeddings ? 1 : 0, provider.SupportedEmbeddingModels);
         Assert.HasCount(operation == ModelOperations.Reranking ? 1 : 0, provider.SupportedRerankingModels);
@@ -139,7 +139,7 @@ public sealed class RerankingDiscoveryTests
             using GgufTestFiles files = new();
             string path = files.Embedding(dimensions: null, pooling: pooling);
             File.WriteAllText(path + ".simulacrum.json", """{"schemaVersion":1,"operations":"Reranking"}""");
-            using LLamaProvider provider = Create(files);
+            using LLamaProvider provider = files.Discover();
             Assert.AreEqual("explicit-override", OnlyReranker(provider).Properties!["llama.reranking_detection"]);
         }
     }
@@ -156,12 +156,12 @@ public sealed class RerankingDiscoveryTests
         GgufEntry entry = pooling == "array" ? StringArray("qwen3.pooling_type", "4") : String("qwen3.pooling_type", pooling);
         string path = files.Model(name: "Qwen3 Reranker", architecture: "qwen3", additionalMetadata:
             [entry, String("tokenizer.chat_template.rerank", Template)]);
-        using LLamaProvider automatic = Create(files);
+        using LLamaProvider automatic = files.Discover();
         Assert.IsEmpty(automatic.SupportedModels);
         Assert.IsEmpty(automatic.SupportedEmbeddingModels);
         Assert.IsEmpty(automatic.SupportedRerankingModels);
         InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() =>
-            Create(files, new() { Operations = ModelOperations.Reranking }, path));
+            files.Discover(new() { Operations = ModelOperations.Reranking }, path));
         Assert.Contains(path, error.Message);
         Assert.Contains("pooling_type", error.Message);
     }
@@ -183,11 +183,11 @@ public sealed class RerankingDiscoveryTests
             "zero-context" => "0", "negative-context" => "-1", "invalid-context" => "not a number", _ => "40960"
         }));
         string path = files.Write("model.gguf", entries.ToArray());
-        using LLamaProvider automatic = Create(files);
+        using LLamaProvider automatic = files.Discover();
         Assert.IsEmpty(automatic.SupportedRerankingModels);
         Assert.IsEmpty(automatic.SupportedModels);
         InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() =>
-            Create(files, new() { Operations = ModelOperations.Reranking }, path));
+            files.Discover(new() { Operations = ModelOperations.Reranking }, path));
         Assert.Contains(path, error.Message);
         Assert.Contains("architecture and positive context length", error.Message);
     }
@@ -200,14 +200,14 @@ public sealed class RerankingDiscoveryTests
         string projector = files.Projector();
         File.WriteAllText(path + ".simulacrum.json", """{"schemaVersion":1,"operations":"Reranking","embeddingDimensions":128,"toolProfile":"unimplemented","projectorPath":"../projector.gguf","enableVision":true}""");
         string relative = "nested/./model.gguf";
-        using LLamaProvider inherited = Create(files, new() { EmbeddingDimensions = 256 }, relative);
+        using LLamaProvider inherited = files.Discover(new() { EmbeddingDimensions = 256 }, relative);
         IRerankingModelInfo model = OnlyReranker(inherited);
         Assert.AreEqual(256, Options(model).EmbeddingDimensions);
         Assert.AreEqual("unimplemented", Options(model).ToolProfile);
         Assert.AreEqual(projector, Options(model).ProjectorPath);
         Assert.IsTrue(Options(model).EnableVision);
         Assert.AreEqual("explicit-override", model.Properties!["llama.reranking_detection"]);
-        using LLamaProvider embeddings = Create(files, new()
+        using LLamaProvider embeddings = files.Discover(new()
         {
             Operations = ModelOperations.Embeddings, ProjectorPath = "projector.gguf"
         }, path);
@@ -215,7 +215,7 @@ public sealed class RerankingDiscoveryTests
         Assert.AreEqual(128, embedding.DefaultDimensions);
         Assert.AreEqual(projector, Options(embedding).ProjectorPath);
         Assert.IsEmpty(embeddings.SupportedRerankingModels);
-        using LLamaProvider excluded = Create(files, new() { Operations = ModelOperations.None },
+        using LLamaProvider excluded = files.Discover(new() { Operations = ModelOperations.None },
             OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path);
         Assert.IsEmpty(excluded.SupportedRerankingModels);
     }
@@ -227,7 +227,7 @@ public sealed class RerankingDiscoveryTests
         files.Model();
         files.Projector();
         files.Embedding("reranker.gguf", pooling: 4);
-        using LLamaProvider provider = Create(files);
+        using LLamaProvider provider = files.Discover();
         Assert.IsNull(Options(provider.SupportedModels.Single()).ProjectorPath);
         Assert.IsNull(Options(provider.SupportedRerankingModels.Single()).ProjectorPath);
         Assert.HasCount(1, provider.SupportedRerankingModels);
@@ -247,13 +247,13 @@ public sealed class RerankingDiscoveryTests
         })
         {
             InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() =>
-                Create(files, new() { Operations = operation }, path));
+                files.Discover(new() { Operations = operation }, path));
             Assert.Contains(path, error.Message);
             Assert.Contains("combined flags", error.Message);
         }
 
         InvalidOperationException projectorError = Assert.ThrowsExactly<InvalidOperationException>(() =>
-            Create(files, new() { Operations = ModelOperations.Reranking }, projector));
+            files.Discover(new() { Operations = ModelOperations.Reranking }, projector));
         Assert.Contains(projector, projectorError.Message);
     }
 
@@ -265,11 +265,4 @@ public sealed class RerankingDiscoveryTests
     }
 
     internal static LLamaModelOptions Options(IModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
-
-    internal static LLamaProvider Create(GgufTestFiles files, LLamaModelOptions? modelOptions = null, string path = "model.gguf") =>
-        new(new LLamaProviderOptions
-        {
-            ModelsDirectoryPath = files.DirectoryPath,
-            ModelOverrides = modelOptions is null ? new Dictionary<string, LLamaModelOptions>() : new() { [path] = modelOptions }
-        }, (_, _, _) => throw new AssertFailedException("Managed discovery must not create a native chat client."), files.CacheDirectory);
 }

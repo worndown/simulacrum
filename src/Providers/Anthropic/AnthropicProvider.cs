@@ -1,6 +1,5 @@
 ﻿using System.Text.Json;
 using Anthropic;
-using Anthropic.Exceptions;
 using Anthropic.Models.Models;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
@@ -39,42 +38,26 @@ internal class AnthropicProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Initializes an Anthropic provider with the specified model cache directory.
+    /// Initializes an Anthropic provider with an optional SDK client.
     /// </summary>
     /// <param name="apiKey">Anthropic API key.</param>
-    /// <param name="cacheDirectory">Cache directory, or null to use the default application data directory.</param>
-    internal AnthropicProvider(string? apiKey, string? cacheDirectory)
-        : this(apiKey, cacheDirectory, null)
-    {
-    }
-
-    /// <summary>
-    /// Initializes an Anthropic provider with an optional SDK client and model cache directory.
-    /// </summary>
-    /// <param name="apiKey">Anthropic API key.</param>
-    /// <param name="cacheDirectory">Cache directory, or null to use the default application data directory.</param>
     /// <param name="client">SDK client to use, or null to create one.</param>
-    /// <remarks>The provider owns the SDK client and disposes it on initialization failure or provider disposal.</remarks>
-    internal AnthropicProvider(string? apiKey, string? cacheDirectory, AnthropicClient? client)
-        : base(Provider.Anthropic, CreateModelCache(apiKey, cacheDirectory, client?.BaseUrl))
+    /// <remarks>The provider owns the SDK client and disposes it on provider disposal.</remarks>
+    internal AnthropicProvider(string? apiKey, AnthropicClient? client)
+        : base(Provider.Anthropic)
     {
-        this.apiKey = apiKey!;
+        if (string.IsNullOrEmpty(apiKey))
+        {
+            throw new ArgumentException("Missing Anthropic API key.");
+        }
+
+        this.apiKey = apiKey;
         this.client = client ?? new AnthropicClient
         {
             ApiKey = this.apiKey,
             BaseUrl = BaseUri.AbsoluteUri,
             MaxRetries = 3
         };
-
-        try
-        {
-            this.InitializeModels(this.RefreshModelsAsync);
-        }
-        catch
-        {
-            this.client.Dispose();
-            throw;
-        }
     }
 
     /// <summary>
@@ -104,36 +87,6 @@ internal class AnthropicProvider : AIProvider, IAIProvider
     {
         EnsureModelPublisher(modelInfo, ModelPublishers.Anthropic);
         return new AnthropicMessagesChatClient(new Uri(this.client.BaseUrl), this.apiKey, modelInfo, Provider.Anthropic);
-    }
-
-    /// <summary>
-    /// Creates a cache scoped to the endpoint and API key that stores and converts SDK model metadata.
-    /// </summary>
-    /// <param name="apiKey">Anthropic API key used to scope the cache.</param>
-    /// <param name="cacheDirectory">Cache directory, or null to use the default application data directory.</param>
-    /// <param name="baseUrl">Injected SDK client's endpoint URL, or null to use the default Anthropic endpoint.</param>
-    /// <returns>A cache that restores supported models from persisted SDK metadata.</returns>
-    internal static ModelCatalogCache CreateModelCache(string? apiKey, string? cacheDirectory = null, string? baseUrl = null)
-    {
-        if (string.IsNullOrEmpty(apiKey))
-        {
-            throw new ArgumentException("Missing Anthropic API key.");
-        }
-
-        Uri endpoint = baseUrl is null ? BaseUri : ModelCatalogCache.NormalizeEndpoint(new Uri(baseUrl));
-        return ModelCatalogCache.Cloud(Provider.Anthropic, endpoint, apiKey, payload =>
-        {
-            try
-            {
-                AnthropicModelInfo[] models = payload.Deserialize<AnthropicModelInfo[]>(ModelCatalogCache.JsonOptions)
-                                              ?? throw new JsonException("Missing cached Anthropic models.");
-                return ConvertModels(models, CancellationToken.None);
-            }
-            catch (Exception ex) when (ex is AnthropicInvalidDataException or OverflowException)
-            {
-                throw new JsonException("Invalid cached Anthropic model metadata.", ex);
-            }
-        }, cacheDirectory);
     }
 
     /// <summary>
@@ -179,44 +132,6 @@ internal class AnthropicProvider : AIProvider, IAIProvider
             reasoning: reasoning);
         ReasoningValidation.ValidateModel(model);
         return model;
-    }
-
-    /// <summary>
-    /// Filters SDK metadata and converts supported models in source order.
-    /// </summary>
-    /// <param name="sources">SDK model metadata to filter and convert.</param>
-    /// <param name="cancellationToken">The token to monitor for cancellation.</param>
-    /// <returns>A read-only catalog of active models compatible with adaptive thinking, including known models with missing capabilities.</returns>
-    private static IReadOnlyList<IModelInfo> ConvertModels(IEnumerable<AnthropicModelInfo> sources, CancellationToken cancellationToken)
-    {
-        List<IModelInfo> models = [];
-        foreach (AnthropicModelInfo source in sources)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (source is null)
-            {
-                throw new JsonException("Anthropic model lists must not contain null entries.");
-            }
-
-            if (source.Lifecycle != ModelInfoLifecycle.Active)
-            {
-                continue;
-            }
-
-            if (source.Capabilities is { } capabilities &&
-                (!capabilities.Thinking.Supported || !capabilities.Thinking.Types.Adaptive.Supported))
-            {
-                continue;
-            }
-
-            if (ConvertModelInfo(source) is { } model)
-            {
-                models.Add(model);
-            }
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        return models.AsReadOnly();
     }
 
     /// <summary>
@@ -284,26 +199,11 @@ internal class AnthropicProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Retrieves SDK model metadata and builds the supported catalog and its cache payload.
+    /// Converts each page of active models in API response order.
     /// </summary>
-    /// <param name="cancellationToken">The token to monitor for cancellation.</param>
-    /// <returns>A task whose result contains the converted models and serialized SDK metadata.</returns>
-    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
-        List<AnthropicModelInfo> models = await this.GetModelListAsync(cancellationToken).ConfigureAwait(false);
-        return new ModelCatalog(
-            ConvertModels(models, cancellationToken),
-            JsonSerializer.SerializeToElement(models, ModelCatalogCache.JsonOptions));
-    }
-
-    /// <summary>
-    /// Retrieves every page of the active model catalog through the Anthropic SDK.
-    /// </summary>
-    /// <param name="cancellationToken">The token to monitor for cancellation.</param>
-    /// <returns>A task whose result contains SDK model metadata in API response order.</returns>
-    private async Task<List<AnthropicModelInfo>> GetModelListAsync(CancellationToken cancellationToken)
-    {
-        List<AnthropicModelInfo> models = [];
+        List<IModelInfo> models = [];
         ModelListPage page = await this.client.Models.List(new ModelListParams
         {
             Lifecycle = [Lifecycle.Active],
@@ -313,7 +213,31 @@ internal class AnthropicProvider : AIProvider, IAIProvider
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            models.AddRange(page.Items);
+            foreach (AnthropicModelInfo source in page.Items)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (source is null)
+                {
+                    throw new JsonException("Anthropic model lists must not contain null entries.");
+                }
+
+                if (source.Lifecycle != ModelInfoLifecycle.Active)
+                {
+                    continue;
+                }
+
+                if (source.Capabilities is { } capabilities &&
+                    (!capabilities.Thinking.Supported || !capabilities.Thinking.Types.Adaptive.Supported))
+                {
+                    continue;
+                }
+
+                if (ConvertModelInfo(source) is { } model)
+                {
+                    models.Add(model);
+                }
+            }
+
             if (!page.HasNext())
             {
                 break;

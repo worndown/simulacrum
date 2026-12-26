@@ -1,15 +1,13 @@
 using System.Collections;
-using System.Text.Json;
 using Microsoft.Extensions.AI;
 using Moq;
-using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Core.Tests;
 
 [TestClass]
 [TestCategory("Unit")]
-public sealed class RerankingCatalogTests
+public sealed class ModelCatalogTests
 {
     private static readonly IModelInfo Chat = new ModelInfo("Publisher", "chat", "Chat", 1024, 4096, Features.None, Modalities.Text, Modalities.Text);
     private static readonly IModelInfo ReplacementChat = new ModelInfo("Publisher", "replacement-chat", "Chat", 1024, 4096, Features.Functions, Modalities.Text, Modalities.Text);
@@ -19,27 +17,24 @@ public sealed class RerankingCatalogTests
     private static readonly IRerankingModelInfo ReplacementReranking = new RerankingModelInfo("Publisher", "replacement-reranking", "Reranking", 8192);
     private static readonly IModelInfo[] Initial = [Chat, Embedding, Reranking];
     private static readonly IModelInfo[] Replacement = [ReplacementReranking, ReplacementEmbedding, ReplacementChat];
-    private static readonly IModelInfo[] KnownModels = [.. Initial, .. Replacement];
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     [TestMethod]
-    public void InitializationAndWarmCache_PublishThreeImmutableCatalogsInDiscoveryOrder()
+    public void Refresh_PublishesIndependentImmutableCatalogsInDiscoveryOrder()
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = Cache(directory.Path);
+        using CatalogProvider provider = new();
+        AssertCatalog(provider, [], [], []);
         IModelInfo[] descriptors = [Reranking, Embedding, Chat, ReplacementReranking, ReplacementEmbedding, ReplacementChat];
-        using CatalogProvider cold = new(cache, descriptors);
+        provider.RefreshModelCatalog(() => descriptors, default);
         descriptors[0] = Chat;
-        Assert.IsTrue(cold.Initialized);
-        AssertCatalog(cold, [Chat, ReplacementChat], [Embedding, ReplacementEmbedding], [Reranking, ReplacementReranking]);
+        AssertCatalog(provider, [Chat, ReplacementChat], [Embedding, ReplacementEmbedding], [Reranking, ReplacementReranking]);
 
-        using CatalogProvider warm = new(cache, []);
-        Assert.IsFalse(warm.Initialized);
-        AssertCatalog(warm, [Chat, ReplacementChat], [Embedding, ReplacementEmbedding], [Reranking, ReplacementReranking]);
-        Assert.AreSame(warm.SupportedRerankingModels, ((IAIProvider)warm).SupportedRerankingModels);
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IModelInfo>)warm.SupportedModels).Clear());
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IEmbeddingModelInfo>)warm.SupportedEmbeddingModels).Clear());
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IRerankingModelInfo>)warm.SupportedRerankingModels).Clear());
+        using CatalogProvider other = new();
+        AssertCatalog(other, [], [], []);
+        Assert.AreSame(provider.SupportedRerankingModels, ((IAIProvider)provider).SupportedRerankingModels);
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IModelInfo>)provider.SupportedModels).Clear());
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IEmbeddingModelInfo>)provider.SupportedEmbeddingModels).Clear());
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IRerankingModelInfo>)provider.SupportedRerankingModels).Clear());
     }
 
     [TestMethod]
@@ -47,12 +42,11 @@ public sealed class RerankingCatalogTests
     [DataRow(true)]
     public async Task Refresh_ReplacesThreeCatalogsAndPreservesPreviouslyReturnedCollections(bool asynchronous)
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = Cache(directory.Path);
-        using CatalogProvider provider = new(cache, Initial);
+        using CatalogProvider provider = new();
+        provider.RefreshModelCatalog(() => Initial, default);
         ModelCatalogSnapshot previous = Capture(provider);
         List<IModelInfo> replacement = [.. Replacement];
-        await provider.Refresh(Catalog(replacement), asynchronous);
+        await provider.Refresh(replacement, asynchronous);
         replacement.Clear();
 
         AssertCatalog(provider, [ReplacementChat], [ReplacementEmbedding], [ReplacementReranking]);
@@ -62,8 +56,6 @@ public sealed class RerankingCatalogTests
         Assert.AreSame(Chat, previous.Models.Single());
         Assert.AreSame(Embedding, previous.EmbeddingModels.Single());
         Assert.AreSame(Reranking, previous.RerankingModels.Single());
-        using CatalogProvider warm = new(cache, []);
-        AssertCatalog(warm, [ReplacementChat], [ReplacementEmbedding], [ReplacementReranking]);
     }
 
     [TestMethod]
@@ -71,23 +63,34 @@ public sealed class RerankingCatalogTests
     [DataRow(1)]
     [DataRow(2)]
     [DataRow(3)]
-    public async Task Refresh_ClearsCatalogsAbsentFromNewResultsAndRestoresEmptyPartitions(int operation)
+    public async Task Refresh_ClearsCatalogsAbsentFromNewResults(int operation)
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = Cache(directory.Path);
-        using CatalogProvider provider = new(cache, Initial);
+        using CatalogProvider provider = new();
+        provider.RefreshModelCatalog(() => Initial, default);
         IModelInfo[] descriptors = operation switch
         {
             1 => [ReplacementChat], 2 => [ReplacementEmbedding], 3 => [ReplacementReranking], _ => []
         };
-        await provider.Refresh(Catalog(descriptors), asynchronous: true);
+        await provider.Refresh(descriptors, asynchronous: true);
         IModelInfo[] chat = operation == 1 ? [ReplacementChat] : [];
         IEmbeddingModelInfo[] embeddings = operation == 2 ? [ReplacementEmbedding] : [];
         IRerankingModelInfo[] rerankers = operation == 3 ? [ReplacementReranking] : [];
         AssertCatalog(provider, chat, embeddings, rerankers);
-        using CatalogProvider warm = new(cache, Initial);
-        Assert.IsFalse(warm.Initialized);
-        AssertCatalog(warm, chat, embeddings, rerankers);
+    }
+
+    [TestMethod]
+    public void InvalidEmbeddingDescriptor_PreservesAllCatalogs()
+    {
+        using CatalogProvider provider = new();
+        provider.RefreshModelCatalog(() => Initial, default);
+        ModelCatalogSnapshot previous = Capture(provider);
+        Mock<IModelInfo> invalid = new();
+        invalid.SetupGet(model => model.Operations).Returns(ModelOperations.Chat | ModelOperations.Embeddings);
+
+        ArgumentException error = Assert.ThrowsExactly<ArgumentException>(() =>
+            provider.RefreshModelCatalog(() => [.. Replacement, invalid.Object], default));
+        StringAssert.Contains(error.Message, nameof(IEmbeddingModelInfo));
+        AssertUnchanged(provider, previous);
     }
 
     [TestMethod]
@@ -107,47 +110,21 @@ public sealed class RerankingCatalogTests
     [DataRow(true, false)]
     [DataRow(false, true)]
     [DataRow(true, true)]
-    public async Task InvalidRerankingDescriptor_FailsBeforePublishingAnyPartitionOrCache(bool asynchronous, bool embeddingDescriptor)
+    public async Task InvalidRerankingDescriptor_FailsBeforePublishingAnyPartition(bool asynchronous, bool embeddingDescriptor)
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = Cache(directory.Path);
-        using CatalogProvider provider = new(cache, Initial);
+        using CatalogProvider provider = new();
+        provider.RefreshModelCatalog(() => Initial, default);
         ModelCatalogSnapshot previous = Capture(provider);
-        string previousCache = File.ReadAllText(cache.FilePath!);
         Mock<IModelInfo> invalid = embeddingDescriptor ? new Mock<IEmbeddingModelInfo>().As<IModelInfo>() : new();
         invalid.SetupGet(model => model.Operations).Returns(ModelOperations.Reranking | ModelOperations.Chat);
-        ModelCatalog failed = new([.. Replacement, invalid.Object], Catalog(Replacement).Payload);
+        IModelInfo[] failed = [.. Replacement, invalid.Object];
 
         ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() => provider.Refresh(failed, asynchronous));
         Assert.AreEqual("descriptors", exception.ParamName);
         StringAssert.Contains(exception.Message, nameof(IRerankingModelInfo));
-        AssertUnchanged(provider, previous, cache, previousCache);
-        await provider.Refresh(Catalog(Replacement), asynchronous);
+        AssertUnchanged(provider, previous);
+        await provider.Refresh(Replacement, asynchronous);
         AssertCatalog(provider, [ReplacementChat], [ReplacementEmbedding], [ReplacementReranking]);
-    }
-
-    [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void InvalidRerankingDescriptor_FailsColdAndWarmInitializationBeforeCacheChanges(bool warm)
-    {
-        using ModelCacheTestDirectory directory = new();
-        Mock<IModelInfo> invalid = new();
-        invalid.SetupGet(model => model.Operations).Returns(ModelOperations.Reranking);
-        ModelCatalogCache cache = new(Provider.LLama, "invalid-descriptor", _ => [.. Initial, invalid.Object], directory.Path);
-        string? previous = null;
-        if (warm)
-        {
-            cache.Store(Catalog(Initial).Payload);
-            previous = File.ReadAllText(cache.FilePath!);
-        }
-
-        Assert.ThrowsExactly<ArgumentException>(() => new CatalogProvider(cache, [.. Initial, invalid.Object]));
-        Assert.AreEqual(warm, File.Exists(cache.FilePath));
-        if (warm)
-        {
-            Assert.AreEqual(previous, File.ReadAllText(cache.FilePath!));
-        }
     }
 
     [TestMethod]
@@ -155,27 +132,24 @@ public sealed class RerankingCatalogTests
     [DataRow(true, false)]
     [DataRow(false, true)]
     [DataRow(true, true)]
-    public async Task FailedEnumeration_PreservesThreeCatalogsAndCache(bool asynchronous, bool duringPartitioning)
+    public async Task FailedEnumeration_PreservesThreeCatalogs(bool asynchronous, bool duringPartitioning)
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = Cache(directory.Path);
-        using CatalogProvider provider = new(cache, Initial);
+        using CatalogProvider provider = new();
+        provider.RefreshModelCatalog(() => Initial, default);
         ModelCatalogSnapshot previous = Capture(provider);
-        string previousCache = File.ReadAllText(cache.FilePath!);
-        ModelCatalog Enumerate()
+        IReadOnlyList<IModelInfo> Enumerate()
         {
             if (!duringPartitioning)
             {
                 throw new InvalidOperationException("Discovery failed.");
             }
 
-            return new ModelCatalog(new DeferredDescriptors(() => throw new InvalidOperationException("Descriptor enumeration failed.")),
-                Catalog(Replacement).Payload);
+            return new DeferredDescriptors(() => throw new InvalidOperationException("Descriptor enumeration failed."));
         }
 
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => provider.Refresh(Enumerate, asynchronous));
-        AssertUnchanged(provider, previous, cache, previousCache);
-        await provider.Refresh(Catalog(Replacement), asynchronous);
+        AssertUnchanged(provider, previous);
+        await provider.Refresh(Replacement, asynchronous);
         AssertCatalog(provider, [ReplacementChat], [ReplacementEmbedding], [ReplacementReranking]);
     }
 
@@ -184,69 +158,36 @@ public sealed class RerankingCatalogTests
     [DataRow(true, false)]
     [DataRow(false, true)]
     [DataRow(true, true)]
-    public async Task CancellationAfterEnumeration_PreservesThreeCatalogsAndCache(bool asynchronous, bool duringPartitioning)
+    public async Task CancellationAfterEnumeration_PreservesThreeCatalogs(bool asynchronous, bool duringPartitioning)
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = Cache(directory.Path);
-        using CatalogProvider provider = new(cache, Initial);
+        using CatalogProvider provider = new();
+        provider.RefreshModelCatalog(() => Initial, default);
         ModelCatalogSnapshot previous = Capture(provider);
-        string previousCache = File.ReadAllText(cache.FilePath!);
         using CancellationTokenSource cancellation = new();
-        ModelCatalog Enumerate()
+        IReadOnlyList<IModelInfo> Enumerate()
         {
             if (duringPartitioning)
             {
-                return new ModelCatalog(new DeferredDescriptors(cancellation.Cancel), Catalog(Replacement).Payload);
+                return new DeferredDescriptors(cancellation.Cancel);
             }
 
             cancellation.Cancel();
-            return Catalog(Replacement);
+            return Replacement;
         }
 
         await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => provider.Refresh(Enumerate, asynchronous, cancellation.Token));
-        AssertUnchanged(provider, previous, cache, previousCache);
-        await provider.Refresh(Catalog([]), asynchronous);
+        AssertUnchanged(provider, previous);
+        await provider.Refresh([], asynchronous);
         AssertCatalog(provider, [], [], []);
-    }
-
-    [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task FailedCacheReplacement_PreservesThreeCatalogsAndCacheAndAllowsRetry(bool asynchronous)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            Assert.Inconclusive("This check requires Windows file-sharing semantics.");
-        }
-
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = Cache(directory.Path);
-        using CatalogProvider provider = new(cache, Initial);
-        ModelCatalogSnapshot previous = Capture(provider);
-        string previousCache = File.ReadAllText(cache.FilePath!);
-        using (FileStream locked = new(cache.FilePath!, FileMode.Open, FileAccess.Read, FileShare.Read))
-        {
-            Exception exception = await Assert.ThrowsAsync<Exception>(() => provider.Refresh(Catalog(Replacement), asynchronous));
-            Assert.IsTrue(exception is IOException or UnauthorizedAccessException);
-        }
-
-        AssertUnchanged(provider, previous, cache, previousCache);
-        Assert.IsEmpty(Directory.GetFiles(directory.Path, "*.tmp"));
-        using CatalogProvider warm = new(cache, []);
-        AssertCatalog(warm, [Chat], [Embedding], [Reranking]);
-        await provider.Refresh(Catalog(Replacement), asynchronous);
-        AssertCatalog(provider, [ReplacementChat], [ReplacementEmbedding], [ReplacementReranking]);
     }
 
     [TestMethod]
     public async Task QueuedCancellationAndChatUpdate_ShareRefreshGateWithoutLosingOtherCatalogs()
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = Cache(directory.Path);
-        using CatalogProvider provider = new(cache, Initial);
+        using CatalogProvider provider = new();
+        provider.RefreshModelCatalog(() => Initial, default);
         ModelCatalogSnapshot previous = Capture(provider);
-        string previousCache = File.ReadAllText(cache.FilePath!);
-        TaskCompletionSource<ModelCatalog> enumeration = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<IReadOnlyList<IModelInfo>> enumeration = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Task refresh = provider.RefreshModelCatalogAsync(_ => enumeration.Task, default);
         using CancellationTokenSource cancellation = new();
         Task queued = provider.RefreshModelCatalogAsync(_ => throw new AssertFailedException("A cancelled waiter must not enumerate."), cancellation.Token);
@@ -266,27 +207,24 @@ public sealed class RerankingCatalogTests
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => queued.WaitAsync(Timeout));
             Assert.IsFalse(update.IsCompleted);
-            AssertUnchanged(provider, previous, cache, previousCache);
+            AssertUnchanged(provider, previous);
         }
         finally
         {
-            enumeration.TrySetResult(Catalog(Replacement));
+            enumeration.TrySetResult(Replacement);
             await Task.WhenAll(refresh, update).WaitAsync(Timeout);
         }
 
         AssertCatalog(provider, [Chat], [ReplacementEmbedding], [ReplacementReranking]);
-        using CatalogProvider warm = new(cache, []);
-        AssertCatalog(warm, [ReplacementChat], [ReplacementEmbedding], [ReplacementReranking]);
     }
 
     [TestMethod]
     public async Task ConcurrentRefreshes_SerializeEnumerationAndPublishCompleteCatalogGenerations()
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = Cache(directory.Path);
-        using CatalogProvider provider = new(cache, Initial);
-        TaskCompletionSource<ModelCatalog> firstResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource<ModelCatalog> secondResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CatalogProvider provider = new();
+        provider.RefreshModelCatalog(() => Initial, default);
+        TaskCompletionSource<IReadOnlyList<IModelInfo>> firstResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<IReadOnlyList<IModelInfo>> secondResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource secondStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Task first = provider.RefreshModelCatalogAsync(_ => firstResult.Task, default);
         Task second = provider.RefreshModelCatalogAsync(_ =>
@@ -298,33 +236,27 @@ public sealed class RerankingCatalogTests
         {
             Assert.IsFalse(secondStarted.Task.IsCompleted);
             AssertCatalog(provider, [Chat], [Embedding], [Reranking]);
-            firstResult.SetResult(Catalog(Replacement));
+            firstResult.SetResult(Replacement);
             await secondStarted.Task.WaitAsync(Timeout);
             await first.WaitAsync(Timeout);
             AssertCatalog(provider, [ReplacementChat], [ReplacementEmbedding], [ReplacementReranking]);
-            using CatalogProvider warm = new(cache, []);
-            AssertCatalog(warm, [ReplacementChat], [ReplacementEmbedding], [ReplacementReranking]);
         }
         finally
         {
-            firstResult.TrySetResult(Catalog(Replacement));
-            secondResult.TrySetResult(Catalog([Reranking]));
+            firstResult.TrySetResult(Replacement);
+            secondResult.TrySetResult([Reranking]);
             await Task.WhenAll(first, second).WaitAsync(Timeout);
         }
 
         AssertCatalog(provider, [], [], [Reranking]);
-        using CatalogProvider restored = new(cache, []);
-        AssertCatalog(restored, [], [], [Reranking]);
     }
 
     [TestMethod]
-    public void ProtectedChatSetter_CopiesEntriesAndPreservesBothOtherCollectionsAndCache()
+    public void ProtectedChatSetter_CopiesEntriesAndPreservesBothOtherCollections()
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = Cache(directory.Path);
-        using CatalogProvider provider = new(cache, Initial);
+        using CatalogProvider provider = new();
+        provider.RefreshModelCatalog(() => Initial, default);
         ModelCatalogSnapshot previous = Capture(provider);
-        string previousCache = File.ReadAllText(cache.FilePath!);
         List<IModelInfo> replacement = [ReplacementChat];
         provider.ReplaceChat(replacement);
         replacement.Clear();
@@ -333,26 +265,17 @@ public sealed class RerankingCatalogTests
         Assert.AreSame(Chat, previous.Models.Single());
         Assert.AreSame(previous.EmbeddingModels, provider.SupportedEmbeddingModels);
         Assert.AreSame(previous.RerankingModels, provider.SupportedRerankingModels);
-        Assert.AreEqual(previousCache, File.ReadAllText(cache.FilePath!));
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IModelInfo>)provider.SupportedModels).Clear());
     }
-
-    private static ModelCatalogCache Cache(string directory) => ModelCatalogCache.Cloud(
-        Provider.LLama, new Uri("https://example.invalid/"), "key",
-        payload => payload.Deserialize<string[]>()!.Select(id => KnownModels.Single(model => model.Id == id)).ToArray(), directory);
-
-    private static ModelCatalog Catalog(IReadOnlyList<IModelInfo> descriptors)
-        => new(descriptors, JsonSerializer.SerializeToElement(descriptors.Select(model => model.Id).ToArray()));
 
     private static ModelCatalogSnapshot Capture(CatalogProvider provider)
         => new(provider.SupportedModels, provider.SupportedEmbeddingModels, provider.SupportedRerankingModels);
 
-    private static void AssertUnchanged(CatalogProvider provider, ModelCatalogSnapshot previous, ModelCatalogCache cache, string previousCache)
+    private static void AssertUnchanged(CatalogProvider provider, ModelCatalogSnapshot previous)
     {
         Assert.AreSame(previous.Models, provider.SupportedModels);
         Assert.AreSame(previous.EmbeddingModels, provider.SupportedEmbeddingModels);
         Assert.AreSame(previous.RerankingModels, provider.SupportedRerankingModels);
-        Assert.AreEqual(previousCache, File.ReadAllText(cache.FilePath!));
     }
 
     private static void AssertCatalog(CatalogProvider provider, IModelInfo[] chat, IEmbeddingModelInfo[] embeddings, IRerankingModelInfo[] rerankers)
@@ -364,20 +287,11 @@ public sealed class RerankingCatalogTests
 
     private sealed class CatalogProvider : AIProvider, IAIProvider
     {
-        internal CatalogProvider(ModelCatalogCache cache, IReadOnlyList<IModelInfo> initial) : base(Provider.LLama, cache)
-        {
-            this.InitializeModels(_ =>
-            {
-                this.Initialized = true;
-                this.RefreshModelCatalog(() => Catalog(initial), default);
-                return Task.CompletedTask;
-            });
-        }
+        internal CatalogProvider() : base(Provider.LLama) { }
 
-        internal bool Initialized { get; private set; }
         internal void ReplaceChat(IReadOnlyList<IModelInfo> models) => this.SupportedModels = models;
-        internal Task Refresh(ModelCatalog catalog, bool asynchronous) => this.Refresh(() => catalog, asynchronous);
-        internal async Task Refresh(Func<ModelCatalog> enumerate, bool asynchronous, CancellationToken cancellationToken = default)
+        internal Task Refresh(IReadOnlyList<IModelInfo> catalog, bool asynchronous) => this.Refresh(() => catalog, asynchronous);
+        internal async Task Refresh(Func<IReadOnlyList<IModelInfo>> enumerate, bool asynchronous, CancellationToken cancellationToken = default)
         {
             if (asynchronous)
             {

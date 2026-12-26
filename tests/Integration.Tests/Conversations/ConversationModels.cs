@@ -29,7 +29,7 @@ public static class ConversationModels
     public static IEnumerable<object[]> CloudStreams => WithFlags([[Provider.OpenAI, "gpt-6.1-terra"]], 1);
     public static IEnumerable<object[]> NativeStreams => WithFlags(Native, 1);
 
-    internal static IChatClient Create(Provider provider, string modelId)
+    internal static async Task<IChatClient> CreateAsync(Provider provider, string modelId)
     {
         string guidance = provider == Provider.LLama
             ? "Set LLAMA_MODELS_PATH to the directory containing the pinned GGUF files; see tests/Integration.Tests/README.md."
@@ -37,6 +37,7 @@ public static class ConversationModels
         try
         {
             using IAIProvider catalog = AIProviderFactory.Default.CreateProvider(provider);
+            await catalog.RefreshModelsAsync();
             IModelInfo? descriptor = catalog.SupportedModels.SingleOrDefault(m => string.Equals(m.Id, modelId,
                 provider == Provider.LLama ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
             Assert.IsNotNull(descriptor, $"Missing {provider}/{modelId}. {guidance}");
@@ -60,6 +61,7 @@ public static class ConversationModels
                 ModelsDirectoryPath = Path.GetDirectoryName(path),
                 ModelOverrides = new Dictionary<string, LLamaModelOptions> { [path] = new() { ToolProfile = profile, EnableVision = false } }
             });
+            await native.RefreshModelsAsync();
             IModelInfo selected = native.SupportedModels.Single(m => m.Properties?.GetValueOrDefault("path") is string modelPath
                                                                      && Path.GetFullPath(modelPath).Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
             IChatClient client = native.GetChatClient(selected, 8192, -1);

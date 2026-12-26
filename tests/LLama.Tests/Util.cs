@@ -11,6 +11,7 @@ internal static class Util
     {
         ConfigureLogging();
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        provider.RefreshModelsAsync().GetAwaiter().GetResult();
         IModelInfo? modelInfo = provider.SupportedModels.FirstOrDefault(x => string.Equals(x.Id, modelId, StringComparison.Ordinal));
         if (modelInfo is null)
         {
@@ -24,6 +25,7 @@ internal static class Util
     {
         ConfigureLogging();
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        provider.RefreshModelsAsync().GetAwaiter().GetResult();
         IModelInfo model = provider.SupportedModels.First(x => x.Id == modelId);
         return LLamaWeights.LoadFromFile(new ModelParams((string)model.Properties!["path"])
         {

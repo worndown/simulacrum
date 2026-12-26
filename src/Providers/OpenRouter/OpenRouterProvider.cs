@@ -7,7 +7,7 @@ using Simulacrum.AI.Core.Utilities;
 namespace Simulacrum.AI.Providers.OpenRouter;
 
 /// <summary>
-/// OpenRouter provider with cloud model discovery and persistent model metadata caching.
+/// OpenRouter provider with cloud model discovery.
 /// </summary>
 internal class OpenRouterProvider : AIProvider, IAIProvider
 {
@@ -36,26 +36,16 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Initializes an OpenRouter provider with an optional HTTP client and model cache directory.
+    /// Initializes an OpenRouter provider with an optional HTTP client.
     /// </summary>
     /// <param name="apiKey">OpenRouter API key.</param>
     /// <param name="httpClient">HTTP client to use, or null to create one.</param>
-    /// <param name="cacheDirectory">Cache directory, or null to use the default application data directory.</param>
     /// <remarks>The caller retains ownership of a supplied HTTP client.</remarks>
-    public OpenRouterProvider(string apiKey, HttpClient? httpClient, string? cacheDirectory = null)
-        : base(Provider.OpenRouter, CreateModelCache(apiKey, cacheDirectory))
+    public OpenRouterProvider(string apiKey, HttpClient? httpClient)
+        : base(Provider.OpenRouter)
     {
         this.apiKey = apiKey;
         this.client = new RestClient(BaseUri, apiKey, httpClient);
-        try
-        {
-            this.InitializeModels(this.RefreshModelsAsync);
-        }
-        catch
-        {
-            this.client.Dispose();
-            throw;
-        }
     }
 
     /// <summary>
@@ -92,53 +82,11 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Creates a cache scoped to the OpenRouter endpoint and API key that stores raw model response pages.
-    /// </summary>
-    /// <param name="apiKey">OpenRouter API key used to scope the cache.</param>
-    /// <param name="cacheDirectory">Cache directory, or null to use the default application data directory.</param>
-    /// <returns>A cache that validates persisted pages and converts them into a supported model catalog.</returns>
-    internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
-    {
-        return ModelCatalogCache.Cloud(
-            Provider.OpenRouter,
-            BaseUri,
-            apiKey,
-            payload =>
-            {
-                string[] responses = payload.GetProperty("responses").Deserialize<string[]>(ModelCatalogCache.JsonOptions)
-                                     ?? throw new JsonException("Missing cached OpenRouter responses.");
-                if (responses.Length == 0)
-                {
-                    throw new JsonException("Missing OpenRouter model pages.");
-                }
-
-                List<OpenRouterModel> models = [];
-                for (int i = 0; i < responses.Length; i++)
-                {
-                    OpenRouterModelsResponse page =
-                        JsonSerializer.Deserialize<OpenRouterModelsResponse>(responses[i], ModelCatalogCache.JsonOptions)
-                        ?? throw new JsonException("Missing OpenRouter model page.");
-                    ValidatePage(page);
-                    if ((i < responses.Length - 1) != !string.IsNullOrWhiteSpace(page.Links?.Next))
-                    {
-                        throw new JsonException("Incomplete cached OpenRouter pagination.");
-                    }
-
-                    models.AddRange(page.Data!);
-                }
-
-                return ConvertModels(models, CancellationToken.None);
-            },
-            cacheDirectory);
-    }
-
-    /// <summary>
     /// Retrieves all pages of raw OpenRouter model metadata.
     /// </summary>
     /// <param name="cancellationToken">Token used to cancel requests and deserialization.</param>
-    /// <param name="responses">Optional list to which each raw JSON response page is appended in API response order.</param>
     /// <returns>A task whose result contains models in API response order, before conversion to IModelInfo.</returns>
-    internal async Task<List<OpenRouterModel>> GetModelList(CancellationToken cancellationToken = default, List<string>? responses = null)
+    internal async Task<List<OpenRouterModel>> GetModelList(CancellationToken cancellationToken = default)
     {
         List<OpenRouterModel> models = [];
         HashSet<Uri> visitedPages = [];
@@ -152,39 +100,14 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
                 throw new JsonException("OpenRouter returned a repeated model pagination URL.");
             }
 
-            JsonResponse<OpenRouterModelsResponse> raw = await this.client.SendWithJsonAsync<OpenRouterModelsResponse>(
+            OpenRouterModelsResponse response = await this.client.SendAsync<OpenRouterModelsResponse>(
                 HttpMethod.Get, endpoint, cancellationToken: cancellationToken).ConfigureAwait(false);
-            OpenRouterModelsResponse response = raw.Value;
             ValidatePage(response);
-            responses?.Add(raw.Json);
             models.AddRange(response.Data!);
             endpoint = response.Links?.Next;
         }
 
         return models;
-    }
-
-    /// <summary>
-    /// Removes unsupported model aliases and converts the remaining metadata in source order.
-    /// </summary>
-    /// <param name="models">Models to convert; unsupported aliases are removed from this list.</param>
-    /// <param name="cancellationToken">The token to monitor for cancellation.</param>
-    /// <returns>Converted models in the remaining source order.</returns>
-    private static IReadOnlyList<IModelInfo> ConvertModels(List<OpenRouterModel> models, CancellationToken cancellationToken)
-    {
-        // Discard model aliases (batch, free and links) without changing the cached response JSON.
-        models.RemoveAll(model => model.Id.EndsWith(":batch", StringComparison.Ordinal));
-        models.RemoveAll(model => model.Id.EndsWith(":free", StringComparison.Ordinal));
-        models.RemoveAll(model => model.Id.StartsWith("~", StringComparison.Ordinal));
-        IModelInfo[] supportedModels = new IModelInfo[models.Count];
-        for (int i = 0; i < models.Count; i++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            supportedModels[i] = ConvertModel(models[i]);
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        return supportedModels;
     }
 
     /// <summary>
@@ -290,16 +213,25 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Retrieves model metadata and builds the supported catalog and its raw response cache payload.
+    /// Retrieves and converts model metadata.
     /// </summary>
-    /// <param name="cancellationToken">The token to monitor for cancellation.</param>
-    /// <returns>A task whose result contains converted models and their raw JSON response pages.</returns>
-    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
-        List<string> responses = [];
-        List<OpenRouterModel> models = await this.GetModelList(cancellationToken, responses).ConfigureAwait(false);
-        return new ModelCatalog(
-            ConvertModels(models, cancellationToken),
-            JsonSerializer.SerializeToElement(new { responses }, ModelCatalogCache.JsonOptions));
+        List<OpenRouterModel> models = await this.GetModelList(cancellationToken).ConfigureAwait(false);
+        List<IModelInfo> supported = [];
+        foreach (OpenRouterModel model in models)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (model.Id.EndsWith(":batch", StringComparison.Ordinal) ||
+                model.Id.EndsWith(":free", StringComparison.Ordinal) ||
+                model.Id.StartsWith("~", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            supported.Add(ConvertModel(model));
+        }
+
+        return supported;
     }
 }

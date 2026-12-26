@@ -14,10 +14,10 @@ namespace Simulacrum.AI.Core.Tests;
 public sealed class PublisherRoutingTests
 {
     [TestMethod]
-    public void AzureCatalog_ReusesOpenAIRegistryDefinitions()
+    public async Task AzureCatalog_ReusesOpenAIRegistryDefinitions()
     {
-        using ModelCacheTestDirectory cache = new();
-        using AzureProvider provider = new("test-key", new Uri("https://azure.invalid/"), cache.Path);
+        using AzureProvider provider = new("test-key", new Uri("https://azure.invalid/"));
+        await provider.RefreshModelsAsync(CancellationToken.None);
         Assert.AreEqual(Provider.Azure, provider.Type);
         CollectionAssert.AreEqual(ModelRegistry.OpenAI.AllModels.ToArray(), provider.SupportedModels.ToArray());
         Assert.AreSame(ModelRegistry.OpenAI.Gpt54Mini, provider.SupportedModels.Single(m => m.Id == "gpt-5.4-mini"));
@@ -29,9 +29,8 @@ public sealed class PublisherRoutingTests
     [DataRow(ModelPublishers.DeepSeek, typeof(OpenAICompletionsChatClient), "openai/v1/")]
     public void Azure_RoutesCustomDeploymentByPublisher(string publisher, Type clientType, string path)
     {
-        using ModelCacheTestDirectory cache = new();
         Uri endpoint = new("https://azure.invalid/resource/");
-        using AzureProvider provider = new("test-key", endpoint, cache.Path);
+        using AzureProvider provider = new("test-key", endpoint);
         IModelInfo model = Model(publisher, "my-production-deployment");
         using IChatClient client = provider.GetChatClient(model);
         Assert.AreEqual(clientType, client.GetType());
@@ -45,8 +44,7 @@ public sealed class PublisherRoutingTests
     [TestMethod]
     public void Azure_AcceptsOtherPublisherRegistryEntriesAndRejectsUnsupportedPublisher()
     {
-        using ModelCacheTestDirectory cache = new();
-        using AzureProvider provider = new("test-key", new Uri("https://azure.invalid/"), cache.Path);
+        using AzureProvider provider = new("test-key", new Uri("https://azure.invalid/"));
         using IChatClient anthropic = provider.GetChatClient(ModelRegistry.Anthropic.ClaudeSonnet55);
         using IChatClient deepSeek = provider.GetChatClient(ModelRegistry.DeepSeek.DeepSeek4Flash);
         Assert.IsInstanceOfType<AnthropicMessagesChatClient>(anthropic);
@@ -59,24 +57,23 @@ public sealed class PublisherRoutingTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"data":[]}""");
         using HttpClient http = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenAIProvider provider = new("test-key", http, cache.Path);
+        using OpenAIProvider provider = new("test-key", http);
         IModelInfo model = Model("OpenAI", "unregistered-model");
         using IChatClient client = provider.GetChatClient(model);
         Assert.IsEmpty(provider.SupportedModels);
         Assert.AreSame(model, client.GetService(typeof(IModelInfo)));
         Assert.AreEqual("OpenAI", ((ChatClientMetadata)client.GetService(typeof(ChatClientMetadata))!).ProviderName);
         Assert.ThrowsExactly<ArgumentException>(() => provider.GetChatClient(Model(ModelPublishers.Anthropic, model.Id)));
-        Assert.HasCount(1, handler.Requests);
+        Assert.IsEmpty(handler.Requests);
     }
 
     [TestMethod]
-    public void OpenRouter_PreservesRequestIdsAndAcceptsArbitraryPublishers()
+    public async Task OpenRouter_PreservesRequestIdsAndAcceptsArbitraryPublishers()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"data":[{"id":"openai/custom-model","context_length":8192},{"id":"unqualified-model","context_length":4096}]}""");
         using HttpClient http = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", http, cache.Path);
+        using OpenRouterProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         Assert.AreEqual("openai", provider.SupportedModels[0].Publisher);
         Assert.AreEqual("openai/custom-model", provider.SupportedModels[0].Id);
         Assert.AreEqual(ModelPublishers.Unknown, provider.SupportedModels[1].Publisher);

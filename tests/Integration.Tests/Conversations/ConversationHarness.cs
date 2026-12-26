@@ -19,11 +19,11 @@ internal sealed class ConversationHarness : IAsyncDisposable
     private readonly ISummarizer? summarizer;
     private ServiceProvider provider;
 
-    public ConversationHarness(Provider provider, string model, bool journaling = false, bool naming = false)
+    public ConversationHarness(Provider provider, string model, IChatClient client, bool journaling = false, bool naming = false)
     {
         this.Provider = provider;
         this.Model = model;
-        this.Client = new RecordingChatClient(ConversationModels.Create(provider, model));
+        this.Client = new RecordingChatClient(client);
         this.Tools = new ConversationTools(this.Client);
         this.journaling = journaling;
         if (naming)

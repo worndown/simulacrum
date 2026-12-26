@@ -16,6 +16,7 @@ public sealed class LocalClientCapabilitiesTests
     {
         Util.ConfigureLogging();
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo discovery = provider.SupportedModels.Single(m => m.Id == "Phi-4-mini-reasoning-BF16");
         using IChatClient client = provider.GetChatClient(discovery, 8192, gpuLayerCount: -1);
         IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
@@ -46,6 +47,7 @@ public sealed class LocalClientCapabilitiesTests
     {
         Util.ConfigureLogging();
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo discovery = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         IReadOnlyList<IModelInfo> oldCatalog = provider.SupportedModels;
         using IChatClient client = provider.GetChatClient(discovery, 4096, gpuLayerCount: -1);
@@ -76,6 +78,7 @@ public sealed class LocalClientCapabilitiesTests
     {
         Util.ConfigureLogging();
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo model = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         using IChatClient client = provider.GetChatClient(model, 4096, gpuLayerCount: -1);
         ChatMessage attachment = new(ChatRole.User,
@@ -115,6 +118,7 @@ public sealed class LocalClientCapabilitiesTests
     {
         Util.ConfigureLogging();
         using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo model = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         using IChatClient client = provider.GetChatClient(model, 4096, gpuLayerCount: -1);
         const string question = "What is the delivery city? Answer with the city name only. ";

@@ -1,5 +1,4 @@
 ﻿using System.Diagnostics;
-using System.Text.Json;
 using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
@@ -16,7 +15,6 @@ namespace Simulacrum.AI.Providers.Google;
 internal class GoogleProvider : AIProvider, IAIProvider
 {
     private const string KeyEnvVar = "GEMINI_API_KEY";
-    private static readonly Uri BaseUri = new("https://generativelanguage.googleapis.com/");
     private readonly string apiKey;
     private readonly Func<Client> clientFactory;
 
@@ -43,12 +41,11 @@ internal class GoogleProvider : AIProvider, IAIProvider
     /// <remarks>
     /// Each client returned by the factory is disposed after enumeration.
     /// </remarks>
-    internal GoogleProvider(string apiKey, string? cacheDirectory, Func<Client>? clientFactory = null)
-        : base(Provider.Google, CreateModelCache(apiKey, cacheDirectory))
+    internal GoogleProvider(string apiKey, Func<Client>? clientFactory)
+        : base(Provider.Google)
     {
         this.apiKey = apiKey;
         this.clientFactory = clientFactory ?? (() => new Client(vertexAI: false, apiKey: this.apiKey));
-        this.InitializeModels(this.RefreshModelsAsync);
     }
 
     /// <summary>
@@ -87,17 +84,6 @@ internal class GoogleProvider : AIProvider, IAIProvider
         EnsureModelPublisher(modelInfo, ModelPublishers.Google);
         return new GoogleEmbeddingGenerator(this.apiKey, modelInfo);
     }
-
-    /// <summary>
-    /// Creates a credential-scoped cache that restores SDK model metadata.
-    /// </summary>
-    internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
-        => ModelCatalogCache.Cloud(Provider.Google, BaseUri, apiKey, payload =>
-        {
-            Model[] models = payload.Deserialize<Model[]>(ModelCatalogCache.JsonOptions)
-                             ?? throw new JsonException("Missing cached Google models.");
-            return ConvertModels(models, CancellationToken.None);
-        }, cacheDirectory);
 
     /// <summary>
     /// Converts supported SDK metadata, filling missing capabilities from an exact registry match.
@@ -176,41 +162,11 @@ internal class GoogleProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Converts SDK models metadata into simulacrum model information.
+    /// Converts each page of SDK model metadata in API response order.
     /// </summary>
-    private static IReadOnlyList<IModelInfo> ConvertModels(IEnumerable<Model> sources, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         List<IModelInfo> models = [];
-        foreach (Model source in sources)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (ConvertModelInfo(source) is { } model)
-            {
-                models.Add(model);
-            }
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        return models.AsReadOnly();
-    }
-
-    /// <summary>
-    /// Enumerates the available cloud models and creates a model catalog.
-    /// </summary>
-    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
-    {
-        List<Model> models = await this.GetModelListAsync(cancellationToken).ConfigureAwait(false);
-        return new ModelCatalog(
-            ConvertModels(models, cancellationToken),
-            JsonSerializer.SerializeToElement(models, ModelCatalogCache.JsonOptions));
-    }
-
-    /// <summary>
-    /// Retrieves every page of SDK model metadata in API response order.
-    /// </summary>
-    private async Task<List<Model>> GetModelListAsync(CancellationToken cancellationToken)
-    {
-        List<Model> models = [];
         await using Client client = this.clientFactory();
 
         ListModelsConfig config = new() { PageSize = 50 };
@@ -218,7 +174,14 @@ internal class GoogleProvider : AIProvider, IAIProvider
         do
         {
             cancellationToken.ThrowIfCancellationRequested();
-            models.AddRange(result.CurrentPage);
+            foreach (Model source in result.CurrentPage)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (ConvertModelInfo(source) is { } model)
+                {
+                    models.Add(model);
+                }
+            }
 
             // The SDK captures ListAsync's cancellation token for subsequent requests.
         } while (await result.NextPageAsync().ConfigureAwait(false));

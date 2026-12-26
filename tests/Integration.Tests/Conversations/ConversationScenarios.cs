@@ -390,7 +390,7 @@ internal static class ConversationScenarios
 
     private static async Task RunAsync(Provider provider, string model, bool journaling, Func<ConversationHarness, Task> run, bool naming = false)
     {
-        await using ConversationHarness harness = new(provider, model, journaling, naming);
+        await using ConversationHarness harness = new(provider, model, await ConversationModels.CreateAsync(provider, model), journaling, naming);
         try
         {
             await run(harness);

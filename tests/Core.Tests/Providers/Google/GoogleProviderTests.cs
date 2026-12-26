@@ -7,7 +7,6 @@ using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Core.Utilities;
 using Simulacrum.AI.Providers.Google;
 using static Simulacrum.AI.Core.Tests.Providers.Google.GoogleTestSupport;
-using File = System.IO.File;
 
 namespace Simulacrum.AI.Core.Tests.Providers.Google;
 
@@ -173,7 +172,6 @@ public sealed class GoogleProviderTests
     [TestMethod]
     public async Task Refresh_FiltersModelsPreservesPageOrderAndReplacesCatalog()
     {
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             Page("next", Source("first"), Source("model-preview"), Source("model-embedding"),
                 Source("count-only") with { SupportedActions = ["countTokens"] },
@@ -190,7 +188,10 @@ public sealed class GoogleProviderTests
             }),
             Page(Source("replacement")), Page(EmbeddingSource()), Page());
         List<TrackingHttpClient> clients = [];
-        using GoogleProvider provider = new("test-key", directory.Path, Factory(handler, clients));
+        using GoogleProvider provider = new("test-key", Factory(handler, clients));
+        Assert.IsEmpty(provider.SupportedModels);
+        Assert.IsEmpty(clients);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         CollectionAssert.AreEqual(new[] { "first", "second" }, provider.SupportedModels.Select(model => model.Id).ToArray());
         CollectionAssert.AreEqual(new[] { "First embedding", "Second embedding" },
             provider.SupportedEmbeddingModels.Select(model => model.Name).ToArray());
@@ -202,16 +203,6 @@ public sealed class GoogleProviderTests
         StringAssert.Contains(handler.Requests[0].Uri!.Query, "pageSize=50");
         StringAssert.Contains(handler.Requests[1].Uri!.Query, "pageToken=next");
         StringAssert.Contains(handler.Requests[2].Uri!.Query, "pageToken=last");
-        using (GoogleProvider warm = new("test-key", directory.Path, OfflineFactory))
-        {
-            CollectionAssert.AreEqual(provider.SupportedModels.Select(model => model.Id).ToArray(),
-                warm.SupportedModels.Select(model => model.Id).ToArray());
-            CollectionAssert.AreEqual(provider.SupportedEmbeddingModels.Select(model => model.Name).ToArray(),
-                warm.SupportedEmbeddingModels.Select(model => model.Name).ToArray());
-            CollectionAssert.AreEqual(provider.SupportedEmbeddingModels.Select(model => model.ContextLength).ToArray(),
-                warm.SupportedEmbeddingModels.Select(model => model.ContextLength).ToArray());
-        }
-
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = provider.SupportedEmbeddingModels;
         await provider.RefreshModelsAsync(CancellationToken.None);
@@ -226,9 +217,6 @@ public sealed class GoogleProviderTests
         await provider.RefreshModelsAsync(CancellationToken.None);
         Assert.IsEmpty(provider.SupportedModels);
         Assert.IsEmpty(provider.SupportedEmbeddingModels);
-        using GoogleProvider restored = new("test-key", directory.Path, OfflineFactory);
-        Assert.IsEmpty(restored.SupportedModels);
-        Assert.IsEmpty(restored.SupportedEmbeddingModels);
         Assert.HasCount(6, handler.Requests);
         Assert.HasCount(4, clients);
         Assert.IsTrue(clients.All(client => client.Disposed));
@@ -236,9 +224,8 @@ public sealed class GoogleProviderTests
 
     [TestMethod]
     [DoNotParallelize]
-    public void InvalidEntries_AreTracedAndSkippedWithoutDiscardingValidModels()
+    public async Task InvalidEntries_AreTracedAndSkippedWithoutDiscardingValidModels()
     {
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(
             Source("first"), Source("zero-output") with { OutputTokenLimit = 0 },
             Source("negative-input") with { InputTokenLimit = -1 }, Source() with { Name = "models/ " },
@@ -251,7 +238,8 @@ public sealed class GoogleProviderTests
         Trace.Listeners.Add(listener);
         try
         {
-            using GoogleProvider provider = new("test-key", directory.Path, Factory(handler));
+            using GoogleProvider provider = new("test-key", Factory(handler));
+            await provider.RefreshModelsAsync(CancellationToken.None);
             CollectionAssert.AreEqual(new[] { "first", "last" }, provider.SupportedModels.Select(model => model.Id).ToArray());
             Assert.AreEqual("gemini-embedding-001", provider.SupportedEmbeddingModels.Single().Id);
             StringAssert.Contains(warnings.ToString(), "Skipping Google model 'models/zero-output'");
@@ -269,37 +257,37 @@ public sealed class GoogleProviderTests
     }
 
     [TestMethod]
-    public async Task LaterPageFailure_PreservesCatalogAndCache()
+    public async Task LaterPageFailure_PreservesCatalog()
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = GoogleProvider.CreateModelCache("test-key", directory.Path);
-        Seed(cache, Source("original"), EmbeddingSource());
         int requests = 0;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
+            ? ScriptedHttpHandler.JsonResponse(Page(Source("original"), EmbeddingSource()))
+            : requests == 2
             ? ScriptedHttpHandler.JsonResponse(Page("next", Source("partial"), EmbeddingSource() with { InputTokenLimit = 512 }))
             : ScriptedHttpHandler.JsonResponse(Error, HttpStatusCode.ServiceUnavailable)));
-        using GoogleProvider provider = new("test-key", directory.Path, Factory(handler));
+        using GoogleProvider provider = new("test-key", Factory(handler));
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = provider.SupportedEmbeddingModels;
-        string previous = File.ReadAllText(cache.FilePath!);
         await Assert.ThrowsAsync<ServerError>(() => provider.RefreshModelsAsync(CancellationToken.None));
         Assert.AreSame(original, provider.SupportedModels);
         Assert.AreSame(originalEmbeddings, provider.SupportedEmbeddingModels);
-        Assert.AreEqual(previous, File.ReadAllText(cache.FilePath!));
-        Assert.HasCount(2, handler.Requests);
+        Assert.HasCount(3, handler.Requests);
     }
 
     [TestMethod]
-    public async Task LaterPageCancellation_PreservesCatalogAndCache()
+    public async Task LaterPageCancellation_PreservesCatalog()
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = GoogleProvider.CreateModelCache("test-key", directory.Path);
-        Seed(cache, Source("original"), EmbeddingSource());
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
         using ScriptedHttpHandler handler = new(async (_, token) =>
         {
             if (++requests == 1)
+            {
+                return ScriptedHttpHandler.JsonResponse(Page(Source("original"), EmbeddingSource()));
+            }
+
+            if (requests == 2)
             {
                 return ScriptedHttpHandler.JsonResponse(Page("next", Source("partial"), EmbeddingSource() with { InputTokenLimit = 512 }));
             }
@@ -308,10 +296,10 @@ public sealed class GoogleProviderTests
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return ScriptedHttpHandler.JsonResponse(Page());
         });
-        using GoogleProvider provider = new("test-key", directory.Path, Factory(handler));
+        using GoogleProvider provider = new("test-key", Factory(handler));
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = provider.SupportedEmbeddingModels;
-        string previous = File.ReadAllText(cache.FilePath!);
         using CancellationTokenSource cancellation = new();
         Task refresh = provider.RefreshModelsAsync(cancellation.Token);
         try
@@ -321,8 +309,7 @@ public sealed class GoogleProviderTests
             await Assert.ThrowsAsync<OperationCanceledException>(() => refresh.WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.AreSame(original, provider.SupportedModels);
             Assert.AreSame(originalEmbeddings, provider.SupportedEmbeddingModels);
-            Assert.AreEqual(previous, File.ReadAllText(cache.FilePath!));
-            Assert.HasCount(2, handler.Requests);
+            Assert.HasCount(3, handler.Requests);
         }
         finally
         {
@@ -333,9 +320,6 @@ public sealed class GoogleProviderTests
     [TestMethod]
     public async Task ConcurrentRefreshes_AreSerializedAndWaitingRefreshCanBeCancelled()
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = GoogleProvider.CreateModelCache("test-key", directory.Path);
-        Seed(cache);
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
@@ -350,7 +334,7 @@ public sealed class GoogleProviderTests
 
             return ScriptedHttpHandler.JsonResponse(Page(Source("refresh-" + index)));
         });
-        using GoogleProvider provider = new("test-key", directory.Path, Factory(handler));
+        using GoogleProvider provider = new("test-key", Factory(handler));
         Task first = provider.RefreshModelsAsync(CancellationToken.None);
         try
         {
@@ -366,8 +350,6 @@ public sealed class GoogleProviderTests
             await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.HasCount(2, handler.Requests);
             Assert.AreEqual("refresh-2", provider.SupportedModels.Single().Id);
-            Assert.IsTrue(cache.TryLoad(out IReadOnlyList<IModelInfo> restored));
-            Assert.AreEqual("refresh-2", restored.Single().Id);
         }
         finally
         {
@@ -376,15 +358,15 @@ public sealed class GoogleProviderTests
     }
 
     [TestMethod]
-    public void ColdStartFailure_DisposesClientWithoutPublishingCache()
+    public async Task FirstRefreshFailure_DisposesClientWithoutPublishingModels()
     {
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(
             ScriptedHttpHandler.JsonResponse(Error, HttpStatusCode.ServiceUnavailable)));
         List<TrackingHttpClient> clients = [];
-        Assert.ThrowsExactly<ServerError>(() => new GoogleProvider("test-key", directory.Path, Factory(handler, clients)));
+        using GoogleProvider provider = new("test-key", Factory(handler, clients));
+        await Assert.ThrowsExactlyAsync<ServerError>(() => provider.RefreshModelsAsync(CancellationToken.None));
+        Assert.IsEmpty(provider.SupportedModels);
         Assert.HasCount(1, clients);
         Assert.IsTrue(clients[0].Disposed);
-        Assert.IsEmpty(Directory.GetFiles(directory.Path));
     }
 }

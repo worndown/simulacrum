@@ -79,13 +79,16 @@ Direct construction does not discover models. Compatibility, including tools and
 
 ### Model discovery
 
-`SupportedModels` (chat), `SupportedEmbeddingModels`, and `SupportedRerankingModels` are ready when provider creation returns. Creation loads a valid disk cache or synchronously waits for discovery; initialization failures propagate. Initialize cloud providers outside latency-sensitive request paths. OpenAI, Google, and local LLaMA populate embedding catalogs and create generators. Local LLaMA discovers rerankers and creates clients for supported Qwen3 rank-head exports; cloud providers inherit an empty reranking catalog and throwing factory defaults. See the [embeddings guide](embeddings.md) and [reranking guide](reranking.md) for metadata, configuration, and factory behavior.
+`SupportedModels` (chat), `SupportedEmbeddingModels`, and `SupportedRerankingModels` start empty. **When upgrading**, add `await provider.RefreshModelsAsync()` before the first enumeration and handle discovery errors at that call. Creating a provider and reading these properties never trigger discovery. You can still create clients directly from known model definitions.
+
+OpenAI, Google, and local LLaMA populate embedding catalogs and create generators. Local LLaMA discovers rerankers and creates clients for supported Qwen3 rank-head exports; cloud providers inherit an empty reranking catalog and throwing factory defaults. See the [embeddings guide](embeddings.md) and [reranking guide](reranking.md) for metadata, configuration, and factory behavior.
 
 ```csharp
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 
 using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.OpenAI);
+await provider.RefreshModelsAsync();
 foreach (IModelInfo model in provider.SupportedModels)
     Console.WriteLine($"{model.Id}: {model.Name}, context={model.ContextLength}, input={model.InputModality}");
 
@@ -103,20 +106,19 @@ using IChatClient client = provider.GetChatClient(selected);
 | DeepSeek | Calls `/models`; uses API metadata with no registry fallback. Missing IDs or positive token limits fail discovery |
 | OpenRouter | Calls `/api/v1/models` with pagination; maps API metadata and excludes `:batch`, `:free`, and IDs starting with `~` |
 | Azure | Uses `ModelRegistry.OpenAI.AllModels`; no remote discovery |
-| Local LLama | Recursively reads GGUF metadata without loading weights or native libraries; see [local discovery](llama.md#model-discovery-and-caching) |
+| Local LLama | Recursively reads GGUF metadata without loading weights or native libraries; see [local discovery](llama.md#model-discovery) |
 
 `GetChatClient` accepts discovered, registry, or hand-written definitions regardless of catalog membership. Direct publisher services require their expected publisher; Azure routes by publisher, OpenRouter accepts arbitrary publishers, and LLama requires file metadata. Catalog entries describe capabilities, not guaranteed model access or deployment availability.
 
 Model identity compares publisher case-insensitively and request ID ordinally. `ModelInfo` trims publisher names and preserves their casing; `ModelPublishers` supplies common constants and `Unknown`. For OpenRouter, keep the full namespaced request ID, such as `openai/gpt-5.4-mini`.
 
-### Catalog caching
+### Refreshing catalogs
 
-Caches live under `Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Simulacrum.AI", "Models")`, or `%LOCALAPPDATA%\Simulacrum.AI\Models` on Windows. Files use `<provider>-<scope-hash>.models.json`; cloud scopes hash endpoint and credentials without storing credential fields.
+Every call to `RefreshModelsAsync(cancellationToken)` queries the provider, reads the bundled registry for Azure, or rescans local files. Each provider instance serializes its own refreshes and keeps its own in-memory snapshot.
 
-- A valid cache, including an empty catalog, skips discovery. Cloud caches have no automatic expiry or refresh.
-- `await provider.RefreshModelsAsync(cancellationToken)` replaces all three catalogs on success. Failed or cancelled refreshes preserve the previous catalogs and cache. Re-read `SupportedModels`, `SupportedEmbeddingModels`, and `SupportedRerankingModels`; returned lists are snapshots.
-- Missing, unreadable, corrupt, or incompatible caches trigger discovery. Cache-write failures propagate before publication, preserving the previous catalogs and cache. Cache path and TTL are not publicly configurable.
-- Cache loading reapplies current metadata conversion rules. Azure resolves cached registry IDs against current definitions. Local file/configuration changes invalidate LLama caches; see the [LLama guide](llama.md#model-discovery-and-caching).
+A successful refresh replaces all three collections together, even when discovery returns no models. Read the properties again to see the new results. Previously returned lists remain unchanged. Failure or cancellation leaves the current snapshot intact.
+
+Applications manage persistence, expiration, and offline availability. The SDK ignores existing catalog cache files and leaves them on disk.
 
 ### Azure configuration
 

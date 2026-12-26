@@ -170,11 +170,14 @@ LLamaProviderOptions discovery = new()
         ["decoder.gguf"] = new() { EmbeddingDimensions = 128 }
     }
 };
-using IAIProvider cold = AIProviderFactory.Default.CreateLLamaProvider(discovery);
-Check(cold.SupportedModels.Single().Id == "chat", "Packaged chat discovery");
-Check(cold.SupportedEmbeddingModels.Count == 3, "Packaged embedding discovery");
-Check(cold.SupportedRerankingModels.Count == 3, "Packaged Qwen reranking discovery");
-foreach (IRerankingModelInfo rank in cold.SupportedRerankingModels)
+using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(discovery);
+Check(provider.SupportedModels.Count == 0 && provider.SupportedEmbeddingModels.Count == 0 &&
+      provider.SupportedRerankingModels.Count == 0, "New provider starts empty");
+await provider.RefreshModelsAsync();
+Check(provider.SupportedModels.Single().Id == "chat", "Packaged chat discovery");
+Check(provider.SupportedEmbeddingModels.Count == 3, "Packaged embedding discovery");
+Check(provider.SupportedRerankingModels.Count == 3, "Packaged Qwen reranking discovery");
+foreach (IRerankingModelInfo rank in provider.SupportedRerankingModels)
 {
     Check(rank.Operations == ModelOperations.Reranking && rank.ContextLength == 40960 &&
           rankPaths.Contains((string)rank.Properties!["path"]) && (string)rank.Properties["arch"] == "qwen3" &&
@@ -184,9 +187,9 @@ foreach (IRerankingModelInfo rank in cold.SupportedRerankingModels)
           ((LLamaModelOptions)rank.Properties["llama.options"]).Operations == ModelOperations.Reranking,
         "Automatic Qwen metadata without embedding width or overrides");
 }
-IEmbeddingModelInfo encoder = cold.SupportedEmbeddingModels.Single(model => model.Id == "encoder");
-IEmbeddingModelInfo decoder = cold.SupportedEmbeddingModels.Single(model => model.Id == "decoder");
-IEmbeddingModelInfo automaticDecoder = cold.SupportedEmbeddingModels.Single(model => model.Id == "pooled-decoder");
+IEmbeddingModelInfo encoder = provider.SupportedEmbeddingModels.Single(model => model.Id == "encoder");
+IEmbeddingModelInfo decoder = provider.SupportedEmbeddingModels.Single(model => model.Id == "decoder");
+IEmbeddingModelInfo automaticDecoder = provider.SupportedEmbeddingModels.Single(model => model.Id == "pooled-decoder");
 Check(encoder.DefaultDimensions == 384 && encoder.ContextLength == 512 &&
       encoder.SupportsDimensionReduction && (string)encoder.Properties!["path"] == encoderPath,
     "Automatic encoder/output width discovery");
@@ -201,18 +204,18 @@ Check(automaticDecoder.DefaultDimensions == 1024 && automaticDecoder.SupportsDim
 Check((string)encoder.Properties!["bert.embedding_length"] == "768" &&
       (string)encoder.Properties["bert.attention.causal"] == "False", "Retained GGUF metadata");
 // Bind both public metadata signatures and exercise validation before native initialization.
-Func<IEmbeddingModelInfo, IEmbeddingGenerator<string, Embedding<float>>> localFactory = cold.GetEmbeddingGenerator;
+Func<IEmbeddingModelInfo, IEmbeddingGenerator<string, Embedding<float>>> localFactory = provider.GetEmbeddingGenerator;
 Func<IEmbeddingModelInfo, LLamaEmbeddingOptions, IEmbeddingGenerator<string, Embedding<float>>> localOptionsFactory =
-    cold.GetEmbeddingGenerator;
+    provider.GetEmbeddingGenerator;
 EmbeddingModelInfo withoutPath = new(encoder.Publisher, encoder.Id, encoder.Name,
     encoder.ContextLength, encoder.DefaultDimensions);
 ExpectException<InvalidOperationException>(() => localFactory(withoutPath));
 ExpectException<ArgumentOutOfRangeException>(() => localOptionsFactory(encoder, execution with { ContextSize = 0 }));
 ExpectException<NotSupportedException>(() => localOptionsFactory(encoder, execution with { MicroBatchSize = 128 }));
 
-Func<IRerankingModelInfo, IReranker> localRankFactory = cold.GetReranker;
-Func<IRerankingModelInfo, LLamaRerankingOptions, IReranker> localRankOptionsFactory = cold.GetReranker;
-IRerankingModelInfo discoveredRank = cold.SupportedRerankingModels.Single(model => model.Id == "Qwen3-Reranker-0.6B-BF16");
+Func<IRerankingModelInfo, IReranker> localRankFactory = provider.GetReranker;
+Func<IRerankingModelInfo, LLamaRerankingOptions, IReranker> localRankOptionsFactory = provider.GetReranker;
+IRerankingModelInfo discoveredRank = provider.SupportedRerankingModels.Single(model => model.Id == "Qwen3-Reranker-0.6B-BF16");
 RerankingModelInfo rankWithoutPath = new(discoveredRank.Publisher, discoveredRank.Id, discoveredRank.Name,
     discoveredRank.ContextLength);
 ExpectException<ArgumentException>(() => localRankFactory(rankWithoutPath));
@@ -233,36 +236,32 @@ Check(ExpectException<NotSupportedException>(() => localRankFactory(discoveredRa
           new() { ContextSize = 2048, GpuLayerCount = 0, BatchSize = 64, MicroBatchSize = 16 }))
           .Message.Contains("cls.output.weight"), "Both reranking factories validate the required head before native loading");
 
-// On Windows, denying all input reads makes rediscovery fail: success proves warm cache restoration.
-List<FileStream> locks = [];
-try
+using IAIProvider other = AIProviderFactory.Default.CreateLLamaProvider(discovery);
+Check(other.SupportedModels.Count == 0 && other.SupportedEmbeddingModels.Count == 0 &&
+      other.SupportedRerankingModels.Count == 0, "Provider instances have independent catalogs");
+await other.RefreshModelsAsync();
+Check(other.SupportedModels.Single().Id == "chat", "Independent chat discovery");
+Check(other.SupportedEmbeddingModels.Select(model => (model.Id, model.ContextLength, model.DefaultDimensions, model.SupportsDimensionReduction))
+    .SequenceEqual(provider.SupportedEmbeddingModels.Select(model => (model.Id, model.ContextLength, model.DefaultDimensions, model.SupportsDimensionReduction))),
+    "Independent embedding equivalence");
+Check(other.SupportedRerankingModels.Select(model => (model.Id, model.ContextLength))
+    .SequenceEqual(provider.SupportedRerankingModels.Select(model => (model.Id, model.ContextLength))),
+    "Independent reranking equivalence");
+foreach (IRerankingModelInfo rank in other.SupportedRerankingModels)
 {
-    foreach (string path in new[] { chatPath, encoderPath, decoderPath, automaticDecoderPath, sidecarPath }.Concat(rankPaths))
-        locks.Add(new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None));
-    using IAIProvider warm = AIProviderFactory.Default.CreateLLamaProvider(discovery);
-    Check(warm.SupportedModels.Single().Id == "chat", "Warm chat restoration");
-    Check(warm.SupportedEmbeddingModels.Select(model => (model.Id, model.ContextLength, model.DefaultDimensions, model.SupportsDimensionReduction))
-        .SequenceEqual(cold.SupportedEmbeddingModels.Select(model => (model.Id, model.ContextLength, model.DefaultDimensions, model.SupportsDimensionReduction))),
-        "Cold/warm embedding equivalence");
-    Check(warm.SupportedRerankingModels.Select(model => (model.Id, model.ContextLength))
-        .SequenceEqual(cold.SupportedRerankingModels.Select(model => (model.Id, model.ContextLength))),
-        "Cold/warm reranking equivalence");
-    foreach (IRerankingModelInfo rank in warm.SupportedRerankingModels)
-    {
-        Check((string)rank.Properties!["tokenizer.chat_template.rerank"] == rerankTemplate &&
-              ((IEnumerable<string>)rank.Properties["qwen3.classifier.output_labels"]).SequenceEqual(["yes", "no"]) &&
-              (string)rank.Properties["llama.reranking_detection"] == "rank-pooling" &&
-              rankPaths.Contains((string)rank.Properties["path"]) &&
-              ((LLamaModelOptions)rank.Properties["llama.options"]).Operations == ModelOperations.Reranking,
-            "Warm reranking template, labels, path, and detection restoration");
-    }
-}
-finally
-{
-    foreach (FileStream stream in locks) stream.Dispose();
+    Check((string)rank.Properties!["tokenizer.chat_template.rerank"] == rerankTemplate &&
+          ((IEnumerable<string>)rank.Properties["qwen3.classifier.output_labels"]).SequenceEqual(["yes", "no"]) &&
+          (string)rank.Properties["llama.reranking_detection"] == "rank-pooling" &&
+          rankPaths.Contains((string)rank.Properties["path"]) &&
+          ((LLamaModelOptions)rank.Properties["llama.options"]).Operations == ModelOperations.Reranking,
+        "Rediscovered reranking template, labels, path, and detection");
 }
 
-Console.WriteLine("Fresh embedding and reranking package consumer passed: public APIs, services, both metadata factory overloads, execution/head validation, source and frozen-binary legacy defaults, registries, and three cold/warm GGUF catalogs. No native weights were loaded.");
+WriteGguf("additional.gguf", "llama", 4096);
+await provider.RefreshModelsAsync();
+Check(provider.SupportedModels.Count == 2 && other.SupportedModels.Count == 1, "Explicit rediscovery is isolated");
+
+Console.WriteLine("Fresh embedding and reranking package consumer passed: public APIs, services, both metadata factory overloads, execution/head validation, source and frozen-binary legacy defaults, registries, and three in-memory GGUF catalogs. No native weights were loaded.");
 
 string WriteGguf(string filename, string architecture, int context, int? hiddenWidth = null, int? outputWidth = null,
     int? pooling = null, string? name = null, string? template = null, string[]? labels = null, bool causal = false)

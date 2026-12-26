@@ -12,7 +12,7 @@ public sealed class OpenAIProviderTests
     private const string OriginalResponse = """{"data":[{"id":"gpt-5.4"},{"id":"text-embedding-3-small"}]}""";
 
     [TestMethod]
-    public void Refresh_UsesAuthenticatedModelsEndpointAndRegistryCapabilities()
+    public async Task Refresh_UsesAuthenticatedModelsEndpointAndRegistryCapabilities()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""
                                                                         {
@@ -36,8 +36,8 @@ public sealed class OpenAIProviderTests
                                                                         }
                                                                         """);
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenAIProvider provider = new("test-key", httpClient);
+        await provider.RefreshModelsAsync(CancellationToken.None);
 
         Assert.HasCount(2, provider.SupportedModels);
         Assert.AreSame(ModelRegistry.OpenAI.Gpt54Mini, provider.SupportedModels[0]);
@@ -62,8 +62,8 @@ public sealed class OpenAIProviderTests
             OriginalResponse, """{"data":[{"id":"gpt-5.5"},{"id":"text-embedding-3-large"}]}""", """{"data":[]}""",
             """{"data":[{"id":"text-embedding-ada-002"}]}""", """{"data":[{"id":"unregistered-model"}]}""");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenAIProvider provider = new("test-key", httpClient);
+        await provider.RefreshModelsAsync(CancellationToken.None);
 
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = provider.SupportedEmbeddingModels;
@@ -105,18 +105,15 @@ public sealed class OpenAIProviderTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OriginalResponse, json);
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenAIProvider provider = new("test-key", httpClient);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> previousEmbeddings = provider.SupportedEmbeddingModels;
-        string path = OpenAIProvider.CreateModelCache("test-key", cache.Path).FilePath!;
-        string cached = File.ReadAllText(path);
 
         await Assert.ThrowsAsync<JsonException>(() => provider.RefreshModelsAsync(CancellationToken.None));
 
         Assert.AreSame(previous, provider.SupportedModels);
         Assert.AreSame(previousEmbeddings, provider.SupportedEmbeddingModels);
-        Assert.AreEqual(cached, File.ReadAllText(path));
     }
 
     [TestMethod]
@@ -127,8 +124,8 @@ public sealed class OpenAIProviderTests
             ? ScriptedHttpHandler.JsonResponse(OriginalResponse)
             : ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)));
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenAIProvider provider = new("test-key", httpClient);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> previousEmbeddings = provider.SupportedEmbeddingModels;
 
@@ -144,9 +141,7 @@ public sealed class OpenAIProviderTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"data":[]}""");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenAIProvider.CreateModelCache("test-key", cache.Path), OriginalResponse);
-        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenAIProvider provider = new("test-key", httpClient);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> previousEmbeddings = provider.SupportedEmbeddingModels;
         using CancellationTokenSource cancellation = new();
@@ -176,12 +171,10 @@ public sealed class OpenAIProviderTests
             return ScriptedHttpHandler.JsonResponse("""{"data":[]}""");
         });
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenAIProvider provider = new("test-key", httpClient);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> previousEmbeddings = provider.SupportedEmbeddingModels;
-        string path = OpenAIProvider.CreateModelCache("test-key", cache.Path).FilePath!;
-        string cached = File.ReadAllText(path);
         using CancellationTokenSource cancellation = new();
         Task pending = provider.RefreshModelsAsync(cancellation.Token);
         try
@@ -191,7 +184,6 @@ public sealed class OpenAIProviderTests
             await Assert.ThrowsAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.AreSame(previous, provider.SupportedModels);
             Assert.AreSame(previousEmbeddings, provider.SupportedEmbeddingModels);
-            Assert.AreEqual(cached, File.ReadAllText(path));
         }
         finally
         {
@@ -204,9 +196,7 @@ public sealed class OpenAIProviderTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("{}");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenAIProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenAIProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenAIProvider provider = new("test-key", httpClient);
         provider.Dispose();
         provider.Dispose();
 
@@ -215,5 +205,51 @@ public sealed class OpenAIProviderTests
         Assert.IsFalse(handler.Disposed);
         using HttpResponseMessage response = await httpClient.GetAsync("https://api.openai.com/v1/models");
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task ConcurrentRefreshes_AreSerializedAndPublishInOrder()
+    {
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int requests = 0;
+        using ScriptedHttpHandler handler = new(async (_, token) =>
+        {
+            int number = ++requests;
+            if (number == 2)
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+            }
+
+            return ScriptedHttpHandler.JsonResponse(number switch
+            {
+                1 => OriginalResponse,
+                2 => """{"data":[{"id":"gpt-5.5"},{"id":"text-embedding-3-large"}]}""",
+                _ => """{"data":[{"id":"gpt-6.1-sol"},{"id":"text-embedding-ada-002"}]}"""
+            });
+        });
+        using HttpClient http = new(handler);
+        using OpenAIProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
+        Task first = provider.RefreshModelsAsync(CancellationToken.None);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Task second = provider.RefreshModelsAsync(CancellationToken.None);
+            Assert.HasCount(2, handler.Requests);
+            release.TrySetResult();
+            await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreSame(ModelRegistry.OpenAI.Gpt61Sol, provider.SupportedModels.Single());
+            Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, provider.SupportedEmbeddingModels.Single());
+            using OpenAIProvider other = new("test-key", http);
+            Assert.IsEmpty(other.SupportedModels);
+            Assert.IsEmpty(other.SupportedEmbeddingModels);
+            Assert.HasCount(3, handler.Requests);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
     }
 }

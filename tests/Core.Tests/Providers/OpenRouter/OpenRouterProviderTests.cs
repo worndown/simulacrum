@@ -15,9 +15,7 @@ public sealed class OpenRouterProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             OpenRouterFixture.Read(), """{"data":[{"id":"additional/model"}]}""");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
         IReadOnlyList<OpenRouterModel> models = await provider.GetModelList();
 
         Assert.HasCount(101, models);
@@ -43,9 +41,7 @@ public sealed class OpenRouterProviderTests
             """{"data":[],"links":{"next":"https://openrouter.ai/api/v1/models?offset=4"}}""",
             """{"data":[{"id":"~provider/latest"},{"id":"provider/model:free"},{"id":"provider/model"}]}""");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
         IReadOnlyList<OpenRouterModel> models = await provider.GetModelList();
 
         CollectionAssert.AreEqual(new[]
@@ -68,9 +64,7 @@ public sealed class OpenRouterProviderTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(json);
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
         Assert.IsEmpty(await provider.GetModelList());
         Assert.HasCount(1, handler.Requests);
     }
@@ -84,9 +78,7 @@ public sealed class OpenRouterProviderTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(json);
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
         await Assert.ThrowsAsync<JsonException>(() => provider.GetModelList());
     }
 
@@ -99,9 +91,7 @@ public sealed class OpenRouterProviderTests
         string page = JsonSerializer.Serialize(new { data = Array.Empty<object>(), links = new { next } });
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(page);
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
         await Assert.ThrowsAsync<JsonException>(() => provider.GetModelList());
         Assert.HasCount(1, handler.Requests);
     }
@@ -114,9 +104,7 @@ public sealed class OpenRouterProviderTests
             """{"data":[],"links":{"next":"/api/v1/models?offset=200"}}""",
             """{"data":[],"links":{"next":"/api/v1/models?offset=100"}}""");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
         await Assert.ThrowsAsync<JsonException>(() => provider.GetModelList());
         Assert.HasCount(3, handler.Requests);
     }
@@ -129,9 +117,7 @@ public sealed class OpenRouterProviderTests
             ? ScriptedHttpHandler.JsonResponse("""{"data":[{"id":"first/model"}],"links":{"next":"models?offset=100"}}""")
             : ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)));
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
         HttpRequestException error = await Assert.ThrowsAsync<HttpRequestException>(() => provider.GetModelList());
         Assert.AreEqual(HttpStatusCode.ServiceUnavailable, error.StatusCode);
         Assert.HasCount(2, handler.Requests);
@@ -143,9 +129,7 @@ public sealed class OpenRouterProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             """{"data":[{"id":"first/model"}],"links":{"next":"models?offset=100"}}""", "{}");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
         await Assert.ThrowsAsync<JsonException>(() => provider.GetModelList());
         Assert.HasCount(2, handler.Requests);
     }
@@ -156,9 +140,7 @@ public sealed class OpenRouterProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             """{"data":[],"links":{"next":"https://other.invalid/models"}}""");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
         await Assert.ThrowsAsync<ArgumentException>(() => provider.GetModelList());
         Assert.HasCount(1, handler.Requests);
     }
@@ -168,9 +150,7 @@ public sealed class OpenRouterProviderTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson();
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => provider.GetModelList(cancellation.Token));
@@ -194,9 +174,7 @@ public sealed class OpenRouterProviderTests
             return ScriptedHttpHandler.JsonResponse("""{"data":[],"links":{"next":"models?offset=200"}}""");
         });
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
         using CancellationTokenSource cancellation = new();
         Task<List<OpenRouterModel>> pending = provider.GetModelList(cancellation.Token);
         try
@@ -217,9 +195,7 @@ public sealed class OpenRouterProviderTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("{}");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        cache.SeedResponses(OpenRouterProvider.CreateModelCache("test-key", cache.Path), """{"data":[]}""");
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterProvider provider = new("test-key", httpClient);
         provider.Dispose();
         provider.Dispose();
         await Assert.ThrowsAsync<ObjectDisposedException>(() => provider.GetModelList());

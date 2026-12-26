@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Simulacrum.AI.Core;
-using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Integration.Tests.Providers;
@@ -18,13 +17,6 @@ internal static class DiscoveryTestSupport
         return apiKey;
     }
 
-    internal static JsonElement ReadCachePayload(ModelCacheTestDirectory directory)
-    {
-        string file = Directory.GetFiles(directory.Path, "*.models.json").Single();
-        using JsonDocument envelope = JsonDocument.Parse(File.ReadAllText(file));
-        return envelope.RootElement.GetProperty("payload").Clone();
-    }
-
     internal static void AssertValidCatalog(IAIProvider provider)
     {
         Assert.IsNotEmpty(provider.SupportedModels);
@@ -39,11 +31,29 @@ internal static class DiscoveryTestSupport
         }
     }
 
-    internal static void AssertRestoredCatalog(IAIProvider original, IAIProvider restored)
+    // Compare converted metadata with the exact pages returned during this refresh.
+    internal sealed class DiscoveryHandler() : DelegatingHandler(new HttpClientHandler())
     {
-        // Model equality compares identity only; also check restored metadata and reasoning.
-        Assert.AreEqual(
-            JsonSerializer.Serialize(original.SupportedModels, ModelCatalogCache.JsonOptions),
-            JsonSerializer.Serialize(restored.SupportedModels, ModelCatalogCache.JsonOptions));
+        internal List<JsonElement> Pages { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            HttpResponseMessage response = await base.SendAsync(request, cancellationToken);
+            try
+            {
+                if (response.IsSuccessStatusCode)
+                {
+                    byte[] content = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+                    this.Pages.Add(JsonSerializer.Deserialize<JsonElement>(content));
+                }
+
+                return response;
+            }
+            catch
+            {
+                response.Dispose();
+                throw;
+            }
+        }
     }
 }

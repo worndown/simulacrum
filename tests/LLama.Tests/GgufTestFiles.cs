@@ -9,7 +9,6 @@ internal sealed class GgufTestFiles : IDisposable
 {
     internal GgufTestFiles() => Directory.CreateDirectory(this.DirectoryPath);
     internal string DirectoryPath { get; } = Path.Combine(Path.GetTempPath(), "simulacrum-gguf-" + Guid.NewGuid().ToString("N"));
-    internal string CacheDirectory => Path.Combine(this.DirectoryPath, ".model-cache");
 
     public void Dispose() => Directory.Delete(this.DirectoryPath, recursive: true);
 

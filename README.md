@@ -34,6 +34,8 @@ Console.WriteLine(response.Text);
 
 Run with `dotnet run`.
 
+This example uses a known model definition. To [discover available models](docs/packages.md#model-discovery), call `await provider.RefreshModelsAsync()` before reading the provider's model lists. They start empty and live in memory for that provider instance.
+
 For SQLite persistence, install `Simulacrum.AI.Storage.Sqlite`.
 
 ## Documentation

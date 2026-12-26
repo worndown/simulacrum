@@ -167,16 +167,14 @@ public sealed class AnthropicProviderTests
     [DataRow("max_tokens", -1L)]
     [DataRow("max_input_tokens", 4294967297L)]
     [DataRow("max_tokens", 4294967297L)]
-    public async Task InvalidLimits_PreserveCatalogAndCache(string field, long value)
+    public async Task InvalidLimits_PreserveCatalog(string field, long value)
     {
         JsonObject invalid = Source(ModelRegistry.Anthropic.ClaudeHaiku55.Id);
         invalid[field] = value;
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(Source("original")), Page(Source(), invalid));
-        using AnthropicProvider provider = new("test-key", directory.Path, Client(handler));
+        using AnthropicProvider provider = new("test-key", Client(handler));
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
-        string file = Directory.GetFiles(directory.Path).Single();
-        string previous = File.ReadAllText(file);
         if (value > int.MaxValue)
         {
             await Assert.ThrowsAsync<OverflowException>(() => provider.RefreshModelsAsync());
@@ -187,20 +185,21 @@ public sealed class AnthropicProviderTests
         }
 
         Assert.AreSame(original, provider.SupportedModels);
-        Assert.AreEqual(previous, File.ReadAllText(file));
     }
 
     [TestMethod]
     [DataRow("id")]
     [DataRow("display_name")]
-    public void InvalidIdentity_PreventsInitialCachePublicationAndDisposesClient(string field)
+    public async Task InvalidIdentity_PreventsInitialPublication(string field)
     {
         JsonObject source = Source();
         source[field] = " ";
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(source));
-        Assert.ThrowsExactly<ArgumentException>(() => new AnthropicProvider("test-key", directory.Path, Client(handler)));
-        Assert.IsEmpty(Directory.GetFiles(directory.Path));
+        using AnthropicProvider provider = new("test-key", Client(handler));
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => provider.RefreshModelsAsync(CancellationToken.None));
+        Assert.IsEmpty(provider.SupportedModels);
+        Assert.IsFalse(handler.Disposed);
+        provider.Dispose();
         Assert.IsTrue(handler.Disposed);
     }
 
@@ -219,11 +218,11 @@ public sealed class AnthropicProviderTests
         unknown["capabilities"] = null;
         JsonObject known = Source(ModelRegistry.Anthropic.ClaudeSonnet55.Id);
         known["capabilities"] = null;
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             Page(true, Source("first"), deprecated, retired, old),
             Page(noThinking, unknown, known, Source("last")), Page(Source("replacement")), Page());
-        using AnthropicProvider provider = new("test-key", directory.Path, Client(handler));
+        using AnthropicProvider provider = new("test-key", Client(handler));
+        await provider.RefreshModelsAsync(CancellationToken.None);
         CollectionAssert.AreEqual(new[] { "first", known["id"]!.GetValue<string>(), "last" },
             provider.SupportedModels.Select(model => model.Id).ToArray());
         Assert.HasCount(2, handler.Requests);
@@ -238,39 +237,31 @@ public sealed class AnthropicProviderTests
         Assert.HasCount(3, first);
         await provider.RefreshModelsAsync();
         Assert.IsEmpty(provider.SupportedModels);
-        using ScriptedHttpHandler offline = ScriptedHttpHandler.ForJson();
-        using AnthropicProvider restored = new("test-key", directory.Path, Client(offline));
-        Assert.IsEmpty(restored.SupportedModels);
-        Assert.IsEmpty(offline.Requests);
     }
 
     [TestMethod]
-    public async Task LaterPageFailure_PreservesCatalogAndCache()
+    public async Task LaterPageFailure_PreservesCatalog()
     {
         int requests = 0;
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests switch
         {
             1 => ScriptedHttpHandler.JsonResponse(Page(Source("original"))),
             2 => ScriptedHttpHandler.JsonResponse(Page(true, Source("partial"))),
             _ => ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)
         }));
-        using AnthropicProvider provider = new("test-key", directory.Path, Client(handler));
+        using AnthropicProvider provider = new("test-key", Client(handler));
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
-        string file = Directory.GetFiles(directory.Path).Single();
-        string previous = File.ReadAllText(file);
         await Assert.ThrowsAsync<AnthropicServiceUnavailableException>(() => provider.RefreshModelsAsync());
         Assert.AreSame(original, provider.SupportedModels);
-        Assert.AreEqual(previous, File.ReadAllText(file));
         Assert.HasCount(3, handler.Requests);
     }
 
     [TestMethod]
-    public async Task LaterPageCancellation_PreservesCatalogAndCache()
+    public async Task LaterPageCancellation_PreservesCatalog()
     {
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = new(async (_, token) =>
         {
             if (++requests == 1)
@@ -287,10 +278,9 @@ public sealed class AnthropicProviderTests
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return ScriptedHttpHandler.JsonResponse(Page());
         });
-        using AnthropicProvider provider = new("test-key", directory.Path, Client(handler));
+        using AnthropicProvider provider = new("test-key", Client(handler));
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
-        string file = Directory.GetFiles(directory.Path).Single();
-        string previous = File.ReadAllText(file);
         using CancellationTokenSource cancellation = new();
         Task refresh = provider.RefreshModelsAsync(cancellation.Token);
         try
@@ -299,7 +289,6 @@ public sealed class AnthropicProviderTests
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => refresh.WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.AreSame(original, provider.SupportedModels);
-            Assert.AreEqual(previous, File.ReadAllText(file));
         }
         finally
         {
@@ -310,9 +299,6 @@ public sealed class AnthropicProviderTests
     [TestMethod]
     public async Task ConcurrentRefreshes_AreSerializedAndWaitingRefreshCanBeCancelled()
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = AnthropicProvider.CreateModelCache("test-key", directory.Path, Endpoint);
-        Seed(cache);
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
@@ -327,7 +313,7 @@ public sealed class AnthropicProviderTests
 
             return ScriptedHttpHandler.JsonResponse(Page(Source("refresh-" + index)));
         });
-        using AnthropicProvider provider = new("test-key", directory.Path, Client(handler));
+        using AnthropicProvider provider = new("test-key", Client(handler));
         Task first = provider.RefreshModelsAsync();
         try
         {
@@ -343,8 +329,6 @@ public sealed class AnthropicProviderTests
             await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.HasCount(2, handler.Requests);
             Assert.AreEqual("refresh-2", provider.SupportedModels.Single().Id);
-            Assert.IsTrue(cache.TryLoad(out IReadOnlyList<IModelInfo> restored));
-            Assert.AreEqual("refresh-2", restored.Single().Id);
         }
         finally
         {
@@ -353,13 +337,22 @@ public sealed class AnthropicProviderTests
     }
 
     [TestMethod]
-    public void ColdStartFailure_PropagatesWithoutCachingRegistryAndDisposesClient()
+    public async Task FirstRefreshFailure_LeavesClientAvailableForRetry()
     {
-        using ModelCacheTestDirectory directory = new();
-        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(
-            ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)));
-        Assert.ThrowsExactly<AnthropicServiceUnavailableException>(() => new AnthropicProvider("test-key", directory.Path, Client(handler)));
-        Assert.IsEmpty(Directory.GetFiles(directory.Path));
+        JsonObject model = Source("available");
+        model["future_field"] = "unknown";
+        int requests = 0;
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
+            ? ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)
+            : ScriptedHttpHandler.JsonResponse(Page(model))));
+        using AnthropicProvider provider = new("test-key", Client(handler));
+        await Assert.ThrowsExactlyAsync<AnthropicServiceUnavailableException>(() => provider.RefreshModelsAsync());
+        Assert.IsEmpty(provider.SupportedModels);
+        Assert.IsFalse(handler.Disposed);
+
+        await provider.RefreshModelsAsync();
+        Assert.AreEqual("available", provider.SupportedModels.Single().Id);
+        provider.Dispose();
         Assert.IsTrue(handler.Disposed);
     }
 

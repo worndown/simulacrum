@@ -29,6 +29,7 @@ using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new()
     },
     Input = new() { PdfMode = PdfMode.Auto }
 });
+await provider.RefreshModelsAsync();
 IModelInfo model = provider.SupportedModels.Single(m => m.Id == "model");
 using IChatClient client = provider.GetChatClient(model, contextSize: 8192, gpuLayerCount: -1);
 ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "Hello.")]);
@@ -75,10 +76,11 @@ The sample uses text prompts, supports streamed follow-ups, and skips vision pro
 loading. Sidecar configuration is still validated. `/new` starts a fresh conversation
 with the loaded client, `/history` prints the transcript, and `/exit` ends the session.
 
-## Model discovery and caching
+## Model discovery
 
-`SupportedModels`, `SupportedEmbeddingModels`, and `SupportedRerankingModels` are initialized during provider creation from a valid disk snapshot
-or a recursive scan of the configured directory. Discovery reads GGUF metadata without
+Provider creation validates the configured directory and input options. All three
+catalogs start empty. Call `await provider.RefreshModelsAsync()` to scan the directory
+recursively. Discovery reads GGUF metadata without
 loading native libraries or weights. Classification excludes projectors and incomplete
 candidates, puts identified embedding models only in `SupportedEmbeddingModels`, and
 puts identified rerankers only in `SupportedRerankingModels`.
@@ -86,10 +88,13 @@ IDs are filenames without `.gguf`; names and quantization labels come from metad
 Publisher comes from `general.organization`, then `general.base_model.0.organization`,
 otherwise `ModelPublishers.Unknown`.
 Malformed or unsupported files are skipped. Use `Properties["path"]` to distinguish
-models with duplicate IDs. The configured directory must exist even when using a cache;
-a scan with no GGUF files throws.
+models with duplicate IDs. IDs preserve filename casing.
 
-Snapshots use the [shared catalog cache](packages.md#catalog-caching), scoped to the model directory, overrides, and input options. File presence, casing, size, or timestamp changes in models, sidecars, and configured projectors trigger rediscovery at provider creation. IDs preserve filename casing. The cache contains metadata, not weights or runtime-verified capabilities, and does not watch files during use. Call `await provider.RefreshModelsAsync()` to rescan; client creation separately loads weights and verifies capabilities.
+Each refresh rereads GGUF metadata, sidecars, and configured projectors. An empty
+directory yields empty catalogs. Overrides must still identify readable models.
+The provider keeps its [snapshot in memory](packages.md#refreshing-catalogs) until
+the next successful refresh. It does not watch files. Creating a client loads
+weights and verifies capabilities separately.
 
 ## Embedding models
 
@@ -146,6 +151,7 @@ using IAIProvider embeddings = AIProviderFactory.Default.CreateLLamaProvider(new
         }
     }
 });
+await embeddings.RefreshModelsAsync();
 foreach (IEmbeddingModelInfo model in embeddings.SupportedEmbeddingModels)
 {
     Console.WriteLine($"{model.Properties!["path"]}: {model.DefaultDimensions} dimensions");
@@ -182,14 +188,6 @@ and execution details. When a vision
 projector is selected, `Properties["llama.capabilities"]` reports inferred vision
 support through `Image.ModelSupport`. The string-based generator reports
 `InputModality = Text`.
-
-The local metadata snapshot is version 7 inside the version-1 cache envelope.
-Older snapshots trigger rediscovery even when files are unchanged so the provider
-can resolve reranking projectors and apply consistent pairing across all three catalogs.
-A valid snapshot restores all three catalogs
-without reading GGUF or sidecar contents. Operation and dimension overrides
-participate in cache scope identity. Failed refreshes preserve the previous cache
-and all three catalogs.
 
 ## Reranker discovery
 
@@ -232,7 +230,7 @@ attention and width metadata, the exact rerank template, and bounded classifier
 string arrays (`<arch>.classifier.output_labels`) as read-only label lists. Invalid
 template/label types are retained as empty-string markers for execution validation.
 `llama.reranking_detection` records `rank-pooling`, `template-and-name`, or
-`explicit-override` and survives warm-cache restoration.
+`explicit-override`.
 
 The observed Qwen3 Reranker 0.6B, 4B, and 8B metadata profiles meet the rank-pooling
 rule without overrides. Discovery reads only GGUF metadata and does not render

@@ -24,6 +24,7 @@ using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new()
     ModelsDirectoryPath = Environment.GetEnvironmentVariable("LLAMA_MODELS_PATH")
 });
 
+await provider.RefreshModelsAsync();
 IRerankingModelInfo model = provider.SupportedRerankingModels.Single(
     candidate => candidate.Id == "Qwen3-VL-Reranker-2B-BF16");
 using IReranker reranker = provider.GetReranker(model, new LLamaRerankingOptions
@@ -55,11 +56,11 @@ foreach (RerankResult result in response.Results)
 }
 ```
 
-Provider creation initializes the chat, embedding, and reranking catalogs from a
-cache or a managed GGUF metadata scan. Discovery does not load native libraries or
-weights. `await provider.RefreshModelsAsync()` replaces all three catalogs together;
-previously returned lists remain immutable snapshots. Failed or cancelled refreshes
-preserve the previous catalogs and cache.
+The chat, embedding, and reranking catalogs start empty. Each call to
+`RefreshModelsAsync()` rescans GGUF metadata without loading native libraries or
+weights. Success replaces all three in-memory catalogs together. Previously
+returned lists remain immutable snapshots. Failed or cancelled refreshes
+preserve the previous catalogs.
 
 Rank pooling (`<arch>.pooling_type = 4`) with valid architecture and context metadata
 identifies a reranker without requiring embedding dimensions. A named rerank template
@@ -228,6 +229,6 @@ then releases context and weights. Queued and subsequent requests observe
 
 The [package consumer checks](packages.md#verifying-packages) compile this guide's
 usage example and exercise reranking API signatures and services, frozen-binary and
-source compatibility, cold/warm metadata-only Qwen discovery, and validation
+source compatibility, repeated metadata-only Qwen discovery, and validation
 before native initialization. For opt-in scoring on the pinned GGUF, see the
 [native test guide](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md#native-tests).

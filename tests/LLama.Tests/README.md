@@ -19,12 +19,12 @@ replace test-process model paths and cloud credentials. No model or GPU is neede
 image/PDF processor tests use the packaged SkiaSharp/PDFium libraries. Combined replay
 tests use temporary SQLite databases.
 
-The settings select only `TestCategory=Unit`, including embedding discovery/cache
+The settings select only `TestCategory=Unit`, including embedding discovery and refresh
 tests with metadata-only GGUF fixtures, execution-option, token-limit, and output-contract
 checks, and embedding concurrency/cancellation regressions. Native and local-fixture tests stay outside
 the default offline run. Restore can access NuGet; the tests need no credentials or weights.
 
-Reranker unit tests also cover metadata-only discovery/cache and both provider factories,
+Reranker unit tests also cover metadata-only discovery and refresh and both provider factories,
 including option and descriptor validation before native loading. Adapter tests cover
 prompt preparation, head/label validation, exact prepared-token limits,
 native score kinds, top-N ordering, usage, serialized access, cancellation, reset failures,
@@ -57,7 +57,7 @@ covers text candidates. Other exports need their own reviewed manifests before
 extending this pinned baseline; 4B/8B metadata discovery remains covered offline.
 With a matching vision projector beside the model, the native tests also verify
 projector loading, `EnableVision = false`, and rejection of a missing configured
-projector during factory creation. Projector discovery and cache restoration cover
+projector during factory creation. Projector discovery and refresh cover
 chat, embedding, and reranking models in the offline suite.
 
 Nemotron native acceptance is deferred until the next LLamaSharp release. The current
@@ -146,7 +146,7 @@ Optional acquisition helpers verify the downloaded Qwen fixtures:
 On Windows x64, use [package verification](../../docs/packages.md#verifying-packages)
 to build the standalone LLama sample and verify the transitive PDFium, SkiaSharp,
 CUDA, and MTMD assets. The runner also checks embedding and reranking contracts,
-metadata-only discovery and caching, and legacy interface dispatch against NuGet.
+metadata-only discovery and refresh, and legacy interface dispatch against NuGet.
 
 To execute the combined image, scanned-PDF, function, and follow-up scenario in both
 response modes, supply the pinned [Qwen3.5 model and projector](Fixtures/qwen3.5-4b.json)

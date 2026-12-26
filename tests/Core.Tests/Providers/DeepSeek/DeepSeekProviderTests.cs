@@ -5,7 +5,6 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Core.Extensions;
 using Simulacrum.AI.Core.Tests.Utilities;
-using Simulacrum.AI.Core.Utilities;
 using Simulacrum.AI.Providers.DeepSeek;
 
 namespace Simulacrum.AI.Core.Tests.Providers.DeepSeek;
@@ -18,12 +17,12 @@ public sealed class DeepSeekProviderTests
     private const string EmptyResponse = """{"data":[]}""";
 
     [TestMethod]
-    public void Fixture_UsesAuthenticatedGetAndMatchesUpdatedRegistry()
+    public async Task Fixture_UsesAuthenticatedGetAndMatchesUpdatedRegistry()
     {
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Fixture());
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
 
         RecordedRequest request = handler.Requests.Single();
         Assert.AreEqual(HttpMethod.Get, request.Method);
@@ -70,12 +69,12 @@ public sealed class DeepSeekProviderTests
     }
 
     [TestMethod]
-    public void AdvertisedReasoning_UsesMaxOverrideAndServerDefault()
+    public async Task AdvertisedReasoning_UsesMaxOverrideAndServerDefault()
     {
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Fixture());
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient(provider.SupportedModels[0]);
         JsonElement unspecified = SerializeOptions(client, new ChatOptions());
         Assert.IsFalse(unspecified.TryGetProperty("reasoning_effort", out _));
@@ -89,12 +88,12 @@ public sealed class DeepSeekProviderTests
     }
 
     [TestMethod]
-    public void MissingMetadata_PreservesProviderDefaults()
+    public async Task MissingMetadata_PreservesProviderDefaults()
     {
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OriginalResponse);
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo model = provider.SupportedModels.Single();
         Assert.AreEqual("original", model.Name);
         Assert.AreEqual(Modalities.Text, model.InputModality);
@@ -104,17 +103,17 @@ public sealed class DeepSeekProviderTests
     }
 
     [TestMethod]
-    public void Modalities_CombineKnownNamesAndRespectEmptyArrays()
+    public async Task Modalities_CombineKnownNamesAndRespectEmptyArrays()
     {
         const string response = """
                                 {"data":[{"id":"future-model","name":" ","context_window":8192,"max_output_tokens":4096,
                                   "input_modalities":["text","image","audio","video","pdf","file","future","image",null],
                                   "output_modalities":[],"future":{"nested":true}}]}
                                 """;
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(response);
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo model = provider.SupportedModels.Single();
         Assert.AreEqual("future-model", model.Name);
         Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf | Modalities.File,
@@ -123,16 +122,16 @@ public sealed class DeepSeekProviderTests
     }
 
     [TestMethod]
-    public void Reasoning_MapsDistinctStandardLevelsAndSeparateOverrides()
+    public async Task Reasoning_MapsDistinctStandardLevelsAndSeparateOverrides()
     {
         const string response = """
                                 {"data":[{"id":"future-model","context_window":8192,"max_output_tokens":4096,
                                   "effort":{"supported_levels":["low","max","minimal","medium","high","xhigh","none","low","future"]}}]}
                                 """;
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(response);
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         ReasoningCapabilities reasoning = provider.SupportedModels.Single().Reasoning;
         CollectionAssert.AreEqual(new[]
         {
@@ -147,13 +146,13 @@ public sealed class DeepSeekProviderTests
     [DataRow("{}")]
     [DataRow("{\"supported_levels\":[]}")]
     [DataRow("{\"supported_levels\":[\"future\",null]}")]
-    public void UnknownReasoningLevels_AllowDefaultsAndDisablement(string effort)
+    public async Task UnknownReasoningLevels_AllowDefaultsAndDisablement(string effort)
     {
         string response = "{\"data\":[{\"id\":\"future-model\",\"context_window\":8192,\"max_output_tokens\":4096,\"effort\":" + effort + "}]}";
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(response);
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo model = provider.SupportedModels.Single();
         Assert.IsTrue(model.Reasoning.IsSupported);
         Assert.IsTrue(model.Reasoning.CanDisable);
@@ -169,13 +168,13 @@ public sealed class DeepSeekProviderTests
     [TestMethod]
     [DataRow("max")]
     [DataRow("minimal")]
-    public void OverrideOnlyReasoning_RemainsValid(string level)
+    public async Task OverrideOnlyReasoning_RemainsValid(string level)
     {
         string response = "{\"data\":[{\"id\":\"model\",\"context_window\":8192,\"max_output_tokens\":4096,\"effort\":{\"supported_levels\":[\"" + level + "\"]}}]}";
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(response);
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient(provider.SupportedModels.Single());
         Assert.AreEqual(level, SerializeOptions(client, new ChatOptions { ReasoningEffortOverride = level })
             .GetProperty("reasoning_effort").GetString());
@@ -188,10 +187,10 @@ public sealed class DeepSeekProviderTests
                                    {"data":[{"id":"new-model","context_window":2048,"max_output_tokens":1024},
                                      {"id":"original","context_window":4096,"max_output_tokens":2048}]}
                                    """;
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OriginalResponse, replacement, EmptyResponse);
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
         await provider.RefreshModelsAsync();
         CollectionAssert.AreEqual(new[] { "new-model", "original" }, provider.SupportedModels.Select(model => model.Id).ToArray());
@@ -219,18 +218,15 @@ public sealed class DeepSeekProviderTests
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_window\":8192,\"max_output_tokens\":2147483648}]}")]
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_window\":8192,\"max_output_tokens\":\"invalid\"}]}")]
     [DataRow("{\"data\":[{\"id\":\"valid\",\"context_window\":8192,\"max_output_tokens\":4096},{\"id\":\"invalid\"}]}")]
-    public async Task InvalidRefresh_PreservesCatalogAndCacheAndAllowsNextRefresh(string invalid)
+    public async Task InvalidRefresh_PreservesCatalogAndAllowsNextRefresh(string invalid)
     {
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OriginalResponse, invalid, EmptyResponse);
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
-        string file = DeepSeekProvider.CreateModelCache("test-key", directory.Path).FilePath!;
-        string original = File.ReadAllText(file);
         await Assert.ThrowsAsync<JsonException>(() => provider.RefreshModelsAsync());
         Assert.AreSame(previous, provider.SupportedModels);
-        Assert.AreEqual(original, File.ReadAllText(file));
         await provider.RefreshModelsAsync();
         Assert.IsEmpty(provider.SupportedModels);
     }
@@ -238,41 +234,39 @@ public sealed class DeepSeekProviderTests
     [TestMethod]
     [DataRow(HttpStatusCode.Unauthorized)]
     [DataRow(HttpStatusCode.ServiceUnavailable)]
-    public async Task HttpFailure_PreservesCatalogAndCache(HttpStatusCode status)
+    public async Task HttpFailure_PreservesCatalog(HttpStatusCode status)
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = DeepSeekProvider.CreateModelCache("test-key", directory.Path);
-        directory.SeedResponses(cache, OriginalResponse);
-        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(ScriptedHttpHandler.JsonResponse("error", status)));
+        int requests = 0;
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
+            ? ScriptedHttpHandler.JsonResponse(OriginalResponse)
+            : ScriptedHttpHandler.JsonResponse("error", status)));
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
-        string original = File.ReadAllText(cache.FilePath!);
         HttpRequestException error = await Assert.ThrowsAsync<HttpRequestException>(() => provider.RefreshModelsAsync());
         Assert.AreEqual(status, error.StatusCode);
         Assert.AreSame(previous, provider.SupportedModels);
-        Assert.AreEqual(original, File.ReadAllText(cache.FilePath!));
     }
 
     [TestMethod]
     public async Task Cancellation_BeforeRequestAndDuringResponseReadPreservesCatalog()
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = DeepSeekProvider.CreateModelCache("test-key", directory.Path);
-        directory.SeedResponses(cache, OriginalResponse);
         using BlockingReadStream stream = new();
         int requests = 0;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
+            ? ScriptedHttpHandler.JsonResponse(OriginalResponse)
+            : requests == 2
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) }
             : ScriptedHttpHandler.JsonResponse(EmptyResponse)));
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
-        string original = File.ReadAllText(cache.FilePath!);
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => provider.RefreshModelsAsync(cancellation.Token));
-        Assert.IsEmpty(handler.Requests);
+        Assert.HasCount(1, handler.Requests);
         using CancellationTokenSource reading = new();
         Task refresh = provider.RefreshModelsAsync(reading.Token);
         try
@@ -281,7 +275,6 @@ public sealed class DeepSeekProviderTests
             reading.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => refresh.WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.AreSame(previous, provider.SupportedModels);
-            Assert.AreEqual(original, File.ReadAllText(cache.FilePath!));
             Assert.IsTrue(stream.Disposed);
             await provider.RefreshModelsAsync();
             Assert.IsEmpty(provider.SupportedModels);
@@ -295,9 +288,6 @@ public sealed class DeepSeekProviderTests
     [TestMethod]
     public async Task ConcurrentRefreshes_AreSerializedAndWaitingRefreshCanBeCancelled()
     {
-        using ModelCacheTestDirectory directory = new();
-        ModelCatalogCache cache = DeepSeekProvider.CreateModelCache("test-key", directory.Path);
-        directory.SeedResponses(cache, EmptyResponse);
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
@@ -313,7 +303,7 @@ public sealed class DeepSeekProviderTests
             return ScriptedHttpHandler.JsonResponse("{\"data\":[{\"id\":\"refresh-" + index + "\",\"context_window\":8192,\"max_output_tokens\":4096}]}");
         });
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
         Task first = provider.RefreshModelsAsync();
         try
         {
@@ -329,8 +319,6 @@ public sealed class DeepSeekProviderTests
             await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.AreEqual("refresh-2", provider.SupportedModels.Single().Id);
             Assert.HasCount(2, handler.Requests);
-            Assert.IsTrue(cache.TryLoad(out IReadOnlyList<IModelInfo> restored));
-            Assert.AreEqual("refresh-2", restored.Single().Id);
         }
         finally
         {
@@ -344,10 +332,9 @@ public sealed class DeepSeekProviderTests
     [DataRow(" ")]
     public void MissingApiKey_IsRejectedBeforeRequests(string? apiKey)
     {
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson();
         using HttpClient http = new(handler);
-        ArgumentException error = Assert.Throws<ArgumentException>(() => new DeepSeekProvider(apiKey, directory.Path, http));
+        ArgumentException error = Assert.Throws<ArgumentException>(() => new DeepSeekProvider(apiKey, http));
         Assert.AreEqual("Missing DeepSeek API key.", error.Message);
         Assert.IsEmpty(handler.Requests);
     }
@@ -355,11 +342,9 @@ public sealed class DeepSeekProviderTests
     [TestMethod]
     public async Task Disposal_IsIdempotentAndPreservesInjectedHttpClient()
     {
-        using ModelCacheTestDirectory directory = new();
-        directory.SeedResponses(DeepSeekProvider.CreateModelCache("test-key", directory.Path), EmptyResponse);
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(EmptyResponse);
         using HttpClient http = new(handler);
-        using DeepSeekProvider provider = new("test-key", directory.Path, http);
+        using DeepSeekProvider provider = new("test-key", http);
         provider.Dispose();
         provider.Dispose();
         await Assert.ThrowsAsync<ObjectDisposedException>(() => provider.RefreshModelsAsync());
@@ -370,13 +355,13 @@ public sealed class DeepSeekProviderTests
     }
 
     [TestMethod]
-    public async Task FailedInitialization_DoesNotCreateCacheOrDisposeInjectedHttpClient()
+    public async Task FailedFirstRefresh_PreservesInjectedHttpClient()
     {
-        using ModelCacheTestDirectory directory = new();
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("{", EmptyResponse);
         using HttpClient http = new(handler);
-        Assert.Throws<JsonException>(() => new DeepSeekProvider("test-key", directory.Path, http));
-        Assert.IsEmpty(Directory.GetFiles(directory.Path));
+        using DeepSeekProvider provider = new("test-key", http);
+        await Assert.ThrowsExactlyAsync<JsonException>(() => provider.RefreshModelsAsync(CancellationToken.None));
+        Assert.IsEmpty(provider.SupportedModels);
         Assert.IsFalse(handler.Disposed);
         using HttpResponseMessage response = await http.GetAsync("https://api.deepseek.com/models");
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);

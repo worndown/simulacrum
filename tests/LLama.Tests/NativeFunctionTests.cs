@@ -16,13 +16,14 @@ public sealed class NativeFunctionTests
     [DataRow("qwen-xml")]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public void ReviewedTemplates_AreDetectedAndExplicitProfilesChecked(string profile)
+    public async Task ReviewedTemplates_AreDetectedAndExplicitProfilesChecked(string profile)
     {
         IModelInfo model = Model(profile);
         Assert.AreEqual(profile, LLamaToolProfile.Get(model)!.Id);
         using GgufTestFiles files = new();
         files.Model(template: File.ReadAllText(Fixture(profile + ".jinja")), architecture: LLamaConverter.GetArchitecture(model));
-        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
+        using LLamaProvider provider = new(files.DirectoryPath);
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo inferred = provider.SupportedModels.Single();
         Assert.IsTrue(inferred.Features.HasFlag(Features.Functions));
         LLamaCapabilityReport report = LLamaModelCapabilities.GetReport(inferred);

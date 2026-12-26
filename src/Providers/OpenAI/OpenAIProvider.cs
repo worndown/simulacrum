@@ -39,22 +39,11 @@ internal class OpenAIProvider : AIProvider, IAIProvider
     /// </summary>
     /// <param name="apiKey">The API key used to authenticate.</param>
     /// <param name="httpClient">The HTTP client used for requests, or null to use the default client.</param>
-    /// <param name="cacheDirectory">The directory used to cache provider models, or null to use the default cache location.</param>
-    internal OpenAIProvider(string apiKey, HttpClient? httpClient, string? cacheDirectory = null)
-        : base(Provider.OpenAI, CreateModelCache(apiKey, cacheDirectory))
+    internal OpenAIProvider(string apiKey, HttpClient? httpClient)
+        : base(Provider.OpenAI)
     {
         this.apiKey = apiKey;
         this.restClient = new RestClient(BaseUri, apiKey, httpClient);
-
-        try
-        {
-            this.InitializeModels(this.RefreshModelsAsync);
-        }
-        catch
-        {
-            this.restClient.Dispose();
-            throw;
-        }
     }
 
     /// <summary>
@@ -111,26 +100,6 @@ internal class OpenAIProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Creates a model catalog cache backed by the OpenAI provider.
-    /// </summary>
-    internal static ModelCatalogCache CreateModelCache(string apiKey, string? cacheDirectory = null)
-        => ModelCatalogCache.Cloud(Provider.OpenAI, BaseUri, apiKey, payload =>
-        {
-            string[] responses = payload.GetProperty("responses").Deserialize<string[]>(ModelCatalogCache.JsonOptions)
-                                 ?? throw new JsonException("Missing cached OpenAI response.");
-
-            if (responses.Length != 1)
-            {
-                throw new JsonException("Expected one OpenAI model response.");
-            }
-
-            OpenAIModelsResponse response = JsonSerializer.Deserialize<OpenAIModelsResponse>(responses[0], ModelCatalogCache.JsonOptions)
-                                            ?? throw new JsonException("Missing OpenAI model response.");
-
-            return ConvertModels(response, CancellationToken.None);
-        }, cacheDirectory);
-
-    /// <summary>
     /// Converts OpenAI models response into the registered model information supported by the provider.
     /// </summary>
     private static IReadOnlyList<IModelInfo> ConvertModels(OpenAIModelsResponse response, CancellationToken cancellationToken)
@@ -160,17 +129,16 @@ internal class OpenAIProvider : AIProvider, IAIProvider
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return supportedModels.ToArray();
+        return supportedModels;
     }
 
     /// <summary>
-    /// Retrieves model metadata and builds the supported catalog and its raw response cache payload.
+    /// Retrieves and converts model metadata.
     /// </summary>
-    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
-        JsonResponse<OpenAIModelsResponse> response = await this.restClient.SendWithJsonAsync<OpenAIModelsResponse>(
+        OpenAIModelsResponse response = await this.restClient.SendAsync<OpenAIModelsResponse>(
             HttpMethod.Get, "models", cancellationToken: cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<IModelInfo> models = ConvertModels(response.Value, cancellationToken);
-        return new ModelCatalog(models, JsonSerializer.SerializeToElement(new { responses = new[] { response.Json } }, ModelCatalogCache.JsonOptions));
+        return ConvertModels(response, cancellationToken);
     }
 }

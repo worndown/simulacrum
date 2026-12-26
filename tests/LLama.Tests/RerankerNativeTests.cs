@@ -39,6 +39,7 @@ public sealed class RerankerNativeTests
             Assert.AreEqual(NativeReference.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)),
                 "Native acceptance export differs from qwen3-native-reference.json.");
         using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(path) });
+        provider.RefreshModelsAsync(CancellationToken.None).GetAwaiter().GetResult();
         return provider.SupportedRerankingModels.Single(model => string.Equals((string)model.Properties!["path"], path, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -76,6 +77,7 @@ public sealed class RerankerNativeTests
         {
             ModelsDirectoryPath = Path.GetDirectoryName((string)model.Properties!["path"])
         });
+        await provider.RefreshModelsAsync();
         IReadOnlyList<IRerankingModelInfo> catalog = provider.SupportedRerankingModels;
         Assert.IsFalse(catalog.Any(candidate => candidate.Id == model.Id));
         using IReranker reranker = explicitOptions

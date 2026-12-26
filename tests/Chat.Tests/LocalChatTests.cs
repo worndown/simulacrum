@@ -249,6 +249,7 @@ public sealed class LocalChatTests
 
     [TestMethod]
     [DataRow("missing-directory")]
+    [DataRow("empty-directory")]
     [DataRow("projectors-only")]
     [DataRow("sidecar")]
     public async Task Config_InvalidCatalog_DoesNotSaveOrLoad(string scenario)

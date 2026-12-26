@@ -6,6 +6,9 @@ namespace Simulacrum.AI;
 /// Discovers supported models and creates clients configured for this provider's models.
 /// </summary>
 /// <remarks>
+/// The SDK's providers start with empty catalogs. Await <see cref="RefreshModelsAsync"/> before
+/// enumerating models. Reading a catalog performs no I/O. You can create clients from known model
+/// definitions without discovery. Applications control persistence, expiration, and offline access.
 /// Cloud discovery uses the provider's default base URI through its SDK or the internal REST client.
 /// Azure uses the bundled model registry and a configured resource endpoint; local LLaMA scans GGUF files.
 /// </remarks>
@@ -17,23 +20,27 @@ public interface IAIProvider : IDisposable
     Provider Type { get; }
 
     /// <summary>
-    /// Gets the model catalog initialized during provider creation from cached data or model enumeration.
+    /// Gets the current read-only snapshot of chat models.
     /// </summary>
     IReadOnlyList<IModelInfo> SupportedModels { get; }
 
     /// <summary>
-    /// Gets the embedding model catalog. Providers without embedding support return an empty collection.
+    /// Gets the current read-only snapshot of embedding models. Providers without embedding support return an empty collection.
     /// </summary>
     IReadOnlyList<IEmbeddingModelInfo> SupportedEmbeddingModels => [];
 
     /// <summary>
-    /// Gets the reranking model catalog. Providers without reranking support return an empty collection.
+    /// Gets the current read-only snapshot of reranking models. Providers without reranking support return an empty collection.
     /// </summary>
     IReadOnlyList<IRerankingModelInfo> SupportedRerankingModels => [];
 
     /// <summary>
-    /// Enumerates models and updates the cached catalog asynchronously.
+    /// Performs fresh discovery and atomically replaces all three in-memory catalogs, even for empty results.
     /// </summary>
+    /// <remarks>
+    /// Refreshes are serialized per provider instance. Failure or cancellation preserves the previous
+    /// snapshot. Read the catalog properties again after a refresh to obtain the new collections.
+    /// </remarks>
     /// <param name="cancellationToken">The token to monitor for cancellation.</param>
     /// <returns>Task representing async operation.</returns>
     Task RefreshModelsAsync(CancellationToken cancellationToken = default);

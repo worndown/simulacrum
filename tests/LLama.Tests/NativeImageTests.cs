@@ -22,7 +22,7 @@ public sealed class NativeImageTests
     private static string FixtureDirectory = null!;
 
     [ClassInitialize]
-    public static void Initialize(TestContext _)
+    public static async Task Initialize(TestContext _)
     {
         Util.ConfigureLogging();
         FixtureDirectory = FindFixtureDirectory();
@@ -46,6 +46,7 @@ public sealed class NativeImageTests
         });
         try
         {
+            await provider.RefreshModelsAsync();
             client = provider.GetChatClient(provider.SupportedModels.Single(model => model.Id == FixtureModelId), 8192, -1);
         }
         catch
@@ -119,9 +120,10 @@ public sealed class NativeImageTests
     }
 
     [TestMethod]
-    public void IncompatibleProjector_FailsClearlyDuringClientCreation()
+    public async Task IncompatibleProjector_FailsClearlyDuringClientCreation()
     {
         using IAIProvider text = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        await text.RefreshModelsAsync(CancellationToken.None);
         IModelInfo model = text.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         Dictionary<string, object> properties = model.Properties!.ToDictionary();
         properties["llama.options"] = new LLamaModelOptions { ProjectorPath = Path.Combine(FixtureDirectory, "mmproj-F16.gguf") };

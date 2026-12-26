@@ -16,11 +16,11 @@ public sealed class EmbeddingGeneratorNativeTests
     public async Task CompleteEmbeddingModel_ReducedDimensionsMatchNormalizedFullPrefixes()
     {
         string modelPath = GetEmbeddingModelPath();
-        using GgufTestFiles cache = new();
         using LLamaProvider provider = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = Path.GetDirectoryName(modelPath)
-        }, cache.CacheDirectory);
+        });
+        await provider.RefreshModelsAsync(CancellationToken.None);
         IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(
             candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));
         if (model.DefaultDimensions <= 64)
@@ -90,11 +90,11 @@ public sealed class EmbeddingGeneratorNativeTests
     public async Task CompleteEmbeddingModel_RejectsBatchAndContextOverflowAndMatchesFullBatchReference()
     {
         string modelPath = GetEmbeddingModelPath();
-        using GgufTestFiles cache = new();
         using LLamaProvider provider = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = Path.GetDirectoryName(modelPath)
-        }, cache.CacheDirectory);
+        });
+        await provider.RefreshModelsAsync(CancellationToken.None);
 
         IEmbeddingModelInfo model = provider.SupportedEmbeddingModels.Single(
             candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));

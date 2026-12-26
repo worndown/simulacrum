@@ -23,7 +23,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b")]
     public async Task Ping_NullOptions(Provider provider, string modelId)
     {
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         StreamingResponseSummary response = await AssertGetStreamingResponseAsync(client, [TestPrompt.Ping], options: null).ConfigureAwait(false);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);
@@ -44,7 +44,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task Prompt_OptionsReasoning(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         ChatOptions options = new()
         {
@@ -69,7 +69,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task Prompt_OptionsInstructions(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         ChatOptions options = new()
         {
@@ -96,7 +96,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task Prompt_OptionsSystemMessage(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         ChatOptions options = new()
         {
@@ -128,7 +128,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task Conversation_MultipleTurns(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         ChatOptions options = new()
         {
@@ -178,7 +178,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "openai/gpt-6.1-terra", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_Single_WithArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        IChatClient client = this.CreateChatClient(provider, modelId);
+        IChatClient client = await this.CreateChatClientAsync(provider, modelId);
         WebSearchTool webSearchTool = new();
 
         ChatOptions options = new()
@@ -207,7 +207,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ToolCall_Single_NoArguments(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        IChatClient client = this.CreateChatClient(provider, modelId);
+        IChatClient client = await this.CreateChatClientAsync(provider, modelId);
         LocationTool locationTool = new();
 
         ChatOptions options = new()
@@ -266,7 +266,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
             Tools = [locationTool, dateTimeTool, weatherTool]
         };
 
-        IChatClient client = this.CreateChatClient(provider, modelId);
+        IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         List<ChatMessage> input =
         [
@@ -374,7 +374,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
             Tools = [locationTool, dateTimeTool, weatherTool]
         };
 
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         List<ChatMessage> input =
         [
@@ -410,7 +410,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b")]
     public async Task FinishReason_Length(Provider provider, string modelId)
     {
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         ChatOptions options = new()
         {
@@ -452,7 +452,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
             ResponseFormat = ChatResponseFormat.Json
         };
 
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         List<ChatMessage> input =
         [
@@ -512,7 +512,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
             ResponseFormat = ChatResponseFormat.ForJsonSchema(schema.RootElement, "animal_fact", "A simple animal fact object")
         };
 
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         List<ChatMessage> input =
         [
@@ -541,7 +541,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Low, ReasoningEffort.ExtraHigh)]
     public async Task ReasoningEffort_ModeBehavior(Provider provider, string modelId, ReasoningEffort firstEffort, ReasoningEffort secondEffort)
     {
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         List<ChatMessage> input =
         [
@@ -581,7 +581,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.ExtraHigh)]
     public async Task ConversationHistory_AssistantRoundTrip(Provider provider, string modelId, ReasoningEffort reasoningEffort)
     {
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         ChatOptions options = new()
         {
@@ -622,7 +622,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.DeepSeek, "deepseek-flash")]
     public async Task StopSequences_StopBeforeMarker(Provider provider, string modelId)
     {
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         ChatOptions options = new()
         {
@@ -655,7 +655,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     [DataRow(Provider.OpenRouter, "qwen/qwen3.8-27b", ReasoningEffort.Medium, ReasoningOutput.Full)]
     public async Task ImageContent_IsUnderstood(Provider provider, string modelId, ReasoningEffort reasoningEffort, ReasoningOutput reasoningOutput)
     {
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         ChatOptions options = new()
         {
@@ -690,7 +690,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
             ToolMode = ChatToolMode.Auto
         };
 
-        using IChatClient client = this.CreateChatClient(provider, modelId);
+        using IChatClient client = await this.CreateChatClientAsync(provider, modelId);
 
         StreamingResponseSummary response = await AssertGetStreamingResponseAsync(client, [TestPrompt.WebSearch], options).ConfigureAwait(false);
         Assert.AreEqual(ChatFinishReason.Stop, response.FinishReason);

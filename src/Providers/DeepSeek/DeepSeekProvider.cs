@@ -35,11 +35,11 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Initializes a provider with optional model cache storage and HTTP transport.
+    /// Initializes a provider with an optional HTTP transport.
     /// </summary>
     /// <remarks>The caller retains ownership of a supplied HTTP client.</remarks>
-    internal DeepSeekProvider(string? apiKey, string? cacheDirectory, HttpClient? httpClient = null)
-        : base(Provider.DeepSeek, CreateModelCache(apiKey, cacheDirectory))
+    internal DeepSeekProvider(string? apiKey, HttpClient? httpClient)
+        : base(Provider.DeepSeek)
     {
         if (string.IsNullOrWhiteSpace(apiKey))
         {
@@ -48,17 +48,7 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
 
         this.apiKey = apiKey;
         this.client = new RestClient(BaseUri, apiKey, httpClient);
-        try
-        {
-            this.InitializeModels(this.RefreshModelsAsync);
-        }
-        catch
-        {
-            this.client.Dispose();
-            throw;
-        }
     }
-
 
     /// <summary>
     /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
@@ -89,27 +79,6 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
 
         // TODO: DeepSeek supports responses API now, but there's some issues with thinking
         return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo, Provider.DeepSeek);
-    }
-
-    /// <summary>
-    /// Creates a credential-scoped cache of the original model response JSON.
-    /// </summary>
-    internal static ModelCatalogCache CreateModelCache(string? apiKey, string? cacheDirectory = null)
-    {
-        return ModelCatalogCache.Cloud(Provider.DeepSeek, BaseUri, apiKey, payload =>
-        {
-            string[] responses = payload.GetProperty("responses").Deserialize<string[]>(ModelCatalogCache.JsonOptions)
-                                 ?? throw new JsonException("Missing cached DeepSeek response.");
-            if (responses.Length != 1 || string.IsNullOrWhiteSpace(responses[0]))
-            {
-                throw new JsonException("The DeepSeek model cache must contain exactly one response.");
-            }
-
-            DeepSeekModelsResponse response = JsonSerializer.Deserialize<DeepSeekModelsResponse>(
-                                                  responses[0], ModelCatalogCache.JsonOptions)
-                                              ?? throw new JsonException("Missing cached DeepSeek model list.");
-            return ConvertModels(response, CancellationToken.None);
-        }, cacheDirectory);
     }
 
     /// <summary>
@@ -146,7 +115,7 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return Array.AsReadOnly(models);
+        return models;
     }
 
     /// <summary>
@@ -220,14 +189,12 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Retrieves model metadata and builds the catalog and its raw response cache payload.
+    /// Retrieves and converts model metadata.
     /// </summary>
-    private async Task<ModelCatalog> EnumerateModelsAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
-        JsonResponse<DeepSeekModelsResponse> response = await this.client.SendWithJsonAsync<DeepSeekModelsResponse>(
+        DeepSeekModelsResponse response = await this.client.SendAsync<DeepSeekModelsResponse>(
             HttpMethod.Get, ModelsEndpoint, cancellationToken: cancellationToken).ConfigureAwait(false);
-        return new ModelCatalog(
-            ConvertModels(response.Value, cancellationToken),
-            JsonSerializer.SerializeToElement(new { responses = new[] { response.Json } }, ModelCatalogCache.JsonOptions));
+        return ConvertModels(response, cancellationToken);
     }
 }

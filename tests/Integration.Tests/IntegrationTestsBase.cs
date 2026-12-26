@@ -68,9 +68,10 @@ public abstract class IntegrationTestsBase
     /// <param name="provider">Requested provider.</param>
     /// <param name="modelId">Requested model id.</param>
     /// <returns>IChatClient instance.</returns>
-    protected IChatClient CreateChatClient(Provider provider, string modelId)
+    protected async Task<IChatClient> CreateChatClientAsync(Provider provider, string modelId)
     {
         using IAIProvider aiProvider = AIProviderFactory.Default.CreateProvider(provider);
+        await aiProvider.RefreshModelsAsync();
         IModelInfo? modelInfo = aiProvider.SupportedModels.FirstOrDefault(model => model.Id == modelId);
         Assert.IsNotNull(modelInfo);
         IChatClient client = aiProvider.GetChatClient(modelInfo);

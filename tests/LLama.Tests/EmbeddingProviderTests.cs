@@ -16,7 +16,7 @@ public sealed class EmbeddingProviderTests
         using GgufTestFiles files = new();
         files.Embedding();
         string path = files.Projector(audio: true);
-        using LLamaProvider provider = new(files.DirectoryPath);
+        using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.RefreshModelsAsync(CancellationToken.None);
         IEmbeddingModelInfo discovered = provider.SupportedEmbeddingModels.Single();
 
@@ -48,13 +48,13 @@ public sealed class EmbeddingProviderTests
         using GgufTestFiles files = new();
         files.Model();
         int clientCreations = 0;
-        using LLamaProvider concrete = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
+        using LLamaModelProvider concrete = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
             (_, _, _) =>
             {
                 clientCreations++;
                 throw new AssertFailedException("Embedding factories must not create a chat client.");
             });
-        IAIProvider provider = concrete;
+        IModelProvider provider = concrete;
         IEmbeddingModelInfo model = new EmbeddingModelInfo("Unrelated publisher", "missing-path", "Embedding", 1, 1);
         LLamaEmbeddingOptions invalidOptions = new()
         {
@@ -76,7 +76,7 @@ public sealed class EmbeddingProviderTests
         using GgufTestFiles files = new();
         files.Model();
         files.Embedding();
-        using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
+        using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
             (model, context, _) => new LLamaChatClient(
                 LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(
                     new Dictionary<string, string> { ["general.architecture"] = "llama" }, 8192, false, true, false, true)),
@@ -86,7 +86,7 @@ public sealed class EmbeddingProviderTests
         IEmbeddingModelInfo embedding = provider.SupportedEmbeddingModels.Single();
         IReadOnlyList<IModelInfo> previousChat = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> embeddings = provider.SupportedEmbeddingModels;
-        IAIProvider publicProvider = provider;
+        IModelProvider publicProvider = provider;
         Assert.AreSame(embeddings, publicProvider.SupportedEmbeddingModels);
 
         using IChatClient client = provider.GetChatClient(discovery, 2048);

@@ -21,7 +21,7 @@ public sealed class ProjectorDiscoveryTests
         string path = WriteModel(files, operation);
         string projector = files.Projector();
         File.WriteAllText(path + ".simulacrum.json", $$"""{"schemaVersion":1,"enableVision":{{(!disabled).ToString().ToLowerInvariant()}}}""");
-        using LLamaProvider provider = new(files.DirectoryPath);
+        using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo model = Models(provider).Single();
         Assert.AreEqual(operation, model.Operations);
@@ -39,7 +39,7 @@ public sealed class ProjectorDiscoveryTests
         string one = WriteModel(files, first, "one.gguf");
         string two = WriteModel(files, second, "two.gguf");
         string projector = files.Projector();
-        using LLamaProvider provider = new(files.DirectoryPath);
+        using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.RefreshModelsAsync(CancellationToken.None);
         Assert.HasCount(2, Models(provider).ToArray());
         foreach (IModelInfo model in Models(provider)) Assert.IsNull(Options(model).ProjectorPath);
@@ -65,7 +65,7 @@ public sealed class ProjectorDiscoveryTests
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { [path] = new() { ProjectorPath = projector } }
         };
-        using LLamaProvider provider = new(options);
+        using LLamaModelProvider provider = new(options);
         await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo previous = Models(provider).Single();
         external.Projector(vision: false);
@@ -109,7 +109,7 @@ public sealed class ProjectorDiscoveryTests
         _ => throw new ArgumentOutOfRangeException(nameof(operation))
     };
 
-    private static IEnumerable<IModelInfo> Models(LLamaProvider provider) =>
+    private static IEnumerable<IModelInfo> Models(LLamaModelProvider provider) =>
         provider.SupportedModels.Concat(provider.SupportedEmbeddingModels).Concat(provider.SupportedRerankingModels);
 
     private static LLamaModelOptions Options(IModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];

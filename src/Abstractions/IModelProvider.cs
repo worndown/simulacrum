@@ -12,7 +12,7 @@ namespace Simulacrum.AI;
 /// Cloud discovery uses the provider's default base URI through its SDK or the internal REST client.
 /// Azure uses the bundled model registry and a configured resource endpoint; local LLaMA scans GGUF files.
 /// </remarks>
-public interface IAIProvider : IDisposable
+public interface IModelProvider : IDisposable
 {
     /// <summary>
     /// Gets provider type.

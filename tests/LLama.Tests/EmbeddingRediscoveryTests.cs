@@ -40,7 +40,7 @@ public sealed class EmbeddingRediscoveryTests
                 [chat] = new() { ProjectorPath = projector, ToolProfile = "generic-json" }
             }
         };
-        using LLamaProvider provider = new(options);
+        using LLamaModelProvider provider = new(options);
         await provider.RefreshModelsAsync(CancellationToken.None);
         Assert.HasCount(1, provider.SupportedModels);
         Assert.HasCount(2, provider.SupportedEmbeddingModels);
@@ -77,7 +77,7 @@ public sealed class EmbeddingRediscoveryTests
         using GgufTestFiles files = new();
         files.Model();
         string path = files.Embedding();
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         DateTime lastWrite = File.GetLastWriteTimeUtc(path);
         IEmbeddingModelInfo previous = provider.SupportedEmbeddingModels.Single();
         switch (change)
@@ -119,7 +119,7 @@ public sealed class EmbeddingRediscoveryTests
         using GgufTestFiles files = new();
         files.Model();
         string path = files.Embedding(pooling: null);
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         Assert.IsEmpty(provider.SupportedEmbeddingModels);
         DateTime lastWrite = File.GetLastWriteTimeUtc(path);
         files.Embedding(pooling: 2);
@@ -145,7 +145,7 @@ public sealed class EmbeddingRediscoveryTests
         // Removing a sidecar restores automatic decoder embedding classification and hidden width.
         string path = files.Embedding(architecture: "llama", pooling: 3);
         if (initialOperation is not null) WriteSidecar(path, initialOperation, initialDimensions);
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         if (operation is null)
         {
             File.Delete(path + ".simulacrum.json");
@@ -172,7 +172,7 @@ public sealed class EmbeddingRediscoveryTests
         using GgufTestFiles files = new();
         files.Model();
         string path = files.Embedding("one/same.gguf");
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         if (add) files.Embedding("two/same.gguf", dimensions: 256);
         else File.Delete(path);
         await provider.RefreshModelsAsync(CancellationToken.None);
@@ -193,7 +193,7 @@ public sealed class EmbeddingRediscoveryTests
         string path = files.Embedding("embedding-bf16.gguf");
         DateTime lastWrite = File.GetLastWriteTimeUtc(path);
         long length = new FileInfo(path).Length;
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         string renamedPath = Path.Combine(files.DirectoryPath, "embedding-BF16.gguf");
         string intermediatePath = Path.Combine(files.DirectoryPath, "renaming.gguf");
         File.Move(path, intermediatePath);

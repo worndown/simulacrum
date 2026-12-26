@@ -11,7 +11,7 @@ namespace Simulacrum.AI.Providers.Azure;
 /// <summary>
 /// Azure provider.
 /// </summary>
-internal class AzureProvider : AIProvider, IAIProvider
+internal class AzureModelProvider : ModelProvider, IModelProvider
 {
     private const string AzureKeyEnvVar = "AZURE_OPENAI_API_KEY";
     private const string AzureEndpointEnvVar = "AZURE_OPENAI_ENDPOINT";
@@ -20,9 +20,9 @@ internal class AzureProvider : AIProvider, IAIProvider
     private readonly Uri endpoint;
 
     /// <summary>
-    /// Initializes a new instance of the AzureProvider class.
+    /// Initializes a new instance of the AzureModelProvider class.
     /// </summary>
-    public AzureProvider()
+    public AzureModelProvider()
         : this(
             SystemUtil.GetEnvironmentVariableValue(AzureKeyEnvVar)
             ?? throw new ArgumentException("Missing Azure OpenAI API key."),
@@ -31,11 +31,11 @@ internal class AzureProvider : AIProvider, IAIProvider
     }
 
     /// <summary>
-    /// Initializes a new instance of the AzureProvider class.
+    /// Initializes a new instance of the AzureModelProvider class.
     /// </summary>
     /// <param name="apiKey">Azure API key.</param>
     /// <param name="endpoint">Azure endpoint URI.</param>
-    public AzureProvider(string apiKey, Uri endpoint)
+    public AzureModelProvider(string apiKey, Uri endpoint)
         : base(Provider.Azure)
     {
         this.apiKey = apiKey;

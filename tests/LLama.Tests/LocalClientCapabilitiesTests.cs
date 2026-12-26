@@ -15,7 +15,7 @@ public sealed class LocalClientCapabilitiesTests
     public async Task PhiReasoning_SeparatesReasoningAndAnswer(bool streaming)
     {
         Util.ConfigureLogging();
-        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo discovery = provider.SupportedModels.Single(m => m.Id == "Phi-4-mini-reasoning-BF16");
         using IChatClient client = provider.GetChatClient(discovery, 8192, gpuLayerCount: -1);
@@ -46,7 +46,7 @@ public sealed class LocalClientCapabilitiesTests
     public async Task LoadedTextClient_VerifiesCapabilitiesAndGeneratesInBothModes()
     {
         Util.ConfigureLogging();
-        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo discovery = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         IReadOnlyList<IModelInfo> oldCatalog = provider.SupportedModels;
@@ -77,7 +77,7 @@ public sealed class LocalClientCapabilitiesTests
     public async Task TextAttachments_MatchRenderedTextInBothModes()
     {
         Util.ConfigureLogging();
-        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo model = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         using IChatClient client = provider.GetChatClient(model, 4096, gpuLayerCount: -1);
@@ -117,7 +117,7 @@ public sealed class LocalClientCapabilitiesTests
     public async Task TextOnlyPdf_MatchesExpandedPromptAndRejectsScannedPages()
     {
         Util.ConfigureLogging();
-        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         await provider.RefreshModelsAsync(CancellationToken.None);
         IModelInfo model = provider.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         using IChatClient client = provider.GetChatClient(model, 4096, gpuLayerCount: -1);

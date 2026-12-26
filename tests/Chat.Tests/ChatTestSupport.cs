@@ -61,7 +61,7 @@ internal sealed class CapturedConsole : IDisposable
     }
 }
 
-internal sealed class SampleProviderFactory : IAIProviderFactory
+internal sealed class SampleProviderFactory : IModelProviderFactory
 {
     public List<LLamaProviderOptions> LocalOptions { get; } = [];
     public List<SampleProvider> Providers { get; } = [];
@@ -72,18 +72,18 @@ internal sealed class SampleProviderFactory : IAIProviderFactory
     public int? GpuLayers { get; private set; }
     public int ClientCreations { get; private set; }
 
-    public IAIProvider CreateLLamaProvider(LLamaProviderOptions options)
+    public IModelProvider CreateLLamaProvider(LLamaProviderOptions options)
     {
         this.LocalOptions.Add(options);
-        IAIProvider metadata = AIProviderFactory.Default.CreateLLamaProvider(options);
+        IModelProvider metadata = ModelProviderFactory.Default.CreateLLamaProvider(options);
         SampleProvider provider = new(this, Provider.LLama, [], metadata);
         this.Providers.Add(provider);
         return provider;
     }
 
-    public IAIProvider CreateProvider(Provider provider) => throw new NotSupportedException();
+    public IModelProvider CreateProvider(Provider provider) => throw new NotSupportedException();
 
-    public IAIProvider CreateProvider(Provider provider, string apiKey, Uri? endpoint = null)
+    public IModelProvider CreateProvider(Provider provider, string apiKey, Uri? endpoint = null)
     {
         this.CloudOptions.Add((provider, apiKey, endpoint));
         SampleProvider result = new(this, provider, ChatModelCatalog.GetModels(provider));
@@ -91,7 +91,7 @@ internal sealed class SampleProviderFactory : IAIProviderFactory
         return result;
     }
 
-    internal sealed class SampleProvider(SampleProviderFactory owner, Provider type, IReadOnlyList<IModelInfo> models, IAIProvider? metadata = null) : IAIProvider
+    internal sealed class SampleProvider(SampleProviderFactory owner, Provider type, IReadOnlyList<IModelInfo> models, IModelProvider? metadata = null) : IModelProvider
     {
         public int DisposeCalls { get; private set; }
         public Provider Type => type;

@@ -3,18 +3,18 @@
 namespace Simulacrum.AI.Core;
 
 /// <summary>
-/// AI provider base class.
+/// Model provider base class.
 /// </summary>
-internal abstract class AIProvider
+internal abstract class ModelProvider
 {
     private readonly SemaphoreSlim refreshGate = new(1, 1);
     private ModelCatalogSnapshot catalogSnapshot = ModelCatalogSnapshot.Empty;
 
     /// <summary>
-    /// Initializes a new instance of the AIProvider class.
+    /// Initializes a new instance of the ModelProvider class.
     /// </summary>
     /// <param name="type"></param>
-    protected AIProvider(Provider type)
+    protected ModelProvider(Provider type)
     {
         this.Type = type;
     }

@@ -14,7 +14,7 @@ embedding package is needed.
 using Simulacrum.AI;
 
 // Reads OPENAI_API_KEY.
-using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.OpenAI);
+using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.OpenAI);
 await provider.RefreshModelsAsync();
 foreach (IEmbeddingModelInfo model in provider.SupportedEmbeddingModels)
 {
@@ -97,10 +97,10 @@ validation are unchanged.
 `EmbeddingGenerationOptions.Dimensions` expresses a requested width. Dimension
 requests for local generators must match the model's advertised width.
 
-Existing provider implementations need no new members: `IAIProvider` defaults to
+Existing provider implementations need no new members: `IModelProvider` defaults to
 an empty embedding catalog and `NotSupportedException` for both metadata-based
-embedding factory overloads. Existing source implementations and a frozen pre-change
-binary are covered by compatibility checks.
+embedding factory overloads. Source-contract tests compile a minimal provider against
+the current abstractions and the freshly packed package to verify these defaults.
 
 ## Factory behavior
 

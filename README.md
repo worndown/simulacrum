@@ -24,7 +24,7 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 using Simulacrum.AI.Core;
 
-using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.OpenAI);
+using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.OpenAI);
 using IChatClient client = provider.GetChatClient(ModelRegistry.OpenAI.Gpt54Mini);
 
 ChatMessage[] messages = [new(ChatRole.User, "Explain why the sky appears blue in two short sentences.")];

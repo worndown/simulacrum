@@ -16,7 +16,7 @@ public sealed class GoogleDiscoveryTests
     {
         string apiKey = RequireApiKey("GEMINI_API_KEY");
         using DiscoveryHandler handler = new();
-        using GoogleProvider provider = new(apiKey, () => new Client(
+        using GoogleModelProvider provider = new(apiKey, () => new Client(
             vertexAI: false,
             apiKey: apiKey,
             httpOptions: new HttpOptions { RetryOptions = new HttpRetryOptions { Attempts = 1 } },

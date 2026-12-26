@@ -38,7 +38,7 @@ public sealed class RerankerNativeTests
         using (FileStream stream = File.OpenRead(path))
             Assert.AreEqual(NativeReference.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)),
                 "Native acceptance export differs from qwen3-native-reference.json.");
-        using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(path) });
+        using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(path) });
         provider.RefreshModelsAsync(CancellationToken.None).GetAwaiter().GetResult();
         return provider.SupportedRerankingModels.Single(model => string.Equals((string)model.Properties!["path"], path, StringComparison.OrdinalIgnoreCase));
     }
@@ -73,7 +73,7 @@ public sealed class RerankerNativeTests
         // Keep the default factory's context bounded while exercising independently supplied metadata.
         IRerankingModelInfo model = new RerankingModelInfo("External publisher", discovered.Id + "-external",
             discovered.Name, 512, discovered.Properties);
-        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
+        using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = Path.GetDirectoryName((string)model.Properties!["path"])
         });
@@ -166,7 +166,7 @@ public sealed class RerankerNativeTests
         properties["llama.options"] = new LLamaModelOptions { ProjectorPath = (string)properties["path"] + ".missing" };
         IRerankingModelInfo model = new RerankingModelInfo(discovered.Publisher, discovered.Id, discovered.Name,
             discovered.ContextLength, properties);
-        using LLamaProvider provider = new(new LLamaProviderOptions
+        using LLamaModelProvider provider = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = Path.GetDirectoryName((string)properties["path"])
         });

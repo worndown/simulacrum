@@ -17,7 +17,7 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class NativeImageTests
 {
     private const string FixtureModelId = "Qwen3.5-4B-Q4_K_M";
-    private static IAIProvider provider = null!;
+    private static IModelProvider provider = null!;
     private static IChatClient client = null!;
     private static string FixtureDirectory = null!;
 
@@ -36,7 +36,7 @@ public sealed class NativeImageTests
             Assert.AreEqual(file.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)));
         }
 
-        provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
+        provider = ModelProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = FixtureDirectory,
             ModelOverrides = new Dictionary<string, LLamaModelOptions>
@@ -122,7 +122,7 @@ public sealed class NativeImageTests
     [TestMethod]
     public async Task IncompatibleProjector_FailsClearlyDuringClientCreation()
     {
-        using IAIProvider text = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        using IModelProvider text = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         await text.RefreshModelsAsync(CancellationToken.None);
         IModelInfo model = text.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         Dictionary<string, object> properties = model.Properties!.ToDictionary();
@@ -197,7 +197,7 @@ public sealed class NativeImageTests
     private static string FindFixtureDirectory()
     {
         string? root = SystemUtil.GetEnvironmentVariableValue("LLAMA_VISION_FIXTURE_PATH")
-                       ?? SystemUtil.GetEnvironmentVariableValue(LLamaProvider.ModelsPathEnvVar);
+                       ?? SystemUtil.GetEnvironmentVariableValue(LLamaModelProvider.ModelsPathEnvVar);
         Assert.IsFalse(string.IsNullOrWhiteSpace(root), "Set LLAMA_MODELS_PATH to your models directory, or LLAMA_VISION_FIXTURE_PATH to the pinned vision fixture directory.");
         Assert.IsTrue(Directory.Exists(root), $"Native fixture search directory does not exist: {root}");
         string[] models = Directory.EnumerateFiles(root!, FixtureModelId + ".gguf", new EnumerationOptions

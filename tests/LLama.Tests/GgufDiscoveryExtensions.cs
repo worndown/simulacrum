@@ -4,9 +4,9 @@ namespace Simulacrum.AI.LLama.Tests;
 
 internal static class GgufDiscoveryExtensions
 {
-    internal static LLamaProvider Discover(this GgufTestFiles files, LLamaModelOptions? modelOptions = null, string path = "model.gguf")
+    internal static LLamaModelProvider Discover(this GgufTestFiles files, LLamaModelOptions? modelOptions = null, string path = "model.gguf")
     {
-        LLamaProvider provider = new(new LLamaProviderOptions
+        LLamaModelProvider provider = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = modelOptions is null ? new Dictionary<string, LLamaModelOptions>() : new() { [path] = modelOptions }

@@ -15,7 +15,7 @@ public sealed class OpenAIDiscoveryTests
         string apiKey = RequireApiKey("OPENAI_API_KEY");
         using DiscoveryHandler handler = new();
         using HttpClient http = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
-        using OpenAIProvider provider = new(apiKey, http);
+        using OpenAIModelProvider provider = new(apiKey, http);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
         await provider.RefreshModelsAsync(cancellation.Token);
         AssertValidCatalog(provider);

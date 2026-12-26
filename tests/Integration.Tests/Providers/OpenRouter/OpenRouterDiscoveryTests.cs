@@ -12,10 +12,10 @@ public sealed class OpenRouterDiscoveryTests
     [TestMethod]
     public async Task Models_RefreshCloudMetadataWithoutAliases()
     {
-        string apiKey = RequireApiKey(OpenRouterProvider.ApiKeyEnvVar);
+        string apiKey = RequireApiKey(OpenRouterModelProvider.ApiKeyEnvVar);
         using DiscoveryHandler handler = new();
         using HttpClient http = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
-        using OpenRouterProvider provider = new(apiKey, http);
+        using OpenRouterModelProvider provider = new(apiKey, http);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
         await provider.RefreshModelsAsync(cancellation.Token);
         AssertValidCatalog(provider);

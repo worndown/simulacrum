@@ -19,7 +19,7 @@ selects CPU execution and a smaller context than the model's advertised ceiling:
 ```csharp
 using Simulacrum.AI;
 
-using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new()
+using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new()
 {
     ModelsDirectoryPath = Environment.GetEnvironmentVariable("LLAMA_MODELS_PATH")
 });
@@ -228,7 +228,7 @@ then releases context and weights. Queued and subsequent requests observe
 ## Fresh package acceptance
 
 The [package consumer checks](packages.md#verifying-packages) compile this guide's
-usage example and exercise reranking API signatures and services, frozen-binary and
-source compatibility, repeated metadata-only Qwen discovery, and validation
+usage example and exercise reranking API signatures and services, recompiled source
+provider defaults, repeated metadata-only Qwen discovery, and validation
 before native initialization. For opt-in scoring on the pinned GGUF, see the
 [native test guide](https://github.com/worndown/simulacrum/blob/master/tests/LLama.Tests/README.md#native-tests).

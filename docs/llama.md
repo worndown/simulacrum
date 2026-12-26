@@ -20,7 +20,7 @@ dependency. Image/PDF processing includes native assets for Windows, Linux, and 
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 
-using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new()
+using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new()
 {
     ModelsDirectoryPath = Environment.GetEnvironmentVariable("LLAMA_MODELS_PATH"),
     ModelOverrides = new Dictionary<string, LLamaModelOptions>
@@ -139,7 +139,7 @@ The equivalent programmatic override and catalog usage are:
 ```csharp
 using Simulacrum.AI;
 
-using IAIProvider embeddings = AIProviderFactory.Default.CreateLLamaProvider(new()
+using IModelProvider embeddings = ModelProviderFactory.Default.CreateLLamaProvider(new()
 {
     ModelsDirectoryPath = Environment.GetEnvironmentVariable("LLAMA_MODELS_PATH"),
     ModelOverrides = new Dictionary<string, LLamaModelOptions>

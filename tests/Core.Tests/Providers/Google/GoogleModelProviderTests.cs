@@ -12,7 +12,7 @@ namespace Simulacrum.AI.Core.Tests.Providers.Google;
 
 [TestClass]
 [TestCategory("Unit")]
-public sealed class GoogleProviderTests
+public sealed class GoogleModelProviderTests
 {
     [TestMethod]
     [DataRow("models/gemini-embedding-001", 1024)]
@@ -22,7 +22,7 @@ public sealed class GoogleProviderTests
     {
         IEmbeddingModelInfo registered = ModelRegistry.Google.GeminiEmbedding001;
         Model source = EmbeddingSource() with { Name = name, InputTokenLimit = inputTokenLimit };
-        IEmbeddingModelInfo model = (IEmbeddingModelInfo)GoogleProvider.ConvertModelInfo(source)!;
+        IEmbeddingModelInfo model = (IEmbeddingModelInfo)GoogleModelProvider.ConvertModelInfo(source)!;
 
         Assert.AreEqual(ModelPublishers.Google, model.Publisher);
         Assert.AreEqual("gemini-embedding-001", model.Id);
@@ -45,15 +45,15 @@ public sealed class GoogleProviderTests
         {
             SupportedActions = ["generateContent", "embedContent", "countTokens"], OutputTokenLimit = 0
         };
-        IModelInfo model = GoogleProvider.ConvertModelInfo(source)!;
+        IModelInfo model = GoogleModelProvider.ConvertModelInfo(source)!;
         Assert.IsInstanceOfType<IEmbeddingModelInfo>(model);
         Assert.AreEqual(0, model.MaxTokens);
         Assert.AreEqual(Features.None, model.Features);
         Assert.AreSame(ReasoningCapabilities.None, model.Reasoning);
 
         // An unknown embedding must not fall through to chat when dimensions are absent.
-        Assert.IsNull(GoogleProvider.ConvertModelInfo(source with { Name = "models/unknown", OutputTokenLimit = 8192 }));
-        Assert.IsNull(GoogleProvider.ConvertModelInfo(source with { Name = "models/gemini-4-hydrogen", OutputTokenLimit = 8192 }));
+        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(source with { Name = "models/unknown", OutputTokenLimit = 8192 }));
+        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(source with { Name = "models/gemini-4-hydrogen", OutputTokenLimit = 8192 }));
     }
 
     [TestMethod]
@@ -65,7 +65,7 @@ public sealed class GoogleProviderTests
     public void EmbeddingConversion_RequiresExactAdvertisedAction(string? action)
     {
         Model source = EmbeddingSource() with { SupportedActions = action is null ? null : [action] };
-        Assert.IsNull(GoogleProvider.ConvertModelInfo(source));
+        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(source));
     }
 
     [TestMethod]
@@ -73,7 +73,7 @@ public sealed class GoogleProviderTests
     [DataRow(" ")]
     public void EmbeddingConversion_MissingDisplayNameFallsBackToRequestId(string? displayName)
     {
-        IModelInfo model = GoogleProvider.ConvertModelInfo(EmbeddingSource() with { DisplayName = displayName })!;
+        IModelInfo model = GoogleModelProvider.ConvertModelInfo(EmbeddingSource() with { DisplayName = displayName })!;
         Assert.AreEqual("gemini-embedding-001", model.Id);
         Assert.AreEqual(model.Id, model.Name);
     }
@@ -86,7 +86,7 @@ public sealed class GoogleProviderTests
     [DataRow("models/gemini-embedding-001 ")]
     public void EmbeddingConversion_UnknownDimensionsAreSkippedEvenWithValidApiLimits(string name)
     {
-        Assert.IsNull(GoogleProvider.ConvertModelInfo(EmbeddingSource() with { Name = name, InputTokenLimit = 2048 }));
+        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(EmbeddingSource() with { Name = name, InputTokenLimit = 2048 }));
     }
 
     [TestMethod]
@@ -94,7 +94,7 @@ public sealed class GoogleProviderTests
     [DataRow(-1)]
     public void EmbeddingConversion_InvalidApiInputLimitDoesNotUseRegistryFallback(int inputTokenLimit)
     {
-        Assert.IsNull(GoogleProvider.ConvertModelInfo(EmbeddingSource() with { InputTokenLimit = inputTokenLimit }));
+        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(EmbeddingSource() with { InputTokenLimit = inputTokenLimit }));
     }
 
     [TestMethod]
@@ -103,7 +103,7 @@ public sealed class GoogleProviderTests
     public void Conversion_UsesApiMetadataAndRegistryCapabilities(string id)
     {
         IModelInfo registered = ModelRegistry.Google.AllModels.Single(model => model.Id == id);
-        IModelInfo model = GoogleProvider.ConvertModelInfo(Source(id))!;
+        IModelInfo model = GoogleModelProvider.ConvertModelInfo(Source(id))!;
         Assert.AreEqual(ModelPublishers.Google, model.Publisher);
         Assert.AreEqual(id, model.Id);
         Assert.AreEqual("Cloud model", model.Name);
@@ -120,13 +120,13 @@ public sealed class GoogleProviderTests
     {
         IModelInfo registered = ModelRegistry.Google.Gemini38Flash;
         Model source = Source(registered.Id) with { InputTokenLimit = null, OutputTokenLimit = null, Thinking = null };
-        IModelInfo model = GoogleProvider.ConvertModelInfo(source)!;
+        IModelInfo model = GoogleModelProvider.ConvertModelInfo(source)!;
         Assert.AreEqual(registered.ContextLength, model.ContextLength);
         Assert.AreEqual(registered.MaxTokens, model.MaxTokens);
         Assert.AreSame(registered.Reasoning, model.Reasoning);
-        Assert.IsNull(GoogleProvider.ConvertModelInfo(source with { Name = source.Name!.ToUpperInvariant() }));
+        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(source with { Name = source.Name!.ToUpperInvariant() }));
         Assert.AreSame(ReasoningCapabilities.None,
-            GoogleProvider.ConvertModelInfo(source with { Thinking = false })!.Reasoning);
+            GoogleModelProvider.ConvertModelInfo(source with { Thinking = false })!.Reasoning);
     }
 
     [TestMethod]
@@ -135,7 +135,7 @@ public sealed class GoogleProviderTests
     [DataRow(null)]
     public void Conversion_UnknownModelsAdvertiseOnlyConfirmedThinking(bool? thinking)
     {
-        IModelInfo model = GoogleProvider.ConvertModelInfo(Source() with { Thinking = thinking })!;
+        IModelInfo model = GoogleModelProvider.ConvertModelInfo(Source() with { Thinking = thinking })!;
         Assert.AreEqual(Features.None, model.Features);
         Assert.AreEqual(Modalities.Text, model.InputModality);
         Assert.AreEqual(Modalities.Text, model.OutputModality);
@@ -156,7 +156,7 @@ public sealed class GoogleProviderTests
     {
         Model source = Source();
         source = missing == "input" ? source with { InputTokenLimit = null } : source with { OutputTokenLimit = null };
-        Assert.IsNull(GoogleProvider.ConvertModelInfo(source));
+        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(source));
     }
 
     [TestMethod]
@@ -164,9 +164,9 @@ public sealed class GoogleProviderTests
     [DataRow(" ")]
     public void Conversion_MissingDisplayNameFallsBackToNormalizedId(string? displayName)
     {
-        IModelInfo model = GoogleProvider.ConvertModelInfo(Source() with { DisplayName = displayName })!;
+        IModelInfo model = GoogleModelProvider.ConvertModelInfo(Source() with { DisplayName = displayName })!;
         Assert.AreEqual("unknown", model.Name);
-        Assert.AreEqual("unknown", GoogleProvider.ConvertModelInfo(Source() with { Name = "unknown" })!.Id);
+        Assert.AreEqual("unknown", GoogleModelProvider.ConvertModelInfo(Source() with { Name = "unknown" })!.Id);
     }
 
     [TestMethod]
@@ -188,7 +188,7 @@ public sealed class GoogleProviderTests
             }),
             Page(Source("replacement")), Page(EmbeddingSource()), Page());
         List<TrackingHttpClient> clients = [];
-        using GoogleProvider provider = new("test-key", Factory(handler, clients));
+        using GoogleModelProvider provider = new("test-key", Factory(handler, clients));
         Assert.IsEmpty(provider.SupportedModels);
         Assert.IsEmpty(clients);
         await provider.RefreshModelsAsync(CancellationToken.None);
@@ -238,7 +238,7 @@ public sealed class GoogleProviderTests
         Trace.Listeners.Add(listener);
         try
         {
-            using GoogleProvider provider = new("test-key", Factory(handler));
+            using GoogleModelProvider provider = new("test-key", Factory(handler));
             await provider.RefreshModelsAsync(CancellationToken.None);
             CollectionAssert.AreEqual(new[] { "first", "last" }, provider.SupportedModels.Select(model => model.Id).ToArray());
             Assert.AreEqual("gemini-embedding-001", provider.SupportedEmbeddingModels.Single().Id);
@@ -265,7 +265,7 @@ public sealed class GoogleProviderTests
             : requests == 2
             ? ScriptedHttpHandler.JsonResponse(Page("next", Source("partial"), EmbeddingSource() with { InputTokenLimit = 512 }))
             : ScriptedHttpHandler.JsonResponse(Error, HttpStatusCode.ServiceUnavailable)));
-        using GoogleProvider provider = new("test-key", Factory(handler));
+        using GoogleModelProvider provider = new("test-key", Factory(handler));
         await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = provider.SupportedEmbeddingModels;
@@ -296,7 +296,7 @@ public sealed class GoogleProviderTests
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return ScriptedHttpHandler.JsonResponse(Page());
         });
-        using GoogleProvider provider = new("test-key", Factory(handler));
+        using GoogleModelProvider provider = new("test-key", Factory(handler));
         await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = provider.SupportedEmbeddingModels;
@@ -334,7 +334,7 @@ public sealed class GoogleProviderTests
 
             return ScriptedHttpHandler.JsonResponse(Page(Source("refresh-" + index)));
         });
-        using GoogleProvider provider = new("test-key", Factory(handler));
+        using GoogleModelProvider provider = new("test-key", Factory(handler));
         Task first = provider.RefreshModelsAsync(CancellationToken.None);
         try
         {
@@ -363,7 +363,7 @@ public sealed class GoogleProviderTests
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(
             ScriptedHttpHandler.JsonResponse(Error, HttpStatusCode.ServiceUnavailable)));
         List<TrackingHttpClient> clients = [];
-        using GoogleProvider provider = new("test-key", Factory(handler, clients));
+        using GoogleModelProvider provider = new("test-key", Factory(handler, clients));
         await Assert.ThrowsExactlyAsync<ServerError>(() => provider.RefreshModelsAsync(CancellationToken.None));
         Assert.IsEmpty(provider.SupportedModels);
         Assert.HasCount(1, clients);

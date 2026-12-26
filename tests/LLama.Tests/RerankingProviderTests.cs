@@ -17,9 +17,9 @@ public sealed class RerankingProviderTests
     {
         using GgufTestFiles files = new();
         string path = files.Model();
-        using LLamaProvider concrete = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
+        using LLamaModelProvider concrete = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
             (_, _, _) => throw new AssertFailedException("Reranking factories must not create a chat client."));
-        IAIProvider provider = concrete;
+        IModelProvider provider = concrete;
         Assert.IsEmpty(provider.SupportedRerankingModels);
         IReranker CreateClient(IRerankingModelInfo model) => explicitOptions
             ? provider.GetReranker(model, new LLamaRerankingOptions())
@@ -59,8 +59,8 @@ public sealed class RerankingProviderTests
     {
         using GgufTestFiles files = new();
         files.Model();
-        using LLamaProvider concrete = files.Discover();
-        IAIProvider provider = concrete;
+        using LLamaModelProvider concrete = files.Discover();
+        IModelProvider provider = concrete;
         IRerankingModelInfo model = new RerankingModelInfo("External publisher", "external", "External model", 4096);
         LLamaRerankingOptions options = scenario switch
         {
@@ -86,8 +86,8 @@ public sealed class RerankingProviderTests
     {
         using GgufTestFiles files = new();
         files.Model();
-        using LLamaProvider concrete = files.Discover();
-        IAIProvider provider = concrete;
+        using LLamaModelProvider concrete = files.Discover();
+        IModelProvider provider = concrete;
         string path = RerankerTestSupport.HeadFile(files, 1024, scenario == "head" ? 3UL : 2UL);
         IRerankingModelInfo model = RerankerTestSupport.Model(properties: new()
         {
@@ -125,8 +125,8 @@ public sealed class RerankingProviderTests
         // Synthetic discovery intent only, not an inspected Nemotron export contract.
         files.Model("Nemotron-Reranker-future.gguf", name: "Nemotron Reranker future",
             architecture: "nemotron", additionalMetadata: [GgufTestFiles.Int("nemotron.pooling_type", 4)]);
-        using LLamaProvider concrete = files.Discover();
-        IAIProvider provider = concrete;
+        using LLamaModelProvider concrete = files.Discover();
+        IModelProvider provider = concrete;
         Assert.IsEmpty(provider.SupportedModels);
         Assert.IsEmpty(provider.SupportedEmbeddingModels);
         IRerankingModelInfo model = provider.SupportedRerankingModels.Single();
@@ -147,7 +147,7 @@ public sealed class RerankingProviderTests
         files.Model();
         files.Embedding();
         WriteQwen(files, "rank.gguf");
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         IReadOnlyList<IModelInfo> chat = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> embeddings = provider.SupportedEmbeddingModels;
         IReadOnlyList<IRerankingModelInfo> reranking = provider.SupportedRerankingModels;
@@ -172,7 +172,7 @@ public sealed class RerankingProviderTests
         files.Model();
         files.Embedding();
         string rank = WriteQwen(files, "rank.gguf");
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         IReadOnlyList<IModelInfo> chat = provider.SupportedModels;
         IReadOnlyList<IEmbeddingModelInfo> embeddings = provider.SupportedEmbeddingModels;
         IReadOnlyList<IRerankingModelInfo> reranking = provider.SupportedRerankingModels;

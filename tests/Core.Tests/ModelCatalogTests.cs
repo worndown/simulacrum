@@ -31,7 +31,7 @@ public sealed class ModelCatalogTests
 
         using CatalogProvider other = new();
         AssertCatalog(other, [], [], []);
-        Assert.AreSame(provider.SupportedRerankingModels, ((IAIProvider)provider).SupportedRerankingModels);
+        Assert.AreSame(provider.SupportedRerankingModels, ((IModelProvider)provider).SupportedRerankingModels);
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IModelInfo>)provider.SupportedModels).Clear());
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IEmbeddingModelInfo>)provider.SupportedEmbeddingModels).Clear());
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IRerankingModelInfo>)provider.SupportedRerankingModels).Clear());
@@ -285,7 +285,7 @@ public sealed class ModelCatalogTests
         CollectionAssert.AreEqual(rerankers, provider.SupportedRerankingModels.ToArray());
     }
 
-    private sealed class CatalogProvider : AIProvider, IAIProvider
+    private sealed class CatalogProvider : ModelProvider, IModelProvider
     {
         internal CatalogProvider() : base(Provider.LLama) { }
 

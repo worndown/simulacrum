@@ -24,7 +24,7 @@ public static class AcceptanceScenario
             }
         }
 
-        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
+        using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = modelsDirectory,
             ModelOverrides = new Dictionary<string, LLamaModelOptions>

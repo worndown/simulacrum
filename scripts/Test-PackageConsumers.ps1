@@ -204,8 +204,6 @@ if ($AiPackagePath) {
 
     Copy-ConsumerFiles 'embedding' @('tests/EmbeddingPackageConsumer/EmbeddingPackageConsumer.csproj',
         'tests/EmbeddingPackageConsumer/Program.cs', 'tests/EmbeddingCompatibilityFixture/LegacyImplementations.cs')
-    $legacy = 'tests/Core.Tests/Fixtures/EmbeddingCompatibility'
-    Copy-ConsumerFiles 'fixtures/legacy-compatibility' @("$legacy/Simulacrum.AI.EmbeddingCompatibilityFixture.dll", "$legacy/baseline.json")
     $embeddingDirectory = Join-Path $work 'embedding'
     Add-GuideExample $AiPackagePath 'README.md' QuickStartExample $embeddingDirectory
     Add-GuideExample $AiPackagePath 'docs/packages.md' DirectClientExample $embeddingDirectory

@@ -16,7 +16,7 @@ public sealed class PublisherRoutingTests
     [TestMethod]
     public async Task AzureCatalog_ReusesOpenAIRegistryDefinitions()
     {
-        using AzureProvider provider = new("test-key", new Uri("https://azure.invalid/"));
+        using AzureModelProvider provider = new("test-key", new Uri("https://azure.invalid/"));
         await provider.RefreshModelsAsync(CancellationToken.None);
         Assert.AreEqual(Provider.Azure, provider.Type);
         CollectionAssert.AreEqual(ModelRegistry.OpenAI.AllModels.ToArray(), provider.SupportedModels.ToArray());
@@ -30,7 +30,7 @@ public sealed class PublisherRoutingTests
     public void Azure_RoutesCustomDeploymentByPublisher(string publisher, Type clientType, string path)
     {
         Uri endpoint = new("https://azure.invalid/resource/");
-        using AzureProvider provider = new("test-key", endpoint);
+        using AzureModelProvider provider = new("test-key", endpoint);
         IModelInfo model = Model(publisher, "my-production-deployment");
         using IChatClient client = provider.GetChatClient(model);
         Assert.AreEqual(clientType, client.GetType());
@@ -44,7 +44,7 @@ public sealed class PublisherRoutingTests
     [TestMethod]
     public void Azure_AcceptsOtherPublisherRegistryEntriesAndRejectsUnsupportedPublisher()
     {
-        using AzureProvider provider = new("test-key", new Uri("https://azure.invalid/"));
+        using AzureModelProvider provider = new("test-key", new Uri("https://azure.invalid/"));
         using IChatClient anthropic = provider.GetChatClient(ModelRegistry.Anthropic.ClaudeSonnet55);
         using IChatClient deepSeek = provider.GetChatClient(ModelRegistry.DeepSeek.DeepSeek4Flash);
         Assert.IsInstanceOfType<AnthropicMessagesChatClient>(anthropic);
@@ -57,7 +57,7 @@ public sealed class PublisherRoutingTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"data":[]}""");
         using HttpClient http = new(handler);
-        using OpenAIProvider provider = new("test-key", http);
+        using OpenAIModelProvider provider = new("test-key", http);
         IModelInfo model = Model("OpenAI", "unregistered-model");
         using IChatClient client = provider.GetChatClient(model);
         Assert.IsEmpty(provider.SupportedModels);
@@ -72,7 +72,7 @@ public sealed class PublisherRoutingTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""{"data":[{"id":"openai/custom-model","context_length":8192},{"id":"unqualified-model","context_length":4096}]}""");
         using HttpClient http = new(handler);
-        using OpenRouterProvider provider = new("test-key", http);
+        using OpenRouterModelProvider provider = new("test-key", http);
         await provider.RefreshModelsAsync(CancellationToken.None);
         Assert.AreEqual("openai", provider.SupportedModels[0].Publisher);
         Assert.AreEqual("openai/custom-model", provider.SupportedModels[0].Id);

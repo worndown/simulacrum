@@ -10,27 +10,27 @@ using Simulacrum.AI.Core.Utilities;
 namespace Simulacrum.AI.Providers.Google;
 
 /// <summary>
-/// Google AI provider.
+/// Google model provider.
 /// </summary>
-internal class GoogleProvider : AIProvider, IAIProvider
+internal class GoogleModelProvider : ModelProvider, IModelProvider
 {
     private const string KeyEnvVar = "GEMINI_API_KEY";
     private readonly string apiKey;
     private readonly Func<Client> clientFactory;
 
     /// <summary>
-    /// Initializes a new instance of the GoogleProvider class.
+    /// Initializes a new instance of the GoogleModelProvider class.
     /// </summary>
-    public GoogleProvider()
+    public GoogleModelProvider()
         : this(SystemUtil.GetEnvironmentVariableValue(KeyEnvVar) ?? throw new ArgumentException("Missing Gemini API key."))
     {
     }
 
     /// <summary>
-    /// Initializes a new instance of the GoogleProvider class.
+    /// Initializes a new instance of the GoogleModelProvider class.
     /// </summary>
     /// <param name="apiKey">Gemini API key.</param>
-    public GoogleProvider(string apiKey)
+    public GoogleModelProvider(string apiKey)
         : this(apiKey, null)
     {
     }
@@ -41,7 +41,7 @@ internal class GoogleProvider : AIProvider, IAIProvider
     /// <remarks>
     /// Each client returned by the factory is disposed after enumeration.
     /// </remarks>
-    internal GoogleProvider(string apiKey, Func<Client>? clientFactory)
+    internal GoogleModelProvider(string apiKey, Func<Client>? clientFactory)
         : base(Provider.Google)
     {
         this.apiKey = apiKey;

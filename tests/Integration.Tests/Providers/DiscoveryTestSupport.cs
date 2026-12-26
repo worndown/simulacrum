@@ -17,7 +17,7 @@ internal static class DiscoveryTestSupport
         return apiKey;
     }
 
-    internal static void AssertValidCatalog(IAIProvider provider)
+    internal static void AssertValidCatalog(IModelProvider provider)
     {
         Assert.IsNotEmpty(provider.SupportedModels);
         foreach (IModelInfo model in provider.SupportedModels)

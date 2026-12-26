@@ -10,7 +10,7 @@ namespace Simulacrum.AI.Providers.OpenAI;
 /// <summary>
 /// OpenAI/Azure OpenAI provider.
 /// </summary>
-internal class OpenAIProvider : AIProvider, IAIProvider
+internal class OpenAIModelProvider : ModelProvider, IModelProvider
 {
     private const string KeyEnvVar = "OPENAI_API_KEY";
     private static readonly Uri BaseUri = new("https://api.openai.com/v1/");
@@ -18,28 +18,28 @@ internal class OpenAIProvider : AIProvider, IAIProvider
     private readonly RestClient restClient;
 
     /// <summary>
-    /// Initializes a new instance of the OpenAIProvider class.
+    /// Initializes a new instance of the OpenAIModelProvider class.
     /// </summary>
-    public OpenAIProvider()
+    public OpenAIModelProvider()
         : this(SystemUtil.GetEnvironmentVariableValue(KeyEnvVar) ?? throw new ArgumentException("Missing OpenAI API key."))
     {
     }
 
     /// <summary>
-    /// Initializes a new instance of the OpenAIProvider class using explicit credentials.
+    /// Initializes a new instance of the OpenAIModelProvider class using explicit credentials.
     /// </summary>
     /// <param name="apiKey">The API key to authenticate.</param>
-    public OpenAIProvider(string apiKey)
+    public OpenAIModelProvider(string apiKey)
         : this(apiKey, null)
     {
     }
 
     /// <summary>
-    /// Initializes a new instance of the OpenAIProvider class using explicit credentials.
+    /// Initializes a new instance of the OpenAIModelProvider class using explicit credentials.
     /// </summary>
     /// <param name="apiKey">The API key used to authenticate.</param>
     /// <param name="httpClient">The HTTP client used for requests, or null to use the default client.</param>
-    internal OpenAIProvider(string apiKey, HttpClient? httpClient)
+    internal OpenAIModelProvider(string apiKey, HttpClient? httpClient)
         : base(Provider.OpenAI)
     {
         this.apiKey = apiKey;

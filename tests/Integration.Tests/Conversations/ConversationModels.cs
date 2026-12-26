@@ -36,7 +36,7 @@ public static class ConversationModels
             : "Configure the provider credentials in the repository .env (or SIMULACRUM_TEST_ENV_FILE), and enable the selected model; see tests/Integration.Tests/README.md.";
         try
         {
-            using IAIProvider catalog = AIProviderFactory.Default.CreateProvider(provider);
+            using IModelProvider catalog = ModelProviderFactory.Default.CreateProvider(provider);
             await catalog.RefreshModelsAsync();
             IModelInfo? descriptor = catalog.SupportedModels.SingleOrDefault(m => string.Equals(m.Id, modelId,
                 provider == Provider.LLama ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
@@ -56,7 +56,7 @@ public static class ConversationModels
                 Assert.AreEqual(fixture.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)), $"Pinned fixture SHA-256 mismatch. {guidance}");
             }
 
-            using IAIProvider native = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
+            using IModelProvider native = ModelProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
             {
                 ModelsDirectoryPath = Path.GetDirectoryName(path),
                 ModelOverrides = new Dictionary<string, LLamaModelOptions> { [path] = new() { ToolProfile = profile, EnableVision = false } }

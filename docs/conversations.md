@@ -46,7 +46,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Simulacrum.AI;
 using Simulacrum.AI.Chat;
 
-using IAIProvider aiProvider = AIProviderFactory.Default.CreateProvider(Provider.OpenAI);
+using IModelProvider aiProvider = ModelProviderFactory.Default.CreateProvider(Provider.OpenAI);
 using IChatClient client = aiProvider.GetChatClient(ModelRegistry.OpenAI.Gpt54Mini);
 using IServiceScope scope = app.CreateScope();
 IConversationService conversations = scope.ServiceProvider.GetRequiredService<IConversationService>();

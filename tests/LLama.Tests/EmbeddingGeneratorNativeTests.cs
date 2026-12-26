@@ -16,7 +16,7 @@ public sealed class EmbeddingGeneratorNativeTests
     public async Task CompleteEmbeddingModel_ReducedDimensionsMatchNormalizedFullPrefixes()
     {
         string modelPath = GetEmbeddingModelPath();
-        using LLamaProvider provider = new(new LLamaProviderOptions
+        using LLamaModelProvider provider = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = Path.GetDirectoryName(modelPath)
         });
@@ -90,7 +90,7 @@ public sealed class EmbeddingGeneratorNativeTests
     public async Task CompleteEmbeddingModel_RejectsBatchAndContextOverflowAndMatchesFullBatchReference()
     {
         string modelPath = GetEmbeddingModelPath();
-        using LLamaProvider provider = new(new LLamaProviderOptions
+        using LLamaModelProvider provider = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = Path.GetDirectoryName(modelPath)
         });

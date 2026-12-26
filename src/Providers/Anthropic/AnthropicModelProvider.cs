@@ -13,7 +13,7 @@ namespace Simulacrum.AI.Providers.Anthropic;
 /// <summary>
 /// Anthropic provider.
 /// </summary>
-internal class AnthropicProvider : AIProvider, IAIProvider
+internal class AnthropicModelProvider : ModelProvider, IModelProvider
 {
     public const string ApiKeyEnvVar = "ANTHROPIC_API_KEY";
     private static readonly Uri BaseUri = new("https://api.anthropic.com/");
@@ -21,18 +21,18 @@ internal class AnthropicProvider : AIProvider, IAIProvider
     private readonly AnthropicClient client;
 
     /// <summary>
-    /// Initializes a new instance of the AnthropicProvider class.
+    /// Initializes a new instance of the AnthropicModelProvider class.
     /// </summary>
-    public AnthropicProvider()
+    public AnthropicModelProvider()
         : this(SystemUtil.GetEnvironmentVariableValue(ApiKeyEnvVar))
     {
     }
 
     /// <summary>
-    /// Initializes a new instance of the AnthropicProvider class.
+    /// Initializes a new instance of the AnthropicModelProvider class.
     /// </summary>
     /// <param name="apiKey">API key.</param>
-    public AnthropicProvider(string? apiKey)
+    public AnthropicModelProvider(string? apiKey)
         : this(apiKey, null)
     {
     }
@@ -43,7 +43,7 @@ internal class AnthropicProvider : AIProvider, IAIProvider
     /// <param name="apiKey">Anthropic API key.</param>
     /// <param name="client">SDK client to use, or null to create one.</param>
     /// <remarks>The provider owns the SDK client and disposes it on provider disposal.</remarks>
-    internal AnthropicProvider(string? apiKey, AnthropicClient? client)
+    internal AnthropicModelProvider(string? apiKey, AnthropicClient? client)
         : base(Provider.Anthropic)
     {
         if (string.IsNullOrEmpty(apiKey))

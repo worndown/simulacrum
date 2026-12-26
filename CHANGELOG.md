@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- **Breaking API change.** Renamed `IAIProvider` to `IModelProvider`, `IAIProviderFactory` to `IModelProviderFactory`, and `AIProviderFactory` to `ModelProviderFactory`. Update application, custom provider, factory, dependent-library, reflection, and stored type-name references and recompile. Existing binaries referencing the removed types are incompatible; no aliases or wrappers are provided. Internally, `AIProvider` is now `ModelProvider`, and the OpenAI, Azure, Anthropic, Google, DeepSeek, LLama, and OpenRouter implementations use `{Vendor}ModelProvider` names. Frozen-binary compatibility checks and their recorded DLL/manifest have been removed; recompiled source-contract tests cover provider defaults against current abstractions and fresh packages.
 - **Breaking behavior change.** New providers start with empty catalogs. Call `await provider.RefreshModelsAsync()` before reading `SupportedModels`, `SupportedEmbeddingModels`, or `SupportedRerankingModels`. Each call performs fresh discovery. Clients created from known model definitions need no refresh.
 - Model catalogs now live only in memory per provider instance. The SDK leaves existing cache files untouched. Applications control persistence, expiration, and offline access.
 

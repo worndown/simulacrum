@@ -70,7 +70,7 @@ public abstract class IntegrationTestsBase
     /// <returns>IChatClient instance.</returns>
     protected async Task<IChatClient> CreateChatClientAsync(Provider provider, string modelId)
     {
-        using IAIProvider aiProvider = AIProviderFactory.Default.CreateProvider(provider);
+        using IModelProvider aiProvider = ModelProviderFactory.Default.CreateProvider(provider);
         await aiProvider.RefreshModelsAsync();
         IModelInfo? modelInfo = aiProvider.SupportedModels.FirstOrDefault(model => model.Id == modelId);
         Assert.IsNotNull(modelInfo);

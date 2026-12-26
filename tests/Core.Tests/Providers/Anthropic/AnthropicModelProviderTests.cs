@@ -16,7 +16,7 @@ namespace Simulacrum.AI.Core.Tests.Providers.Anthropic;
 
 [TestClass]
 [TestCategory("Unit")]
-public sealed class AnthropicProviderTests
+public sealed class AnthropicModelProviderTests
 {
     [TestMethod]
     [DataRow(false, false, false)]
@@ -146,7 +146,7 @@ public sealed class AnthropicProviderTests
         }
 
         source["id"] = registered.Id.ToUpperInvariant();
-        Assert.IsNull(AnthropicProvider.ConvertModelInfo(Sdk(source)));
+        Assert.IsNull(AnthropicModelProvider.ConvertModelInfo(Sdk(source)));
     }
 
     [TestMethod]
@@ -157,7 +157,7 @@ public sealed class AnthropicProviderTests
     {
         JsonObject source = Source();
         source.Remove(missing);
-        Assert.IsNull(AnthropicProvider.ConvertModelInfo(Sdk(source)));
+        Assert.IsNull(AnthropicModelProvider.ConvertModelInfo(Sdk(source)));
     }
 
     [TestMethod]
@@ -172,7 +172,7 @@ public sealed class AnthropicProviderTests
         JsonObject invalid = Source(ModelRegistry.Anthropic.ClaudeHaiku55.Id);
         invalid[field] = value;
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(Source("original")), Page(Source(), invalid));
-        using AnthropicProvider provider = new("test-key", Client(handler));
+        using AnthropicModelProvider provider = new("test-key", Client(handler));
         await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
         if (value > int.MaxValue)
@@ -195,7 +195,7 @@ public sealed class AnthropicProviderTests
         JsonObject source = Source();
         source[field] = " ";
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(source));
-        using AnthropicProvider provider = new("test-key", Client(handler));
+        using AnthropicModelProvider provider = new("test-key", Client(handler));
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => provider.RefreshModelsAsync(CancellationToken.None));
         Assert.IsEmpty(provider.SupportedModels);
         Assert.IsFalse(handler.Disposed);
@@ -221,7 +221,7 @@ public sealed class AnthropicProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
             Page(true, Source("first"), deprecated, retired, old),
             Page(noThinking, unknown, known, Source("last")), Page(Source("replacement")), Page());
-        using AnthropicProvider provider = new("test-key", Client(handler));
+        using AnthropicModelProvider provider = new("test-key", Client(handler));
         await provider.RefreshModelsAsync(CancellationToken.None);
         CollectionAssert.AreEqual(new[] { "first", known["id"]!.GetValue<string>(), "last" },
             provider.SupportedModels.Select(model => model.Id).ToArray());
@@ -249,7 +249,7 @@ public sealed class AnthropicProviderTests
             2 => ScriptedHttpHandler.JsonResponse(Page(true, Source("partial"))),
             _ => ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)
         }));
-        using AnthropicProvider provider = new("test-key", Client(handler));
+        using AnthropicModelProvider provider = new("test-key", Client(handler));
         await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
         await Assert.ThrowsAsync<AnthropicServiceUnavailableException>(() => provider.RefreshModelsAsync());
@@ -278,7 +278,7 @@ public sealed class AnthropicProviderTests
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return ScriptedHttpHandler.JsonResponse(Page());
         });
-        using AnthropicProvider provider = new("test-key", Client(handler));
+        using AnthropicModelProvider provider = new("test-key", Client(handler));
         await provider.RefreshModelsAsync(CancellationToken.None);
         IReadOnlyList<IModelInfo> original = provider.SupportedModels;
         using CancellationTokenSource cancellation = new();
@@ -313,7 +313,7 @@ public sealed class AnthropicProviderTests
 
             return ScriptedHttpHandler.JsonResponse(Page(Source("refresh-" + index)));
         });
-        using AnthropicProvider provider = new("test-key", Client(handler));
+        using AnthropicModelProvider provider = new("test-key", Client(handler));
         Task first = provider.RefreshModelsAsync();
         try
         {
@@ -345,7 +345,7 @@ public sealed class AnthropicProviderTests
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
             ? ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)
             : ScriptedHttpHandler.JsonResponse(Page(model))));
-        using AnthropicProvider provider = new("test-key", Client(handler));
+        using AnthropicModelProvider provider = new("test-key", Client(handler));
         await Assert.ThrowsExactlyAsync<AnthropicServiceUnavailableException>(() => provider.RefreshModelsAsync());
         Assert.IsEmpty(provider.SupportedModels);
         Assert.IsFalse(handler.Disposed);
@@ -358,7 +358,7 @@ public sealed class AnthropicProviderTests
 
     private static IModelInfo Convert(JsonObject source)
     {
-        IModelInfo? model = AnthropicProvider.ConvertModelInfo(Sdk(source));
+        IModelInfo? model = AnthropicModelProvider.ConvertModelInfo(Sdk(source));
         Assert.IsNotNull(model);
         return model;
     }

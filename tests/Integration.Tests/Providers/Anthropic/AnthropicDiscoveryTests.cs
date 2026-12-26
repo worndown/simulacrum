@@ -15,11 +15,11 @@ public sealed class AnthropicDiscoveryTests
     [TestMethod]
     public async Task Models_RefreshSupportedCloudMetadata()
     {
-        string apiKey = RequireApiKey(AnthropicProvider.ApiKeyEnvVar);
+        string apiKey = RequireApiKey(AnthropicModelProvider.ApiKeyEnvVar);
         using DiscoveryHandler handler = new();
         using HttpClient http = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
         AnthropicClient client = new() { ApiKey = apiKey, HttpClient = http, MaxRetries = 0 };
-        using AnthropicProvider provider = new(apiKey, client);
+        using AnthropicModelProvider provider = new(apiKey, client);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
         await provider.RefreshModelsAsync(cancellation.Token);
         AssertValidCatalog(provider);

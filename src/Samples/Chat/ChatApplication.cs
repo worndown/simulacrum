@@ -12,11 +12,11 @@ internal sealed class ChatApplication
 {
     private readonly Action<int> initializeLocalBackend;
     private readonly Func<string?>? inputReader;
-    private readonly IAIProviderFactory providerFactory;
+    private readonly IModelProviderFactory providerFactory;
     private readonly ChatSettingsStore settingsStore;
     private bool localStartup;
 
-    private ChatApplication(ChatSettingsStore settingsStore, IAIProviderFactory providerFactory,
+    private ChatApplication(ChatSettingsStore settingsStore, IModelProviderFactory providerFactory,
         Func<string?>? inputReader, Action<int> initializeLocalBackend)
     {
         this.settingsStore = settingsStore;
@@ -26,9 +26,9 @@ internal sealed class ChatApplication
     }
 
     public static Task<int> RunAsync(string[] args, CancellationToken cancellationToken = default) =>
-        new ChatApplication(new ChatSettingsStore(), AIProviderFactory.Default, null, InitializeLocalBackend).ExecuteAsync(args, cancellationToken);
+        new ChatApplication(new ChatSettingsStore(), ModelProviderFactory.Default, null, InitializeLocalBackend).ExecuteAsync(args, cancellationToken);
 
-    internal static Task<int> RunAsync(string[] args, ChatSettingsStore settingsStore, IAIProviderFactory providerFactory,
+    internal static Task<int> RunAsync(string[] args, ChatSettingsStore settingsStore, IModelProviderFactory providerFactory,
         Func<string?> inputReader, CancellationToken cancellationToken = default, Action<int>? initializeLocalBackend = null)
     {
         ArgumentNullException.ThrowIfNull(settingsStore);
@@ -619,7 +619,7 @@ internal sealed class ChatApplication
 
         cancellationToken.ThrowIfCancellationRequested();
         this.localStartup = settings.Provider == Provider.LLama;
-        using IAIProvider provider = this.CreateProvider(settings);
+        using IModelProvider provider = this.CreateProvider(settings);
         IModelInfo? model;
         if (settings.Provider == Provider.LLama)
         {
@@ -813,7 +813,7 @@ internal sealed class ChatApplication
 
                 directory = Path.GetFullPath(directoryText.Trim());
 
-                using IAIProvider discovery = this.providerFactory.CreateLLamaProvider(new LLamaProviderOptions { ModelsDirectoryPath = directory });
+                using IModelProvider discovery = this.providerFactory.CreateLLamaProvider(new LLamaProviderOptions { ModelsDirectoryPath = directory });
                 await discovery.RefreshModelsAsync(cancellationToken).ConfigureAwait(false);
                 models = ChatLocalModels.Catalog(discovery, directory);
                 if (models.Length == 0)
@@ -1035,7 +1035,7 @@ internal sealed class ChatApplication
         }
     }
 
-    private IAIProvider CreateProvider(ChatSettings settings)
+    private IModelProvider CreateProvider(ChatSettings settings)
     {
         if (settings.Provider == Provider.LLama)
         {

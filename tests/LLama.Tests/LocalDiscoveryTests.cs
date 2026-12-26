@@ -11,7 +11,7 @@ public sealed class LocalDiscoveryTests
     {
         bool llamaWasLoaded = NativeLibraryConfig.LLama.LibraryHasLoaded;
         bool mtmdWasLoaded = NativeLibraryConfig.Mtmd.LibraryHasLoaded;
-        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         await provider.RefreshModelsAsync(CancellationToken.None);
         foreach ((string id, string label, bool functions) in new[]
                  {

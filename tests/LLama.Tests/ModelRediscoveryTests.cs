@@ -15,13 +15,13 @@ public sealed class ModelRediscoveryTests
         string rank = files.Embedding("rank.gguf", pooling: 4);
         string sidecar = chat + ".simulacrum.json";
         File.WriteAllText(sidecar, "invalid");
-        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new() { ModelsDirectoryPath = files.DirectoryPath });
+        using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new() { ModelsDirectoryPath = files.DirectoryPath });
         AssertEmpty(provider);
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => provider.RefreshModelsAsync());
         AssertEmpty(provider);
         File.Delete(sidecar);
         await provider.RefreshModelsAsync();
-        using LLamaProvider other = new(files.DirectoryPath);
+        using LLamaModelProvider other = new(files.DirectoryPath);
         AssertEmpty(other);
 
         File.Delete(chat);
@@ -39,7 +39,7 @@ public sealed class ModelRediscoveryTests
         AssertEmpty(provider);
     }
 
-    private static void AssertEmpty(IAIProvider provider)
+    private static void AssertEmpty(IModelProvider provider)
     {
         Assert.IsEmpty(provider.SupportedModels);
         Assert.IsEmpty(provider.SupportedEmbeddingModels);
@@ -54,7 +54,7 @@ public sealed class ModelRediscoveryTests
     {
         using GgufTestFiles files = new();
         string path = files.Model();
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         IModelInfo previous = provider.SupportedModels.Single();
         switch (change)
         {
@@ -88,7 +88,7 @@ public sealed class ModelRediscoveryTests
         string path = files.Model("model-bf16.gguf");
         long length = new FileInfo(path).Length;
         DateTime lastWriteUtc = File.GetLastWriteTimeUtc(path);
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         Assert.AreEqual("model-bf16", provider.SupportedModels.Single().Id);
 
         string renamedPath = Path.Combine(files.DirectoryPath, "model-BF16.gguf");

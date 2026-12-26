@@ -19,7 +19,7 @@ Register `services.AddSqliteConversations("chats.db")` for persistence. Automati
 
 ## Providers and clients
 
-Providers discover models and create clients configured for their hosting service. `IAIProvider.Type` identifies the host; `IModelInfo.Publisher` identifies the model developer. For example, an OpenAI model can be hosted by OpenAI, Azure, or OpenRouter.
+Providers discover models and create clients configured for their hosting service. `IModelProvider.Type` identifies the host; `IModelInfo.Publisher` identifies the model developer. For example, an OpenAI model can be hosted by OpenAI, Azure, or OpenRouter.
 
 Clients implement chat protocols behind `Microsoft.Extensions.AI.IChatClient`:
 
@@ -75,7 +75,7 @@ Direct construction does not discover models. Compatibility, including tools and
 | `Provider.OpenRouter` | `OPENROUTER_API_KEY` | Messages at `https://openrouter.ai/api/v1/messages` |
 | `Provider.LLama` | `LLAMA_MODELS_PATH`, or `LLamaProviderOptions` | Local GGUF inference; see [LLama setup](llama.md#setup) |
 
-`AIProviderFactory.Default.CreateProvider(provider)` reads these variables. For explicit credentials, use `CreateProvider(provider, apiKey, endpoint: ...)`. The factory's endpoint is required for Azure; other providers use default endpoints. Use [direct construction](#direct-client-construction) for another compatible host. Applications must load any `.env` files themselves.
+`ModelProviderFactory.Default.CreateProvider(provider)` reads these variables. For explicit credentials, use `CreateProvider(provider, apiKey, endpoint: ...)`. The factory's endpoint is required for Azure; other providers use default endpoints. Use [direct construction](#direct-client-construction) for another compatible host. Applications must load any `.env` files themselves.
 
 ### Model discovery
 
@@ -87,7 +87,7 @@ OpenAI, Google, and local LLaMA populate embedding catalogs and create generator
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 
-using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.OpenAI);
+using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.OpenAI);
 await provider.RefreshModelsAsync();
 foreach (IModelInfo model in provider.SupportedModels)
     Console.WriteLine($"{model.Id}: {model.Name}, context={model.ContextLength}, input={model.InputModality}");
@@ -129,7 +129,7 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 using Simulacrum.AI.Core;
 
-using IAIProvider provider = AIProviderFactory.Default.CreateProvider(
+using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(
     Provider.Azure,
     apiKey: "your-azure-api-key",
     endpoint: new Uri("https://your-resource.openai.azure.com/"));
@@ -222,7 +222,7 @@ Use Windows x64, the .NET 10 SDK, PowerShell 7.3 or later, and access to NuGet. 
 ./scripts/Test-PackageConsumers.ps1
 ```
 
-The runner validates the package and symbol layouts, checks Windows x64 publishing and transitive native assets, compiles the shipped primary examples, and tests embedding, reranking, legacy dispatch, journal, and Markdown backup APIs. Mocked OpenAI Responses, Chat Completions, Anthropic, and Google tool-result tests verify the loaded client DLL against the SHA-256 of the packed DLL. Each run uses fresh consumer projects and a private restore cache.
+The runner validates the package and symbol layouts, checks Windows x64 publishing and transitive native assets, compiles the shipped primary examples, and tests embedding, reranking, source provider defaults, journal, and Markdown backup APIs. A minimal provider is recompiled against the fresh package to check the source contract. Mocked OpenAI Responses, Chat Completions, Anthropic, and Google tool-result tests verify the loaded client DLL against the SHA-256 of the packed DLL. Each run uses fresh consumer projects and a private restore cache.
 
 Supply the exact packages and their adjacent `.snupkg` files to qualify release artifacts. An AI-only path qualifies AI consumers. A SQLite-only path qualifies the journal and backup consumer with the exact AI minimum from the SQLite package, restored from NuGet. A supplied pair must use that same AI version.
 

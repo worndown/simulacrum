@@ -32,7 +32,7 @@ public sealed class EmbeddingProviderFactoryTests
             : """{"data":[{"id":"text-embedding-3-small"}]}""";
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(catalog, EmptyCatalog);
         using HttpClient httpClient = new(handler);
-        using IAIProvider provider = CreateProvider(type, handler, httpClient);
+        using IModelProvider provider = CreateProvider(type, handler, httpClient);
         if (!emptyCatalog)
         {
             await provider.RefreshModelsAsync();
@@ -85,7 +85,7 @@ public sealed class EmbeddingProviderFactoryTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(EmptyCatalog, EmptyCatalog);
         using HttpClient httpClient = new(handler);
-        using IAIProvider provider = CreateProvider(type, handler, httpClient);
+        using IModelProvider provider = CreateProvider(type, handler, httpClient);
         int requests = handler.Requests.Count;
         Assert.HasCount(0, provider.SupportedEmbeddingModels);
         IEmbeddingModelInfo model = new EmbeddingModelInfo("Unrelated publisher", "uncatalogued-id", "Embedding", 1, 1);
@@ -107,7 +107,7 @@ public sealed class EmbeddingProviderFactoryTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(EmptyCatalog);
         using HttpClient httpClient = new(handler);
-        using IAIProvider provider = CreateProvider(type, handler, httpClient);
+        using IModelProvider provider = CreateProvider(type, handler, httpClient);
         int requests = handler.Requests.Count;
 
         ArgumentNullException error = Assert.ThrowsExactly<ArgumentNullException>(
@@ -122,7 +122,7 @@ public sealed class EmbeddingProviderFactoryTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(EmptyCatalog);
         using HttpClient httpClient = new(handler);
-        using IAIProvider provider = CreateProvider(Provider.Google, handler, httpClient);
+        using IModelProvider provider = CreateProvider(Provider.Google, handler, httpClient);
         int requests = handler.Requests.Count;
 
         ArgumentException error = Assert.ThrowsExactly<ArgumentException>(
@@ -144,7 +144,7 @@ public sealed class EmbeddingProviderFactoryTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(EmptyCatalog);
         using HttpClient httpClient = new(handler);
-        using IAIProvider provider = CreateProvider(type, handler, httpClient);
+        using IModelProvider provider = CreateProvider(type, handler, httpClient);
         int requests = handler.Requests.Count;
         IEmbeddingModelInfo model = type == Provider.Google
             ? ModelRegistry.Google.GeminiEmbedding001
@@ -174,7 +174,7 @@ public sealed class EmbeddingProviderFactoryTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(EmptyCatalog, EmptyCatalog);
         using HttpClient httpClient = new(handler);
-        using IAIProvider provider = CreateProvider(type, handler, httpClient);
+        using IModelProvider provider = CreateProvider(type, handler, httpClient);
         Assert.IsEmpty(provider.SupportedModels);
         Assert.IsEmpty(provider.SupportedEmbeddingModels);
         Assert.IsEmpty(provider.SupportedRerankingModels);
@@ -187,15 +187,15 @@ public sealed class EmbeddingProviderFactoryTests
         Assert.HasCount(type == Provider.Azure ? 0 : 2, handler.Requests);
     }
 
-    private static IAIProvider CreateProvider(Provider type, ScriptedHttpHandler handler, HttpClient httpClient)
+    private static IModelProvider CreateProvider(Provider type, ScriptedHttpHandler handler, HttpClient httpClient)
         => type switch
         {
-            Provider.OpenAI => new OpenAIProvider("test-key", httpClient),
-            Provider.Google => new GoogleProvider("test-key", GoogleTestSupport.Factory(handler)),
-            Provider.Azure => new AzureProvider("test-key", new Uri("https://azure.invalid/")),
-            Provider.Anthropic => new AnthropicProvider("test-key", AnthropicTestSupport.Client(handler)),
-            Provider.DeepSeek => new DeepSeekProvider("test-key", httpClient),
-            Provider.OpenRouter => new OpenRouterProvider("test-key", httpClient),
+            Provider.OpenAI => new OpenAIModelProvider("test-key", httpClient),
+            Provider.Google => new GoogleModelProvider("test-key", GoogleTestSupport.Factory(handler)),
+            Provider.Azure => new AzureModelProvider("test-key", new Uri("https://azure.invalid/")),
+            Provider.Anthropic => new AnthropicModelProvider("test-key", AnthropicTestSupport.Client(handler)),
+            Provider.DeepSeek => new DeepSeekModelProvider("test-key", httpClient),
+            Provider.OpenRouter => new OpenRouterModelProvider("test-key", httpClient),
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
 }

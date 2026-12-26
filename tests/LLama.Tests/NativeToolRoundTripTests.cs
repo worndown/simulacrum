@@ -17,7 +17,7 @@ public sealed class NativeToolRoundTripTests
     public async Task MatchingModel_CompletesNativeToolRoundTrip(string profile, string modelId)
     {
         Util.ConfigureLogging();
-        using IAIProvider catalog = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        using IModelProvider catalog = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         await catalog.RefreshModelsAsync(CancellationToken.None);
         IModelInfo descriptor = catalog.SupportedModels.Single(m => m.Id == modelId);
         string path = (string)descriptor.Properties!["path"];
@@ -30,7 +30,7 @@ public sealed class NativeToolRoundTripTests
             Assert.AreEqual(fixture.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)), "Native tool fixture revision differs from the pinned manifest.");
         }
 
-        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
+        using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = Path.GetDirectoryName(path),
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { [path] = new() { ToolProfile = profile, EnableVision = false } }

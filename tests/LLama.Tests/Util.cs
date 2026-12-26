@@ -10,7 +10,7 @@ internal static class Util
     public static IChatClient LoadModel(string modelId, int contextSize)
     {
         ConfigureLogging();
-        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         provider.RefreshModelsAsync().GetAwaiter().GetResult();
         IModelInfo? modelInfo = provider.SupportedModels.FirstOrDefault(x => string.Equals(x.Id, modelId, StringComparison.Ordinal));
         if (modelInfo is null)
@@ -24,7 +24,7 @@ internal static class Util
     public static LLamaWeights LoadVocabulary(string modelId)
     {
         ConfigureLogging();
-        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         provider.RefreshModelsAsync().GetAwaiter().GetResult();
         IModelInfo model = provider.SupportedModels.First(x => x.Id == modelId);
         return LLamaWeights.LoadFromFile(new ModelParams((string)model.Properties!["path"])

@@ -32,7 +32,7 @@ jobs:
         run: dotnet restore Simulacrum.Tests.slnx
       - name: Build offline test projects
         run: dotnet build Simulacrum.Tests.slnx -c Release --no-restore
-      - name: Run offline tests, including reranking contracts, legacy compatibility, and journal recovery
+      - name: Run offline tests, including reranking and source provider contracts, and journal recovery
         run: dotnet test Simulacrum.Tests.slnx -c Release --no-build --no-restore --results-directory artifacts/test-results --logger trx
       - name: Run scripted integration metadata tests
         run: dotnet test tests/Integration.Tests/Integration.Tests.csproj -c Release --filter "TestCategory=Unit" --results-directory artifacts/test-results --logger trx

@@ -12,11 +12,11 @@ public sealed class DeepSeekDiscoveryTests
     [TestMethod]
     public async Task Models_RefreshAndMatchCloudResponseMetadata()
     {
-        string apiKey = RequireApiKey(DeepSeekProvider.ApiKeyEnvVar);
+        string apiKey = RequireApiKey(DeepSeekModelProvider.ApiKeyEnvVar);
 
         using DiscoveryHandler handler = new();
         using HttpClient http = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
-        using DeepSeekProvider provider = new(apiKey, http);
+        using DeepSeekModelProvider provider = new(apiKey, http);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
         await provider.RefreshModelsAsync(cancellation.Token);
         AssertValidCatalog(provider);

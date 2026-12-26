@@ -8,7 +8,7 @@ namespace Simulacrum.AI.Providers.LLama;
 /// <summary>
 /// Local GGUF provider with managed, metadata-only discovery.
 /// </summary>
-internal class LLamaProvider : AIProvider, IAIProvider
+internal class LLamaModelProvider : ModelProvider, IModelProvider
 {
     public const string ModelsPathEnvVar = "LLAMA_MODELS_PATH";
     private static readonly EnumerationOptions Enumeration = new()
@@ -25,7 +25,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     /// <summary>
     /// Initializes a local provider using the models directory from the environment and default options.
     /// </summary>
-    public LLamaProvider()
+    public LLamaModelProvider()
         : this(new LLamaProviderOptions())
     {
     }
@@ -33,7 +33,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     /// <summary>
     /// Initializes a local provider for the specified models directory with default model and input options.
     /// </summary>
-    public LLamaProvider(string modelsDirectoryPath)
+    public LLamaModelProvider(string modelsDirectoryPath)
         : this(new LLamaProviderOptions
         {
             ModelsDirectoryPath = modelsDirectoryPath ?? throw new ArgumentException("A models directory path is required.", nameof(modelsDirectoryPath))
@@ -44,7 +44,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     /// <summary>
     /// Initializes a local provider with the specified discovery and input options.
     /// </summary>
-    public LLamaProvider(LLamaProviderOptions options)
+    public LLamaModelProvider(LLamaProviderOptions options)
         : this(options, (model, context, layers) => new LLamaChatClient(model, context, layers))
     {
     }
@@ -52,7 +52,7 @@ internal class LLamaProvider : AIProvider, IAIProvider
     /// <summary>
     /// Initializes a local provider with a custom chat client factory.
     /// </summary>
-    internal LLamaProvider(LLamaProviderOptions options, Func<IModelInfo, int, int, LLamaChatClient> createClient)
+    internal LLamaModelProvider(LLamaProviderOptions options, Func<IModelInfo, int, int, LLamaChatClient> createClient)
         : base(Provider.LLama)
     {
         ArgumentNullException.ThrowIfNull(options);

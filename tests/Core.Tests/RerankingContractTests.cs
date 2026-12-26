@@ -9,7 +9,7 @@ public sealed class RerankingContractTests
     [TestMethod]
     public void LegacySourceProvider_DefaultsToEmptyCatalogAndUnsupportedFactories()
     {
-        using IAIProvider provider = new LegacyProvider();
+        using IModelProvider provider = new LegacyModelProvider();
         IRerankingModelInfo model = new RerankingModelInfoTests.ExternalRerankingModelInfo();
 
         Assert.HasCount(0, provider.SupportedRerankingModels);
@@ -25,7 +25,7 @@ public sealed class RerankingContractTests
     [TestMethod]
     public void DefaultFactories_ThrowImmediatelyWithoutValidatingArgumentsOrRuntimeOptions()
     {
-        using IAIProvider provider = new LegacyProvider();
+        using IModelProvider provider = new LegacyModelProvider();
         LLamaRerankingOptions options = new()
         {
             ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0
@@ -322,7 +322,7 @@ public sealed class RerankingContractTests
     }
 
     // Implements only the original required provider members, checking source compatibility.
-    private sealed class LegacyProvider : IAIProvider
+    private sealed class LegacyModelProvider : IModelProvider
     {
         public Provider Type => Provider.OpenAI;
         public IReadOnlyList<IModelInfo> SupportedModels => Array.Empty<IModelInfo>();

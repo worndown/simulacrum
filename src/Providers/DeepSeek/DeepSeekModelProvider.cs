@@ -9,7 +9,7 @@ namespace Simulacrum.AI.Providers.DeepSeek;
 /// <summary>
 /// DeepSeek provider with cloud model discovery and OpenAI-compatible completions.
 /// </summary>
-internal class DeepSeekProvider : AIProvider, IAIProvider
+internal class DeepSeekModelProvider : ModelProvider, IModelProvider
 {
     private const string ModelsEndpoint = "models";
 
@@ -21,7 +21,7 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     /// <summary>
     /// Initializes a provider using the DeepSeek API key from the environment.
     /// </summary>
-    public DeepSeekProvider()
+    public DeepSeekModelProvider()
         : this(SystemUtil.GetEnvironmentVariableValue(ApiKeyEnvVar), null)
     {
     }
@@ -29,7 +29,7 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     /// <summary>
     /// Initializes a DeepSeek provider with the specified API key.
     /// </summary>
-    public DeepSeekProvider(string apiKey)
+    public DeepSeekModelProvider(string apiKey)
         : this(apiKey, null)
     {
     }
@@ -38,7 +38,7 @@ internal class DeepSeekProvider : AIProvider, IAIProvider
     /// Initializes a provider with an optional HTTP transport.
     /// </summary>
     /// <remarks>The caller retains ownership of a supplied HTTP client.</remarks>
-    internal DeepSeekProvider(string? apiKey, HttpClient? httpClient)
+    internal DeepSeekModelProvider(string? apiKey, HttpClient? httpClient)
         : base(Provider.DeepSeek)
     {
         if (string.IsNullOrWhiteSpace(apiKey))

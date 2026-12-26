@@ -9,7 +9,7 @@ namespace Simulacrum.AI.Providers.OpenRouter;
 /// <summary>
 /// OpenRouter provider with cloud model discovery.
 /// </summary>
-internal class OpenRouterProvider : AIProvider, IAIProvider
+internal class OpenRouterModelProvider : ModelProvider, IModelProvider
 {
     private const string ModelsEndpoint = "models";
     public const string ApiKeyEnvVar = "OPENROUTER_API_KEY";
@@ -21,7 +21,7 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
     /// <summary>
     /// Initializes a provider using the OpenRouter API key from the environment.
     /// </summary>
-    public OpenRouterProvider()
+    public OpenRouterModelProvider()
         : this(SystemUtil.GetEnvironmentVariableValue(ApiKeyEnvVar) ?? throw new ArgumentException("Missing OpenRouter API key."))
     {
     }
@@ -30,7 +30,7 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
     /// Initializes an OpenRouter provider with the specified API key.
     /// </summary>
     /// <param name="apiKey">OpenRouter API key.</param>
-    public OpenRouterProvider(string apiKey)
+    public OpenRouterModelProvider(string apiKey)
         : this(apiKey, null)
     {
     }
@@ -41,7 +41,7 @@ internal class OpenRouterProvider : AIProvider, IAIProvider
     /// <param name="apiKey">OpenRouter API key.</param>
     /// <param name="httpClient">HTTP client to use, or null to create one.</param>
     /// <remarks>The caller retains ownership of a supplied HTTP client.</remarks>
-    public OpenRouterProvider(string apiKey, HttpClient? httpClient)
+    public OpenRouterModelProvider(string apiKey, HttpClient? httpClient)
         : base(Provider.OpenRouter)
     {
         this.apiKey = apiKey;

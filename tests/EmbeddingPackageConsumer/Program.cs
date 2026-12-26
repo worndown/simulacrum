@@ -1,5 +1,3 @@
-using System.Runtime.Loader;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
@@ -9,15 +7,18 @@ using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Extensions;
 using Simulacrum.AI.EmbeddingCompatibilityFixture;
 
-// Only public package APIs are used. LegacyImplementations.cs is copied unchanged
-// from the pre-embedding source fixture and supplies no embedding/reranking/operation members.
-using IAIProvider legacy = new LegacyProvider();
+// Only public package APIs are used. LegacyImplementations.cs is compiled against
+// this package and supplies no embedding/reranking/operation members.
+using IModelProvider legacy = new LegacyModelProvider();
 IModelInfo legacyModel = legacy.SupportedModels.Single();
 Check(legacyModel.Operations == ModelOperations.Chat, "Legacy model chat default");
 Check(legacy.SupportedEmbeddingModels.Count == 0, "Legacy provider empty embedding default");
 Check(legacy.SupportedRerankingModels.Count == 0, "Legacy provider empty reranking default");
 await legacy.RefreshModelsAsync();
-Check(((LegacyProvider)legacy).RefreshCount == 1, "Legacy provider original dispatch");
+Check(((LegacyModelProvider)legacy).RefreshCount == 1, "Legacy provider original dispatch");
+ExpectException<NotSupportedException>(() => legacy.GetChatClient(legacyModel));
+ExpectException<NotSupportedException>(() => legacy.GetChatClient(legacyModel, 1024));
+ExpectException<NotSupportedException>(() => legacy.GetChatClient(legacyModel, 1024, 0));
 
 Dictionary<string, object> properties = new() { ["source"] = "consumer" };
 EmbeddingModelInfo embedding = new("OpenAI", "text-embedding-3-small", "Consumer display name",
@@ -127,29 +128,6 @@ Check(ModelRegistry.OpenAI.AllModels.Concat(ModelRegistry.Google.AllModels)
 
 string fixtures = Path.GetFullPath(args.Single());
 Directory.CreateDirectory(fixtures);
-// The recorded DLL must resolve dependencies from the fresh package, never frozen abstractions.
-string compatibilityDirectory = Path.Combine(fixtures, "legacy-compatibility");
-string compatibilityPath = Path.Combine(compatibilityDirectory, "Simulacrum.AI.EmbeddingCompatibilityFixture.dll");
-using (JsonDocument baseline = JsonDocument.Parse(File.ReadAllText(Path.Combine(compatibilityDirectory, "baseline.json"))))
-{
-    Check(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(compatibilityPath))) ==
-          baseline.RootElement.GetProperty("fixtureSha256").GetString(), "Frozen legacy binary hash");
-}
-var compatibilityAssembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(compatibilityPath);
-Type providerType = compatibilityAssembly.GetType("Simulacrum.AI.EmbeddingCompatibilityFixture.LegacyProvider", throwOnError: true)!;
-using (IAIProvider frozen = (IAIProvider)Activator.CreateInstance(providerType)!)
-{
-    Check(providerType.GetInterfaces().Single(type => type.Name == nameof(IAIProvider)) == typeof(IAIProvider) &&
-          providerType.GetProperty("SupportedRerankingModels") is null &&
-          !providerType.GetMethods().Any(method => method.Name == "GetReranker"), "Frozen provider uses packaged abstractions and defaults");
-    Check(frozen.SupportedModels.Single().Operations == ModelOperations.Chat &&
-          frozen.SupportedEmbeddingModels.Count == 0 && frozen.SupportedRerankingModels.Count == 0,
-        "Frozen provider legacy catalogs");
-    ExpectException<NotSupportedException>(() => frozen.GetReranker(reranking));
-    ExpectException<NotSupportedException>(() => frozen.GetReranker(reranking, rankDefaults));
-    await frozen.RefreshModelsAsync();
-    Check((int)providerType.GetProperty("RefreshCount")!.GetValue(frozen)! == 1, "Frozen provider original dispatch");
-}
 // These files contain only GGUF metadata, no vocabulary, tensors, or native-loadable weights.
 string chatPath = WriteGguf("chat.gguf", "llama", 4096);
 string encoderPath = WriteGguf("encoder.gguf", "bert", 512, hiddenWidth: 768, outputWidth: 384, pooling: 1);
@@ -170,7 +148,7 @@ LLamaProviderOptions discovery = new()
         ["decoder.gguf"] = new() { EmbeddingDimensions = 128 }
     }
 };
-using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(discovery);
+using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(discovery);
 Check(provider.SupportedModels.Count == 0 && provider.SupportedEmbeddingModels.Count == 0 &&
       provider.SupportedRerankingModels.Count == 0, "New provider starts empty");
 await provider.RefreshModelsAsync();
@@ -236,7 +214,7 @@ Check(ExpectException<NotSupportedException>(() => localRankFactory(discoveredRa
           new() { ContextSize = 2048, GpuLayerCount = 0, BatchSize = 64, MicroBatchSize = 16 }))
           .Message.Contains("cls.output.weight"), "Both reranking factories validate the required head before native loading");
 
-using IAIProvider other = AIProviderFactory.Default.CreateLLamaProvider(discovery);
+using IModelProvider other = ModelProviderFactory.Default.CreateLLamaProvider(discovery);
 Check(other.SupportedModels.Count == 0 && other.SupportedEmbeddingModels.Count == 0 &&
       other.SupportedRerankingModels.Count == 0, "Provider instances have independent catalogs");
 await other.RefreshModelsAsync();
@@ -261,7 +239,9 @@ WriteGguf("additional.gguf", "llama", 4096);
 await provider.RefreshModelsAsync();
 Check(provider.SupportedModels.Count == 2 && other.SupportedModels.Count == 1, "Explicit rediscovery is isolated");
 
-Console.WriteLine("Fresh embedding and reranking package consumer passed: public APIs, services, both metadata factory overloads, execution/head validation, source and frozen-binary legacy defaults, registries, and three in-memory GGUF catalogs. No native weights were loaded.");
+legacy.Dispose();
+Check(((LegacyModelProvider)legacy).IsDisposed, "Source provider disposal");
+Console.WriteLine("Fresh embedding and reranking package consumer passed: public APIs, services, both metadata factory overloads, execution/head validation, source provider defaults, registries, and three in-memory GGUF catalogs. No native weights were loaded.");
 
 string WriteGguf(string filename, string architecture, int context, int? hiddenWidth = null, int? outputWidth = null,
     int? pooling = null, string? name = null, string? template = null, string[]? labels = null, bool causal = false)

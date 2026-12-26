@@ -9,7 +9,7 @@ public sealed class EmbeddingContractTests
     [TestMethod]
     public void LegacySourceProvider_DefaultsToEmptyCatalogAndUnsupportedFactories()
     {
-        using IAIProvider provider = new LegacyProvider();
+        using IModelProvider provider = new LegacyModelProvider();
         IEmbeddingModelInfo model = new EmbeddingModelInfo("Publisher", "embedding", "Model", 1, 1);
 
         Assert.HasCount(0, provider.SupportedEmbeddingModels);
@@ -21,7 +21,7 @@ public sealed class EmbeddingContractTests
     [TestMethod]
     public void DefaultFactories_ThrowImmediatelyWithoutValidatingArgumentsOrRuntimeOptions()
     {
-        using IAIProvider provider = new LegacyProvider();
+        using IModelProvider provider = new LegacyModelProvider();
         LLamaEmbeddingOptions options = new()
         {
             ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0
@@ -105,7 +105,7 @@ public sealed class EmbeddingContractTests
     }
 
     // Implements only the original required provider members, checking source compatibility.
-    private sealed class LegacyProvider : IAIProvider
+    private sealed class LegacyModelProvider : IModelProvider
     {
         public Provider Type => Provider.OpenAI;
         public IReadOnlyList<IModelInfo> SupportedModels => Array.Empty<IModelInfo>();

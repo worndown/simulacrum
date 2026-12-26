@@ -25,7 +25,7 @@ public sealed class RerankingRediscoveryTests
         files.Model(architecture: "qwen3", additionalMetadata:
             [Int("qwen3.pooling_type", 4), template, String("qwen3.classifier.output_labels", "[\"yes\",\"no\"]"),
              Int("qwen3.embedding_length_out", -1)]);
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         await provider.RefreshModelsAsync(CancellationToken.None);
         IRerankingModelInfo model = OnlyReranker(provider);
         Assert.AreEqual("rank-pooling", model.Properties!["llama.reranking_detection"]);
@@ -45,7 +45,7 @@ public sealed class RerankingRediscoveryTests
             WriteQwen(files, $"qwen/Qwen3-Reranker-{size}B/Qwen3-Reranker-{size}B-BF16.gguf", $"Qwen3 Reranker {size}B");
         }
 
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         Assert.HasCount(1, provider.SupportedModels);
         Assert.HasCount(1, provider.SupportedEmbeddingModels);
         AssertQwenCatalog(provider);
@@ -80,7 +80,7 @@ public sealed class RerankingRediscoveryTests
             schemaVersion = 1, operations = explicitOverride ? "Reranking" : null,
             toolProfile = "unimplemented", projectorPath = "projector.gguf", enableVision = true
         }));
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         await provider.RefreshModelsAsync(CancellationToken.None);
         IRerankingModelInfo model = OnlyReranker(provider);
         Assert.AreEqual(explicitOverride ? "explicit-override" : "template-and-name", model.Properties!["llama.reranking_detection"]);
@@ -99,7 +99,7 @@ public sealed class RerankingRediscoveryTests
     {
         using GgufTestFiles files = new();
         string path = WriteQwen(files);
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         IReadOnlyList<IRerankingModelInfo> previousModels = provider.SupportedRerankingModels;
         DateTime stamp = File.GetLastWriteTimeUtc(path);
         switch (change)
@@ -129,7 +129,7 @@ public sealed class RerankingRediscoveryTests
         using GgufTestFiles files = new();
         string first = WriteQwen(files, "one/same.gguf");
         string second = WriteQwen(files, "two/same.gguf");
-        using LLamaProvider provider = files.Discover();
+        using LLamaModelProvider provider = files.Discover();
         Assert.HasCount(2, provider.SupportedRerankingModels.Where(model => model.Id == "same").ToArray());
         DateTime stamp = File.GetLastWriteTimeUtc(first);
         string renamed = Path.Combine(files.DirectoryPath, "one", "SAME.gguf");
@@ -147,7 +147,7 @@ public sealed class RerankingRediscoveryTests
         [String("general.basename", "Qwen3-Reranker"), Int("qwen3.pooling_type", pooling),
          String("tokenizer.chat_template.rerank", template), StringArray("qwen3.classifier.output_labels", labels ?? ["yes", "no"])]);
 
-    private static void AssertQwenCatalog(LLamaProvider provider)
+    private static void AssertQwenCatalog(LLamaModelProvider provider)
     {
         Assert.HasCount(3, provider.SupportedRerankingModels);
         foreach (IRerankingModelInfo model in provider.SupportedRerankingModels)

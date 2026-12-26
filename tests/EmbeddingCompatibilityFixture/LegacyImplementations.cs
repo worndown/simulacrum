@@ -2,9 +2,9 @@ using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.EmbeddingCompatibilityFixture;
 
-// Implement only the original required members. In particular, neither class
-// supplies operation metadata, embedding members, or optional chat overloads.
-public sealed class LegacyProvider : IAIProvider
+// Implement only required members. Neither class supplies operation metadata,
+// embedding/reranking members, or optional chat overloads, exercising source defaults.
+public sealed class LegacyModelProvider : IModelProvider
 {
     public Provider Type => Provider.OpenAI;
 

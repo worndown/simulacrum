@@ -27,7 +27,7 @@ public sealed class RerankingRediscoveryTests
              Int("qwen3.embedding_length_out", -1)]);
         using LLamaModelProvider provider = files.Discover();
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IRerankingModelInfo model = OnlyReranker(provider);
+        ModelInfo model = OnlyReranker(provider);
         Assert.AreEqual("rank-pooling", model.Properties!["llama.reranking_detection"]);
         Assert.AreEqual(string.Empty, model.Properties["tokenizer.chat_template.rerank"]);
         Assert.AreEqual(string.Empty, model.Properties["qwen3.classifier.output_labels"]);
@@ -46,18 +46,18 @@ public sealed class RerankingRediscoveryTests
         }
 
         using LLamaModelProvider provider = files.Discover();
-        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.HasCount(1, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         AssertQwenCatalog(provider);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         AssertQwenCatalog(provider);
-        foreach (IRerankingModelInfo model in (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray())
+        foreach (ModelInfo model in (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray())
         {
             Assert.ThrowsExactly<NotSupportedException>(() => ((IDictionary<string, object>)model.Properties!).Clear());
             Assert.ThrowsExactly<NotSupportedException>(() => ((IList<string>)model.Properties!["qwen3.classifier.output_labels"]).Clear());
         }
 
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IModelInfo>)provider.GetModelsAsync().GetAwaiter().GetResult()).Clear());
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<ModelInfo>)provider.GetModelsAsync().GetAwaiter().GetResult()).Clear());
     }
 
     [TestMethod]
@@ -82,7 +82,7 @@ public sealed class RerankingRediscoveryTests
         }));
         using LLamaModelProvider provider = files.Discover();
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IRerankingModelInfo model = OnlyReranker(provider);
+        ModelInfo model = OnlyReranker(provider);
         Assert.AreEqual(explicitOverride ? "explicit-override" : "template-and-name", model.Properties!["llama.reranking_detection"]);
         CollectionAssert.AreEqual(new[] { "no", "yes" }, ((IReadOnlyList<string>)model.Properties["qwen3.classifier.output_labels"]).ToArray());
         Assert.AreEqual("unimplemented", Options(model).ToolProfile);
@@ -100,7 +100,7 @@ public sealed class RerankingRediscoveryTests
         using GgufTestFiles files = new();
         string path = WriteQwen(files);
         using LLamaModelProvider provider = files.Discover();
-        IReadOnlyList<IRerankingModelInfo> previousModels = (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray();
+        IReadOnlyList<ModelInfo> previousModels = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray();
         DateTime stamp = File.GetLastWriteTimeUtc(path);
         switch (change)
         {
@@ -114,13 +114,13 @@ public sealed class RerankingRediscoveryTests
 
         File.SetLastWriteTimeUtc(path, stamp);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.HasCount(change == "sidecar" ? 0 : 1, (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
+        Assert.HasCount(change == "sidecar" ? 0 : 1, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray());
         Assert.HasCount(1, previousModels);
         Assert.AreEqual(Template, previousModels.Single().Properties!["tokenizer.chat_template.rerank"]);
         CollectionAssert.AreEqual(new[] { "yes", "no" }, ((IReadOnlyList<string>)previousModels.Single().Properties!["qwen3.classifier.output_labels"]).ToArray());
-        if (change == "template") Assert.AreEqual(Template + "changed", (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().Single().Properties!["tokenizer.chat_template.rerank"]);
-        if (change == "labels") CollectionAssert.AreEqual(new[] { "no", "yes" }, ((IReadOnlyList<string>)(await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().Single().Properties!["qwen3.classifier.output_labels"]).ToArray());
-        if (change == "pooling") Assert.AreEqual("template-and-name", (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().Single().Properties!["llama.reranking_detection"]);
+        if (change == "template") Assert.AreEqual(Template + "changed", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).Single().Properties!["tokenizer.chat_template.rerank"]);
+        if (change == "labels") CollectionAssert.AreEqual(new[] { "no", "yes" }, ((IReadOnlyList<string>)(await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).Single().Properties!["qwen3.classifier.output_labels"]).ToArray());
+        if (change == "pooling") Assert.AreEqual("template-and-name", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).Single().Properties!["llama.reranking_detection"]);
     }
 
     [TestMethod]
@@ -130,7 +130,7 @@ public sealed class RerankingRediscoveryTests
         string first = WriteQwen(files, "one/same.gguf");
         string second = WriteQwen(files, "two/same.gguf");
         using LLamaModelProvider provider = files.Discover();
-        Assert.HasCount(2, (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().Where(model => model.Id == "same").ToArray());
+        Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).Where(model => model.Id == "same").ToArray());
         DateTime stamp = File.GetLastWriteTimeUtc(first);
         string renamed = Path.Combine(files.DirectoryPath, "one", "SAME.gguf");
         string intermediate = Path.Combine(files.DirectoryPath, "one", "moving.gguf");
@@ -138,7 +138,7 @@ public sealed class RerankingRediscoveryTests
         File.Move(intermediate, renamed);
         File.SetLastWriteTimeUtc(renamed, stamp);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.AreEqual("SAME", (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().Single(model => (string)model.Properties!["path"] != second).Id);
+        Assert.AreEqual("SAME", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).Single(model => (string)model.Properties!["path"] != second).Id);
     }
 
     internal static string WriteQwen(GgufTestFiles files, string path = "model.gguf", string name = "Qwen3 Reranker 0.6B",
@@ -149,10 +149,10 @@ public sealed class RerankingRediscoveryTests
 
     private static void AssertQwenCatalog(LLamaModelProvider provider)
     {
-        Assert.HasCount(3, provider.GetModelsAsync().GetAwaiter().GetResult().OfType<IRerankingModelInfo>().ToArray());
-        foreach (IRerankingModelInfo model in provider.GetModelsAsync().GetAwaiter().GetResult().OfType<IRerankingModelInfo>().ToArray())
+        Assert.HasCount(3, provider.GetModelsAsync().GetAwaiter().GetResult().Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray());
+        foreach (ModelInfo model in provider.GetModelsAsync().GetAwaiter().GetResult().Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray())
         {
-            Assert.AreEqual(40960, model.ContextLength);
+            Assert.AreEqual(40960, model.ContextLength!.Value);
             Assert.AreEqual(Template, model.Properties!["tokenizer.chat_template.rerank"]);
             Assert.AreEqual("rank-pooling", model.Properties["llama.reranking_detection"]);
             Assert.AreEqual("4", model.Properties["qwen3.pooling_type"]);

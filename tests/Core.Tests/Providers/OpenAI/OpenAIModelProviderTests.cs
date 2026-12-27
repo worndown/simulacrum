@@ -39,14 +39,14 @@ public sealed class OpenAIModelProviderTests
         using OpenAIModelProvider provider = new("test-key", httpClient);
         await provider.GetModelsAsync();
 
-        Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.AreSame(ModelRegistry.OpenAI.Gpt54Mini, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[0]);
-        Assert.AreSame(ModelRegistry.OpenAI.Gpt61Sol, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[1]);
+        Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.AreSame(ModelRegistry.OpenAI.Gpt54Mini, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[0]);
+        Assert.AreSame(ModelRegistry.OpenAI.Gpt61Sol, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[1]);
         CollectionAssert.AreEqual(new[] { "text-embedding-3-large", "text-embedding-ada-002", "text-embedding-3-small" },
-            (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Select(model => model.Id).ToArray());
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Large, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray()[0]);
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray()[1]);
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Small, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray()[2]);
+            (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Select(model => model.Id).ToArray());
+        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Large, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray()[0]);
+        Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray()[1]);
+        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Small, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray()[2]);
         Assert.HasCount(1, handler.Requests);
         Assert.AreEqual(new Uri("https://api.openai.com/v1/models"), handler.Requests[0].Uri);
         Assert.AreEqual(HttpMethod.Get, handler.Requests[0].Method);
@@ -65,29 +65,29 @@ public sealed class OpenAIModelProviderTests
         using OpenAIModelProvider provider = new("test-key", httpClient);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
 
-        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
-        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
+        IReadOnlyList<ModelInfo> original = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
+        IReadOnlyList<ModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
         Assert.HasCount(1, original);
         Assert.AreSame(ModelRegistry.OpenAI.Gpt54, original[0]);
 
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.AreSame(ModelRegistry.OpenAI.Gpt55, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[0]);
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Large, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single());
+        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.AreSame(ModelRegistry.OpenAI.Gpt55, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[0]);
+        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Large, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single());
         Assert.AreSame(ModelRegistry.OpenAI.Gpt54, original[0]);
         Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Small, originalEmbeddings.Single());
 
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
 
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single());
 
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
     }
 
     [TestMethod]
@@ -107,10 +107,10 @@ public sealed class OpenAIModelProviderTests
         using HttpClient httpClient = new(handler);
         using OpenAIModelProvider provider = new("test-key", httpClient);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<IModelInfo> previousSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> previous = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
-        IReadOnlyList<IModelInfo> previousEmbeddingsSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IEmbeddingModelInfo> previousEmbeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
+        IReadOnlyList<ModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previous = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
+        IReadOnlyList<ModelInfo> previousEmbeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previousEmbeddings = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
 
         await Assert.ThrowsAsync<JsonException>(() => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
 
@@ -128,10 +128,10 @@ public sealed class OpenAIModelProviderTests
         using HttpClient httpClient = new(handler);
         using OpenAIModelProvider provider = new("test-key", httpClient);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<IModelInfo> previousSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> previous = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
-        IReadOnlyList<IModelInfo> previousEmbeddingsSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IEmbeddingModelInfo> previousEmbeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
+        IReadOnlyList<ModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previous = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
+        IReadOnlyList<ModelInfo> previousEmbeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previousEmbeddings = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
 
         await Assert.ThrowsAsync<HttpRequestException>(() => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
 
@@ -151,7 +151,7 @@ public sealed class OpenAIModelProviderTests
         await Assert.ThrowsAsync<OperationCanceledException>(() => provider.GetModelsAsync(cancellationToken: cancellation.Token));
         await Assert.ThrowsAsync<OperationCanceledException>(() => provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token));
         Assert.IsEmpty(handler.Requests);
-        IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync();
+        IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
         Assert.IsEmpty(models);
         Assert.AreSame(models, await provider.GetModelsAsync());
         Assert.HasCount(1, handler.Requests);
@@ -176,10 +176,10 @@ public sealed class OpenAIModelProviderTests
         using HttpClient httpClient = new(handler);
         using OpenAIModelProvider provider = new("test-key", httpClient);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<IModelInfo> previousSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> previous = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
-        IReadOnlyList<IModelInfo> previousEmbeddingsSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IEmbeddingModelInfo> previousEmbeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
+        IReadOnlyList<ModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previous = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
+        IReadOnlyList<ModelInfo> previousEmbeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previousEmbeddings = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
         using CancellationTokenSource cancellation = new();
         Task pending = provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token);
         try
@@ -245,11 +245,11 @@ public sealed class OpenAIModelProviderTests
             Assert.HasCount(2, handler.Requests);
             release.TrySetResult();
             await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.AreSame(ModelRegistry.OpenAI.Gpt61Sol, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single());
-            Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single());
+            Assert.AreSame(ModelRegistry.OpenAI.Gpt61Sol, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single());
+            Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single());
             using OpenAIModelProvider other = new("test-key", http);
             Assert.HasCount(3, handler.Requests);
-            IReadOnlyList<IModelInfo> otherModels = await other.GetModelsAsync();
+            IReadOnlyList<ModelInfo> otherModels = await other.GetModelsAsync();
             Assert.AreNotSame(otherModels, await provider.GetModelsAsync());
             Assert.HasCount(4, handler.Requests);
         }

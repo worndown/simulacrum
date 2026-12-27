@@ -39,14 +39,23 @@ public sealed class EmbeddingProviderFactoryTests
         }
 
         int requests = handler.Requests.Count;
-        IReadOnlyList<IEmbeddingModelInfo> registered = type == Provider.Google
+        IReadOnlyList<ModelInfo> registered = type == Provider.Google
             ? ModelRegistry.Google.AllEmbeddingModels
             : ModelRegistry.OpenAI.AllEmbeddingModels;
-        IEmbeddingModelInfo uncatalogued = new EmbeddingModelInfo(
-            registered[0].Publisher, "uncatalogued-id", "Embedding", 8192, 1536);
-        IReadOnlyList<IEmbeddingModelInfo> previousCatalog = emptyCatalog ? [] : (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
+        ModelInfo uncatalogued = new ModelInfo("uncatalogued-id")
+        {
+            Publisher = registered[0].Publisher,
+            Name = "Embedding",
+            ContextLength = 8192,
+            Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+            Embedding = new EmbeddingModelDetails { DefaultDimensions = 1536, SupportsDimensionReduction = false },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Vector,
+            Reasoning = ReasoningCapabilities.None
+        };
+        IReadOnlyList<ModelInfo> previousCatalog = emptyCatalog ? [] : (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
 
-        foreach (IEmbeddingModelInfo model in registered.Append(uncatalogued))
+        foreach (ModelInfo model in registered.Append(uncatalogued))
         {
             using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model);
             if (type == Provider.Google)
@@ -58,20 +67,20 @@ public sealed class EmbeddingProviderFactoryTests
                 Assert.IsInstanceOfType<OpenAIEmbeddingGenerator>(generator);
             }
 
-            Assert.AreSame(model, generator.GetService(typeof(IEmbeddingModelInfo)));
+            Assert.AreSame(model, generator.GetService(typeof(ModelInfo)));
             Assert.AreEqual(requests, handler.Requests.Count);
         }
 
         await provider.GetModelsAsync(refresh: true);
-        Assert.HasCount(0, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         Assert.AreEqual(type == Provider.Azure ? 0 : requests + 1, handler.Requests.Count);
         Assert.HasCount(emptyCatalog ? 0 : 1, previousCatalog);
 
         int refreshedRequests = handler.Requests.Count;
-        foreach (IEmbeddingModelInfo model in previousCatalog.Concat(registered).Append(uncatalogued))
+        foreach (ModelInfo model in previousCatalog.Concat(registered).Append(uncatalogued))
         {
             using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model);
-            Assert.AreSame(model, generator.GetService(typeof(IEmbeddingModelInfo)));
+            Assert.AreSame(model, generator.GetService(typeof(ModelInfo)));
             Assert.AreEqual(refreshedRequests, handler.Requests.Count);
         }
     }
@@ -86,14 +95,24 @@ public sealed class EmbeddingProviderFactoryTests
         using HttpClient httpClient = new(handler);
         using IModelProvider provider = CreateProvider(type, handler, httpClient);
         int requests = handler.Requests.Count;
-        IEmbeddingModelInfo model = new EmbeddingModelInfo("Unrelated publisher", "uncatalogued-id", "Embedding", 1, 1);
+        ModelInfo model = new ModelInfo("uncatalogued-id")
+        {
+            Publisher = "Unrelated publisher",
+            Name = "Embedding",
+            ContextLength = 1,
+            Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+            Embedding = new EmbeddingModelDetails { DefaultDimensions = 1, SupportsDimensionReduction = false },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Vector,
+            Reasoning = ReasoningCapabilities.None
+        };
 
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(model));
-        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator((IEmbeddingModelInfo)null!));
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator((ModelInfo)null!));
         Assert.AreEqual(requests, handler.Requests.Count);
 
         await provider.GetModelsAsync(refresh: true);
-        Assert.HasCount(0, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         Assert.AreEqual(requests + 1, handler.Requests.Count);
     }
 
@@ -109,7 +128,7 @@ public sealed class EmbeddingProviderFactoryTests
         int requests = handler.Requests.Count;
 
         ArgumentNullException error = Assert.ThrowsExactly<ArgumentNullException>(
-            () => provider.GetEmbeddingGenerator((IEmbeddingModelInfo)null!));
+            () => provider.GetEmbeddingGenerator((ModelInfo)null!));
 
         Assert.AreEqual("modelInfo", error.ParamName);
         Assert.AreEqual(requests, handler.Requests.Count);
@@ -144,7 +163,7 @@ public sealed class EmbeddingProviderFactoryTests
         using HttpClient httpClient = new(handler);
         using IModelProvider provider = CreateProvider(type, handler, httpClient);
         int requests = handler.Requests.Count;
-        IEmbeddingModelInfo model = type == Provider.Google
+        ModelInfo model = type == Provider.Google
             ? ModelRegistry.Google.GeminiEmbedding001
             : ModelRegistry.OpenAI.TextEmbedding3Small;
         LLamaEmbeddingOptions invalidOptions = new()
@@ -174,10 +193,10 @@ public sealed class EmbeddingProviderFactoryTests
         using HttpClient httpClient = new(handler);
         using IModelProvider provider = CreateProvider(type, handler, httpClient);
         Assert.IsEmpty(handler.Requests);
-        IReadOnlyList<IModelInfo> first = await provider.GetModelsAsync();
+        IReadOnlyList<ModelInfo> first = await provider.GetModelsAsync();
         Assert.AreSame(first, await provider.GetModelsAsync());
         Assert.HasCount(type == Provider.Azure ? 0 : 1, handler.Requests);
-        IReadOnlyList<IModelInfo> refreshed = await provider.GetModelsAsync(refresh: true);
+        IReadOnlyList<ModelInfo> refreshed = await provider.GetModelsAsync(refresh: true);
         Assert.AreNotSame(first, refreshed);
         Assert.AreSame(refreshed, await provider.GetModelsAsync());
         Assert.HasCount(type == Provider.Azure ? 0 : 2, handler.Requests);

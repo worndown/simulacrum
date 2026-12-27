@@ -21,9 +21,9 @@ public sealed class EmbeddingGeneratorNativeTests
             ModelsDirectoryPath = Path.GetDirectoryName(modelPath)
         });
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IEmbeddingModelInfo model = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single(
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single(
             candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));
-        if (model.DefaultDimensions <= 64)
+        if (model.Embedding!.DefaultDimensions!.Value <= 64)
         {
             Assert.Inconclusive("This test requires an embedding model with more than 64 default dimensions.");
         }
@@ -36,13 +36,13 @@ public sealed class EmbeddingGeneratorNativeTests
         ];
         using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, new()
         {
-            ContextSize = Math.Min(256, model.ContextLength),
+            ContextSize = Math.Min(256, model.ContextLength!.Value),
             BatchSize = 256,
             MicroBatchSize = 256
         });
-        IEmbeddingModelInfo effective = (IEmbeddingModelInfo)generator.GetService(typeof(IEmbeddingModelInfo))!;
-        Assert.IsTrue(model.SupportsDimensionReduction);
-        Assert.IsTrue(effective.SupportsDimensionReduction);
+        ModelInfo effective = (ModelInfo)generator.GetService(typeof(ModelInfo))!;
+        Assert.IsTrue(model.Embedding?.SupportsDimensionReduction);
+        Assert.IsTrue(effective.Embedding?.SupportsDimensionReduction);
         if (((LLamaModelOptions)model.Properties!["llama.options"]).ProjectorPath is not null)
         {
             LLamaCapability image = LLamaModelCapabilities.GetReport(effective).Image;
@@ -51,20 +51,20 @@ public sealed class EmbeddingGeneratorNativeTests
             Assert.IsFalse(image.IsSupported);
         }
         GeneratedEmbeddings<Embedding<float>> full = await generator.GenerateAsync(input);
-        GeneratedEmbeddings<Embedding<float>> explicitDefault = await generator.GenerateAsync(input, new() { Dimensions = model.DefaultDimensions });
+        GeneratedEmbeddings<Embedding<float>> explicitDefault = await generator.GenerateAsync(input, new() { Dimensions = model.Embedding!.DefaultDimensions!.Value });
         Assert.HasCount(input.Length, full);
         Assert.HasCount(input.Length, explicitDefault);
         for (int index = 0; index < input.Length; index++)
         {
             AssertNormalizedVector(model, full[index]);
             AssertNormalizedVector(model, explicitDefault[index]);
-            for (int i = 0; i < model.DefaultDimensions; i++)
+            for (int i = 0; i < model.Embedding!.DefaultDimensions!.Value; i++)
             {
                 Assert.AreEqual(full[index].Vector.Span[i], explicitDefault[index].Vector.Span[i], 0.00001f);
             }
         }
 
-        foreach (int dimensions in new[] { 64, Math.Min(1024, model.DefaultDimensions - 1), model.DefaultDimensions - 1 }.Distinct())
+        foreach (int dimensions in new[] { 64, Math.Min(1024, model.Embedding!.DefaultDimensions!.Value - 1), model.Embedding!.DefaultDimensions!.Value - 1 }.Distinct())
         {
             GeneratedEmbeddings<Embedding<float>> reduced = await generator.GenerateAsync(input, new() { Dimensions = dimensions });
             Assert.HasCount(input.Length, reduced);
@@ -96,7 +96,7 @@ public sealed class EmbeddingGeneratorNativeTests
         });
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
 
-        IEmbeddingModelInfo model = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single(
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single(
             candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));
         string architecture = (string)model.Properties!["arch"];
         LLamaPoolingType declaredPooling = (LLamaPoolingType)int.Parse(
@@ -179,7 +179,7 @@ public sealed class EmbeddingGeneratorNativeTests
         IReadOnlyList<float[]> referenceVectors = await reference.GetEmbeddings(longInput);
         Assert.HasCount(1, referenceVectors);
         float[] actual = result[0].Vector.ToArray();
-        Assert.HasCount(model.DefaultDimensions, referenceVectors[0]);
+        Assert.HasCount(model.Embedding!.DefaultDimensions!.Value, referenceVectors[0]);
         for (int i = 0; i < actual.Length; i++)
         {
             Assert.IsTrue(float.IsFinite(referenceVectors[0][i]));
@@ -214,8 +214,8 @@ public sealed class EmbeddingGeneratorNativeTests
         return Path.GetFullPath(modelPath);
     }
 
-    private static void AssertNormalizedVector(IEmbeddingModelInfo model, Embedding<float> embedding) =>
-        AssertNormalizedVector(model.DefaultDimensions, embedding);
+    private static void AssertNormalizedVector(ModelInfo model, Embedding<float> embedding) =>
+        AssertNormalizedVector(model.Embedding!.DefaultDimensions!.Value, embedding);
 
     private static void AssertNormalizedVector(int dimensions, Embedding<float> embedding)
     {

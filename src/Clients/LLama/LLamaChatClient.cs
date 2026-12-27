@@ -23,7 +23,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     /// <summary>
     /// Loads and verifies a model and optional vision projector using the requested context size and GPU layer count.
     /// </summary>
-    public LLamaChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount = -1)
+    public LLamaChatClient(ModelInfo modelInfo, int contextSize, int gpuLayerCount = -1)
         : this(LoadModel(modelInfo, contextSize, gpuLayerCount), contextSize)
     {
     }
@@ -48,7 +48,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     /// <summary>
     /// Initializes a chat client with a backend factory and an optional model resource owned by the client.
     /// </summary>
-    internal LLamaChatClient(IModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILLamaGenerationBackend> createBackend, IDisposable? modelResource = null)
+    internal LLamaChatClient(ModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILLamaGenerationBackend> createBackend, IDisposable? modelResource = null)
         : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Provider.LLama)
     {
         ValidateContextSize(modelInfo, contextSize);
@@ -175,7 +175,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
             return this.ClientMetadata;
         }
 
-        if (serviceType == typeof(IModelInfo))
+        if (serviceType == typeof(ModelInfo))
         {
             return this.ModelInfo;
         }
@@ -191,7 +191,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     /// <summary>
     /// Loads model resources, verifies text and vision capabilities, and releases partial resources on failure.
     /// </summary>
-    private static LoadedModel LoadModel(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
+    private static LoadedModel LoadModel(ModelInfo modelInfo, int contextSize, int gpuLayerCount)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
 
@@ -232,7 +232,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
             template.Add("user", "Hello");
             _ = template.Apply();
 
-            IModelInfo effective = LLamaModelCapabilities.VerifyText(
+            ModelInfo effective = LLamaModelCapabilities.VerifyText(
                 modelInfo,
                 new LLamaLoadedModelChecks(
                     weights.Metadata,
@@ -258,10 +258,12 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     /// <summary>
     /// Ensures the requested context size is positive and within the model's context capacity.
     /// </summary>
-    private static void ValidateContextSize(IModelInfo modelInfo, int contextSize)
+    private static void ValidateContextSize(ModelInfo modelInfo, int contextSize)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextSize);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(contextSize, modelInfo.ContextLength);
+        int contextLength = modelInfo.ContextLength
+            ?? throw new ArgumentException("Local chat requires a known context length.", nameof(modelInfo));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(contextSize, contextLength);
     }
 
     /// <summary>
@@ -424,7 +426,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     /// <param name="Parameters">The settings used to create native generation contexts.</param>
     /// <param name="Projector">The optional loaded vision projector owned by the chat client.</param>
     private sealed record LoadedModel(
-        IModelInfo ModelInfo,
+        ModelInfo ModelInfo,
         LLamaWeights Weights,
         ModelParams Parameters,
         LLamaProjector? Projector);

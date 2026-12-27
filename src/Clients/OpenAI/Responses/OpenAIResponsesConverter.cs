@@ -35,7 +35,7 @@ internal class OpenAIResponsesConverter
     public static CreateResponseOptions ToResponseCreationOptions(
         IEnumerable<ChatMessage> inputMessages,
         ChatOptions? chatOptions,
-        IModelInfo modelInfo,
+        ModelInfo modelInfo,
         bool? streaming = null)
     {
         ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(modelInfo, chatOptions);

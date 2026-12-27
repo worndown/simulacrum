@@ -87,7 +87,7 @@ internal static class GoogleInteractionsConverter
     /// <param name="messages">The chat messages to convert.</param>
     /// <param name="options">Optional chat options (temperature, tools, etc.).</param>
     /// <returns>A tuple of converted content list and generation config.</returns>
-    public static (List<Content> Contents, GenerateContentConfig Config) CreateRequest(IModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options)
+    public static (List<Content> Contents, GenerateContentConfig Config) CreateRequest(ModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options)
     {
         ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(modelInfo, options);
         List<Content> contents = [];
@@ -258,7 +258,7 @@ internal static class GoogleInteractionsConverter
     /// <param name="modelInfo">Model information used to determine supported thinking levels.</param>
     /// <param name="reasoning">The effective reasoning controls.</param>
     /// <returns>A configured <see cref="ThinkingConfig"/>, or null for provider defaults.</returns>
-    private static ThinkingConfig? CreateThinkingConfig(IModelInfo modelInfo, ReasoningSelection reasoning)
+    private static ThinkingConfig? CreateThinkingConfig(ModelInfo modelInfo, ReasoningSelection reasoning)
     {
         if (reasoning.Override == "max")
         {

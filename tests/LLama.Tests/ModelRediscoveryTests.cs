@@ -18,25 +18,25 @@ public sealed class ModelRediscoveryTests
         using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new() { ModelsDirectoryPath = files.DirectoryPath });
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => provider.GetModelsAsync());
         File.Delete(sidecar);
-        IReadOnlyList<IModelInfo> initial = await provider.GetModelsAsync();
+        IReadOnlyList<ModelInfo> initial = await provider.GetModelsAsync();
         Assert.HasCount(3, initial);
-        Assert.HasCount(1, initial.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.HasCount(1, initial.OfType<IEmbeddingModelInfo>().ToArray());
-        Assert.HasCount(1, initial.OfType<IRerankingModelInfo>().ToArray());
+        Assert.HasCount(1, initial.Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.HasCount(1, initial.Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
+        Assert.HasCount(1, initial.Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray());
         File.Delete(chat);
         File.Delete(embedding);
         File.Delete(rank);
         Assert.AreSame(initial, await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> empty = await provider.GetModelsAsync(refresh: true);
+        IReadOnlyList<ModelInfo> empty = await provider.GetModelsAsync(refresh: true);
         Assert.IsEmpty(empty);
         using LLamaModelProvider other = new(files.DirectoryPath);
-        IReadOnlyList<IModelInfo> otherEmpty = await other.GetModelsAsync();
+        IReadOnlyList<ModelInfo> otherEmpty = await other.GetModelsAsync();
         Assert.IsEmpty(otherEmpty);
         Assert.AreNotSame(empty, otherEmpty);
         files.Model("added.gguf");
         Assert.AreSame(empty, await provider.GetModelsAsync());
         Assert.AreSame(otherEmpty, await other.GetModelsAsync());
-        IReadOnlyList<IModelInfo> added = await other.GetModelsAsync(refresh: true);
+        IReadOnlyList<ModelInfo> added = await other.GetModelsAsync(refresh: true);
         Assert.AreEqual("added", added.Single().Id);
         Assert.AreSame(empty, await provider.GetModelsAsync());
         Assert.HasCount(3, initial);
@@ -51,7 +51,7 @@ public sealed class ModelRediscoveryTests
         using GgufTestFiles files = new();
         string path = files.Model();
         using LLamaModelProvider provider = files.Discover();
-        IModelInfo previous = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
+        ModelInfo previous = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         switch (change)
         {
             case "metadata": files.Model(name: "Changed model with a different length"); break;
@@ -59,21 +59,21 @@ public sealed class ModelRediscoveryTests
             case "sidecar": File.WriteAllText(path + ".simulacrum.json", """{"schemaVersion":1,"toolProfile":"generic-json"}"""); break;
         }
 
-        Assert.AreSame(previous, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single());
+        Assert.AreSame(previous, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single());
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         if (change == "metadata")
         {
-            Assert.StartsWith("Changed model", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Name);
+            Assert.StartsWith("Changed model", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Name);
         }
 
         if (change == "added-model")
         {
-            Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+            Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
         }
 
         if (change == "sidecar")
         {
-            Assert.AreEqual("generic-json", ((LLamaModelOptions)(await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Properties!["llama.options"]).ToolProfile);
+            Assert.AreEqual("generic-json", ((LLamaModelOptions)(await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Properties!["llama.options"]).ToolProfile);
         }
     }
 
@@ -85,7 +85,7 @@ public sealed class ModelRediscoveryTests
         long length = new FileInfo(path).Length;
         DateTime lastWriteUtc = File.GetLastWriteTimeUtc(path);
         using LLamaModelProvider provider = files.Discover();
-        Assert.AreEqual("model-bf16", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
+        Assert.AreEqual("model-bf16", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
 
         string renamedPath = Path.Combine(files.DirectoryPath, "model-BF16.gguf");
         string intermediatePath = Path.Combine(files.DirectoryPath, "renaming.gguf");
@@ -98,7 +98,7 @@ public sealed class ModelRediscoveryTests
         Assert.AreEqual(lastWriteUtc, File.GetLastWriteTimeUtc(renamedPath));
 
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual("model-BF16", model.Id);
         Assert.AreEqual(renamedPath, model.Properties!["path"]);
     }

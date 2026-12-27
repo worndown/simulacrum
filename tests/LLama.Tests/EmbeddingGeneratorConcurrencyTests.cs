@@ -10,7 +10,17 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class EmbeddingGeneratorConcurrencyTests
 {
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
-    private static readonly IEmbeddingModelInfo Model = new EmbeddingModelInfo("Test", "embedding", "Embedding", 512, 1);
+    private static readonly ModelInfo Model = new ModelInfo("embedding")
+    {
+        Publisher = "Test",
+        Name = "Embedding",
+        ContextLength = 512,
+        Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+        Embedding = new EmbeddingModelDetails { DefaultDimensions = 1, SupportsDimensionReduction = false },
+        InputModality = Modalities.Text,
+        OutputModality = Modalities.Vector,
+        Reasoning = ReasoningCapabilities.None
+    };
 
     [TestMethod]
     [DataRow(64, 65)]
@@ -20,7 +30,17 @@ public sealed class EmbeddingGeneratorConcurrencyTests
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         ConcurrentQueue<string> calls = new();
-        IEmbeddingModelInfo model = new EmbeddingModelInfo("Test", "reduction", "Reduction", 512, 128);
+        ModelInfo model = new ModelInfo("reduction")
+        {
+            Publisher = "Test",
+            Name = "Reduction",
+            ContextLength = 512,
+            Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+            Embedding = new EmbeddingModelDetails { DefaultDimensions = 128, SupportsDimensionReduction = false },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Vector,
+            Reasoning = ReasoningCapabilities.None
+        };
         using LLamaEmbeddingGenerator generator = new(async (value, token) =>
         {
             calls.Enqueue(value);

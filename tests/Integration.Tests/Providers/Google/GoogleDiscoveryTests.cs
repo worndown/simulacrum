@@ -25,26 +25,26 @@ public sealed class GoogleDiscoveryTests
                 HttpClientFactory = () => new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(30) }
             }));
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
-        IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
-        IModelInfo[] chatModels = models.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
+        ModelInfo[] chatModels = models.Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         AssertValidCatalog(chatModels);
 
         JsonElement[] sources = handler.Pages.SelectMany(page => page.GetProperty("models").EnumerateArray()).ToArray();
-        foreach (IModelInfo model in chatModels)
+        foreach (ModelInfo model in chatModels)
         {
             JsonElement source = sources.Single(entry =>
             {
                 string? id = entry.GetProperty("name").GetString();
                 return id == "models/" + model.Id || id == model.Id;
             });
-            IModelInfo? registered = Core.ModelRegistry.Google.AllModels.FirstOrDefault(entry => entry.Id == model.Id);
+            ModelInfo? registered = Core.ModelRegistry.Google.AllModels.FirstOrDefault(entry => entry.Id == model.Id);
             Assert.IsTrue(source.GetProperty("supportedGenerationMethods").EnumerateArray().Any(action => action.GetString() == "generateContent"));
             Assert.IsFalse(model.Id.Contains("preview", StringComparison.Ordinal));
             Assert.IsFalse(model.Id.Contains("embedding", StringComparison.Ordinal));
             string? name = source.TryGetProperty("displayName", out JsonElement displayName) ? displayName.GetString() : null;
             Assert.AreEqual(string.IsNullOrWhiteSpace(name) ? model.Id : name, model.Name);
             Assert.AreEqual(source.TryGetProperty("inputTokenLimit", out JsonElement input) ? input.GetInt32() : registered!.ContextLength, model.ContextLength);
-            Assert.AreEqual(source.TryGetProperty("outputTokenLimit", out JsonElement output) ? output.GetInt32() : registered!.MaxTokens, model.MaxTokens);
+            Assert.AreEqual(source.TryGetProperty("outputTokenLimit", out JsonElement output) ? output.GetInt32() : registered!.MaxOutputTokens, model.MaxOutputTokens);
         }
     }
 }

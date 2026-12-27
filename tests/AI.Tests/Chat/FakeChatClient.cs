@@ -22,7 +22,7 @@ internal sealed class FakeChatClient : IChatClient
 
     public string? DefaultModelId { get; set; } = "test-model";
 
-    public IModelInfo? ModelInfo { get; set; }
+    public ModelInfo? ModelInfo { get; set; }
 
     public Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages,
@@ -56,7 +56,7 @@ internal sealed class FakeChatClient : IChatClient
     public object? GetService(Type serviceType, object? serviceKey = null)
         => serviceType == typeof(ChatClientMetadata)
             ? new ChatClientMetadata(this.ProviderName, providerUri: null, this.DefaultModelId)
-            : serviceType == typeof(IModelInfo)
+            : serviceType == typeof(ModelInfo)
                 ? this.ModelInfo
                 : null;
 

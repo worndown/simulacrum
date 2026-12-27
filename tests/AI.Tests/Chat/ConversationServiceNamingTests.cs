@@ -18,7 +18,7 @@ public sealed class ConversationServiceNamingTests
         using ConversationServiceHarness h = ConversationServiceHarness.Create();
         h.Summarizer.ClientMetadata = new ChatClientMetadata("Azure");
         Guid id = h.SeedConversation();
-        FakeChatClient client = new FakeChatClient { ProviderName = "OpenRouter", ModelInfo = new FakeModelInfo { Publisher = ModelPublishers.DeepSeek } }
+        FakeChatClient client = new FakeChatClient { ProviderName = "OpenRouter", ModelInfo = FakeModelInfo.Create() with { Publisher = ModelPublishers.DeepSeek } }
             .RespondWith(Chat.AssistantText("ok", Chat.Usage(3, 5), "deepseek/custom-model"));
         await h.Service.CompleteAsync(id, client, Chat.User("hi"));
         await h.Service.DrainNamingTasksAsync();

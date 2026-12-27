@@ -175,7 +175,7 @@ public sealed class ChatClientResponseMappingTests
             ? EventStream(sse)
             : ScriptedHttpHandler.JsonResponse(CompletionAnswer)));
         using HttpClient http = new(handler);
-        IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
+        ModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
         using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
         StreamingFunctionCallAccumulator functions = new();
         ChatResponse response = (await CollectUpdatesAsync(client, functions)).ToChatResponseWithRawRepresentation();

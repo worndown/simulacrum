@@ -25,7 +25,7 @@ public sealed class ReasoningConverterTests
                      ReasoningCapabilities.None, ReasoningCapabilities.OptionalMax, new ReasoningCapabilities { IsSupported = true }
                  })
         {
-            IModelInfo model = ReasoningTestSupport.Model(capabilities);
+            ModelInfo model = ReasoningTestSupport.Model(capabilities);
             foreach (ChatOptions? options in new ChatOptions?[] { null, new(), new() { Reasoning = new ReasoningOptions() }, new() { ReasoningEffortOverride = "" } })
             {
                 Assert.IsNull(OpenAIResponsesConverter.ToResponseCreationOptions([], options, model).ReasoningOptions);
@@ -44,7 +44,7 @@ public sealed class ReasoningConverterTests
     [DataRow("max", "max")]
     public void Responses_OverrideReplacesOrdinaryEffort(string effortOverride, string expected)
     {
-        IModelInfo model = ReasoningTestSupport.Model(new ReasoningCapabilities
+        ModelInfo model = ReasoningTestSupport.Model(new ReasoningCapabilities
         {
             IsSupported = true, MinimalReasoning = true, MaxReasoning = true, SupportedEfforts = [ReasoningEffort.High]
         });
@@ -150,14 +150,14 @@ public sealed class ReasoningConverterTests
             Assert.IsNull(config.ThinkingLevel);
         }
 
-        IModelInfo minimal = ReasoningTestSupport.Model(new ReasoningCapabilities
+        ModelInfo minimal = ReasoningTestSupport.Model(new ReasoningCapabilities
         {
             IsSupported = true, MinimalReasoning = true, SupportedEfforts = [ReasoningEffort.High]
         }, ModelPublishers.Google);
         ThinkingConfig minimum = GoogleInteractionsConverter.CreateRequest(minimal, [],
             new ChatOptions { ReasoningEffortOverride = "minimal", Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } }).Config.ThinkingConfig!;
         Assert.AreEqual(ThinkingLevel.Minimal, minimum.ThinkingLevel);
-        IModelInfo optional = ReasoningTestSupport.Model(ReasoningCapabilities.Optional, ModelPublishers.Google);
+        ModelInfo optional = ReasoningTestSupport.Model(ReasoningCapabilities.Optional, ModelPublishers.Google);
         ThinkingConfig off = GoogleInteractionsConverter.CreateRequest(optional, [],
             new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None, Output = ReasoningOutput.Full } }).Config.ThinkingConfig!;
         Assert.AreEqual(0, off.ThinkingBudget);
@@ -167,7 +167,7 @@ public sealed class ReasoningConverterTests
     [TestMethod]
     public void UnsupportedOverrides_FailBeforeHistoryEnumeration()
     {
-        IModelInfo capabilities = ReasoningTestSupport.Model(new ReasoningCapabilities
+        ModelInfo capabilities = ReasoningTestSupport.Model(new ReasoningCapabilities
         {
             IsSupported = true, MinimalReasoning = true, MaxReasoning = true
         });

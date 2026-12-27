@@ -175,7 +175,7 @@ internal static class LLamaModel
     /// <summary>
     /// Creates model information with metadata-based capability reports without loading native model weights.
     /// </summary>
-    internal static IModelInfo Discover(
+    internal static ModelInfo Discover(
         GgufModelFile model,
         LLamaModelConfiguration configuration,
         LLamaInputOptions input)
@@ -230,7 +230,17 @@ internal static class LLamaModel
                     : Array.AsReadOnly(JsonSerializer.Deserialize<string[]>(labels)!);
             }
 
-            return new RerankingModelInfo(publisher, id, $"{name} : {label}", contextLength, properties);
+            return new ModelInfo(id)
+            {
+                Publisher = publisher,
+                Name = $"{name} : {label}",
+                ContextLength = contextLength,
+                Properties = properties,
+                Capabilities = new ModelCapabilities { Reranking = true, Functions = false },
+                InputModality = Modalities.Text,
+                OutputModality = Modalities.Scalar,
+                Reasoning = ReasoningCapabilities.None
+            };
         }
 
         bool embedding = configuration.Options.Operations == ModelOperations.Embeddings;
@@ -290,8 +300,18 @@ internal static class LLamaModel
                 Capability(false, LLamaSupportState.Unknown, []));
 
             int dimensions = configuration.Options.EmbeddingDimensions!.Value;
-            return new EmbeddingModelInfo(publisher, id, $"{name} : {label}", contextLength,
-                dimensions, supportsDimensionReduction: dimensions > LLamaEmbeddingGenerator.MinimumDimensions, properties: properties);
+            return new ModelInfo(id)
+            {
+                Publisher = publisher,
+                Name = $"{name} : {label}",
+                ContextLength = contextLength,
+                Properties = properties,
+                Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+                Embedding = new EmbeddingModelDetails { DefaultDimensions = dimensions, SupportsDimensionReduction = dimensions > LLamaEmbeddingGenerator.MinimumDimensions },
+                InputModality = Modalities.Text,
+                OutputModality = Modalities.Vector,
+                Reasoning = ReasoningCapabilities.None
+            };
         }
 
         bool hasTemplate = metadata.GetValueOrDefault("tokenizer.chat_template") is { Length: > 0 };
@@ -345,15 +365,18 @@ internal static class LLamaModel
             properties[LLamaToolProfile.ProfileKey] = toolProfile.Id;
         }
 
-        return new ModelInfo(
-            publisher,
-            id,
-            $"{name} : {label}",
-            contextLength,
-            contextLength,
-            report.Functions.IsSupported ? Features.Functions : Features.None,
-            Modalities.Text | (imageAvailable ? Modalities.Image : (Modalities)0) | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0), Modalities.Text,
-            new ReadOnlyDictionary<string, object>(properties));
+        return new ModelInfo(id)
+        {
+            Publisher = publisher,
+            Name = $"{name} : {label}",
+            MaxOutputTokens = contextLength,
+            ContextLength = contextLength,
+            InputModality = Modalities.Text | (imageAvailable ? Modalities.Image : (Modalities)0) | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
+            OutputModality = Modalities.Text,
+            Properties = new ReadOnlyDictionary<string, object>(properties),
+            Reasoning = ReasoningCapabilities.None,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = report.Functions.IsSupported }
+        };
     }
 
     /// <summary>

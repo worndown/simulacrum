@@ -15,7 +15,7 @@ public class GoogleEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
     /// <summary>
     /// Initializes the Google adapter with an SDK client owned by the adapter and model information.
     /// </summary>
-    internal GoogleEmbeddingGenerator(Client client, IEmbeddingModelInfo modelInfo)
+    internal GoogleEmbeddingGenerator(Client client, ModelInfo modelInfo)
         : base(modelInfo, Provider.Google)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
@@ -27,7 +27,7 @@ public class GoogleEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
     /// </summary>
     /// <param name="apiKey">Gemini API key.</param>
     /// <param name="modelInfo">Embedding model info.</param>
-    public GoogleEmbeddingGenerator(string apiKey, IEmbeddingModelInfo modelInfo)
+    public GoogleEmbeddingGenerator(string apiKey, ModelInfo modelInfo)
         : base(modelInfo, Provider.Google)
     {
         if (string.IsNullOrEmpty(apiKey))

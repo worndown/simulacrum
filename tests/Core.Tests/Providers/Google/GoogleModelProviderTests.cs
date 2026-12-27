@@ -20,19 +20,19 @@ public sealed class GoogleModelProviderTests
     [DataRow("models/gemini-embedding-001", null)]
     public void EmbeddingConversion_UsesExactRegistryDimensionsAndApiInputLimit(string name, int? inputTokenLimit)
     {
-        IEmbeddingModelInfo registered = ModelRegistry.Google.GeminiEmbedding001;
+        ModelInfo registered = ModelRegistry.Google.GeminiEmbedding001;
         Model source = EmbeddingSource() with { Name = name, InputTokenLimit = inputTokenLimit };
-        IEmbeddingModelInfo model = (IEmbeddingModelInfo)GoogleModelProvider.ConvertModelInfo(source)!;
+        ModelInfo model = (ModelInfo)GoogleModelProvider.ConvertModelInfo(source)!;
 
         Assert.AreEqual(ModelPublishers.Google, model.Publisher);
         Assert.AreEqual("gemini-embedding-001", model.Id);
         Assert.AreEqual("Cloud embedding", model.Name);
         Assert.AreEqual(inputTokenLimit ?? 2048, model.ContextLength);
-        Assert.AreEqual(registered.DefaultDimensions, model.DefaultDimensions);
-        Assert.IsTrue(model.SupportsDimensionReduction);
-        Assert.AreEqual(ModelOperations.Embeddings, model.Operations);
-        Assert.AreEqual(0, model.MaxTokens);
-        Assert.AreEqual(Features.None, model.Features);
+        Assert.AreEqual(registered.Embedding?.DefaultDimensions, model.Embedding?.DefaultDimensions);
+        Assert.IsTrue(model.Embedding?.SupportsDimensionReduction);
+        Assert.IsTrue(model.Supports(ModelOperations.Embeddings) == true);
+        Assert.IsNull(model.MaxOutputTokens);
+        Assert.IsTrue(model.Capabilities.Functions == false);
         Assert.AreEqual(Modalities.Text, model.InputModality);
         Assert.AreEqual(Modalities.Vector, model.OutputModality);
         Assert.AreSame(ReasoningCapabilities.None, model.Reasoning);
@@ -45,10 +45,10 @@ public sealed class GoogleModelProviderTests
         {
             SupportedActions = ["generateContent", "embedContent", "countTokens"], OutputTokenLimit = 0
         };
-        IModelInfo model = GoogleModelProvider.ConvertModelInfo(source)!;
-        Assert.IsInstanceOfType<IEmbeddingModelInfo>(model);
-        Assert.AreEqual(0, model.MaxTokens);
-        Assert.AreEqual(Features.None, model.Features);
+        ModelInfo model = GoogleModelProvider.ConvertModelInfo(source)!;
+        Assert.IsInstanceOfType<ModelInfo>(model);
+        Assert.IsNull(model.MaxOutputTokens);
+        Assert.IsTrue(model.Capabilities.Functions == false);
         Assert.AreSame(ReasoningCapabilities.None, model.Reasoning);
 
         // An unknown embedding must not fall through to chat when dimensions are absent.
@@ -73,7 +73,7 @@ public sealed class GoogleModelProviderTests
     [DataRow(" ")]
     public void EmbeddingConversion_MissingDisplayNameFallsBackToRequestId(string? displayName)
     {
-        IModelInfo model = GoogleModelProvider.ConvertModelInfo(EmbeddingSource() with { DisplayName = displayName })!;
+        ModelInfo model = GoogleModelProvider.ConvertModelInfo(EmbeddingSource() with { DisplayName = displayName })!;
         Assert.AreEqual("gemini-embedding-001", model.Id);
         Assert.AreEqual(model.Id, model.Name);
     }
@@ -102,14 +102,14 @@ public sealed class GoogleModelProviderTests
     [DataRow("gemini-4-hydrogen")]
     public void Conversion_UsesApiMetadataAndRegistryCapabilities(string id)
     {
-        IModelInfo registered = ModelRegistry.Google.AllModels.Single(model => model.Id == id);
-        IModelInfo model = GoogleModelProvider.ConvertModelInfo(Source(id))!;
+        ModelInfo registered = ModelRegistry.Google.AllModels.Single(model => model.Id == id);
+        ModelInfo model = GoogleModelProvider.ConvertModelInfo(Source(id))!;
         Assert.AreEqual(ModelPublishers.Google, model.Publisher);
         Assert.AreEqual(id, model.Id);
         Assert.AreEqual("Cloud model", model.Name);
         Assert.AreEqual(200000, model.ContextLength);
-        Assert.AreEqual(8192, model.MaxTokens);
-        Assert.AreEqual(registered.Features, model.Features);
+        Assert.AreEqual(8192, model.MaxOutputTokens);
+        Assert.AreEqual(registered.Capabilities.Functions, model.Capabilities.Functions);
         Assert.AreEqual(registered.InputModality, model.InputModality);
         Assert.AreEqual(registered.OutputModality, model.OutputModality);
         Assert.AreSame(registered.Reasoning, model.Reasoning);
@@ -118,11 +118,11 @@ public sealed class GoogleModelProviderTests
     [TestMethod]
     public void Conversion_FillsMissingMetadataFromExactRegistryMatch()
     {
-        IModelInfo registered = ModelRegistry.Google.Gemini38Flash;
+        ModelInfo registered = ModelRegistry.Google.Gemini38Flash;
         Model source = Source(registered.Id) with { InputTokenLimit = null, OutputTokenLimit = null, Thinking = null };
-        IModelInfo model = GoogleModelProvider.ConvertModelInfo(source)!;
+        ModelInfo model = GoogleModelProvider.ConvertModelInfo(source)!;
         Assert.AreEqual(registered.ContextLength, model.ContextLength);
-        Assert.AreEqual(registered.MaxTokens, model.MaxTokens);
+        Assert.AreEqual(registered.MaxOutputTokens, model.MaxOutputTokens);
         Assert.AreSame(registered.Reasoning, model.Reasoning);
         Assert.IsNull(GoogleModelProvider.ConvertModelInfo(source with { Name = source.Name!.ToUpperInvariant() }));
         Assert.AreSame(ReasoningCapabilities.None,
@@ -135,15 +135,16 @@ public sealed class GoogleModelProviderTests
     [DataRow(null)]
     public void Conversion_UnknownModelsAdvertiseOnlyConfirmedThinking(bool? thinking)
     {
-        IModelInfo model = GoogleModelProvider.ConvertModelInfo(Source() with { Thinking = thinking })!;
-        Assert.AreEqual(Features.None, model.Features);
+        ModelInfo model = GoogleModelProvider.ConvertModelInfo(Source() with { Thinking = thinking })!;
+        Assert.IsNull(model.Capabilities.Functions);
         Assert.AreEqual(Modalities.Text, model.InputModality);
         Assert.AreEqual(Modalities.Text, model.OutputModality);
-        Assert.AreEqual(thinking == true, model.Reasoning.IsSupported);
-        Assert.IsNull(model.Reasoning.SupportedEfforts);
-        Assert.IsFalse(model.Reasoning.CanDisable);
-        Assert.IsFalse(model.Reasoning.MinimalReasoning);
-        Assert.IsFalse(model.Reasoning.MaxReasoning);
+        Assert.AreEqual(thinking, model.Reasoning.IsSupported);
+        if (thinking == false) Assert.HasCount(0, model.Reasoning.SupportedEfforts!);
+        else Assert.IsNull(model.Reasoning.SupportedEfforts);
+        Assert.AreEqual(thinking == false ? false : (bool?)null, model.Reasoning.CanDisable);
+        Assert.AreEqual(thinking == false ? false : (bool?)null, model.Reasoning.MinimalReasoning);
+        Assert.AreEqual(thinking == false ? false : (bool?)null, model.Reasoning.MaxReasoning);
         ReasoningValidation.ResolveOptions(model, new ChatOptions());
         Assert.ThrowsExactly<SimulacrumException>(() => ReasoningValidation.ResolveOptions(model,
             new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low } }));
@@ -164,7 +165,7 @@ public sealed class GoogleModelProviderTests
     [DataRow(" ")]
     public void Conversion_MissingDisplayNameFallsBackToNormalizedId(string? displayName)
     {
-        IModelInfo model = GoogleModelProvider.ConvertModelInfo(Source() with { DisplayName = displayName })!;
+        ModelInfo model = GoogleModelProvider.ConvertModelInfo(Source() with { DisplayName = displayName })!;
         Assert.AreEqual("unknown", model.Name);
         Assert.AreEqual("unknown", GoogleModelProvider.ConvertModelInfo(Source() with { Name = "unknown" })!.Id);
     }
@@ -192,33 +193,33 @@ public sealed class GoogleModelProviderTests
         Assert.IsEmpty(handler.Requests);
         Assert.IsEmpty(clients);
         await provider.GetModelsAsync();
-        CollectionAssert.AreEqual(new[] { "first", "second" }, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Select(model => model.Id).ToArray());
+        CollectionAssert.AreEqual(new[] { "first", "second" }, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Select(model => model.Id).ToArray());
         CollectionAssert.AreEqual(new[] { "First embedding", "Second embedding" },
-            (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Select(model => model.Name).ToArray());
-        Assert.AreEqual(1024, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray()[0].ContextLength);
-        Assert.AreEqual(2048, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray()[1].ContextLength);
+            (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Select(model => model.Name).ToArray());
+        Assert.AreEqual(1024, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray()[0].ContextLength);
+        Assert.AreEqual(2048, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray()[1].ContextLength);
         Assert.HasCount(3, handler.Requests);
         Assert.AreEqual(HttpMethod.Get, handler.Requests[0].Method);
         Assert.AreEqual("/v1/models", handler.Requests[0].Uri!.AbsolutePath);
         StringAssert.Contains(handler.Requests[0].Uri!.Query, "pageSize=50");
         StringAssert.Contains(handler.Requests[1].Uri!.Query, "pageToken=next");
         StringAssert.Contains(handler.Requests[2].Uri!.Query, "pageToken=last");
-        IReadOnlyList<IModelInfo> originalSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
-        IReadOnlyList<IModelInfo> originalEmbeddingsSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
+        IReadOnlyList<ModelInfo> originalSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> original = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
+        IReadOnlyList<ModelInfo> originalEmbeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.AreEqual("replacement", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
+        Assert.AreEqual("replacement", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
         Assert.HasCount(2, original);
-        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         Assert.HasCount(2, originalEmbeddings);
         Assert.AreEqual("First embedding", originalEmbeddings[0].Name);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.AreEqual("gemini-embedding-001", (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().Id);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.AreEqual("gemini-embedding-001", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Id);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         Assert.HasCount(6, handler.Requests);
         Assert.HasCount(4, clients);
         Assert.IsTrue(clients.All(client => client.Disposed));
@@ -242,14 +243,14 @@ public sealed class GoogleModelProviderTests
         {
             using GoogleModelProvider provider = new("test-key", Factory(handler));
             await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-            CollectionAssert.AreEqual(new[] { "first", "last" }, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Select(model => model.Id).ToArray());
-            Assert.AreEqual("gemini-embedding-001", (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().Id);
+            CollectionAssert.AreEqual(new[] { "first", "last" }, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Select(model => model.Id).ToArray());
+            Assert.AreEqual("gemini-embedding-001", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Id);
             StringAssert.Contains(warnings.ToString(), "Skipping Google model 'models/zero-output'");
             StringAssert.Contains(warnings.ToString(), "Skipping Google model 'models/negative-input'");
             StringAssert.Contains(warnings.ToString(), "Missing model ID.");
             StringAssert.Contains(warnings.ToString(), "Skipping Google embedding model 'unknown-embedding': missing registered dimensions.");
             StringAssert.Contains(warnings.ToString(), "Skipping Google model 'models/gemini-embedding-001'");
-            StringAssert.Contains(warnings.ToString(), "contextLength");
+            StringAssert.Contains(warnings.ToString(), "ContextLength");
             Assert.DoesNotContain("test-key", warnings.ToString());
         }
         finally
@@ -269,10 +270,10 @@ public sealed class GoogleModelProviderTests
             : ScriptedHttpHandler.JsonResponse(Error, HttpStatusCode.ServiceUnavailable)));
         using GoogleModelProvider provider = new("test-key", Factory(handler));
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<IModelInfo> originalSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
-        IReadOnlyList<IModelInfo> originalEmbeddingsSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
+        IReadOnlyList<ModelInfo> originalSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> original = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
+        IReadOnlyList<ModelInfo> originalEmbeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
         await Assert.ThrowsAsync<ServerError>(() => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
         Assert.AreSame(originalSnapshot, (await provider.GetModelsAsync()));
         Assert.AreSame(originalEmbeddingsSnapshot, (await provider.GetModelsAsync()));
@@ -302,10 +303,10 @@ public sealed class GoogleModelProviderTests
         });
         using GoogleModelProvider provider = new("test-key", Factory(handler));
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<IModelInfo> originalSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
-        IReadOnlyList<IModelInfo> originalEmbeddingsSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IEmbeddingModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray();
+        IReadOnlyList<ModelInfo> originalSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> original = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
+        IReadOnlyList<ModelInfo> originalEmbeddingsSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
         using CancellationTokenSource cancellation = new();
         Task refresh = provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token);
         try
@@ -351,12 +352,12 @@ public sealed class GoogleModelProviderTests
             await Assert.ThrowsAsync<OperationCanceledException>(() => cancelled);
             Task second = provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
             Assert.HasCount(1, handler.Requests);
-            Task<IReadOnlyList<IModelInfo>> initialRead = provider.GetModelsAsync();
+            Task<IReadOnlyList<ModelInfo>> initialRead = provider.GetModelsAsync();
             Assert.IsFalse(initialRead.IsCompleted);
             release.TrySetResult();
             await Task.WhenAll(first, second, initialRead).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.HasCount(2, handler.Requests);
-            Assert.AreEqual("refresh-2", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
+            Assert.AreEqual("refresh-2", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
         }
         finally
         {

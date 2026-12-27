@@ -884,19 +884,19 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// <param name="modelInfo">The model configuration used to interpret reasoning support.</param>
     /// <param name="message">The message to inspect.</param>
     /// <param name="reasoningEffort">The requested reasoning effort.</param>
-    private static void AssertMessageContentPresent(IModelInfo modelInfo, ChatMessage message, ReasoningEffort reasoningEffort)
+    private static void AssertMessageContentPresent(ModelInfo modelInfo, ChatMessage message, ReasoningEffort reasoningEffort)
     {
         Assert.IsTrue(message.Contents.Count(x => x is TextContent) > 0);
         Assert.IsFalse(string.IsNullOrEmpty(message.Text));
 
-        if (!modelInfo.Reasoning.IsSupported)
+        if (modelInfo.Reasoning.IsSupported != true)
         {
             return;
         }
 
         // If model allows disabling reasoning - we should not see any reasoning text.
         // We can't really force thinking model to produce reasoning text: it might or might not be there.
-        if (reasoningEffort == ReasoningEffort.None && modelInfo.Reasoning.CanDisable)
+        if (reasoningEffort == ReasoningEffort.None && modelInfo.Reasoning.CanDisable == true)
         {
             // Gemini can still return encrypted reasoning signature without summary text.
             // We can't rely on absence of reasoning content and instead making sure there's no text.
@@ -918,7 +918,7 @@ public sealed class ChatClientResponseTests : IntegrationTestsBase
     /// <returns>The assistant message to append to subsequent conversation history.</returns>
     private static async Task<ChatMessage> ExecuteConversationTurnAsync(
         IChatClient client,
-        IModelInfo modelInfo,
+        ModelInfo modelInfo,
         ReasoningEffort reasoningEffort,
         List<ChatMessage> input,
         ChatOptions options,

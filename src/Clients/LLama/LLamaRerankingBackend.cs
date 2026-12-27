@@ -28,7 +28,7 @@ internal sealed class LLamaNativeRerankingBackend : ILLamaRerankingBackend
     private readonly int outputWidth;
     private readonly LLamaWeights weights;
 
-    internal LLamaNativeRerankingBackend(IRerankingModelInfo model, LLamaRerankerClient.ExecutionParameters execution, Qwen3RerankingProfile profile)
+    internal LLamaNativeRerankingBackend(ModelInfo model, LLamaRerankerClient.ExecutionParameters execution, Qwen3RerankingProfile profile)
     {
         LLamaNativeLogging.EnsureInitialized();
         ModelParams parameters = new(execution.ModelPath)

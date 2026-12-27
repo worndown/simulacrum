@@ -38,6 +38,6 @@ internal sealed class FakeSummarizer : ISummarizer
         }
 
         UsageDetails usage = new() { InputTokenCount = 7, OutputTokenCount = 4 };
-        return new SummaryResponse<string>(this.Title, usage, new FakeModelInfo(), this.ClientMetadata);
+        return new SummaryResponse<string>(this.Title, usage, FakeModelInfo.Create(), this.ClientMetadata);
     }
 }

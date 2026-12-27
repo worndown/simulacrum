@@ -33,7 +33,7 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
     /// <summary>
     /// Initializes the Chat Completions adapter with an OpenAI chat client and model information.
     /// </summary>
-    internal OpenAICompletionsChatClient(ChatClient chatClient, IModelInfo modelInfo)
+    internal OpenAICompletionsChatClient(ChatClient chatClient, ModelInfo modelInfo)
         : base(modelInfo, Provider.OpenAI)
     {
         this.chatClient = chatClient ?? throw new ArgumentNullException(nameof(chatClient));
@@ -44,7 +44,7 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
     /// </summary>
     /// <param name="apiKey">OpenAI API key.</param>
     /// <param name="modelInfo">Model information.</param>
-    public OpenAICompletionsChatClient(string apiKey, IModelInfo modelInfo)
+    public OpenAICompletionsChatClient(string apiKey, ModelInfo modelInfo)
         : base(modelInfo, Provider.OpenAI, new Uri("https://api.openai.com/v1/"))
     {
         this.chatClient = this.CreateChatClient(apiKey, endpoint: null);
@@ -57,7 +57,7 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
     /// <param name="apiKey">API key.</param>
     /// <param name="modelInfo">Model information.</param>
     /// <param name="provider">Hosting service, or null to identify the host by its endpoint.</param>
-    public OpenAICompletionsChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo, Provider? provider = null)
+    public OpenAICompletionsChatClient(Uri endpoint, string apiKey, ModelInfo modelInfo, Provider? provider = null)
         : base(modelInfo, provider, NormalizeEndpoint(endpoint))
     {
         this.chatClient = this.CreateChatClient(apiKey, NormalizeEndpoint(endpoint));
@@ -356,7 +356,7 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
             return null;
         }
 
-        if (serviceType == typeof(IModelInfo))
+        if (serviceType == typeof(ModelInfo))
         {
             return this.ModelInfo;
         }

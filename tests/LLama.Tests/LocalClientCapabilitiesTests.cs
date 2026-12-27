@@ -17,13 +17,13 @@ public sealed class LocalClientCapabilitiesTests
         Util.ConfigureLogging();
         using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo discovery = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(m => m.Id == "Phi-4-mini-reasoning-BF16");
+        ModelInfo discovery = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => m.Id == "Phi-4-mini-reasoning-BF16");
         using IChatClient client = provider.GetChatClient(discovery, 8192, gpuLayerCount: -1);
-        IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
+        ModelInfo effective = (ModelInfo)client.GetService(typeof(ModelInfo))!;
         Assert.AreEqual("phi3", effective.Properties!["arch"]);
 
         ChatMessage[] messages = [new(ChatRole.User, "There are three sisters in the room: Mary, Kathy and Kim. Mary is reading a book. Kathy is playing chess. What Kim is doing?")];
-        ChatOptions options = new() { MaxOutputTokens = discovery.MaxTokens, Seed = 42 };
+        ChatOptions options = new() { MaxOutputTokens = discovery.MaxOutputTokens, Seed = 42 };
 
         ChatResponse response = streaming
             ? (await Collect(client.GetStreamingResponseAsync(messages, options))).ToChatResponseWithRawRepresentation()
@@ -48,17 +48,17 @@ public sealed class LocalClientCapabilitiesTests
         Util.ConfigureLogging();
         using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo discovery = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
-        IReadOnlyList<IModelInfo> oldCatalogSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> oldCatalog = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        ModelInfo discovery = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
+        IReadOnlyList<ModelInfo> oldCatalogSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> oldCatalog = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         using IChatClient client = provider.GetChatClient(discovery, 4096, gpuLayerCount: -1);
-        IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
+        ModelInfo effective = (ModelInfo)client.GetService(typeof(ModelInfo))!;
         LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;
         Assert.AreSame(effective.Properties!["llama.capabilities"], report);
         Assert.AreEqual(LLamaVerificationStatus.Verified, report.Text.Verification);
         Assert.IsTrue(report.Text.IsSupported);
         Assert.IsFalse(report.Image.IsSupported);
-        Assert.AreSame(effective, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(m => m.Id == discovery.Id));
+        Assert.AreSame(effective, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => m.Id == discovery.Id));
         Assert.AreNotSame(oldCatalogSnapshot, (await provider.GetModelsAsync()));
         Assert.AreEqual(LLamaVerificationStatus.Unverified, ((LLamaCapabilityReport)discovery.Properties!["llama.capabilities"]).Text.Verification);
         foreach (bool streaming in new[] { false, true })
@@ -80,7 +80,7 @@ public sealed class LocalClientCapabilitiesTests
         Util.ConfigureLogging();
         using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         using IChatClient client = provider.GetChatClient(model, 4096, gpuLayerCount: -1);
         ChatMessage attachment = new(ChatRole.User,
         [
@@ -120,11 +120,11 @@ public sealed class LocalClientCapabilitiesTests
         Util.ConfigureLogging();
         using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         using IChatClient client = provider.GetChatClient(model, 4096, gpuLayerCount: -1);
         const string question = "What is the delivery city? Answer with the city name only. ";
         ChatMessage attachment = new(ChatRole.User, [new TextContent(question), PdfTestSupport.Pdf(new[] { 1 }, PdfTestSupport.Fixture())]);
-        IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
+        ModelInfo effective = (ModelInfo)client.GetService(typeof(ModelInfo))!;
         ScriptedBackend prepared = PdfTestSupport.Backend(new LLamaPdfProcessor(16_000_000));
         using (ILLamaPreparedPrompt prompt = prepared.PreparePrompt(LLamaRequest.Create(effective, [attachment]), default))
         {

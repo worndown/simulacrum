@@ -30,7 +30,7 @@ public sealed class ReasoningResponseTests
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Completion);
         using HttpClient http = new(handler);
-        IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
+        ModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
         using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
         ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")],
             new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low, Output = output } });
@@ -64,7 +64,7 @@ public sealed class ReasoningResponseTests
             Content = new StringContent(sse, Encoding.UTF8, "text/event-stream")
         }));
         using HttpClient http = new(handler);
-        IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
+        ModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
         using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
         List<ChatResponseUpdate> updates = [];
         await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")],
@@ -98,7 +98,7 @@ public sealed class ReasoningResponseTests
                             """;
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(json);
         using HttpClient http = new(handler);
-        IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.MandatoryMax);
+        ModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.MandatoryMax);
         using OpenAIResponsesChatClient client = new(Sdk(http).GetResponsesClient(), model);
         ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")],
             new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High, Output = output } });

@@ -63,7 +63,7 @@ internal class DeepSeekModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <param name="modelInfo">Model information.</param>
     /// <returns>Chat client instance.</returns>
-    public IChatClient GetChatClient(IModelInfo modelInfo)
+    public IChatClient GetChatClient(ModelInfo modelInfo)
     {
         EnsureModelPublisher(modelInfo, ModelPublishers.DeepSeek);
 
@@ -74,14 +74,14 @@ internal class DeepSeekModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Validates model metadata and converts it to model information in response order.
     /// </summary>
-    private static IReadOnlyList<IModelInfo> ConvertModels(DeepSeekModelsResponse response, CancellationToken cancellationToken)
+    private static IReadOnlyList<ModelInfo> ConvertModels(DeepSeekModelsResponse response, CancellationToken cancellationToken)
     {
         if (response.Data is null)
         {
             throw new JsonException("DeepSeek model responses must contain a non-null data array.");
         }
 
-        IModelInfo[] models = new IModelInfo[response.Data.Length];
+        ModelInfo[] models = new ModelInfo[response.Data.Length];
         for (int i = 0; i < response.Data.Length; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -92,16 +92,17 @@ internal class DeepSeekModelProvider : ModelProvider, IModelProvider
                 throw new JsonException("DeepSeek models must have non-empty IDs and positive output and context token limits.");
             }
 
-            models[i] = ReasoningValidation.ValidateModel(new ModelInfo(
-                ModelPublishers.DeepSeek,
-                source.Id,
-                string.IsNullOrWhiteSpace(source.Name) ? source.Id : source.Name,
-                source.MaxOutputTokens.Value,
-                source.ContextWindow.Value,
-                Features.Functions,
-                ConvertModalities(source.InputModalities),
-                ConvertModalities(source.OutputModalities),
-                reasoning: ConvertReasoning(source.Effort)));
+            models[i] = ReasoningValidation.ValidateModel(new ModelInfo(source.Id)
+            {
+                Publisher = ModelPublishers.DeepSeek,
+                Name = string.IsNullOrWhiteSpace(source.Name) ? source.Id : source.Name,
+                MaxOutputTokens = source.MaxOutputTokens.Value,
+                ContextLength = source.ContextWindow.Value,
+                InputModality = ConvertModalities(source.InputModalities),
+                OutputModality = ConvertModalities(source.OutputModalities),
+                Reasoning = ConvertReasoning(source.Effort),
+                Capabilities = new ModelCapabilities { Chat = true, Functions = true }
+            });
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -181,7 +182,7 @@ internal class DeepSeekModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Retrieves and converts model metadata.
     /// </summary>
-    protected override async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
+    protected override async Task<IReadOnlyList<ModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         DeepSeekModelsResponse response = await this.client.SendAsync<DeepSeekModelsResponse>(
             HttpMethod.Get, ModelsEndpoint, cancellationToken: cancellationToken).ConfigureAwait(false);

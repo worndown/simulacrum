@@ -189,7 +189,7 @@ internal sealed class ConversationHarness : IAsyncDisposable
         }
 
         ChatClientMetadata metadata = (ChatClientMetadata)this.Client.GetService(typeof(ChatClientMetadata))!;
-        IModelInfo model = (IModelInfo)this.Client.GetService(typeof(IModelInfo))!;
+        ModelInfo model = (ModelInfo)this.Client.GetService(typeof(ModelInfo))!;
         Assert.AreEqual(this.Provider.ToString(), metadata.ProviderName, "The adapter's provider attribution differs from the selected provider.");
         Assert.IsTrue(string.Equals(this.Model, metadata.DefaultModelId,
             this.Provider == Provider.LLama ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal), "The adapter's model attribution differs from the selected model.");

@@ -13,7 +13,7 @@ internal sealed class Qwen3RerankingProfile : ILLamaRerankingProfile
     private readonly int positiveIndex;
     private readonly LLamaRerankTemplate template;
 
-    internal Qwen3RerankingProfile(IRerankingModelInfo model, string path)
+    internal Qwen3RerankingProfile(ModelInfo model, string path)
     {
         IReadOnlyDictionary<string, object>? metadata = model.Properties;
         string? architecture = metadata?.GetValueOrDefault("arch") as string;

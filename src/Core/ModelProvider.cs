@@ -8,7 +8,7 @@ namespace Simulacrum.AI.Core;
 internal abstract class ModelProvider
 {
     private readonly SemaphoreSlim refreshGate = new(1, 1);
-    private IReadOnlyList<IModelInfo>? catalogSnapshot;
+    private IReadOnlyList<ModelInfo>? catalogSnapshot;
 
     /// <summary>
     /// Initializes a new instance of the ModelProvider class.
@@ -27,11 +27,11 @@ internal abstract class ModelProvider
     /// <summary>
     /// Discovers models once per instance unless an explicit refresh is requested.
     /// </summary>
-    public async Task<IReadOnlyList<IModelInfo>> GetModelsAsync(
+    public async Task<IReadOnlyList<ModelInfo>> GetModelsAsync(
         bool refresh = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<IModelInfo>? snapshot = Volatile.Read(ref this.catalogSnapshot);
+        IReadOnlyList<ModelInfo>? snapshot = Volatile.Read(ref this.catalogSnapshot);
         if (!refresh && snapshot is not null)
         {
             return snapshot;
@@ -47,7 +47,7 @@ internal abstract class ModelProvider
                 return snapshot;
             }
 
-            IReadOnlyList<IModelInfo> descriptors = await this.EnumerateModelsAsync(cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<ModelInfo> descriptors = await this.EnumerateModelsAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             snapshot = ModelCatalogSnapshot.Create(descriptors);
             cancellationToken.ThrowIfCancellationRequested();
@@ -63,12 +63,12 @@ internal abstract class ModelProvider
     /// <summary>
     /// Retrieves descriptors from the provider's discovery source.
     /// </summary>
-    protected abstract Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken);
+    protected abstract Task<IReadOnlyList<ModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken);
 
     /// <summary>
     /// Throws if the model's publisher does not match the expected publisher.
     /// </summary>
-    protected static void EnsureModelPublisher(IModelInfo modelInfo, string publisher)
+    protected static void EnsureModelPublisher(ModelInfo modelInfo, string publisher)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
         if (!StringComparer.OrdinalIgnoreCase.Equals(modelInfo.Publisher, publisher))
@@ -80,7 +80,7 @@ internal abstract class ModelProvider
     /// <summary>
     /// Updates discovered chat entries under the discovery gate, preserving other entries and old snapshots.
     /// </summary>
-    internal void UpdateChatModels(Func<IModelInfo, IModelInfo> update)
+    internal void UpdateChatModels(Func<ModelInfo, ModelInfo> update)
     {
         this.refreshGate.Wait();
         try
@@ -91,8 +91,8 @@ internal abstract class ModelProvider
                 return;
             }
 
-            IReadOnlyList<IModelInfo> snapshot = ModelCatalogSnapshot.Create(current.Select(model =>
-                (model.Operations & ModelOperations.Chat) != 0 ? update(model) : model));
+            IReadOnlyList<ModelInfo> snapshot = ModelCatalogSnapshot.Create(current.Select(model =>
+                model.Supports(ModelOperations.Chat) == true ? update(model) : model));
             Volatile.Write(ref this.catalogSnapshot, snapshot);
         }
         finally

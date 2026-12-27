@@ -11,7 +11,7 @@ public abstract class RerankerBase : IReranker
     /// <param name="modelInfo">Reranking model information.</param>
     /// <param name="provider">The hosting provider, independently of the model's publisher.</param>
     /// <param name="providerUri">The hosting provider endpoint, when known.</param>
-    protected RerankerBase(IRerankingModelInfo modelInfo, Provider? provider = null, Uri? providerUri = null)
+    protected RerankerBase(ModelInfo modelInfo, Provider? provider = null, Uri? providerUri = null)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
 
@@ -24,7 +24,7 @@ public abstract class RerankerBase : IReranker
     /// <summary>
     /// Gets the configured reranking model information.
     /// </summary>
-    public IRerankingModelInfo ModelInfo { get; }
+    public ModelInfo ModelInfo { get; }
 
     /// <summary>
     /// Gets the hosting service, when known, independently of the model's publisher.
@@ -65,7 +65,7 @@ public abstract class RerankerBase : IReranker
             return this;
         }
 
-        if (serviceType == typeof(IRerankingModelInfo) || serviceType == typeof(IModelInfo))
+        if (serviceType == typeof(ModelInfo))
         {
             return this.ModelInfo;
         }

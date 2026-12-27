@@ -47,7 +47,7 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
     /// <summary>
     /// Loads a configured projector against the native model weights.
     /// </summary>
-    internal static ILLamaProjector? Load(IModelInfo model, LLamaWeights weights, int gpuLayerCount) =>
+    internal static ILLamaProjector? Load(ModelInfo model, LLamaWeights weights, int gpuLayerCount) =>
         Load(model, path =>
         {
             MtmdContextParams parameters = MtmdContextParams.Default();
@@ -59,7 +59,7 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
     /// <summary>
     /// Loads and verifies a configured vision projector, returning null when vision is disabled or unconfigured.
     /// </summary>
-    internal static ILLamaProjector? Load(IModelInfo model, Func<string, ILLamaProjector> load)
+    internal static ILLamaProjector? Load(ModelInfo model, Func<string, ILLamaProjector> load)
     {
         LLamaModelOptions? options = model.Properties?.GetValueOrDefault("llama.options") as LLamaModelOptions;
         if (options?.EnableVision == false)
@@ -101,8 +101,8 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
         }
     }
 
-    private static SimulacrumException ConfigurationError(IModelInfo model, string message, Exception? cause = null) =>
-        model is IEmbeddingModelInfo or IRerankingModelInfo
+    private static SimulacrumException ConfigurationError(ModelInfo model, string message, Exception? cause = null) =>
+        model.Supports(ModelOperations.Embeddings) == true || model.Supports(ModelOperations.Reranking) == true
             ? new SimulacrumException(Provider.LLama, message, cause)
             : new SimulacrumChatException(model, message, cause, Provider.LLama);
 }

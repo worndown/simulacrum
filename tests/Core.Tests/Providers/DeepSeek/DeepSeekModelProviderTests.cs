@@ -32,31 +32,31 @@ public sealed class DeepSeekModelProviderTests
         Assert.IsNull(request.Body);
         Assert.AreEqual(Provider.DeepSeek, provider.Type);
         CollectionAssert.AreEqual(new[] { "deepseek-flash", "deepseek-v4-pro" },
-            (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Select(model => model.Id).ToArray());
-        CollectionAssert.AreEqual(ModelRegistry.DeepSeek.AllModels.ToArray(), (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+            (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Select(model => model.Id).ToArray());
+        Assert.IsTrue(ModelRegistry.DeepSeek.AllModels.SequenceEqual(await provider.GetModelsAsync(), ModelInfoEqualityComparer.Instance));
 
-        IModelInfo flash = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[0];
+        ModelInfo flash = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[0];
         Assert.AreEqual("DeepSeek-V4.1-Flash", flash.Name);
         Assert.AreEqual(Modalities.Text | Modalities.Image, flash.InputModality);
-        Assert.AreEqual("DeepSeek-V4-Pro", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[1].Name);
-        Assert.AreEqual(Modalities.Text, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[1].InputModality);
-        foreach (IModelInfo model in (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray())
+        Assert.AreEqual("DeepSeek-V4-Pro", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[1].Name);
+        Assert.AreEqual(Modalities.Text, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[1].InputModality);
+        foreach (ModelInfo model in (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray())
         {
             Assert.AreEqual(1048576, model.ContextLength);
-            Assert.AreEqual(393216, model.MaxTokens);
+            Assert.AreEqual(393216, model.MaxOutputTokens);
             Assert.AreEqual(Modalities.Text, model.OutputModality);
-            Assert.AreEqual(Features.Functions, model.Features);
+            Assert.IsTrue(model.Capabilities.Functions == true);
             Assert.IsNull(model.Properties);
             Assert.IsTrue(model.Reasoning.IsSupported);
             Assert.IsTrue(model.Reasoning.CanDisable);
             Assert.IsTrue(model.Reasoning.MaxReasoning);
             Assert.IsFalse(model.Reasoning.MinimalReasoning);
             CollectionAssert.AreEqual(new[] { ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.High },
-                model.Reasoning.SupportedEfforts);
-            IModelInfo registered = ModelRegistry.DeepSeek.AllModels.Single(entry => entry.Id == model.Id);
+                model.Reasoning.SupportedEfforts?.ToArray());
+            ModelInfo registered = ModelRegistry.DeepSeek.AllModels.Single(entry => entry.Id == model.Id);
             Assert.AreEqual(model.Name, registered.Name);
             Assert.AreEqual(model.ContextLength, registered.ContextLength);
-            Assert.AreEqual(model.MaxTokens, registered.MaxTokens);
+            Assert.AreEqual(model.MaxOutputTokens, registered.MaxOutputTokens);
             Assert.AreEqual(model.InputModality, registered.InputModality);
             Assert.AreEqual(model.OutputModality, registered.OutputModality);
             using IChatClient client = provider.GetChatClient(model);
@@ -75,7 +75,7 @@ public sealed class DeepSeekModelProviderTests
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[0]);
+        using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[0]);
         JsonElement unspecified = SerializeOptions(client, new ChatOptions());
         Assert.IsFalse(unspecified.TryGetProperty("reasoning_effort", out _));
         Assert.IsFalse(unspecified.TryGetProperty("thinking", out _));
@@ -94,11 +94,11 @@ public sealed class DeepSeekModelProviderTests
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual("original", model.Name);
         Assert.AreEqual(Modalities.Text, model.InputModality);
         Assert.AreEqual(Modalities.Text, model.OutputModality);
-        Assert.AreEqual(Features.Functions, model.Features);
+        Assert.IsTrue(model.Capabilities.Functions == true);
         Assert.AreSame(ReasoningCapabilities.DeepSeek4, model.Reasoning);
     }
 
@@ -114,7 +114,7 @@ public sealed class DeepSeekModelProviderTests
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual("future-model", model.Name);
         Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf | Modalities.File,
             model.InputModality);
@@ -132,12 +132,12 @@ public sealed class DeepSeekModelProviderTests
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        ReasoningCapabilities reasoning = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Reasoning;
+        ReasoningCapabilities reasoning = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Reasoning;
         CollectionAssert.AreEqual(new[]
         {
             ReasoningEffort.None, ReasoningEffort.Low, ReasoningEffort.Medium,
             ReasoningEffort.High, ReasoningEffort.ExtraHigh
-        }, reasoning.SupportedEfforts);
+        }, reasoning.SupportedEfforts?.ToArray());
         Assert.IsTrue(reasoning.MinimalReasoning);
         Assert.IsTrue(reasoning.MaxReasoning);
     }
@@ -153,10 +153,10 @@ public sealed class DeepSeekModelProviderTests
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.IsTrue(model.Reasoning.IsSupported);
         Assert.IsTrue(model.Reasoning.CanDisable);
-        Assert.IsNull(model.Reasoning.SupportedEfforts);
+        Assert.IsNull(model.Reasoning.SupportedEfforts?.ToArray());
         Assert.IsFalse(model.Reasoning.MaxReasoning);
         Assert.IsFalse(model.Reasoning.MinimalReasoning);
         using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient(model);
@@ -175,7 +175,7 @@ public sealed class DeepSeekModelProviderTests
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single());
+        using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single());
         Assert.AreEqual(level, SerializeOptions(client, new ChatOptions { ReasoningEffortOverride = level })
             .GetProperty("reasoning_effort").GetString());
     }
@@ -191,14 +191,14 @@ public sealed class DeepSeekModelProviderTests
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<IModelInfo> previousSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> previous = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<ModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previous = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         await provider.GetModelsAsync(refresh: true);
-        CollectionAssert.AreEqual(new[] { "new-model", "original" }, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Select(model => model.Id).ToArray());
-        Assert.AreEqual(4096, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[1].ContextLength);
+        CollectionAssert.AreEqual(new[] { "new-model", "original" }, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Select(model => model.Id).ToArray());
+        Assert.AreEqual(4096, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[1].ContextLength);
         Assert.AreEqual(8192, previous.Single().ContextLength);
         await provider.GetModelsAsync(refresh: true);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
         Assert.HasCount(3, handler.Requests);
     }
 
@@ -225,12 +225,12 @@ public sealed class DeepSeekModelProviderTests
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<IModelInfo> previousSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> previous = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<ModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previous = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         await Assert.ThrowsAsync<JsonException>(() => provider.GetModelsAsync(refresh: true));
         Assert.AreSame(previousSnapshot, (await provider.GetModelsAsync()));
         await provider.GetModelsAsync(refresh: true);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
     }
 
     [TestMethod]
@@ -245,8 +245,8 @@ public sealed class DeepSeekModelProviderTests
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<IModelInfo> previousSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> previous = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<ModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previous = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         HttpRequestException error = await Assert.ThrowsAsync<HttpRequestException>(() => provider.GetModelsAsync(refresh: true));
         Assert.AreEqual(status, error.StatusCode);
         Assert.AreSame(previousSnapshot, (await provider.GetModelsAsync()));
@@ -265,8 +265,8 @@ public sealed class DeepSeekModelProviderTests
         using HttpClient http = new(handler);
         using DeepSeekModelProvider provider = new("test-key", http);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<IModelInfo> previousSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> previous = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<ModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previous = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token));
@@ -281,7 +281,7 @@ public sealed class DeepSeekModelProviderTests
             Assert.AreSame(previousSnapshot, (await provider.GetModelsAsync()));
             Assert.IsTrue(stream.Disposed);
             await provider.GetModelsAsync(refresh: true);
-            Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+            Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
         }
         finally
         {
@@ -318,11 +318,11 @@ public sealed class DeepSeekModelProviderTests
             await Assert.ThrowsAsync<OperationCanceledException>(() => cancelled);
             Task second = provider.GetModelsAsync(refresh: true);
             Assert.HasCount(1, handler.Requests);
-            Task<IReadOnlyList<IModelInfo>> initialRead = provider.GetModelsAsync();
+            Task<IReadOnlyList<ModelInfo>> initialRead = provider.GetModelsAsync();
             Assert.IsFalse(initialRead.IsCompleted);
             release.TrySetResult();
             await Task.WhenAll(first, second, initialRead).WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.AreEqual("refresh-2", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
+            Assert.AreEqual("refresh-2", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
             Assert.HasCount(2, handler.Requests);
         }
         finally

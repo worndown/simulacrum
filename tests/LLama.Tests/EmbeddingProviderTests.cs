@@ -18,14 +18,14 @@ public sealed class EmbeddingProviderTests
         string path = files.Projector(audio: true);
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IEmbeddingModelInfo discovered = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
+        ModelInfo discovered = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single();
 
         using ILLamaProjector projector = LLamaProjector.Load(discovered, candidate =>
         {
             Assert.AreEqual(path, candidate);
             return new ScriptedProjector { SupportsAudio = true };
         })!;
-        IEmbeddingModelInfo verified = LLamaModelCapabilities.VerifyEmbeddingProjector(discovered, projector);
+        ModelInfo verified = LLamaModelCapabilities.VerifyEmbeddingProjector(discovered, projector);
 
         LLamaCapabilityReport report = LLamaModelCapabilities.GetReport(verified);
         Assert.AreEqual(LLamaSupportState.Supported, report.Image.ModelSupport);
@@ -34,9 +34,9 @@ public sealed class EmbeddingProviderTests
         Assert.IsFalse(report.Image.IsSupported);
         Assert.IsFalse(report.Audio.IsSupported);
         Assert.AreEqual(Modalities.Text, verified.InputModality);
-        Assert.AreEqual(discovered.DefaultDimensions, verified.DefaultDimensions);
-        Assert.IsTrue(discovered.SupportsDimensionReduction);
-        Assert.IsTrue(verified.SupportsDimensionReduction);
+        Assert.AreEqual(discovered.Embedding!.DefaultDimensions!.Value, verified.Embedding!.DefaultDimensions!.Value);
+        Assert.IsTrue(discovered.Embedding?.SupportsDimensionReduction);
+        Assert.IsTrue(verified.Embedding?.SupportsDimensionReduction);
         Assert.AreEqual(discovered.Properties!["path"], verified.Properties!["path"]);
         Assert.AreSame(discovered.Properties["llama.options"], verified.Properties["llama.options"]);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, LLamaModelCapabilities.GetReport(discovered).Image.Verification);
@@ -55,15 +55,25 @@ public sealed class EmbeddingProviderTests
                 throw new AssertFailedException("Embedding factories must not create a chat client.");
             });
         IModelProvider provider = concrete;
-        IEmbeddingModelInfo model = new EmbeddingModelInfo("Unrelated publisher", "missing-path", "Embedding", 1, 1);
+        ModelInfo model = new ModelInfo("missing-path")
+        {
+            Publisher = "Unrelated publisher",
+            Name = "Embedding",
+            ContextLength = 1,
+            Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+            Embedding = new EmbeddingModelDetails { DefaultDimensions = 1, SupportsDimensionReduction = false },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Vector,
+            Reasoning = ReasoningCapabilities.None
+        };
         LLamaEmbeddingOptions invalidOptions = new()
         {
             ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0
         };
-        Assert.HasCount(0, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
 
         Assert.ThrowsExactly<InvalidOperationException>(() => provider.GetEmbeddingGenerator(model));
-        Assert.ThrowsExactly<ArgumentNullException>(() => provider.GetEmbeddingGenerator((IEmbeddingModelInfo)null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => provider.GetEmbeddingGenerator((ModelInfo)null!));
         Assert.ThrowsExactly<InvalidOperationException>(() => provider.GetEmbeddingGenerator(model, new LLamaEmbeddingOptions()));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => provider.GetEmbeddingGenerator(model, invalidOptions));
         Assert.ThrowsExactly<ArgumentNullException>(() => provider.GetEmbeddingGenerator(null!, null!));
@@ -83,23 +93,23 @@ public sealed class EmbeddingProviderTests
                 LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(
                     new Dictionary<string, string> { ["general.architecture"] = "llama" }, 8192, false, true, false, true)),
                 context, _ => new ScriptedBackend()));
-        IReadOnlyList<IModelInfo> previous = await provider.GetModelsAsync();
-        IModelInfo discovery = previous.Single(model => (string)model.Properties!["path"] == chatPath);
+        IReadOnlyList<ModelInfo> previous = await provider.GetModelsAsync();
+        ModelInfo discovery = previous.Single(model => (string)model.Properties!["path"] == chatPath);
         using IChatClient client = provider.GetChatClient(discovery, 2048);
-        IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
-        IReadOnlyList<IModelInfo> current = await provider.GetModelsAsync();
+        ModelInfo effective = (ModelInfo)client.GetService(typeof(ModelInfo))!;
+        IReadOnlyList<ModelInfo> current = await provider.GetModelsAsync();
         Assert.AreNotSame(previous, current);
         Assert.AreSame(effective, current.Single(model => (string)model.Properties!["path"] == chatPath));
-        Assert.AreEqual(8192, effective.ContextLength);
+        Assert.AreEqual(8192, effective.ContextLength!.Value);
         Assert.AreEqual(LLamaVerificationStatus.Verified, LLamaModelCapabilities.GetReport(effective).Text.Verification);
-        Assert.HasCount(1, current.OfType<IEmbeddingModelInfo>().ToArray());
-        Assert.HasCount(1, current.OfType<IRerankingModelInfo>().ToArray());
+        Assert.HasCount(1, current.Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
+        Assert.HasCount(1, current.Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray());
         for (int index = 0; index < previous.Count; index++)
         {
             Assert.AreSame(ReferenceEquals(previous[index], discovery) ? effective : previous[index], current[index]);
         }
         Assert.AreEqual(LLamaVerificationStatus.Unverified, LLamaModelCapabilities.GetReport(discovery).Text.Verification);
-        IReadOnlyList<IModelInfo> refreshed = await provider.GetModelsAsync(refresh: true);
+        IReadOnlyList<ModelInfo> refreshed = await provider.GetModelsAsync(refresh: true);
         Assert.AreEqual(LLamaVerificationStatus.Unverified,
             LLamaModelCapabilities.GetReport(refreshed.Single(model => (string)model.Properties!["path"] == chatPath)).Text.Verification);
     }
@@ -110,7 +120,7 @@ public sealed class EmbeddingProviderTests
         using GgufTestFiles files = new();
         files.Model();
         using LLamaModelProvider source = files.Discover();
-        IModelInfo known = (await source.GetModelsAsync()).Single();
+        ModelInfo known = (await source.GetModelsAsync()).Single();
         int clientCreations = 0;
         using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
             (model, context, _) =>
@@ -122,11 +132,11 @@ public sealed class EmbeddingProviderTests
         files.Model("added.gguf");
         files.Embedding();
         files.Embedding("rank.gguf", pooling: 4);
-        IReadOnlyList<IModelInfo> discovered = await provider.GetModelsAsync();
+        IReadOnlyList<ModelInfo> discovered = await provider.GetModelsAsync();
         Assert.HasCount(4, discovered);
-        Assert.HasCount(2, discovered.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.HasCount(1, discovered.OfType<IEmbeddingModelInfo>().ToArray());
-        Assert.HasCount(1, discovered.OfType<IRerankingModelInfo>().ToArray());
+        Assert.HasCount(2, discovered.Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.HasCount(1, discovered.Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
+        Assert.HasCount(1, discovered.Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray());
         Assert.AreSame(discovered, await provider.GetModelsAsync());
         Assert.AreEqual(1, clientCreations);
     }

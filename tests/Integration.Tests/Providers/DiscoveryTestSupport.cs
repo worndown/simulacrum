@@ -17,16 +17,16 @@ internal static class DiscoveryTestSupport
         return apiKey;
     }
 
-    internal static void AssertValidCatalog(IReadOnlyList<IModelInfo> models)
+    internal static void AssertValidCatalog(IReadOnlyList<ModelInfo> models)
     {
         Assert.IsNotEmpty(models);
-        foreach (IModelInfo model in models)
+        foreach (ModelInfo model in models)
         {
             Assert.IsFalse(string.IsNullOrWhiteSpace(model.Publisher));
             Assert.IsFalse(string.IsNullOrWhiteSpace(model.Id));
             Assert.IsFalse(string.IsNullOrWhiteSpace(model.Name));
             Assert.IsTrue(model.ContextLength > 0);
-            Assert.IsTrue(model.MaxTokens > 0);
+            Assert.IsTrue(model.MaxOutputTokens > 0);
             ReasoningValidation.ValidateModel(model);
         }
     }

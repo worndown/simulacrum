@@ -97,7 +97,7 @@ public sealed class ToolStreamingTests
     [DynamicData(nameof(ValidCases))]
     public void EverySplit_MatchesCompleteParsingAndWithholdsCalls(string profile, string prefix, string raw, bool required)
     {
-        IModelInfo model = Model(profile);
+        ModelInfo model = Model(profile);
         LLamaToolProtocol tools = LLamaRequest.Create(model, [new ChatMessage(ChatRole.User, "q")], Options(required)).Tools!;
         ChatMessage expected = tools.Parse(raw, model, "fixed-id", prefix);
         for (int split = 0; split <= raw.Length; split++)
@@ -357,7 +357,7 @@ public sealed class ToolStreamingTests
         Assert.AreEqual("done", (await client.GetResponseAsync([new ChatMessage(ChatRole.User, "q")], Options())).Text);
     }
 
-    internal static IModelInfo Model(string profile) => profile == "generic-json" ? GenericFunctionTests.Model() : NativeFunctionTests.Model(profile);
+    internal static ModelInfo Model(string profile) => profile == "generic-json" ? GenericFunctionTests.Model() : NativeFunctionTests.Model(profile);
 
     internal static string Call(string profile, string city = "Seattle") => profile == "generic-json"
         ? GenericFunctionTests.Envelope(JsonSerializer.Serialize(new { city }))

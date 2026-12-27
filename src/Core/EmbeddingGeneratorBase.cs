@@ -15,7 +15,7 @@ public abstract class EmbeddingGeneratorBase
     /// </summary>
     /// <param name="modelInfo">Embedding model info.</param>
     /// <param name="provider"></param>
-    protected EmbeddingGeneratorBase(IEmbeddingModelInfo modelInfo, Provider? provider)
+    protected EmbeddingGeneratorBase(ModelInfo modelInfo, Provider? provider)
     {
         this.ModelInfo = modelInfo;
         this.HostingProvider = provider;
@@ -24,7 +24,7 @@ public abstract class EmbeddingGeneratorBase
     /// <summary>
     /// Model information.
     /// </summary>
-    public IEmbeddingModelInfo ModelInfo { get; protected init; }
+    public ModelInfo ModelInfo { get; protected init; }
 
     /// <summary>
     /// The hosting service, when known, independently of the model's publisher.
@@ -64,7 +64,7 @@ public abstract class EmbeddingGeneratorBase
             return this;
         }
 
-        if (serviceType == typeof(IEmbeddingModelInfo))
+        if (serviceType == typeof(ModelInfo))
         {
             return this.ModelInfo;
         }

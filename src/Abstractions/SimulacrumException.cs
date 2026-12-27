@@ -44,7 +44,7 @@ public class SimulacrumChatException : SimulacrumException
     /// <summary>
     /// Initializes a chat exception for the specified model.
     /// </summary>
-    public SimulacrumChatException(IModelInfo model)
+    public SimulacrumChatException(ModelInfo model)
         : this(model, null, null)
     {
     }
@@ -52,7 +52,7 @@ public class SimulacrumChatException : SimulacrumException
     /// <summary>
     /// Initializes a chat exception with the specified model and error message.
     /// </summary>
-    public SimulacrumChatException(IModelInfo model, string? message)
+    public SimulacrumChatException(ModelInfo model, string? message)
         : this(model, message, null)
     {
     }
@@ -60,7 +60,7 @@ public class SimulacrumChatException : SimulacrumException
     /// <summary>
     /// Initializes a chat exception with the specified model, error message, underlying error, and optional provider.
     /// </summary>
-    public SimulacrumChatException(IModelInfo model, string? message, Exception? innerException, Provider? provider = null)
+    public SimulacrumChatException(ModelInfo model, string? message, Exception? innerException, Provider? provider = null)
         : base(provider, message, innerException)
     {
         this.Model = model;
@@ -69,5 +69,5 @@ public class SimulacrumChatException : SimulacrumException
     /// <summary>
     /// Gets the model associated with the chat error.
     /// </summary>
-    public IModelInfo Model { get; }
+    public ModelInfo Model { get; }
 }

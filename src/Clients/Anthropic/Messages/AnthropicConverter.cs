@@ -21,7 +21,7 @@ internal static class AnthropicConverter
     /// <param name="modelInfo">Information about the model being used.</param>
     /// <param name="options">Optional chat configuration options.</param>
     /// <returns>A <see cref="MessageCreateParams"/> object configured for the Anthropic API.</returns>
-    public static MessageCreateParams ToMessageCreateParams(IEnumerable<ChatMessage> messages, IModelInfo modelInfo, ChatOptions? options)
+    public static MessageCreateParams ToMessageCreateParams(IEnumerable<ChatMessage> messages, ModelInfo modelInfo, ChatOptions? options)
     {
         ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(modelInfo, options);
         if (reasoning.Override == "minimal")
@@ -32,7 +32,8 @@ internal static class AnthropicConverter
         (List<MessageParam> messageParams, MessageCreateParamsSystem? system) = ToMessageParams(messages, options);
 
         ToolChoice toolChoice = ToAnthropicToolChoice(options?.ToolMode);
-        long maxTokens = options?.MaxOutputTokens ?? modelInfo.MaxTokens;
+        long maxTokens = options?.MaxOutputTokens ?? modelInfo.MaxOutputTokens
+            ?? throw new ArgumentException("Messages requires a MaxOutputTokens budget.", nameof(options));
         ThinkingConfigParam? thinkingConfig = null;
         Effort? effort = null;
         JsonOutputFormat? format = null;

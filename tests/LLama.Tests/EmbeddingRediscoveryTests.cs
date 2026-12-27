@@ -42,15 +42,15 @@ public sealed class EmbeddingRediscoveryTests
         };
         using LLamaModelProvider provider = new(options);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.HasCount(2, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
-        Assert.HasCount(1, (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
-        IEmbeddingModelInfo discovered = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single(model => (string)model.Properties!["path"] == embedding);
-        Assert.AreEqual(384, discovered.DefaultDimensions);
-        Assert.IsTrue(discovered.SupportsDimensionReduction);
+        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
+        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray());
+        ModelInfo discovered = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single(model => (string)model.Properties!["path"] == embedding);
+        Assert.AreEqual(384, discovered.Embedding!.DefaultDimensions!.Value);
+        Assert.IsTrue(discovered.Embedding?.SupportsDimensionReduction);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IEmbeddingModelInfo refreshed = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single(model => (string)model.Properties!["path"] == embedding);
-        Assert.IsTrue(refreshed.SupportsDimensionReduction);
+        ModelInfo refreshed = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single(model => (string)model.Properties!["path"] == embedding);
+        Assert.IsTrue(refreshed.Embedding?.SupportsDimensionReduction);
         Assert.AreEqual("768", refreshed.Properties![$"{architecture}.embedding_length"]);
         Assert.AreEqual("384", refreshed.Properties[$"{architecture}.embedding_length_out"]);
         Assert.AreEqual(pooling.ToString(), refreshed.Properties[$"{architecture}.pooling_type"]);
@@ -79,7 +79,7 @@ public sealed class EmbeddingRediscoveryTests
         string path = files.Embedding();
         using LLamaModelProvider provider = files.Discover();
         DateTime lastWrite = File.GetLastWriteTimeUtc(path);
-        IEmbeddingModelInfo previous = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
+        ModelInfo previous = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single();
         switch (change)
         {
             case "architecture": files.Embedding(architecture: "llama"); break;
@@ -94,23 +94,23 @@ public sealed class EmbeddingRediscoveryTests
         // Even equal-length changes with the same timestamp must be discovered.
         File.SetLastWriteTimeUtc(path, lastWrite);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
         if (change is "pooling" or "invalid-output-width")
         {
-            Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
-            Assert.HasCount(change == "pooling" ? 1 : 0, (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
+            Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
+            Assert.HasCount(change == "pooling" ? 1 : 0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray());
         }
         else
         {
-            IEmbeddingModelInfo embedding = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
-            Assert.AreEqual(change == "output-width" ? 384 : change == "hidden-width" ? 256 : 768, embedding.DefaultDimensions);
-            Assert.AreEqual(change == "context-length" ? 1024 : 512, embedding.ContextLength);
+            ModelInfo embedding = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single();
+            Assert.AreEqual(change == "output-width" ? 384 : change == "hidden-width" ? 256 : 768, embedding.Embedding!.DefaultDimensions!.Value);
+            Assert.AreEqual(change == "context-length" ? 1024 : 512, embedding.ContextLength!.Value);
             string architecture = change == "architecture" ? "llama" : "bert";
             Assert.AreEqual(architecture, embedding.Properties!["arch"]);
             Assert.AreEqual(change == "causal-attention" ? "True" : "False", embedding.Properties[$"{architecture}.attention.causal"]);
         }
 
-        Assert.AreEqual(768, previous.DefaultDimensions);
+        Assert.AreEqual(768, previous.Embedding!.DefaultDimensions!.Value);
     }
 
     [TestMethod]
@@ -120,13 +120,13 @@ public sealed class EmbeddingRediscoveryTests
         files.Model();
         string path = files.Embedding(pooling: null);
         using LLamaModelProvider provider = files.Discover();
-        Assert.IsEmpty((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         DateTime lastWrite = File.GetLastWriteTimeUtc(path);
         files.Embedding(pooling: 2);
         File.SetLastWriteTimeUtc(path, lastWrite);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.AreEqual(768, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().DefaultDimensions);
+        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.AreEqual(768, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding!.DefaultDimensions!.Value);
     }
 
     [TestMethod]
@@ -156,11 +156,11 @@ public sealed class EmbeddingRediscoveryTests
         }
 
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.HasCount(operation == "Chat" ? 1 : 0, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.HasCount(operation is null or "Embeddings" ? 1 : 0, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(operation == "Chat" ? 1 : 0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.HasCount(operation is null or "Embeddings" ? 1 : 0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         if (operation is null or "Embeddings")
         {
-            Assert.AreEqual(dimensions ?? 768, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single().DefaultDimensions);
+            Assert.AreEqual(dimensions ?? 768, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding!.DefaultDimensions!.Value);
         }
     }
 
@@ -176,13 +176,13 @@ public sealed class EmbeddingRediscoveryTests
         if (add) files.Embedding("two/same.gguf", dimensions: 256);
         else File.Delete(path);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.HasCount(add ? 2 : 0, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.HasCount(add ? 2 : 0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         if (add)
         {
-            Assert.IsTrue((await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().All(model => model.Id == "same"));
-            Assert.HasCount(2, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Select(model => model.Properties!["path"]).Distinct());
-            Assert.AreEqual(256, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single(model => (string)model.Properties!["path"] != path).DefaultDimensions);
+            Assert.IsTrue((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).All(model => model.Id == "same"));
+            Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Select(model => model.Properties!["path"]).Distinct());
+            Assert.AreEqual(256, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single(model => (string)model.Properties!["path"] != path).Embedding!.DefaultDimensions!.Value);
         }
     }
 
@@ -202,7 +202,7 @@ public sealed class EmbeddingRediscoveryTests
         Assert.AreEqual(length, new FileInfo(renamedPath).Length);
         Assert.AreEqual(lastWrite, File.GetLastWriteTimeUtc(renamedPath));
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IEmbeddingModelInfo model = (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().Single();
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single();
         Assert.AreEqual("embedding-BF16", model.Id);
         Assert.AreEqual(renamedPath, model.Properties!["path"]);
     }
@@ -213,5 +213,5 @@ public sealed class EmbeddingRediscoveryTests
             schemaVersion = 1, operations = operation, embeddingDimensions = dimensions
         }));
 
-    private static LLamaModelOptions Options(IModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
+    private static LLamaModelOptions Options(ModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
 }

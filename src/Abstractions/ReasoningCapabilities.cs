@@ -5,34 +5,38 @@ namespace Simulacrum.AI;
 /// <summary>
 /// Describes how a model handles reasoning/thinking.
 /// </summary>
-public sealed class ReasoningCapabilities
+public sealed record ReasoningCapabilities
 {
     /// <summary>
     /// Whether the model supports reasoning.
     /// </summary>
-    public bool IsSupported { get; init; }
+    public bool? IsSupported { get; init; }
 
     /// <summary>
     /// Whether reasoning can be fully disabled (mapped to "none" / off).
     /// When false, an explicit None effort is rejected; omit effort to use the provider default.
     /// </summary>
-    public bool CanDisable { get; init; }
+    public bool? CanDisable { get; init; }
 
     /// <summary>
     /// Whether model supports the 'minimal' reasoning effort.
     /// </summary>
-    public bool MinimalReasoning { get; init; }
+    public bool? MinimalReasoning { get; init; }
 
     /// <summary>
     /// Whether model supports the 'max' reasoning effort.
     /// </summary>
-    public bool MaxReasoning { get; init; }
+    public bool? MaxReasoning { get; init; }
 
     /// <summary>
-    /// The standard effort levels the model supports. Null means the provider did not
-    /// advertise a list; only provider defaults and controls confirmed by flags can be used.
+    /// The advertised standard efforts. Null means unknown; an empty list advertises no efforts.
+    /// The input collection is copied into a read-only snapshot.
     /// </summary>
-    public ReasoningEffort[]? SupportedEfforts { get; init; }
+    public IReadOnlyList<ReasoningEffort>? SupportedEfforts
+    {
+        get;
+        init => field = value is null ? null : Array.AsReadOnly(value.ToArray());
+    }
 
     #region Presets
 
@@ -41,7 +45,11 @@ public sealed class ReasoningCapabilities
     /// </summary>
     public static readonly ReasoningCapabilities None = new()
     {
-        IsSupported = false
+        IsSupported = false,
+        CanDisable = false,
+        MinimalReasoning = false,
+        MaxReasoning = false,
+        SupportedEfforts = []
     };
 
     /// <summary>
@@ -50,6 +58,7 @@ public sealed class ReasoningCapabilities
     public static readonly ReasoningCapabilities MandatoryPro = new()
     {
         IsSupported = true,
+        CanDisable = false,
         MinimalReasoning = false,
         MaxReasoning = false,
         SupportedEfforts = [ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh]
@@ -73,6 +82,7 @@ public sealed class ReasoningCapabilities
     public static readonly ReasoningCapabilities MandatoryMax = new()
     {
         IsSupported = true,
+        CanDisable = false,
         MinimalReasoning = false,
         MaxReasoning = true,
         SupportedEfforts = [ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High, ReasoningEffort.ExtraHigh]
@@ -96,6 +106,7 @@ public sealed class ReasoningCapabilities
     public static readonly ReasoningCapabilities Gemini4 = new()
     {
         IsSupported = true,
+        CanDisable = false,
         MinimalReasoning = false,
         MaxReasoning = false,
         SupportedEfforts = [ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High]

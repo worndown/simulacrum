@@ -118,7 +118,7 @@ internal sealed class LLamaRequest
     /// <summary>
     /// Initializes a request from snapshotted messages, options, input limits, and tool declarations.
     /// </summary>
-    private LLamaRequest(IModelInfo modelInfo, LLamaInputOptions inputOptions, IReadOnlyList<LLamaRequestMessage> messages, ChatOptions? options, LLamaToolProtocol? tools)
+    private LLamaRequest(ModelInfo modelInfo, LLamaInputOptions inputOptions, IReadOnlyList<LLamaRequestMessage> messages, ChatOptions? options, LLamaToolProtocol? tools)
     {
         this.ModelInfo = modelInfo;
         this.InputOptions = inputOptions;
@@ -136,7 +136,7 @@ internal sealed class LLamaRequest
     /// <summary>
     /// Gets the model information used to validate and prepare the request.
     /// </summary>
-    public IModelInfo ModelInfo { get; }
+    public ModelInfo ModelInfo { get; }
 
     /// <summary>
     /// Gets attachment processing modes and limits for the request.
@@ -185,7 +185,7 @@ internal sealed class LLamaRequest
     /// <summary>
     /// Validates and snapshots messages, attachments, chat options, and correlated tool history before generation.
     /// </summary>
-    internal static LLamaRequest Create(IModelInfo modelInfo, IEnumerable<ChatMessage> messages,
+    internal static LLamaRequest Create(ModelInfo modelInfo, IEnumerable<ChatMessage> messages,
         ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
@@ -479,7 +479,7 @@ internal sealed class LLamaRequest
     /// <summary>
     /// Decodes a supported UTF-8 text attachment after validating its media type and declared charset.
     /// </summary>
-    private static LLamaTextAttachmentPart SnapshotTextAttachment(IModelInfo modelInfo, DataContent data)
+    private static LLamaTextAttachmentPart SnapshotTextAttachment(ModelInfo modelInfo, DataContent data)
     {
         ContentType mediaType = new(data.MediaType);
         string mime = mediaType.MediaType;

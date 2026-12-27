@@ -72,7 +72,7 @@ public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
     /// <summary>
     /// Initializes the Responses adapter with an OpenAI Responses client and model information.
     /// </summary>
-    internal OpenAIResponsesChatClient(ResponsesClient client, IModelInfo modelInfo)
+    internal OpenAIResponsesChatClient(ResponsesClient client, ModelInfo modelInfo)
         : base(modelInfo, Provider.OpenAI)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
@@ -83,7 +83,7 @@ public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
     /// </summary>
     /// <param name="apiKey">OpenAI API key.</param>
     /// <param name="modelInfo">Model info.</param>
-    public OpenAIResponsesChatClient(string apiKey, IModelInfo modelInfo)
+    public OpenAIResponsesChatClient(string apiKey, ModelInfo modelInfo)
         : base(modelInfo, Provider.OpenAI, new Uri("https://api.openai.com/v1/"))
     {
         this.client = CreateResponsesClient(apiKey, endpoint: null);
@@ -96,7 +96,7 @@ public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
     /// <param name="apiKey">API key.</param>
     /// <param name="modelInfo">Model info.</param>
     /// <param name="provider">Hosting service, or null to identify the host by its endpoint.</param>
-    public OpenAIResponsesChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo, Provider? provider = null)
+    public OpenAIResponsesChatClient(Uri endpoint, string apiKey, ModelInfo modelInfo, Provider? provider = null)
         : base(modelInfo, provider, NormalizeEndpoint(endpoint))
     {
         this.client = CreateResponsesClient(apiKey, NormalizeEndpoint(endpoint));
@@ -410,7 +410,7 @@ public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
             return null;
         }
 
-        if (serviceType == typeof(IModelInfo))
+        if (serviceType == typeof(ModelInfo))
         {
             return this.ModelInfo;
         }

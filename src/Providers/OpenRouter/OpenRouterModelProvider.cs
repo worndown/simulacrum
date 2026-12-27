@@ -61,7 +61,7 @@ internal class OpenRouterModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <param name="modelInfo">Model information.</param>
     /// <returns>Ready to use instance of IChatClient.</returns>
-    public IChatClient GetChatClient(IModelInfo modelInfo)
+    public IChatClient GetChatClient(ModelInfo modelInfo)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
 
@@ -75,7 +75,7 @@ internal class OpenRouterModelProvider : ModelProvider, IModelProvider
     /// Retrieves all pages of raw OpenRouter model metadata.
     /// </summary>
     /// <param name="cancellationToken">Token used to cancel requests and deserialization.</param>
-    /// <returns>A task whose result contains models in API response order, before conversion to IModelInfo.</returns>
+    /// <returns>A task whose result contains models in API response order, before conversion to ModelInfo.</returns>
     internal async Task<List<OpenRouterModel>> GetModelList(CancellationToken cancellationToken = default)
     {
         List<OpenRouterModel> models = [];
@@ -119,16 +119,17 @@ internal class OpenRouterModelProvider : ModelProvider, IModelProvider
     /// <returns>Model information containing token limits, features, modalities, and reasoning capabilities.</returns>
     private static ModelInfo ConvertModel(OpenRouterModel model)
     {
-        return new ModelInfo(
-            model.Id.IndexOf('/') is > 0 and var separator ? model.Id[..separator] : ModelPublishers.Unknown,
-            model.Id,
-            model.Name,
-            model.TopProvider?.MaxCompletionTokens ?? model.ContextLength,
-            model.ContextLength,
-            model.SupportedParameters?.Contains("tools") == true ? Features.Functions : Features.None,
-            ConvertModalities(model.Architecture?.InputModalities),
-            ConvertModalities(model.Architecture?.OutputModalities),
-            reasoning: ConvertReasoning(model));
+        return new ModelInfo(model.Id)
+        {
+            Publisher = model.Id.IndexOf('/') is > 0 and var separator ? model.Id[..separator] : ModelPublishers.Unknown,
+            Name = model.Name,
+            MaxOutputTokens = model.TopProvider?.MaxCompletionTokens ?? model.ContextLength,
+            ContextLength = model.ContextLength,
+            InputModality = ConvertModalities(model.Architecture?.InputModalities),
+            OutputModality = ConvertModalities(model.Architecture?.OutputModalities),
+            Reasoning = ConvertReasoning(model),
+            Capabilities = new ModelCapabilities { Chat = true, Functions = model.SupportedParameters?.Contains("tools") == true ? true : false }
+        };
     }
 
     /// <summary>
@@ -205,10 +206,10 @@ internal class OpenRouterModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Retrieves and converts model metadata.
     /// </summary>
-    protected override async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
+    protected override async Task<IReadOnlyList<ModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         List<OpenRouterModel> models = await this.GetModelList(cancellationToken).ConfigureAwait(false);
-        List<IModelInfo> supported = [];
+        List<ModelInfo> supported = [];
         foreach (OpenRouterModel model in models)
         {
             cancellationToken.ThrowIfCancellationRequested();

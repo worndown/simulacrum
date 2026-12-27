@@ -60,7 +60,7 @@ internal class GoogleModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <param name="modelInfo">Model information.</param>
     /// <returns>Chat client instance.</returns>
-    public IChatClient GetChatClient(IModelInfo modelInfo)
+    public IChatClient GetChatClient(ModelInfo modelInfo)
     {
         EnsureModelPublisher(modelInfo, ModelPublishers.Google);
         return new GoogleInteractionsChatClient(this.apiKey, modelInfo);
@@ -71,7 +71,7 @@ internal class GoogleModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <param name="modelInfo">Embedding model information.</param>
     /// <returns>An embedding generator that produces one vector per input string.</returns>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(ModelInfo modelInfo)
     {
         EnsureModelPublisher(modelInfo, ModelPublishers.Google);
         return new GoogleEmbeddingGenerator(this.apiKey, modelInfo);
@@ -80,7 +80,7 @@ internal class GoogleModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Converts supported SDK metadata, filling missing capabilities from an exact registry match.
     /// </summary>
-    internal static IModelInfo? ConvertModelInfo(Model source)
+    internal static ModelInfo? ConvertModelInfo(Model source)
     {
         try
         {
@@ -94,7 +94,7 @@ internal class GoogleModelProvider : ModelProvider, IModelProvider
             ArgumentException.ThrowIfNullOrWhiteSpace(id);
             if (source.SupportedActions?.Contains("embedContent", StringComparer.Ordinal) == true)
             {
-                IEmbeddingModelInfo? embedding = ModelRegistry.Google.AllEmbeddingModels.FirstOrDefault(model =>
+                ModelInfo? embedding = ModelRegistry.Google.AllEmbeddingModels.FirstOrDefault(model =>
                     string.Equals(model.Id, id, StringComparison.Ordinal));
                 if (embedding is null)
                 {
@@ -102,13 +102,17 @@ internal class GoogleModelProvider : ModelProvider, IModelProvider
                     return null;
                 }
 
-                return new EmbeddingModelInfo(
-                    ModelPublishers.Google,
-                    id,
-                    string.IsNullOrWhiteSpace(source.DisplayName) ? id : source.DisplayName,
-                    source.InputTokenLimit ?? embedding.ContextLength,
-                    embedding.DefaultDimensions,
-                    embedding.SupportsDimensionReduction);
+                return new ModelInfo(id)
+                {
+                    Publisher = ModelPublishers.Google,
+                    Name = string.IsNullOrWhiteSpace(source.DisplayName) ? id : source.DisplayName,
+                    ContextLength = source.InputTokenLimit ?? embedding.ContextLength,
+                    Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+                    Embedding = new EmbeddingModelDetails { DefaultDimensions = embedding.Embedding?.DefaultDimensions, SupportsDimensionReduction = embedding.Embedding?.SupportsDimensionReduction },
+                    InputModality = Modalities.Text,
+                    OutputModality = Modalities.Vector,
+                    Reasoning = ReasoningCapabilities.None
+                };
             }
 
             if (id.Contains("preview", StringComparison.Ordinal) ||
@@ -118,9 +122,9 @@ internal class GoogleModelProvider : ModelProvider, IModelProvider
                 return null;
             }
 
-            IModelInfo? registered = ModelRegistry.Google.AllModels.FirstOrDefault(model =>
+            ModelInfo? registered = ModelRegistry.Google.AllModels.FirstOrDefault(model =>
                 string.Equals(model.Id, id, StringComparison.Ordinal));
-            int? maxOutputTokens = source.OutputTokenLimit ?? registered?.MaxTokens;
+            int? maxOutputTokens = source.OutputTokenLimit ?? registered?.MaxOutputTokens;
             int? contextLength = source.InputTokenLimit ?? registered?.ContextLength;
             if (maxOutputTokens is null || contextLength is null)
             {
@@ -132,19 +136,20 @@ internal class GoogleModelProvider : ModelProvider, IModelProvider
             {
                 false => ReasoningCapabilities.None,
                 true => registered?.Reasoning.IsSupported == true ? registered.Reasoning : new ReasoningCapabilities { IsSupported = true },
-                null => registered?.Reasoning ?? ReasoningCapabilities.None
+                null => registered?.Reasoning ?? new ReasoningCapabilities()
             };
 
-            return new ModelInfo(
-                ModelPublishers.Google,
-                id,
-                string.IsNullOrWhiteSpace(source.DisplayName) ? id : source.DisplayName,
-                maxOutputTokens.Value,
-                contextLength.Value,
-                registered?.Features ?? Features.None,
-                registered?.InputModality ?? Modalities.Text,
-                registered?.OutputModality ?? Modalities.Text,
-                reasoning: reasoning);
+            return new ModelInfo(id)
+            {
+                Publisher = ModelPublishers.Google,
+                Name = string.IsNullOrWhiteSpace(source.DisplayName) ? id : source.DisplayName,
+                MaxOutputTokens = maxOutputTokens.Value,
+                ContextLength = contextLength.Value,
+                InputModality = registered?.InputModality ?? Modalities.Text,
+                OutputModality = registered?.OutputModality ?? Modalities.Text,
+                Reasoning = reasoning,
+                Capabilities = new ModelCapabilities { Chat = true, Functions = registered?.Capabilities.Functions }
+            };
         }
         catch (ArgumentException ex)
         {
@@ -156,9 +161,9 @@ internal class GoogleModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Converts each page of SDK model metadata in API response order.
     /// </summary>
-    protected override async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
+    protected override async Task<IReadOnlyList<ModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
-        List<IModelInfo> models = [];
+        List<ModelInfo> models = [];
         await using Client client = this.clientFactory();
 
         ListModelsConfig config = new() { PageSize = 50 };

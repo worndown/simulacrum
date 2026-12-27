@@ -270,9 +270,9 @@ public sealed class ImageLifetimeTests
     [DataRow(true)]
     public void Projector_IsVerifiedWithoutMutatingCapabilitySnapshots(bool audio)
     {
-        IModelInfo original = LlamaTestSupport.Model();
+        ModelInfo original = LlamaTestSupport.Model();
         ScriptedProjector projector = new() { SupportsAudio = audio };
-        IModelInfo effective = LLamaModelCapabilities.VerifyImages(original, projector);
+        ModelInfo effective = LLamaModelCapabilities.VerifyImages(original, projector);
         Assert.IsFalse(LLamaModelCapabilities.GetReport(original).Image.IsSupported);
         LLamaCapabilityReport report = LLamaModelCapabilities.GetReport(effective);
         Assert.IsTrue(report.Image.IsSupported);
@@ -301,10 +301,19 @@ public sealed class ImageLifetimeTests
             ProjectorPath = scenario is "none" or "required" ? null : scenario == "missing" ? path + ".missing" : path,
             EnableVision = scenario == "disabled" ? false : scenario == "required" ? true : null
         };
-        IModelInfo baseModel = LlamaTestSupport.Model();
-        IModelInfo model = new ModelInfo(baseModel.Publisher, baseModel.Id, baseModel.Name, baseModel.MaxTokens, baseModel.ContextLength,
-            baseModel.Features, baseModel.InputModality, baseModel.OutputModality,
-            new Dictionary<string, object> { ["llama.options"] = options });
+        ModelInfo baseModel = LlamaTestSupport.Model();
+        ModelInfo model = new ModelInfo(baseModel.Id)
+        {
+            Publisher = baseModel.Publisher,
+            Name = baseModel.Name,
+            MaxOutputTokens = baseModel.MaxOutputTokens,
+            ContextLength = baseModel.ContextLength!.Value,
+            InputModality = baseModel.InputModality,
+            OutputModality = baseModel.OutputModality,
+            Properties = new Dictionary<string, object> { ["llama.options"] = options },
+            Capabilities = new ModelCapabilities { Chat = true, Functions = baseModel.Capabilities.Functions },
+            Reasoning = ReasoningCapabilities.None
+        };
         ScriptedProjector projector = new() { SupportsVision = scenario != "unsupported" };
         int loads = 0;
 

@@ -45,7 +45,7 @@ internal static class LLamaModelCapabilities
     /// <summary>
     /// Verifies decoder and template support and produces model information with runtime text and tool evidence.
     /// </summary>
-    internal static IModelInfo VerifyText(IModelInfo discovery, LLamaLoadedModelChecks checks)
+    internal static ModelInfo VerifyText(ModelInfo discovery, LLamaLoadedModelChecks checks)
     {
         if (checks.HasEncoder || !checks.HasDecoder || checks.IsDiffusion)
         {
@@ -104,25 +104,21 @@ internal static class LLamaModelCapabilities
             properties["arch"] = arch;
         }
 
-        return new ModelInfo(
-            discovery.Publisher,
-            discovery.Id,
-            discovery.Name,
-            checks.ContextLength,
-            checks.ContextLength,
-            report.Functions.IsSupported
-                ? discovery.Features | Features.Functions
-                : discovery.Features & ~Features.Functions,
-            Modalities.Text | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
-            Modalities.Text,
-            new ReadOnlyDictionary<string, object>(properties),
-            discovery.Reasoning);
+        return discovery with
+        {
+            MaxOutputTokens = checks.ContextLength,
+            ContextLength = checks.ContextLength,
+            InputModality = Modalities.Text | (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
+            OutputModality = Modalities.Text,
+            Properties = new ReadOnlyDictionary<string, object>(properties),
+            Capabilities = discovery.Capabilities with { Chat = true, Functions = report.Functions.IsSupported }
+        };
     }
 
     /// <summary>
     /// Retrieves the stored capability report or creates a default report when none is available.
     /// </summary>
-    internal static LLamaCapabilityReport GetReport(IModelInfo model) =>
+    internal static LLamaCapabilityReport GetReport(ModelInfo model) =>
         model.Properties?.GetValueOrDefault("llama.capabilities") as LLamaCapabilityReport ?? new LLamaCapabilityReport(
             Capability(true, LLamaSupportState.Unknown, []),
             Capability(false, LLamaSupportState.Unknown, []),
@@ -133,7 +129,7 @@ internal static class LLamaModelCapabilities
     /// <summary>
     /// Updates image, PDF, and audio capabilities from the loaded projector and configured input options.
     /// </summary>
-    internal static IModelInfo VerifyImages(IModelInfo model, ILLamaProjector? projector)
+    internal static ModelInfo VerifyImages(ModelInfo model, ILLamaProjector? projector)
     {
         LLamaCapabilityReport report = VerifyProjector(GetReport(model), projector, acceptsImages: true) with
         {
@@ -145,33 +141,36 @@ internal static class LLamaModelCapabilities
 
         Dictionary<string, object> properties = model.Properties?.ToDictionary() ?? [];
         properties["llama.capabilities"] = report;
-        return new ModelInfo(model.Publisher, model.Id, model.Name, model.ContextLength, model.MaxTokens,
-            model.Features, Modalities.Text | (projector is null ? (Modalities)0 : Modalities.Image) |
+        return model with
+        {
+            InputModality = Modalities.Text | (projector is null ? (Modalities)0 : Modalities.Image) |
                             (report.Pdf.IsSupported ? Modalities.Pdf : (Modalities)0),
-            model.OutputModality, new ReadOnlyDictionary<string, object>(properties), model.Reasoning);
+            Properties = new ReadOnlyDictionary<string, object>(properties)
+        };
     }
 
     /// <summary>
     /// Records native projector support in the embedding generator's model snapshot.
     /// </summary>
-    internal static IEmbeddingModelInfo VerifyEmbeddingProjector(IEmbeddingModelInfo model, ILLamaProjector projector)
+    internal static ModelInfo VerifyEmbeddingProjector(ModelInfo model, ILLamaProjector projector)
     {
         Dictionary<string, object> properties = model.Properties?.ToDictionary() ?? [];
         properties["llama.capabilities"] = VerifyProjector(GetReport(model), projector, acceptsImages: false);
-        return new EmbeddingModelInfo(model.Publisher, model.Id, model.Name, model.ContextLength, model.DefaultDimensions,
-            model.SupportsDimensionReduction, properties);
+        return model with { Properties = properties };
     }
 
     /// <summary>
     /// Reports the dimension reduction available through the local embedding generator.
     /// </summary>
-    internal static IEmbeddingModelInfo WithEmbeddingDimensionReduction(IEmbeddingModelInfo model)
+    internal static ModelInfo WithEmbeddingDimensionReduction(ModelInfo model)
     {
-        bool supportsDimensionReduction = model.DefaultDimensions > LLamaEmbeddingGenerator.MinimumDimensions;
-        return model.SupportsDimensionReduction == supportsDimensionReduction
+        bool supportsDimensionReduction = model.Embedding?.DefaultDimensions > LLamaEmbeddingGenerator.MinimumDimensions;
+        return model.Embedding?.SupportsDimensionReduction == supportsDimensionReduction
             ? model
-            : new EmbeddingModelInfo(model.Publisher, model.Id, model.Name, model.ContextLength, model.DefaultDimensions,
-                supportsDimensionReduction, model.Properties);
+            : model with
+            {
+                Embedding = (model.Embedding ?? new()) with { SupportsDimensionReduction = supportsDimensionReduction }
+            };
     }
 
     private static LLamaCapabilityReport VerifyProjector(LLamaCapabilityReport existing, ILLamaProjector? projector, bool acceptsImages)

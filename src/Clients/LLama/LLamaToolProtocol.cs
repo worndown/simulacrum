@@ -100,12 +100,12 @@ internal sealed class LLamaToolProtocol
     /// <summary>
     /// Determines whether the model has a selected tool profile.
     /// </summary>
-    internal static bool IsEnabled(IModelInfo model) => LLamaToolProfile.Get(model) is not null;
+    internal static bool IsEnabled(ModelInfo model) => LLamaToolProfile.Get(model) is not null;
 
     /// <summary>
     /// Snapshots and validates function declarations and tool modes for the model's selected profile.
     /// </summary>
-    internal static LLamaToolProtocol? Create(IModelInfo model, ChatOptions? options)
+    internal static LLamaToolProtocol? Create(ModelInfo model, ChatOptions? options)
     {
         LLamaToolProfile? profile = LLamaToolProfile.Get(model);
         if (profile is null)
@@ -196,7 +196,7 @@ internal sealed class LLamaToolProtocol
     /// <summary>
     /// Parses and validates a complete native or generic JSON response, retaining raw text for replay or diagnostics.
     /// </summary>
-    internal ChatMessage Parse(string raw, IModelInfo model, string responseId, string assistantPrefix = "")
+    internal ChatMessage Parse(string raw, ModelInfo model, string responseId, string assistantPrefix = "")
     {
         try
         {

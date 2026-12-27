@@ -20,7 +20,7 @@ public abstract class ChatClientBase
     /// <param name="modelInfo">Model information.</param>
     /// <param name="provider">The hosting provider, when known.</param>
     /// <param name="providerUri">The hosting provider endpoint, when known.</param>
-    protected ChatClientBase(IModelInfo modelInfo, Provider? provider = null, Uri? providerUri = null)
+    protected ChatClientBase(ModelInfo modelInfo, Provider? provider = null, Uri? providerUri = null)
     {
         this.ModelInfo = ReasoningValidation.ValidateModel(modelInfo);
         this.HostingProvider = provider;
@@ -41,7 +41,7 @@ public abstract class ChatClientBase
     /// <summary>
     /// Model information.
     /// </summary>
-    public IModelInfo ModelInfo { get; }
+    public ModelInfo ModelInfo { get; }
 
     /// <summary>
     /// Returns an endpoint URI whose path ends with a single slash.

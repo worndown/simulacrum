@@ -16,15 +16,15 @@ public sealed class DiscoveryTests
         string path = files.Model("renamed.GGUF", architecture: "qwen35");
         using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath });
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual("renamed", model.Id);
         Assert.AreEqual(ModelPublishers.Unknown, model.Publisher);
         Assert.AreEqual("Test Model : BF16", model.Name);
-        Assert.AreEqual(4096, model.ContextLength);
-        Assert.AreEqual(4096, model.MaxTokens);
+        Assert.AreEqual(4096, model.ContextLength!.Value);
+        Assert.AreEqual(4096, model.MaxOutputTokens);
         Assert.AreEqual("qwen35", model.Properties!["arch"]);
         Assert.AreEqual(Path.GetFullPath(path), model.Properties["path"]);
-        Assert.AreEqual(Features.None, model.Features);
+        Assert.IsTrue(model.Capabilities.Functions == false);
         Assert.AreEqual(Modalities.Text | Modalities.Pdf, model.InputModality);
         Assert.AreEqual(Modalities.Text, model.OutputModality);
         LLamaCapabilityReport report = Report(model);
@@ -40,12 +40,13 @@ public sealed class DiscoveryTests
             String("general.organization", "Example Developer"), String("tokenizer.chat_template", "{{ messages }}"));
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual("Example Developer", model.Publisher);
-        IModelInfo effective = LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(
+        ModelInfo effective = LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(
             new Dictionary<string, string> { ["general.architecture"] = "llama" }, 2048, false, true, false, true));
         Assert.AreEqual(model.Publisher, effective.Publisher);
-        Assert.IsTrue(model.Equals(effective));
+        Assert.AreNotEqual(model, effective);
+        Assert.IsTrue(ModelInfoEqualityComparer.Instance.Equals(model, effective));
     }
 
     [TestMethod]
@@ -62,7 +63,7 @@ public sealed class DiscoveryTests
         files.Model(fileType: fileType);
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.AreEqual("Test Model : " + label, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Name);
+        Assert.AreEqual("Test Model : " + label, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Name);
     }
 
     [TestMethod]
@@ -72,7 +73,7 @@ public sealed class DiscoveryTests
         files.Model("no-options.gguf", name: null, fileType: null, template: null);
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual("no-options : GUESSED", model.Name);
         Assert.AreEqual(LLamaSupportState.Unknown, Report(model).Text.ModelSupport);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, Report(model).Text.Verification);
@@ -91,8 +92,8 @@ public sealed class DiscoveryTests
             Bool("clip.has_vision_encoder", false));
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.AreEqual("model", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray()[0].Id);
+        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.AreEqual("model", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[0].Id);
     }
 
     [TestMethod]
@@ -105,7 +106,7 @@ public sealed class DiscoveryTests
         File.WriteAllBytes(Path.Combine(files.DirectoryPath, "truncated.gguf"), [0x47, 0x47]);
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.AreEqual("model", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
+        Assert.AreEqual("model", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
     }
 
     [TestMethod]
@@ -116,7 +117,7 @@ public sealed class DiscoveryTests
         string projector = files.Projector(audio: true);
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual(projector, Options(model).ProjectorPath);
         LLamaCapabilityReport report = Report(model);
         Assert.AreEqual(LLamaSupportState.Supported, report.Image.ModelSupport);
@@ -127,7 +128,7 @@ public sealed class DiscoveryTests
         Assert.IsTrue(report.Pdf.IsSupported);
         Assert.IsFalse(report.Functions.IsSupported);
         Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Pdf, model.InputModality);
-        Assert.AreEqual(Features.None, model.Features);
+        Assert.IsTrue(model.Capabilities.Functions == false);
     }
 
     [TestMethod]
@@ -149,7 +150,7 @@ public sealed class DiscoveryTests
 
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        foreach (IModelInfo model in (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray())
+        foreach (ModelInfo model in (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray())
         {
             Assert.IsNull(Options(model).ProjectorPath);
             Assert.AreEqual(LLamaSupportState.Unknown, Report(model).Image.ModelSupport);
@@ -165,8 +166,8 @@ public sealed class DiscoveryTests
         files.Model("two/model.gguf");
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo one = Find(provider, Path.Combine(files.DirectoryPath, "one/model.gguf"));
-        IModelInfo two = Find(provider, Path.Combine(files.DirectoryPath, "two/model.gguf"));
+        ModelInfo one = Find(provider, Path.Combine(files.DirectoryPath, "one/model.gguf"));
+        ModelInfo two = Find(provider, Path.Combine(files.DirectoryPath, "two/model.gguf"));
         Assert.IsNull(Options(one).ProjectorPath);
         Assert.AreEqual(projector, Options(two).ProjectorPath);
     }
@@ -186,7 +187,7 @@ public sealed class DiscoveryTests
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["nested/./model.gguf"] = new() { ToolProfile = "none" } }
         });
         await inherited.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        LLamaModelOptions inheritedOptions = Options((await inherited.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single());
+        LLamaModelOptions inheritedOptions = Options((await inherited.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single());
         Assert.AreEqual(sidecarProjector, inheritedOptions.ProjectorPath);
         Assert.IsTrue(inheritedOptions.EnableVision!.Value);
         Assert.AreEqual("none", inheritedOptions.ToolProfile);
@@ -198,7 +199,7 @@ public sealed class DiscoveryTests
                 { [modelPath] = new() { ProjectorPath = "override.gguf", EnableVision = false } }
         });
         await overridden.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = (await overridden.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
+        ModelInfo model = (await overridden.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual(overrideProjector, Options(model).ProjectorPath);
         Assert.IsFalse(Options(model).EnableVision!.Value);
         Assert.AreEqual("generic-json", Options(model).ToolProfile);
@@ -220,8 +221,8 @@ public sealed class DiscoveryTests
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ProjectorPath = projector } }
         });
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.AreEqual(projector, Options((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single()).ProjectorPath);
-        Assert.AreEqual(LLamaSupportState.Supported, Report((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single()).Image.ModelSupport);
+        Assert.AreEqual(projector, Options((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single()).ProjectorPath);
+        Assert.AreEqual(LLamaSupportState.Supported, Report((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single()).Image.ModelSupport);
     }
 
     [TestMethod]
@@ -237,8 +238,8 @@ public sealed class DiscoveryTests
                 { ["one/same.gguf"] = new() { ToolProfile = "none" }, ["two/same.gguf"] = new() { ToolProfile = "generic-json" } }
         });
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.IsTrue((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).All(m => m.Id == "same"));
+        Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.IsTrue((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).All(m => m.Id == "same"));
         Assert.AreEqual("none", Options(Find(provider, Path.Combine(files.DirectoryPath, "one/same.gguf"))).ToolProfile);
         Assert.AreEqual("generic-json", Options(Find(provider, Path.Combine(files.DirectoryPath, "two/same.gguf"))).ToolProfile);
     }
@@ -288,7 +289,7 @@ public sealed class DiscoveryTests
         files.Model(template: "tools <tool_call>", architecture: "qwen35");
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        LLamaCapabilityReport report = Report((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single());
+        LLamaCapabilityReport report = Report((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single());
         Assert.AreEqual(LLamaSupportState.Unknown, report.Functions.ModelSupport);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Functions.Verification);
         Assert.IsFalse(report.Functions.IsSupported);
@@ -344,10 +345,10 @@ public sealed class DiscoveryTests
         using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath, ModelOverrides = overrides });
         overrides["model.gguf"] = new LLamaModelOptions { ToolProfile = "none" };
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual("generic-json", Options(model).ToolProfile);
         Assert.ThrowsExactly<NotSupportedException>(() => ((IDictionary<string, object>)model.Properties!).Add("new", 1));
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IModelInfo>)provider.GetModelsAsync().GetAwaiter().GetResult()).Clear());
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<ModelInfo>)provider.GetModelsAsync().GetAwaiter().GetResult()).Clear());
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<LLamaCapabilityEvidence>)Report(model).Text.Evidence).Clear());
     }
 
@@ -362,15 +363,15 @@ public sealed class DiscoveryTests
                 LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(new Dictionary<string, string> { ["general.architecture"] = "llama" },
                     8192, false, true, false, true)), context, _ => new ScriptedBackend()));
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<IModelInfo> oldCatalogSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> oldCatalog = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
-        IModelInfo original = Find(provider, Path.Combine(files.DirectoryPath, "one/same.gguf"));
-        IModelInfo other = Find(provider, Path.Combine(files.DirectoryPath, "two/same.gguf"));
+        IReadOnlyList<ModelInfo> oldCatalogSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> oldCatalog = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
+        ModelInfo original = Find(provider, Path.Combine(files.DirectoryPath, "one/same.gguf"));
+        ModelInfo other = Find(provider, Path.Combine(files.DirectoryPath, "two/same.gguf"));
         using IChatClient client = provider.GetChatClient(original, 2048);
-        IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
+        ModelInfo effective = (ModelInfo)client.GetService(typeof(ModelInfo))!;
         LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;
         Assert.AreSame(report, Report(effective));
-        Assert.AreEqual(8192, effective.ContextLength);
+        Assert.AreEqual(8192, effective.ContextLength!.Value);
         Assert.AreEqual(LLamaVerificationStatus.Verified, report.Text.Verification);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Image.Verification);
         Assert.IsTrue(report.Text.Evidence.Any(e => e.Source == LLamaEvidenceSource.Runtime));
@@ -378,9 +379,9 @@ public sealed class DiscoveryTests
         Assert.AreSame(other, Find(provider, (string)other.Properties!["path"]));
         Assert.AreNotSame(oldCatalogSnapshot, (await provider.GetModelsAsync()));
         Assert.AreSame(original, oldCatalog[0]);
-        Assert.AreEqual(4096, original.ContextLength);
+        Assert.AreEqual(4096, original.ContextLength!.Value);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, Report(original).Text.Verification);
-        Assert.IsNull(client.GetService(typeof(IModelInfo), "key"));
+        Assert.IsNull(client.GetService(typeof(ModelInfo), "key"));
         Assert.IsNull(client.GetService(typeof(LLamaCapabilityReport), "key"));
         Assert.AreSame(client, client.GetService(typeof(IChatClient)));
     }
@@ -392,7 +393,7 @@ public sealed class DiscoveryTests
     [DataRow(false, true, false, false)]
     public void FailedRuntimeChecks_DoNotPublishVerifiedCapabilities(bool encoder, bool decoder, bool diffusion, bool template)
     {
-        IModelInfo original = LlamaTestSupport.Model();
+        ModelInfo original = LlamaTestSupport.Model();
         Assert.ThrowsExactly<NotSupportedException>(() => LLamaModelCapabilities.VerifyText(original,
             new LLamaLoadedModelChecks(new Dictionary<string, string>(), 4096, encoder, decoder, diffusion, template)));
         Assert.AreEqual(LLamaVerificationStatus.Unverified, LLamaModelCapabilities.GetReport(original).Text.Verification);
@@ -405,7 +406,7 @@ public sealed class DiscoveryTests
         files.Model();
         using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama, files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.AreEqual("model", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
+        Assert.AreEqual("model", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
         IModelProviderFactory custom = new UnsupportedFactory();
         Assert.ThrowsExactly<NotSupportedException>(() => custom.CreateLLamaProvider(new LLamaProviderOptions()));
         Assert.ThrowsExactly<ArgumentException>(() => new LLamaModelProvider((string)null!));
@@ -424,11 +425,11 @@ public sealed class DiscoveryTests
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => invalid.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
     }
 
-    private static IModelInfo Find(IModelProvider provider, string path) =>
-        provider.GetModelsAsync().GetAwaiter().GetResult().Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(m => LLamaConfiguration.PathComparer.Equals((string)m.Properties!["path"], Path.GetFullPath(path)));
+    private static ModelInfo Find(IModelProvider provider, string path) =>
+        provider.GetModelsAsync().GetAwaiter().GetResult().Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => LLamaConfiguration.PathComparer.Equals((string)m.Properties!["path"], Path.GetFullPath(path)));
 
-    private static LLamaCapabilityReport Report(IModelInfo model) => (LLamaCapabilityReport)model.Properties!["llama.capabilities"];
-    private static LLamaModelOptions Options(IModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
+    private static LLamaCapabilityReport Report(ModelInfo model) => (LLamaCapabilityReport)model.Properties!["llama.capabilities"];
+    private static LLamaModelOptions Options(ModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
 
     private sealed class UnsupportedFactory : IModelProviderFactory
     {

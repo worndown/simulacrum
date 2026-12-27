@@ -25,7 +25,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// Initializes an embedding generator with the model's default execution settings.
     /// </summary>
     /// <param name="modelInfo">Embedding model info.</param>
-    public LLamaEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    public LLamaEmbeddingGenerator(ModelInfo modelInfo)
         : this(modelInfo, null)
     {
     }
@@ -35,7 +35,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// </summary>
     /// <param name="modelInfo">Embedding model info.</param>
     /// <param name="options">Embedding options</param>
-    public LLamaEmbeddingGenerator(IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions? options)
+    public LLamaEmbeddingGenerator(ModelInfo modelInfo, LLamaEmbeddingOptions? options)
         : base(LLamaModelCapabilities.WithEmbeddingDimensionReduction(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo))), Provider.LLama)
     {
         ExecutionParameters execution = ValidateOptions(modelInfo, options);
@@ -94,7 +94,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// </summary>
     internal LLamaEmbeddingGenerator(
         Func<string, CancellationToken, Task<IReadOnlyList<float[]>>> getEmbeddings,
-        IEmbeddingModelInfo modelInfo,
+        ModelInfo modelInfo,
         Func<string, int> countTokens,
         uint contextSize,
         uint batchSize)
@@ -135,10 +135,11 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         int? requestedDimensions = options?.Dimensions;
-        int dimensions = requestedDimensions ?? this.ModelInfo.DefaultDimensions;
-        if (requestedDimensions is not null && (dimensions < MinimumDimensions || dimensions > this.ModelInfo.DefaultDimensions))
+        int dimensions = requestedDimensions ?? this.ModelInfo.Embedding?.DefaultDimensions
+            ?? throw new ArgumentException("Local embeddings require a known vector width.");
+        if (requestedDimensions is not null && (dimensions < MinimumDimensions || dimensions > this.ModelInfo.Embedding?.DefaultDimensions))
         {
-            throw new ArgumentException($"Invalid number of dimensions. Model {this.ModelInfo.Id} accepts requested dimensions from {MinimumDimensions} to {this.ModelInfo.DefaultDimensions}.", nameof(options));
+            throw new ArgumentException($"Invalid number of dimensions. Model {this.ModelInfo.Id} accepts requested dimensions from {MinimumDimensions} to {this.ModelInfo.Embedding?.DefaultDimensions}.", nameof(options));
         }
 
         int inputTokens = 0;
@@ -170,9 +171,9 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
                     throw new InvalidOperationException($"Model {this.ModelInfo.Id} returned {embedding.Count} embedding vectors for one input; exactly one sequence vector is required.");
                 }
 
-                if (embedding[0] is not { } vector || vector.Length != this.ModelInfo.DefaultDimensions)
+                if (embedding[0] is not { } vector || vector.Length != this.ModelInfo.Embedding?.DefaultDimensions)
                 {
-                    throw new InvalidOperationException($"Model {this.ModelInfo.Id} returned an embedding with {embedding[0]?.Length ?? 0} dimensions; expected {this.ModelInfo.DefaultDimensions}.");
+                    throw new InvalidOperationException($"Model {this.ModelInfo.Id} returned an embedding with {embedding[0]?.Length ?? 0} dimensions; expected {this.ModelInfo.Embedding?.DefaultDimensions}.");
                 }
 
                 embeddings.Add(new Embedding<float>(dimensions < vector.Length ? ReduceDimensions(vector, dimensions) : vector));
@@ -231,12 +232,18 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// <param name="modelInfo">Model info.</param>
     /// <param name="options">Embedding options.</param>
     /// <returns>Validated execution parameters.</returns>
-    internal static ExecutionParameters ValidateOptions(IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions? options)
+    internal static ExecutionParameters ValidateOptions(ModelInfo modelInfo, LLamaEmbeddingOptions? options)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
         options ??= new LLamaEmbeddingOptions();
 
-        int contextSize = options.ContextSize ?? modelInfo.ContextLength;
+        if (modelInfo.Embedding?.DefaultDimensions is null)
+        {
+            throw new ArgumentException("Local embeddings require a known vector width.", nameof(modelInfo));
+        }
+        int contextLength = modelInfo.ContextLength
+            ?? throw new ArgumentException("Local embeddings require a known context length.", nameof(modelInfo));
+        int contextSize = options.ContextSize ?? contextLength;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextSize, nameof(LLamaEmbeddingOptions.ContextSize));
         if (contextSize > modelInfo.ContextLength)
         {
@@ -296,7 +303,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// </summary>
     /// <param name="modelInfo">Model info.</param>
     /// <returns>Model path.</returns>
-    private static string GetModelPath(IModelInfo modelInfo)
+    private static string GetModelPath(ModelInfo modelInfo)
     {
         if (modelInfo.Properties is null ||
             !modelInfo.Properties.TryGetValue("path", out object? path) ||

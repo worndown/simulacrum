@@ -21,16 +21,16 @@ public sealed class AnthropicDiscoveryTests
         AnthropicClient client = new() { ApiKey = apiKey, HttpClient = http, MaxRetries = 0 };
         using AnthropicModelProvider provider = new(apiKey, client);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
-        IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
-        IModelInfo[] chatModels = models.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
+        ModelInfo[] chatModels = models.Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         AssertValidCatalog(chatModels);
 
         AnthropicModelInfo[] sources = handler.Pages
             .SelectMany(page => page.GetProperty("data").Deserialize<AnthropicModelInfo[]>()!).ToArray();
-        foreach (IModelInfo model in chatModels)
+        foreach (ModelInfo model in chatModels)
         {
             AnthropicModelInfo source = sources.Single(entry => entry.ID == model.Id);
-            IModelInfo? registered = Core.ModelRegistry.Anthropic.AllModels.FirstOrDefault(entry => entry.Id == model.Id);
+            ModelInfo? registered = Core.ModelRegistry.Anthropic.AllModels.FirstOrDefault(entry => entry.Id == model.Id);
             Assert.IsTrue(source.Lifecycle == ModelInfoLifecycle.Active);
             if (source.Capabilities is { } capabilities)
             {
@@ -39,8 +39,8 @@ public sealed class AnthropicDiscoveryTests
             }
 
             Assert.AreEqual(source.DisplayName, model.Name);
-            Assert.AreEqual(source.MaxInputTokens ?? registered!.ContextLength, (long)model.ContextLength);
-            Assert.AreEqual(source.MaxTokens ?? registered!.MaxTokens, (long)model.MaxTokens);
+            Assert.AreEqual(source.MaxInputTokens ?? registered!.ContextLength, (long?)model.ContextLength);
+            Assert.AreEqual(source.MaxTokens ?? registered!.MaxOutputTokens, (long?)model.MaxOutputTokens);
         }
     }
 }

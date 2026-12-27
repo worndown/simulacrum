@@ -25,8 +25,8 @@ public interface IModelProvider : IDisposable
     /// </summary>
     /// <remarks>
     /// The snapshot includes chat, embedding, and reranking descriptors in discovery order, including
-    /// distinct entries with duplicate IDs. Filter chat models by <see cref="ModelOperations.Chat"/>,
-    /// embeddings by <see cref="IEmbeddingModelInfo"/>, and rerankers by <see cref="IRerankingModelInfo"/>.
+    /// distinct entries with duplicate IDs. Query individual operations with <see cref="ModelInfo.Supports"/>;
+    /// support can be confirmed, unsupported, or unknown independently for each operation.
     /// Successful empty results are cached per provider instance. Concurrent initial calls share
     /// discovery; every explicit refresh performs its own serialized discovery. Ordinary calls return
     /// an existing snapshot immediately, including during a refresh. Failure or cancellation preserves
@@ -35,14 +35,14 @@ public interface IModelProvider : IDisposable
     /// <param name="refresh">Whether to perform fresh discovery and replace the cached snapshot.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation.</param>
     /// <returns>The immutable snapshot, which remains unchanged after later refreshes.</returns>
-    Task<IReadOnlyList<IModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Creates a chat client for a model hosted by this provider, using the provider's endpoint and chat protocol.
     /// </summary>
     /// <param name="modelInfo">Model information.</param>
     /// <returns>Ready to use instance of IChatClient.</returns>
-    IChatClient GetChatClient(IModelInfo modelInfo);
+    IChatClient GetChatClient(ModelInfo modelInfo);
 
     /// <summary>
     /// Creates a chat client for the specified model with the specified context size.
@@ -53,7 +53,7 @@ public interface IModelProvider : IDisposable
     /// <remarks>
     /// This method is intended for local LLaMA models only, and will throw an exception if used with other providers.
     /// </remarks>
-    IChatClient GetChatClient(IModelInfo modelInfo, int contextSize)
+    IChatClient GetChatClient(ModelInfo modelInfo, int contextSize)
         => throw new NotSupportedException("Context size configuration is only supported for local LLaMA models.");
 
     /// <summary>
@@ -63,7 +63,7 @@ public interface IModelProvider : IDisposable
     /// <param name="contextSize">Maximum number of tokens in the context.</param>
     /// <param name="gpuLayerCount">Layers to offload: -1 for all layers, 0 for CPU, or a positive layer count.</param>
     /// <returns>A ready to use chat client.</returns>
-    IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
+    IChatClient GetChatClient(ModelInfo modelInfo, int contextSize, int gpuLayerCount)
         => throw new NotSupportedException("GPU offload configuration is only supported for local LLaMA models.");
 
     /// <summary>
@@ -71,7 +71,7 @@ public interface IModelProvider : IDisposable
     /// </summary>
     /// <param name="modelInfo">Embedding model information.</param>
     /// <returns>An embedding generator that produces one vector per input string.</returns>
-    IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(ModelInfo modelInfo)
         => throw new NotSupportedException("Embedding generation is not supported by this provider.");
 
     /// <summary>
@@ -81,7 +81,7 @@ public interface IModelProvider : IDisposable
     /// <param name="options">Local embedding execution options.</param>
     /// <returns>An embedding generator that produces one vector per input string.</returns>
     IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
-        IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
+        ModelInfo modelInfo, LLamaEmbeddingOptions options)
         => throw new NotSupportedException("Local embedding execution options are not supported by this provider.");
 
     /// <summary>
@@ -90,7 +90,7 @@ public interface IModelProvider : IDisposable
     /// <param name="modelInfo">Reranking model information.</param>
     /// <returns>A ready to use reranker whose lifetime is owned by the caller.</returns>
     /// <exception cref="NotSupportedException">The provider does not support reranking.</exception>
-    IReranker GetReranker(IRerankingModelInfo modelInfo)
+    IReranker GetReranker(ModelInfo modelInfo)
         => throw new NotSupportedException("Reranking is not supported by this provider.");
 
     /// <summary>
@@ -100,7 +100,7 @@ public interface IModelProvider : IDisposable
     /// <param name="options">Local reranking execution options.</param>
     /// <returns>A ready to use reranker whose lifetime is owned by the caller.</returns>
     /// <exception cref="NotSupportedException">The provider does not support local reranking execution options.</exception>
-    IReranker GetReranker(IRerankingModelInfo modelInfo, LLamaRerankingOptions options)
+    IReranker GetReranker(ModelInfo modelInfo, LLamaRerankingOptions options)
         => throw new NotSupportedException("Local reranking execution options are not supported by this provider.");
 }
 

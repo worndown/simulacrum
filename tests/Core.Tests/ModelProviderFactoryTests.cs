@@ -17,7 +17,7 @@ public sealed class ModelProviderFactoryTests
     public void DiscoveryApi_UsesOneAsyncMethodWithOptionalRefreshAndCancellation()
     {
         MethodInfo discovery = typeof(IModelProvider).GetMethod(nameof(IModelProvider.GetModelsAsync))!;
-        Assert.AreEqual(typeof(Task<IReadOnlyList<IModelInfo>>), discovery.ReturnType);
+        Assert.AreEqual(typeof(Task<IReadOnlyList<ModelInfo>>), discovery.ReturnType);
         ParameterInfo[] parameters = discovery.GetParameters();
         Assert.HasCount(2, parameters);
         Assert.AreEqual(typeof(bool), parameters[0].ParameterType);

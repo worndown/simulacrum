@@ -12,7 +12,7 @@ public static class ChatClientExtensions
         /// <summary>
         /// Gets the model metadata when the chat client derives from <see cref="ChatClientBase"/>; otherwise, <see langword="null"/>.
         /// </summary>
-        public IModelInfo? ModelInfo
+        public ModelInfo? ModelInfo
         {
             get
             {

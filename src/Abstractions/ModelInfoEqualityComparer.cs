@@ -3,7 +3,7 @@ namespace Simulacrum.AI;
 /// <summary>
 /// Compares models by case-insensitive publisher and ordinal request id.
 /// </summary>
-public sealed class ModelInfoEqualityComparer : IEqualityComparer<IModelInfo>
+public sealed class ModelInfoEqualityComparer : IEqualityComparer<ModelInfo>
 {
     /// <summary>
     /// Gets the shared comparer instance.
@@ -25,7 +25,7 @@ public sealed class ModelInfoEqualityComparer : IEqualityComparer<IModelInfo>
     /// <returns>
     /// <see langword="true" /> if both models have the same publisher and id; otherwise, <see langword="false" />.
     /// </returns>
-    public bool Equals(IModelInfo? x, IModelInfo? y)
+    public bool Equals(ModelInfo? x, ModelInfo? y)
     {
         if (ReferenceEquals(x, y))
         {
@@ -46,10 +46,13 @@ public sealed class ModelInfoEqualityComparer : IEqualityComparer<IModelInfo>
     /// </summary>
     /// <param name="obj">The model to hash.</param>
     /// <returns>A hash code based on publisher and id.</returns>
-    public int GetHashCode(IModelInfo obj)
+    public int GetHashCode(ModelInfo obj)
     {
         ArgumentNullException.ThrowIfNull(obj);
-        return HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Publisher),
+        return HashCode.Combine(
+            obj.Publisher is null
+                ? 0
+                : StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Publisher),
             StringComparer.Ordinal.GetHashCode(obj.Id));
     }
 }

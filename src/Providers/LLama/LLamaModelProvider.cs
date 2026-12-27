@@ -19,7 +19,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
         ReturnSpecialDirectories = false
     };
 
-    private readonly Func<IModelInfo, int, int, LLamaChatClient> createClient;
+    private readonly Func<ModelInfo, int, int, LLamaChatClient> createClient;
     private readonly LLamaProviderOptions options;
 
     /// <summary>
@@ -52,7 +52,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Initializes a local provider with a custom chat client factory.
     /// </summary>
-    internal LLamaModelProvider(LLamaProviderOptions options, Func<IModelInfo, int, int, LLamaChatClient> createClient)
+    internal LLamaModelProvider(LLamaProviderOptions options, Func<ModelInfo, int, int, LLamaChatClient> createClient)
         : base(Provider.LLama)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -91,7 +91,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Scans local model metadata synchronously, returning a completed task.
     /// </summary>
-    protected override Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
+    protected override Task<IReadOnlyList<ModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         return Task.FromResult(this.EnumerateModels(cancellationToken));
     }
@@ -99,22 +99,23 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Creates a chat client using the model's context length and the default GPU offload setting.
     /// </summary>
-    public IChatClient GetChatClient(IModelInfo modelInfo) => this.GetChatClient(modelInfo, modelInfo.ContextLength);
+    public IChatClient GetChatClient(ModelInfo modelInfo) => this.GetChatClient(modelInfo, modelInfo.ContextLength
+        ?? throw new ArgumentException("Local chat requires a known context length.", nameof(modelInfo)));
 
     /// <summary>
     /// Creates a chat client with the specified context size and the default GPU offload setting.
     /// </summary>
-    public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize) => this.GetChatClient(modelInfo, contextSize, -1);
+    public IChatClient GetChatClient(ModelInfo modelInfo, int contextSize) => this.GetChatClient(modelInfo, contextSize, -1);
 
     /// <summary>
     /// Creates a chat client with the specified context size and GPU layer count, then updates the catalog with verified capabilities.
     /// </summary>
-    public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
+    public IChatClient GetChatClient(ModelInfo modelInfo, int contextSize, int gpuLayerCount)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
 
         LLamaChatClient client = this.createClient(modelInfo, contextSize, gpuLayerCount);
-        IModelInfo effective = client.ModelInfo;
+        ModelInfo effective = client.ModelInfo;
         if (effective.Properties?.GetValueOrDefault("path") is string path)
         {
             // Replace chat entries under the refresh gate, preserving old snapshots, embeddings, and rerankers.
@@ -133,7 +134,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <param name="modelInfo">Embedding model information.</param>
     /// <returns>An embedding generator that produces one vector per input string.</returns>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(ModelInfo modelInfo)
     {
         return new LLamaEmbeddingGenerator(modelInfo, null);
     }
@@ -145,7 +146,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// <param name="options">Local embedding execution options.</param>
     /// <returns>An embedding generator that produces one vector per input string.</returns>
     public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
-        IEmbeddingModelInfo modelInfo, LLamaEmbeddingOptions options)
+        ModelInfo modelInfo, LLamaEmbeddingOptions options)
     {
         return new LLamaEmbeddingGenerator(modelInfo, options);
     }
@@ -159,7 +160,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// Catalog membership is not required. Model metadata and execution settings are validated before native loading.
     /// Disposing this provider does not dispose the reranker.
     /// </remarks>
-    public IReranker GetReranker(IRerankingModelInfo modelInfo)
+    public IReranker GetReranker(ModelInfo modelInfo)
     {
         return new LLamaRerankerClient(modelInfo);
     }
@@ -174,7 +175,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// Catalog membership is not required. Model metadata and execution settings are validated before native loading.
     /// Disposing this provider does not dispose the reranker.
     /// </remarks>
-    public IReranker GetReranker(IRerankingModelInfo modelInfo, LLamaRerankingOptions options)
+    public IReranker GetReranker(ModelInfo modelInfo, LLamaRerankingOptions options)
     {
         return new LLamaRerankerClient(modelInfo, options);
     }
@@ -182,7 +183,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Classifies local models, resolves projector and chat settings, and returns model descriptors.
     /// </summary>
-    private IReadOnlyList<IModelInfo> EnumerateModels(CancellationToken cancellationToken)
+    private IReadOnlyList<ModelInfo> EnumerateModels(CancellationToken cancellationToken)
     {
         string directory = this.options.ModelsDirectoryPath!;
         if (!Directory.Exists(directory))
@@ -235,7 +236,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
         GgufModelFile[] projectorModels = classified
             .Where(m => m.Configuration.Options.Operations is ModelOperations.Chat or ModelOperations.Embeddings or ModelOperations.Reranking)
             .Select(m => m.Model).ToArray();
-        List<IModelInfo> catalog = [];
+        List<ModelInfo> catalog = [];
         foreach ((GgufModelFile model, LLamaModelConfiguration configuration) in classified)
         {
             cancellationToken.ThrowIfCancellationRequested();

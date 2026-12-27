@@ -59,7 +59,7 @@ internal class OpenAIModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <param name="modelInfo">Model information.</param>
     /// <returns>Chat client instance.</returns>
-    public IChatClient GetChatClient(IModelInfo modelInfo)
+    public IChatClient GetChatClient(ModelInfo modelInfo)
     {
         EnsureModelPublisher(modelInfo, ModelPublishers.OpenAI);
         return new OpenAIResponsesChatClient(this.apiKey, modelInfo);
@@ -74,7 +74,7 @@ internal class OpenAIModelProvider : ModelProvider, IModelProvider
     /// <remarks>
     /// This method is intended for local LLaMA models only, and will throw an exception if used with other providers.
     /// </remarks>
-    public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize)
+    public IChatClient GetChatClient(ModelInfo modelInfo, int contextSize)
     {
         throw new NotSupportedException("This method is intended for local LLaMA models only.");
     }
@@ -84,7 +84,7 @@ internal class OpenAIModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <param name="modelInfo">Embedding model information.</param>
     /// <returns>An embedding generator that produces one vector per input string.</returns>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(ModelInfo modelInfo)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
 
@@ -94,17 +94,17 @@ internal class OpenAIModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Converts OpenAI models response into the registered model information supported by the provider.
     /// </summary>
-    private static IReadOnlyList<IModelInfo> ConvertModels(OpenAIModelsResponse response, CancellationToken cancellationToken)
+    private static IReadOnlyList<ModelInfo> ConvertModels(OpenAIModelsResponse response, CancellationToken cancellationToken)
     {
         if (response.Data is null)
         {
             throw new JsonException("OpenAI model responses must contain a non-null data array of model objects.");
         }
 
-        Dictionary<string, IModelInfo> registeredModels = ModelRegistry.OpenAI.AllModels
+        Dictionary<string, ModelInfo> registeredModels = ModelRegistry.OpenAI.AllModels
             .Concat(ModelRegistry.OpenAI.AllEmbeddingModels)
             .ToDictionary(model => model.Id, StringComparer.Ordinal);
-        List<IModelInfo> supportedModels = [];
+        List<ModelInfo> supportedModels = [];
         foreach (OpenAIModel model in response.Data)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -114,7 +114,7 @@ internal class OpenAIModelProvider : ModelProvider, IModelProvider
             }
 
             // Use the registry for capabilities absent from the API response.
-            if (registeredModels.TryGetValue(model.Id, out IModelInfo? modelInfo))
+            if (registeredModels.TryGetValue(model.Id, out ModelInfo? modelInfo))
             {
                 supportedModels.Add(modelInfo);
             }
@@ -127,7 +127,7 @@ internal class OpenAIModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Retrieves and converts model metadata.
     /// </summary>
-    protected override async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
+    protected override async Task<IReadOnlyList<ModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         OpenAIModelsResponse response = await this.restClient.SendAsync<OpenAIModelsResponse>(
             HttpMethod.Get, "models", cancellationToken: cancellationToken).ConfigureAwait(false);

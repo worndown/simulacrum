@@ -23,8 +23,8 @@ public sealed class ProjectorDiscoveryTests
         File.WriteAllText(path + ".simulacrum.json", $$"""{"schemaVersion":1,"enableVision":{{(!disabled).ToString().ToLowerInvariant()}}}""");
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo model = Models(provider).Single();
-        Assert.AreEqual(operation, model.Operations);
+        ModelInfo model = Models(provider).Single();
+        Assert.IsTrue(model.Supports(operation) == true);
         Assert.AreEqual(projector, Options(model).ProjectorPath);
         Assert.AreEqual(!disabled, Options(model).EnableVision);
     }
@@ -42,12 +42,12 @@ public sealed class ProjectorDiscoveryTests
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         Assert.HasCount(2, Models(provider).ToArray());
-        foreach (IModelInfo model in Models(provider)) Assert.IsNull(Options(model).ProjectorPath);
+        foreach (ModelInfo model in Models(provider)) Assert.IsNull(Options(model).ProjectorPath);
 
         foreach (string path in new[] { one, two })
             File.WriteAllText(path + ".simulacrum.json", """{"schemaVersion":1,"projectorPath":"projector.gguf"}""");
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        foreach (IModelInfo model in Models(provider)) Assert.AreEqual(projector, Options(model).ProjectorPath);
+        foreach (ModelInfo model in Models(provider)) Assert.AreEqual(projector, Options(model).ProjectorPath);
     }
 
     [TestMethod]
@@ -67,7 +67,7 @@ public sealed class ProjectorDiscoveryTests
         };
         using LLamaModelProvider provider = new(options);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo previous = Models(provider).Single();
+        ModelInfo previous = Models(provider).Single();
         external.Projector(vision: false);
         File.SetLastWriteTimeUtc(projector, DateTime.UtcNow.AddSeconds(10));
 
@@ -85,15 +85,24 @@ public sealed class ProjectorDiscoveryTests
     {
         using GgufTestFiles files = new();
         string path = files.Projector();
-        IModelInfo model = new RerankingModelInfo("Test", "reranker", "Reranker", 4096,
-            new Dictionary<string, object>
+        ModelInfo model = new ModelInfo("reranker")
+        {
+            Publisher = "Test",
+            Name = "Reranker",
+            ContextLength = 4096,
+            Properties = new Dictionary<string, object>
             {
                 ["llama.options"] = new LLamaModelOptions
                 {
                     ProjectorPath = scenario == "required" ? null : scenario == "missing" ? path + ".missing" : path,
                     EnableVision = true
                 }
-            });
+            },
+            Capabilities = new ModelCapabilities { Reranking = true, Functions = false },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Scalar,
+            Reasoning = ReasoningCapabilities.None
+        };
         ScriptedProjector projector = new() { SupportsVision = false };
         SimulacrumException error = Assert.ThrowsExactly<SimulacrumException>(() => LLamaProjector.Load(model, _ => projector));
         Assert.AreEqual(Provider.LLama, error.Provider);
@@ -109,8 +118,8 @@ public sealed class ProjectorDiscoveryTests
         _ => throw new ArgumentOutOfRangeException(nameof(operation))
     };
 
-    private static IEnumerable<IModelInfo> Models(LLamaModelProvider provider) =>
+    private static IEnumerable<ModelInfo> Models(LLamaModelProvider provider) =>
         provider.GetModelsAsync().GetAwaiter().GetResult();
 
-    private static LLamaModelOptions Options(IModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
+    private static LLamaModelOptions Options(ModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
 }

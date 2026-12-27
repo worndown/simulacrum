@@ -6,8 +6,18 @@ namespace Simulacrum.AI.LLama.Tests;
 
 internal static class RerankerTestSupport
 {
-    internal static IRerankingModelInfo Model(int context = 4096, Dictionary<string, object>? properties = null) =>
-        new RerankingModelInfo(ModelPublishers.Unknown, "Qwen3-Reranker-test", "Qwen3 Reranker test", context, properties);
+    internal static ModelInfo Model(int context = 4096, Dictionary<string, object>? properties = null) =>
+        new ModelInfo("Qwen3-Reranker-test")
+        {
+            Publisher = ModelPublishers.Unknown,
+            Name = "Qwen3 Reranker test",
+            ContextLength = context,
+            Properties = properties,
+            Capabilities = new ModelCapabilities { Reranking = true, Functions = false },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Scalar,
+            Reasoning = ReasoningCapabilities.None
+        };
 
     internal static (LLamaRerankerClient Client, ScriptedRerankingBackend Backend) Client(
         ScriptedRerankingBackend? backend = null, ILLamaRerankingProfile? profile = null)

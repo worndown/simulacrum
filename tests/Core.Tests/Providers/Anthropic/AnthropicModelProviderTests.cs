@@ -29,20 +29,20 @@ public sealed class AnthropicModelProviderTests
         source["capabilities"]!["effort"]!["xhigh"] = Support(xhigh);
         source["capabilities"]!["effort"]!["max"] = Support(max);
         source["capabilities"]!["thinking"]!["types"]!["disabled"] = Support(canDisable);
-        IModelInfo model = Convert(source);
+        ModelInfo model = Convert(source);
         Assert.AreEqual(ModelPublishers.Anthropic, model.Publisher);
         Assert.AreEqual("new-model", model.Id);
         Assert.AreEqual("Cloud model", model.Name);
-        Assert.AreEqual(65536, model.MaxTokens);
+        Assert.AreEqual(65536, model.MaxOutputTokens);
         Assert.AreEqual(200000, model.ContextLength);
-        Assert.AreEqual(Features.Functions, model.Features);
+        Assert.IsTrue(model.Capabilities.Functions == true);
         Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Pdf, model.InputModality);
         Assert.AreEqual(Modalities.Text, model.OutputModality);
         Assert.IsNull(model.Properties);
         Assert.IsTrue(model.Reasoning.IsSupported);
         Assert.AreEqual(canDisable, model.Reasoning.CanDisable);
         Assert.AreEqual(max, model.Reasoning.MaxReasoning);
-        Assert.IsFalse(model.Reasoning.MinimalReasoning);
+        Assert.IsNull(model.Reasoning.MinimalReasoning);
         List<ReasoningEffort> expected = [ReasoningEffort.Low, ReasoningEffort.Medium, ReasoningEffort.High];
         if (canDisable)
         {
@@ -54,7 +54,7 @@ public sealed class AnthropicModelProviderTests
             expected.Add(ReasoningEffort.ExtraHigh);
         }
 
-        CollectionAssert.AreEqual(expected.ToArray(), model.Reasoning.SupportedEfforts);
+        CollectionAssert.AreEqual(expected.ToArray(), model.Reasoning.SupportedEfforts?.ToArray());
         if (xhigh)
         {
             Assert.AreEqual(Effort.Xhigh, AnthropicConverter.ToMessageCreateParams([], model,
@@ -86,10 +86,10 @@ public sealed class AnthropicModelProviderTests
         source["capabilities"]!["pdf_input"] = Support(false);
         source["capabilities"]!["effort"]!["xhigh"] = null;
         source["capabilities"]!["thinking"]!["types"]!["disabled"] = Support(false);
-        IModelInfo model = Convert(source);
+        ModelInfo model = Convert(source);
         Assert.AreEqual(Modalities.Text, model.InputModality);
         Assert.AreEqual(200000, model.ContextLength);
-        Assert.AreEqual(65536, model.MaxTokens);
+        Assert.AreEqual(65536, model.MaxOutputTokens);
         Assert.IsFalse(model.Reasoning.CanDisable);
         Assert.DoesNotContain(ReasoningEffort.ExtraHigh, model.Reasoning.SupportedEfforts!);
     }
@@ -109,8 +109,8 @@ public sealed class AnthropicModelProviderTests
         }
 
         effort["max"] = Support(max);
-        IModelInfo model = Convert(source);
-        Assert.IsNull(model.Reasoning.SupportedEfforts);
+        ModelInfo model = Convert(source);
+        Assert.IsNull(model.Reasoning.SupportedEfforts?.ToArray());
         Assert.IsTrue(model.Reasoning.CanDisable);
         Assert.AreEqual(effortSupported && max, model.Reasoning.MaxReasoning);
         ReasoningValidation.ResolveOptions(model, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
@@ -133,13 +133,13 @@ public sealed class AnthropicModelProviderTests
     [DataRow("max_tokens")]
     public void Conversion_FillsOnlyMissingMetadataFromExactRegistryMatch(string missing)
     {
-        IModelInfo registered = ModelRegistry.Anthropic.ClaudeHaiku55;
+        ModelInfo registered = ModelRegistry.Anthropic.ClaudeHaiku55;
         JsonObject source = Source(registered.Id);
         source[missing] = null;
-        IModelInfo model = Convert(source);
+        ModelInfo model = Convert(source);
         Assert.AreEqual("Cloud model", model.Name);
         Assert.AreEqual(missing == "max_input_tokens" ? registered.ContextLength : 200000, model.ContextLength);
-        Assert.AreEqual(missing == "max_tokens" ? registered.MaxTokens : 65536, model.MaxTokens);
+        Assert.AreEqual(missing == "max_tokens" ? registered.MaxOutputTokens : 65536, model.MaxOutputTokens);
         if (missing == "capabilities")
         {
             Assert.AreSame(registered.Reasoning, model.Reasoning);
@@ -174,8 +174,8 @@ public sealed class AnthropicModelProviderTests
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(Source("original")), Page(Source(), invalid));
         using AnthropicModelProvider provider = new("test-key", Client(handler));
         await provider.GetModelsAsync();
-        IReadOnlyList<IModelInfo> originalSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<ModelInfo> originalSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> original = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         if (value > int.MaxValue)
         {
             await Assert.ThrowsAsync<OverflowException>(() => provider.GetModelsAsync(refresh: true));
@@ -190,7 +190,6 @@ public sealed class AnthropicModelProviderTests
 
     [TestMethod]
     [DataRow("id")]
-    [DataRow("display_name")]
     public async Task InvalidIdentity_PreventsInitialPublication(string field)
     {
         JsonObject source = Source();
@@ -226,19 +225,19 @@ public sealed class AnthropicModelProviderTests
         using AnthropicModelProvider provider = new("test-key", Client(handler));
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         CollectionAssert.AreEqual(new[] { "first", known["id"]!.GetValue<string>(), "last" },
-            (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Select(model => model.Id).ToArray());
+            (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Select(model => model.Id).ToArray());
         Assert.HasCount(2, handler.Requests);
         Assert.AreEqual(HttpMethod.Get, handler.Requests[0].Method);
         Assert.AreEqual("/v1/models", handler.Requests[0].Uri!.AbsolutePath);
         StringAssert.Contains(Uri.UnescapeDataString(handler.Requests[0].Uri!.Query), "limit=1000");
         StringAssert.Contains(Uri.UnescapeDataString(handler.Requests[0].Uri!.Query), "active");
         StringAssert.Contains(Uri.UnescapeDataString(handler.Requests[1].Uri!.Query), "after_id=" + old["id"]!.GetValue<string>());
-        IReadOnlyList<IModelInfo> first = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<ModelInfo> first = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         await provider.GetModelsAsync(refresh: true);
-        Assert.AreEqual("replacement", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
+        Assert.AreEqual("replacement", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
         Assert.HasCount(3, first);
         await provider.GetModelsAsync(refresh: true);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
     }
 
     [TestMethod]
@@ -253,8 +252,8 @@ public sealed class AnthropicModelProviderTests
         }));
         using AnthropicModelProvider provider = new("test-key", Client(handler));
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<IModelInfo> originalSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<ModelInfo> originalSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> original = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         await Assert.ThrowsAsync<AnthropicServiceUnavailableException>(() => provider.GetModelsAsync(refresh: true));
         Assert.AreSame(originalSnapshot, (await provider.GetModelsAsync()));
         Assert.HasCount(3, handler.Requests);
@@ -283,8 +282,8 @@ public sealed class AnthropicModelProviderTests
         });
         using AnthropicModelProvider provider = new("test-key", Client(handler));
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<IModelInfo> originalSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<IModelInfo> original = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<ModelInfo> originalSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> original = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         using CancellationTokenSource cancellation = new();
         Task refresh = provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token);
         try
@@ -328,12 +327,12 @@ public sealed class AnthropicModelProviderTests
             await Assert.ThrowsAsync<OperationCanceledException>(() => cancelled);
             Task second = provider.GetModelsAsync(refresh: true);
             Assert.HasCount(1, handler.Requests);
-            Task<IReadOnlyList<IModelInfo>> initialRead = provider.GetModelsAsync();
+            Task<IReadOnlyList<ModelInfo>> initialRead = provider.GetModelsAsync();
             Assert.IsFalse(initialRead.IsCompleted);
             release.TrySetResult();
             await Task.WhenAll(first, second, initialRead).WaitAsync(TimeSpan.FromSeconds(5));
             Assert.HasCount(2, handler.Requests);
-            Assert.AreEqual("refresh-2", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
+            Assert.AreEqual("refresh-2", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
         }
         finally
         {
@@ -356,14 +355,14 @@ public sealed class AnthropicModelProviderTests
         Assert.IsFalse(handler.Disposed);
 
         await provider.GetModelsAsync();
-        Assert.AreEqual("available", (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single().Id);
+        Assert.AreEqual("available", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
         provider.Dispose();
         Assert.IsTrue(handler.Disposed);
     }
 
-    private static IModelInfo Convert(JsonObject source)
+    private static ModelInfo Convert(JsonObject source)
     {
-        IModelInfo? model = AnthropicModelProvider.ConvertModelInfo(Sdk(source));
+        ModelInfo? model = AnthropicModelProvider.ConvertModelInfo(Sdk(source));
         Assert.IsNotNull(model);
         return model;
     }

@@ -37,8 +37,8 @@ public static class ConversationModels
         try
         {
             using IModelProvider catalog = ModelProviderFactory.Default.CreateProvider(provider);
-            IReadOnlyList<IModelInfo> catalogModels = await catalog.GetModelsAsync();
-            IModelInfo? descriptor = catalogModels.Where(model => (model.Operations & ModelOperations.Chat) != 0).SingleOrDefault(m => string.Equals(m.Id, modelId,
+            IReadOnlyList<ModelInfo> catalogModels = await catalog.GetModelsAsync();
+            ModelInfo? descriptor = catalogModels.Where(model => model.Supports(ModelOperations.Chat) == true).SingleOrDefault(m => string.Equals(m.Id, modelId,
                 provider == Provider.LLama ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
             Assert.IsNotNull(descriptor, $"Missing {provider}/{modelId}. {guidance}");
             if (provider != Provider.LLama)
@@ -61,8 +61,8 @@ public static class ConversationModels
                 ModelsDirectoryPath = Path.GetDirectoryName(path),
                 ModelOverrides = new Dictionary<string, LLamaModelOptions> { [path] = new() { ToolProfile = profile, EnableVision = false } }
             });
-            IReadOnlyList<IModelInfo> nativeModels = await native.GetModelsAsync();
-            IModelInfo selected = nativeModels.Where(model => (model.Operations & ModelOperations.Chat) != 0).Single(m => m.Properties?.GetValueOrDefault("path") is string modelPath
+            IReadOnlyList<ModelInfo> nativeModels = await native.GetModelsAsync();
+            ModelInfo selected = nativeModels.Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => m.Properties?.GetValueOrDefault("path") is string modelPath
                                                                      && Path.GetFullPath(modelPath).Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
             IChatClient client = native.GetChatClient(selected, 8192, -1);
             try

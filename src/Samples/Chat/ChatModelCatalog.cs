@@ -5,8 +5,8 @@ namespace Chat;
 
 internal static class ChatModelCatalog
 {
-    private static readonly IReadOnlyDictionary<Provider, IReadOnlyList<IModelInfo>> ModelsByProvider =
-        new Dictionary<Provider, IReadOnlyList<IModelInfo>>
+    private static readonly IReadOnlyDictionary<Provider, IReadOnlyList<ModelInfo>> ModelsByProvider =
+        new Dictionary<Provider, IReadOnlyList<ModelInfo>>
         {
             [Provider.OpenAI] = ModelRegistry.OpenAI.AllModels,
             [Provider.Azure] = ModelRegistry.OpenAI.AllModels,
@@ -15,7 +15,7 @@ internal static class ChatModelCatalog
             [Provider.DeepSeek] = ModelRegistry.DeepSeek.AllModels
         };
 
-    public static IReadOnlyList<IModelInfo> GetModels(Provider provider)
+    public static IReadOnlyList<ModelInfo> GetModels(Provider provider)
     {
         return ModelsByProvider.GetValueOrDefault(provider) ?? [];
     }
@@ -33,7 +33,7 @@ internal static class ChatModelCatalog
         };
     }
 
-    public static bool TryGetModel(Provider provider, string? modelId, out IModelInfo? modelInfo)
+    public static bool TryGetModel(Provider provider, string? modelId, out ModelInfo? modelInfo)
     {
         modelInfo = null;
         if (string.IsNullOrWhiteSpace(modelId))

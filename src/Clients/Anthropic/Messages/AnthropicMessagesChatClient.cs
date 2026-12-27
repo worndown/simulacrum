@@ -25,7 +25,7 @@ public sealed class AnthropicMessagesChatClient : ChatClientBase, IChatClient
     /// <summary>
     /// Initializes the Messages adapter with an Anthropic client and model information.
     /// </summary>
-    internal AnthropicMessagesChatClient(AnthropicClient client, IModelInfo modelInfo)
+    internal AnthropicMessagesChatClient(AnthropicClient client, ModelInfo modelInfo)
         : base(modelInfo, Provider.Anthropic)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
@@ -36,7 +36,7 @@ public sealed class AnthropicMessagesChatClient : ChatClientBase, IChatClient
     /// </summary>
     /// <param name="apiKey">Anthropic API key.</param>
     /// <param name="modelInfo">Model info.</param>
-    public AnthropicMessagesChatClient(string apiKey, IModelInfo modelInfo)
+    public AnthropicMessagesChatClient(string apiKey, ModelInfo modelInfo)
         : this(new Uri("https://api.anthropic.com/"), apiKey, modelInfo, Provider.Anthropic)
     {
     }
@@ -48,7 +48,7 @@ public sealed class AnthropicMessagesChatClient : ChatClientBase, IChatClient
     /// <param name="apiKey">API key.</param>
     /// <param name="modelInfo">Model info.</param>
     /// <param name="provider">Hosting service, or null to identify the host by its endpoint.</param>
-    public AnthropicMessagesChatClient(Uri endpoint, string apiKey, IModelInfo modelInfo, Provider? provider = null)
+    public AnthropicMessagesChatClient(Uri endpoint, string apiKey, ModelInfo modelInfo, Provider? provider = null)
         : base(modelInfo, provider, NormalizeEndpoint(endpoint))
     {
         this.client = new AnthropicClient
@@ -579,7 +579,7 @@ public sealed class AnthropicMessagesChatClient : ChatClientBase, IChatClient
             return null;
         }
 
-        if (serviceType == typeof(IModelInfo))
+        if (serviceType == typeof(ModelInfo))
         {
             return this.ModelInfo;
         }

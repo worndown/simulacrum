@@ -1,622 +1,203 @@
+using Microsoft.Extensions.AI;
+using Simulacrum.AI.Core.Utilities;
+
 namespace Simulacrum.AI.Core.Tests;
 
-/// <summary>
-/// Unit tests for the ModelInfo class.
-/// </summary>
 [TestClass]
+[TestCategory("Unit")]
 public sealed class ModelInfoTests
 {
-    private ModelInfo CreateDefaultModelInfo() =>
-        new(
-            ModelPublishers.OpenAI,
-            "gpt-5",
-            "GPT-5",
-            4096,
-            8192,
-            Features.None,
-            Modalities.Text | Modalities.Image,
-            Modalities.Text,
-            new Dictionary<string, object> { { "version", "1.0" } }
-        );
-
-    private sealed class TestModelInfo : IModelInfo
+    [TestMethod]
+    public void MinimalRecord_PreservesExactIdAndUnknownMetadata()
     {
-        public TestModelInfo(
-            string publisher,
-            string id,
-            string name,
-            int maxTokens,
-            int contextLength,
-            Features features,
-            Modalities inputModality,
-            Modalities outputModality,
-            IReadOnlyDictionary<string, object>? properties = null,
-            ReasoningCapabilities? reasoning = null)
+        ModelInfo model = new(" models/Case-Sensitive-ID ");
+        Assert.AreEqual(" models/Case-Sensitive-ID ", model.Id);
+        Assert.AreEqual(model.Id, model.Name);
+        Assert.IsNull(model.Publisher);
+        Assert.IsNull(model.ContextLength);
+        Assert.IsNull(model.MaxOutputTokens);
+        Assert.IsNull(model.InputModality);
+        Assert.IsNull(model.OutputModality);
+        Assert.IsNull(model.Embedding);
+        Assert.IsNull(model.Reranking);
+        Assert.IsNull(model.Properties);
+        Assert.IsNull(model.SupportedChatProtocols);
+        Assert.IsNull(model.Reasoning.IsSupported);
+        Assert.IsNull(model.Reasoning.CanDisable);
+        Assert.IsNull(model.Reasoning.MinimalReasoning);
+        Assert.IsNull(model.Reasoning.MaxReasoning);
+        Assert.IsNull(model.Reasoning.SupportedEfforts?.ToArray());
+        Assert.AreEqual(model, model with { });
+        Assert.AreEqual(model.Name, (model with { Id = "changed" }).Name);
+        Assert.IsNull((model with { ContextLength = 1024 } with { ContextLength = null }).ContextLength);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow(" ")]
+    [DataRow("\t\r\n")]
+    public void BlankIds_AreRejectedByConstructionInitializationAndCopies(string? id)
+    {
+        Assert.Throws<ArgumentException>(() => new ModelInfo(id!));
+        Assert.Throws<ArgumentException>(() => new ModelInfo("valid") { Id = id! });
+        ModelInfo model = new("valid");
+        Assert.Throws<ArgumentException>(() => model with { Id = id! });
+        Assert.AreEqual("valid", model.Id);
+    }
+
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(-1)]
+    [DataRow(int.MinValue)]
+    public void NonpositiveLimitsAndDimensions_AreRejectedInInitializersAndCopies(int value)
+    {
+        ModelInfo model = new("valid");
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new ModelInfo("valid") { ContextLength = value });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new ModelInfo("valid") { MaxOutputTokens = value });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => model with { ContextLength = value });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => model with { MaxOutputTokens = value });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new EmbeddingModelDetails { DefaultDimensions = value });
+        EmbeddingModelDetails embedding = new() { DefaultDimensions = 384 };
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => embedding with { DefaultDimensions = value });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => model with { Embedding = new() { DefaultDimensions = value } });
+        Assert.IsNull(model.ContextLength);
+        Assert.AreEqual(384, embedding.DefaultDimensions);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void OperationSupport_IsIndependentForEveryFlag(bool? support)
+    {
+        foreach (ModelOperations operation in new[] { ModelOperations.Chat, ModelOperations.Embeddings, ModelOperations.Reranking })
         {
-            this.Publisher = publisher;
-            this.Id = id;
-            this.Name = name;
-            this.MaxTokens = maxTokens;
-            this.ContextLength = contextLength;
-            this.Features = features;
-            this.InputModality = inputModality;
-            this.OutputModality = outputModality;
-            this.Properties = properties;
-            this.Reasoning = reasoning ?? ReasoningCapabilities.None;
+            ModelCapabilities capabilities = operation switch
+            {
+                ModelOperations.Chat => new() { Chat = support },
+                ModelOperations.Embeddings => new() { Embeddings = support },
+                _ => new() { Reranking = support }
+            };
+            ModelInfo model = new("model") { Capabilities = capabilities };
+            Assert.AreEqual(support, model.Supports(operation));
+            foreach (ModelOperations other in new[] { ModelOperations.Chat, ModelOperations.Embeddings, ModelOperations.Reranking }.Where(other => other != operation))
+            {
+                Assert.IsNull(model.Supports(other));
+            }
+            Assert.IsNull(model.Capabilities.Functions);
         }
-
-        public string Publisher { get; }
-
-        public string Name { get; }
-
-        public string Id { get; }
-
-        public int MaxTokens { get; }
-
-        public int ContextLength { get; }
-
-        public Features Features { get; }
-
-        public Modalities InputModality { get; }
-
-        public Modalities OutputModality { get; }
-
-        public IReadOnlyDictionary<string, object>? Properties { get; }
-
-        public ReasoningCapabilities Reasoning { get; }
-
-        public bool Equals(IModelInfo? other) => ModelInfoEqualityComparer.Instance.Equals(this, other);
-    }
-
-    #region Constructor Tests
-
-    [TestMethod]
-    public void Constructor_WithValidParameters_CreatesInstance()
-    {
-        // Arrange & Act
-        ModelInfo modelInfo = this.CreateDefaultModelInfo();
-
-        // Assert
-        Assert.IsNotNull(modelInfo);
-        Assert.AreEqual(ModelPublishers.OpenAI, modelInfo.Publisher);
-        Assert.AreEqual("gpt-5", modelInfo.Id);
-        Assert.AreEqual("GPT-5", modelInfo.Name);
-        Assert.AreEqual(ModelOperations.Chat, modelInfo.Operations);
-        Assert.AreEqual(ModelOperations.Chat, ((IModelInfo)modelInfo).Operations);
-        Assert.AreEqual(4096, modelInfo.MaxTokens);
-        Assert.AreEqual(8192, modelInfo.ContextLength);
-        Assert.AreEqual(Features.None, modelInfo.Features);
-        Assert.AreEqual(Modalities.Text | Modalities.Image, modelInfo.InputModality);
-        Assert.AreEqual(Modalities.Text, modelInfo.OutputModality);
-        Assert.IsNotNull(modelInfo.Properties);
+        ModelInfo combined = new("combined") { Capabilities = new() { Chat = true, Embeddings = true, Reranking = false, Functions = support } };
+        Assert.IsTrue(combined.Supports(ModelOperations.Chat) == true);
+        Assert.IsTrue(combined.Supports(ModelOperations.Embeddings) == true);
+        Assert.IsTrue(combined.Supports(ModelOperations.Reranking) == false);
+        Assert.IsNull(combined.Embedding);
+        Assert.AreEqual(support, combined.Capabilities.Functions);
+        ModelInfo detailsOnly = new("details") { Embedding = new(), Reranking = new(), SupportedChatProtocols = [ChatProtocol.Messages] };
+        Assert.IsNull(detailsOnly.Supports(ModelOperations.Chat));
+        Assert.IsNull(detailsOnly.Supports(ModelOperations.Embeddings));
+        Assert.IsNull(detailsOnly.Supports(ModelOperations.Reranking));
     }
 
     [TestMethod]
-    public void Constructor_WithNullProperties_CreatesInstance()
-    {
-        // Arrange & Act
-        ModelInfo modelInfo = new(
-            ModelPublishers.Anthropic,
-            "claude-3",
-            "Claude 3",
-            2048,
-            4096,
-            Features.Functions,
-            Modalities.Text,
-            Modalities.Text,
-            null
-        );
+    [DataRow(ModelOperations.None)]
+    [DataRow(ModelOperations.Chat | ModelOperations.Embeddings)]
+    [DataRow((ModelOperations)8)]
+    public void Supports_RejectsQueriesThatAreNotIndividualOperations(ModelOperations operation)
+        => Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new ModelInfo("model").Supports(operation));
 
-        // Assert
-        Assert.IsNotNull(modelInfo);
-        Assert.IsNull(modelInfo.Properties);
+    [TestMethod]
+    public void Collections_AreRecursivelySnapshottedAndCopiesLeaveCatalogUnchanged()
+    {
+        List<ChatProtocol> protocols = [ChatProtocol.Responses];
+        List<ReasoningEffort> efforts = [ReasoningEffort.Low];
+        string[] tags = ["original"];
+        List<int> widths = [384];
+        Dictionary<string, object> nested = new() { ["tags"] = tags, ["widths"] = widths };
+        Dictionary<string, object> properties = new() { ["nested"] = nested, ["path"] = "original.gguf" };
+        ModelInfo model = new("same-id") { SupportedChatProtocols = protocols, Reasoning = new() { SupportedEfforts = efforts }, Properties = properties };
+        IReadOnlyList<ModelInfo> catalog = ModelCatalogSnapshot.Create([model, model with { Name = "second" }, new("last")]);
+        protocols.Clear(); efforts.Clear(); tags[0] = "changed"; widths.Clear(); nested.Clear(); properties.Clear();
+        Assert.AreEqual(ChatProtocol.Responses, model.SupportedChatProtocols![0]);
+        Assert.AreEqual(ReasoningEffort.Low, model.Reasoning.SupportedEfforts![0]);
+        IReadOnlyDictionary<string, object> saved = (IReadOnlyDictionary<string, object>)model.Properties!["nested"];
+        Assert.AreEqual("original", ((IReadOnlyList<string>)saved["tags"])[0]);
+        Assert.AreEqual(384, ((IReadOnlyList<int>)saved["widths"])[0]);
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<string>)saved["tags"])[0] = "changed");
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IDictionary<string, object>)model.Properties)["path"] = "changed");
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<ReasoningEffort>)model.Reasoning.SupportedEfforts)[0] = ReasoningEffort.High);
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<ChatProtocol>)model.SupportedChatProtocols).Clear());
+        ModelInfo annotated = model with { ContextLength = 8192, Embedding = new() { DefaultDimensions = 384, SupportsDimensionReduction = true }, Properties = new Dictionary<string, object> { ["path"] = "copy.gguf" }, SupportedChatProtocols = [], Reasoning = model.Reasoning with { SupportedEfforts = [] } };
+        Assert.IsNull(catalog[0].ContextLength);
+        Assert.IsNull(catalog[0].Embedding);
+        Assert.AreEqual("original.gguf", catalog[0].Properties!["path"]);
+        Assert.AreEqual(8192, annotated.ContextLength);
+        CollectionAssert.AreEqual(new[] { "same-id", "same-id", "last" }, catalog.Select(entry => entry.Id).ToArray());
+        Assert.AreEqual("second", catalog[1].Name);
+        Assert.AreEqual(1, catalog[0].Reasoning.SupportedEfforts!.Count);
+        Assert.HasCount(0, annotated.Reasoning.SupportedEfforts!);
     }
 
     [TestMethod]
-    public void Constructor_WithZeroMaxTokens_ThrowsException()
+    public void EffortsAndDetails_DistinguishUnknownAndEmptyAndRoundTripNulls()
     {
-        // Arrange & Act
-        _ = Assert.Throws<ArgumentOutOfRangeException>(() => new ModelInfo(
-            ModelPublishers.OpenAI,
-            "gpt-5",
-            "GPT-5",
-            0,
-            8192,
-            Features.None,
-            Modalities.Text,
-            Modalities.Text));
+        ReasoningCapabilities unknown = new();
+        ReasoningCapabilities empty = unknown with { SupportedEfforts = [] };
+        Assert.IsNull(unknown.SupportedEfforts);
+        Assert.HasCount(0, empty.SupportedEfforts!);
+        Assert.IsNull((empty with { SupportedEfforts = null }).SupportedEfforts);
+        ModelInfo model = new("model") { Embedding = new(), Reranking = new() };
+        Assert.IsNull(model.Embedding.DefaultDimensions);
+        Assert.IsNull(model.Embedding.SupportsDimensionReduction);
+        Assert.IsNull(model.Reranking.ScoreKind);
+        Assert.IsNull((new EmbeddingModelDetails { DefaultDimensions = 384 } with { DefaultDimensions = null }).DefaultDimensions);
+        Assert.IsNull((new ModelInfo("model") { MaxOutputTokens = 128 } with { MaxOutputTokens = null }).MaxOutputTokens);
     }
 
     [TestMethod]
-    public void Constructor_WithNegativeMaxTokens_ThrowsException()
+    public void ReadOnlyViewsAndCopyInitializers_DoNotRetainCallerOwnedStorage()
     {
-        // Arrange & Act
-        _ = Assert.Throws<ArgumentOutOfRangeException>(() => new ModelInfo(
-            ModelPublishers.OpenAI,
-            "gpt-4",
-            "GPT-4",
-            -100,
-            8192,
-            Features.None,
-            Modalities.Text,
-            Modalities.Text));
-    }
-
-    [TestMethod]
-    public void Constructor_WithZeroContextLength_ThrowsException()
-    {
-        // Arrange & Act
-        _ = Assert.Throws<ArgumentOutOfRangeException>(() => new ModelInfo(
-            ModelPublishers.OpenAI,
-            "gpt-4",
-            "GPT-4",
-            4096,
-            0,
-            Features.None,
-            Modalities.Text,
-            Modalities.Text));
-    }
-
-    [TestMethod]
-    public void Constructor_WithNegativeContextLength_ThrowsException()
-    {
-        // Arrange & Act
-        _ = Assert.Throws<ArgumentOutOfRangeException>(() => new ModelInfo(
-            ModelPublishers.OpenAI,
-            "gpt-4",
-            "GPT-4",
-            4096,
-            -100,
-            Features.None,
-            Modalities.Text,
-            Modalities.Text));
-    }
-
-    #endregion
-
-    [TestMethod]
-    public void Operations_LegacySourceImplementationDefaultsToChat()
-    {
-        IModelInfo model = new TestModelInfo("Publisher", "chat", "Model", 1, 1,
-            Features.None, Modalities.Text, Modalities.Text);
-
-        Assert.AreEqual(ModelOperations.Chat, model.Operations);
-    }
-
-    #region Equality Tests
-
-    [TestMethod]
-    public void Equals_SamePublisherAndId_ReturnsTrue()
-    {
-        // Arrange
-        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        ModelInfo model2 = new(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
-            Modalities.Image);
-
-        // Act & Assert
-        Assert.IsTrue(model1.Equals(model2));
-        Assert.IsTrue(model2.Equals(model1));
-    }
-
-    [TestMethod]
-    public void Equals_DifferentPublisher_ReturnsFalse()
-    {
-        // Arrange
-        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        ModelInfo model2 = new(ModelPublishers.Anthropic, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-
-        // Act & Assert
-        Assert.IsFalse(model1.Equals(model2));
-    }
-
-    [TestMethod]
-    public void Equals_DifferentId_ReturnsFalse()
-    {
-        // Arrange
-        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        ModelInfo model2 = new(ModelPublishers.OpenAI, "gpt-3.5", "GPT-3.5", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-
-        // Act & Assert
-        Assert.IsFalse(model1.Equals(model2));
-    }
-
-    [TestMethod]
-    public void Equals_WithNull_ReturnsFalse()
-    {
-        // Arrange
-        ModelInfo? model = this.CreateDefaultModelInfo();
-
-        // Act & Assert
-        Assert.IsFalse(model.Equals(null));
-        Assert.IsFalse(model.Equals((IModelInfo?)null));
-        Assert.IsFalse(model.Equals((object?)null));
-    }
-
-    [TestMethod]
-    public void Equals_SameReference_ReturnsTrue()
-    {
-        // Arrange
-        ModelInfo model = this.CreateDefaultModelInfo();
-
-        // Act & Assert
-        Assert.IsTrue(model.Equals(model));
-        Assert.IsTrue(model.Equals((IModelInfo)model));
-        Assert.IsTrue(model.Equals((object)model));
-    }
-
-    [TestMethod]
-    public void Equals_AsIModelInfo_SamePublisherAndId_ReturnsTrue()
-    {
-        // Arrange
-        IModelInfo model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        IModelInfo model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions,
-            Modalities.Image, Modalities.Image);
-
-        // Act & Assert
-        Assert.IsTrue(model1.Equals(model2));
-    }
-
-    [TestMethod]
-    public void EqualsOperator_SamePublisherAndId_ReturnsTrue()
-    {
-        // Arrange
-        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        ModelInfo model2 = new(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions,
-            Modalities.Image, Modalities.Image);
-
-        // Act & Assert
-        Assert.IsTrue(model1 == model2);
-        Assert.IsFalse(model1 != model2);
-    }
-
-    [TestMethod]
-    public void EqualsOperator_DifferentPublisherOrId_ReturnsFalse()
-    {
-        // Arrange
-        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        ModelInfo model2 = new(ModelPublishers.Anthropic, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-
-        // Act & Assert
-        Assert.IsFalse(model1 == model2);
-        Assert.IsTrue(model1 != model2);
-    }
-
-    [TestMethod]
-    public void EqualsOperator_WithNull_HandlesNullsCorrectly()
-    {
-        // Arrange
-        ModelInfo model = this.CreateDefaultModelInfo();
-        ModelInfo? nullModel = null;
-
-        // Act & Assert
-        Assert.IsFalse(model == nullModel);
-        Assert.IsTrue(model != nullModel);
-        Assert.IsFalse(nullModel != null);
-        Assert.IsTrue(nullModel == null);
-    }
-
-    #endregion
-
-    #region HashCode Tests
-
-    [TestMethod]
-    public void Identity_UsesCaseInsensitivePublisherAndOrdinalIdAcrossImplementations()
-    {
-        IModelInfo model = new ModelInfo("OpenAI", "model", "Model", 1024, 8192, Features.None, Modalities.Text, Modalities.Text);
-        IModelInfo external = new TestModelInfo("OPENAI", "model", "External", 2048, 4096, Features.Functions, Modalities.Image, Modalities.Text);
-        IModelInfo differentId = new ModelInfo("openai", "MODEL", "Model", 1024, 8192, Features.None, Modalities.Text, Modalities.Text);
-        Assert.IsTrue(model.Equals(external));
-        Assert.AreEqual(ModelInfoEqualityComparer.Instance.GetHashCode(model), ModelInfoEqualityComparer.Instance.GetHashCode(external));
-        Assert.IsFalse(model.Equals(differentId));
-    }
-
-    [TestMethod]
-    public void GetHashCode_SamePublisherAndId_ReturnsSameHashCode()
-    {
-        // Arrange
-        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        ModelInfo model2 = new(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
-            Modalities.Image);
-
-        // Act
-        int hash1 = model1.GetHashCode();
-        int hash2 = model2.GetHashCode();
-
-        // Assert
-        Assert.AreEqual(hash1, hash2);
-    }
-
-    [TestMethod]
-    public void GetHashCode_ConsistentAcrossMultipleCalls()
-    {
-        // Arrange
-        ModelInfo model = this.CreateDefaultModelInfo();
-
-        // Act
-        int hash1 = model.GetHashCode();
-        int hash2 = model.GetHashCode();
-        int hash3 = model.GetHashCode();
-
-        // Assert
-        Assert.AreEqual(hash1, hash2);
-        Assert.AreEqual(hash2, hash3);
-    }
-
-    #endregion
-
-    #region Dictionary and Collection Tests
-
-    [TestMethod]
-    public void Dictionary_CanUseAsKey()
-    {
-        // Arrange
-        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        ModelInfo model2 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4 Different", 2048, 4096, Features.Functions, Modalities.Image,
-            Modalities.Image);
-        ModelInfo model3 = new(ModelPublishers.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        Dictionary<ModelInfo, string> dict = new();
-
-        // Act
-        dict[model1] = "First";
-        dict[model2] = "Second"; // Should replace First because they're equal
-        dict[model3] = "Third";
-
-        // Assert
-        Assert.HasCount(2, dict);
-        Assert.AreEqual("Second", dict[model1]);
-        Assert.AreEqual("Second", dict[model2]);
-        Assert.AreEqual("Third", dict[model3]);
-    }
-
-    [TestMethod]
-    public void HashSet_TreatsEqualModelsAsSame()
-    {
-        // Arrange
-        ModelInfo model1 = new(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        ModelInfo model2 = new(ModelPublishers.OpenAI, "gpt-4", "Different Name", 2048, 4096, Features.Functions, Modalities.Image,
-            Modalities.Image);
-        ModelInfo model3 = new(ModelPublishers.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        HashSet<ModelInfo> hashSet = new();
-
-        // Act
-        hashSet.Add(model1);
-        hashSet.Add(model2); // Should not be added because it equals model1
-        hashSet.Add(model3);
-
-        // Assert
-        Assert.HasCount(2, hashSet);
-        Assert.Contains(model1, hashSet);
-        Assert.Contains(model2, hashSet);
-        Assert.Contains(model3, hashSet);
-    }
-
-    [TestMethod]
-    public void DictionaryOfIModelInfo_CanUseEqualityComparer()
-    {
-        // Arrange
-        IModelInfo model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        IModelInfo model2 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4 Different", 2048, 4096, Features.Functions,
-            Modalities.Image, Modalities.Image);
-        IModelInfo model3 = new ModelInfo(ModelPublishers.Anthropic, "claude-3", "Claude 3", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        Dictionary<IModelInfo, string> dict = new(ModelInfoEqualityComparer.Instance);
-
-        // Act
-        dict[model1] = "First";
-        dict[model2] = "Second";
-        dict[model3] = "Third";
-
-        // Assert
-        Assert.HasCount(2, dict);
-        Assert.AreEqual("Second", dict[model1]);
-        Assert.AreEqual("Second", dict[model2]);
-        Assert.AreEqual("Third", dict[model3]);
-    }
-
-    [TestMethod]
-    public void Properties_AreExposedAsReadOnlyDictionary()
-    {
-        // Arrange
-        IModelInfo model = this.CreateDefaultModelInfo();
-
-        // Assert
-        Assert.IsNotNull(model.Properties);
-        Assert.IsInstanceOfType<IReadOnlyDictionary<string, object>>(model.Properties);
-        Assert.AreEqual("1.0", model.Properties["version"]);
-    }
-
-    #endregion
-
-    #region ModelInfoEqualityComparer Tests
-
-    [TestMethod]
-    public void ModelInfoEqualityComparer_Equals_BothNull_ReturnsTrue()
-    {
-        // Act
-        bool result = ModelInfoEqualityComparer.Instance.Equals(null, null);
-
-        // Assert
-        Assert.IsTrue(result);
-    }
-
-    [TestMethod]
-    public void ModelInfoEqualityComparer_Equals_OneNull_ReturnsFalse()
-    {
-        // Arrange
-        ModelInfo? model = this.CreateDefaultModelInfo();
-
-        // Act & Assert
-        Assert.IsFalse(ModelInfoEqualityComparer.Instance.Equals(model, null));
-        Assert.IsFalse(ModelInfoEqualityComparer.Instance.Equals(null, model));
-    }
-
-    [TestMethod]
-    public void ModelInfoEqualityComparer_Equals_SamePublisherAndIdAcrossImplementations_ReturnsTrue()
-    {
-        // Arrange
-        IModelInfo model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        IModelInfo model2 = new TestModelInfo(
-            ModelPublishers.OpenAI,
-            "gpt-4",
-            "GPT-4 Stub",
-            2048,
-            4096,
-            Features.Functions,
-            Modalities.Image,
-            Modalities.Image);
-
-        // Act
-        bool result = ModelInfoEqualityComparer.Instance.Equals(model1, model2);
-
-        // Assert
-        Assert.IsTrue(result);
-    }
-
-    [TestMethod]
-    public void ModelInfoEqualityComparer_Equals_DifferentPublisherOrId_ReturnsFalse()
-    {
-        // Arrange
-        IModelInfo model1 = new TestModelInfo(
-            ModelPublishers.OpenAI,
-            "gpt-4",
-            "GPT-4",
-            4096,
-            8192,
-            Features.None,
-            Modalities.Text,
-            Modalities.Text);
-        IModelInfo model2 = new TestModelInfo(
-            ModelPublishers.Anthropic,
-            "gpt-4",
-            "GPT-4",
-            4096,
-            8192,
-            Features.None,
-            Modalities.Text,
-            Modalities.Text);
-        IModelInfo model3 = new TestModelInfo(
-            ModelPublishers.OpenAI,
-            "gpt-3.5",
-            "GPT-3.5",
-            4096,
-            8192,
-            Features.None,
-            Modalities.Text,
-            Modalities.Text);
-
-        // Act & Assert
-        Assert.IsFalse(ModelInfoEqualityComparer.Instance.Equals(model1, model2));
-        Assert.IsFalse(ModelInfoEqualityComparer.Instance.Equals(model1, model3));
-    }
-
-    [TestMethod]
-    public void ModelInfoEqualityComparer_GetHashCode_SamePublisherAndId_ReturnsSameHashCode()
-    {
-        // Arrange
-        IModelInfo model1 = new ModelInfo(ModelPublishers.OpenAI, "gpt-4", "GPT-4", 4096, 8192, Features.None, Modalities.Text,
-            Modalities.Text);
-        IModelInfo model2 = new TestModelInfo(
-            ModelPublishers.OpenAI,
-            "gpt-4",
-            "Different Name",
-            2048,
-            4096,
-            Features.Functions,
-            Modalities.Image,
-            Modalities.Image);
-
-        // Act
-        int hash1 = ModelInfoEqualityComparer.Instance.GetHashCode(model1);
-        int hash2 = ModelInfoEqualityComparer.Instance.GetHashCode(model2);
-
-        // Assert
-        Assert.AreEqual(hash1, hash2);
-    }
-
-    [TestMethod]
-    public void ModelInfoEqualityComparer_GetHashCode_WithNull_ThrowsArgumentNullException()
-    {
-        // Act & Assert
-        _ = Assert.Throws<ArgumentNullException>(() => ModelInfoEqualityComparer.Instance.GetHashCode(null!));
-    }
-
-    #endregion
-
-    #region Properties Tests
-
-    [TestMethod]
-    public void Properties_WithComplexObjects_StoresCorrectly()
-    {
-        // Arrange
-        Dictionary<string, object> properties = new()
+        List<ChatProtocol> protocols = [ChatProtocol.Messages];
+        List<ReasoningEffort> efforts = [ReasoningEffort.High];
+        Dictionary<string, object> metadata = new(StringComparer.OrdinalIgnoreCase) { ["Path"] = "first.gguf" };
+        ModelInfo original = new("model");
+        ModelInfo copy = original with
         {
-            { "string", "value" },
-            { "int", 42 },
-            { "double", 3.14 },
-            { "bool", true },
-            { "nested", new Dictionary<string, object> { { "inner", "test" } } }
+            SupportedChatProtocols = protocols.AsReadOnly(),
+            Reasoning = original.Reasoning with { SupportedEfforts = efforts.AsReadOnly() },
+            Properties = metadata
         };
-
-        // Act
-        ModelInfo model = new(
-            ModelPublishers.OpenAI,
-            "gpt-5",
-            "GPT-5",
-            4096,
-            8192,
-            Features.None,
-            Modalities.Text,
-            Modalities.Text,
-            properties
-        );
-
-        // Assert
-        Assert.AreEqual("value", model.Properties!["string"]);
-        Assert.AreEqual(42, model.Properties["int"]);
-        Assert.AreEqual(3.14, model.Properties["double"]);
-        Assert.IsTrue((bool)model.Properties["bool"]);
-        Assert.IsInstanceOfType(model.Properties["nested"], typeof(Dictionary<string, object>));
+        protocols[0] = ChatProtocol.Responses;
+        efforts[0] = ReasoningEffort.Low;
+        metadata["Path"] = "changed.gguf";
+        Assert.AreEqual(ChatProtocol.Messages, copy.SupportedChatProtocols![0]);
+        Assert.AreEqual(ReasoningEffort.High, copy.Reasoning.SupportedEfforts![0]);
+        Assert.AreEqual("first.gguf", copy.Properties!["path"]);
+        Assert.IsNull(original.Properties);
+        Assert.IsNull(original.SupportedChatProtocols);
+        Assert.IsNull(original.Reasoning.SupportedEfforts);
     }
 
     [TestMethod]
-    public void Modalities_FlagsWork()
+    public void RecordEquality_IncludesAnnotationsAndIdentityComparerUsesOnlyPublisherAndExactId()
     {
-        // Arrange
-        Modalities multiModal = Modalities.Text | Modalities.Image | Modalities.Audio;
-        ModelInfo model = new(
-            ModelPublishers.OpenAI,
-            "gpt-5-vision",
-            "GPT-5 Vision",
-            4096,
-            8192,
-            Features.None,
-            multiModal,
-            Modalities.Text | Modalities.Image,
-            null
-        );
-
-        // Assert
-        Assert.IsTrue(model.InputModality.HasFlag(Modalities.Text));
-        Assert.IsTrue(model.InputModality.HasFlag(Modalities.Image));
-        Assert.IsTrue(model.InputModality.HasFlag(Modalities.Audio));
-        Assert.IsFalse(model.InputModality.HasFlag(Modalities.Video));
+        ModelInfo model = new("Case-ID") { Publisher = "Publisher" };
+        ModelInfo annotated = model with { ContextLength = 4096 };
+        Assert.AreEqual(model, model with { });
+        Assert.AreNotEqual(model, annotated);
+        Assert.IsTrue(ModelInfoEqualityComparer.Instance.Equals(model, annotated));
+        ModelInfo differentlyCased = annotated with { Publisher = "PUBLISHER" };
+        Assert.AreNotEqual(annotated, differentlyCased);
+        Assert.IsTrue(ModelInfoEqualityComparer.Instance.Equals(model, differentlyCased));
+        Assert.AreEqual(ModelInfoEqualityComparer.Instance.GetHashCode(model), ModelInfoEqualityComparer.Instance.GetHashCode(differentlyCased));
+        Assert.IsFalse(ModelInfoEqualityComparer.Instance.Equals(model, model with { Id = "case-id" }));
+        ModelInfo absentPublisher = new("Case-ID");
+        Assert.IsTrue(ModelInfoEqualityComparer.Instance.Equals(absentPublisher, absentPublisher with { Name = "annotation" }));
+        Assert.AreEqual(ModelInfoEqualityComparer.Instance.GetHashCode(absentPublisher), ModelInfoEqualityComparer.Instance.GetHashCode(absentPublisher with { Name = "annotation" }));
+        Assert.IsTrue(ModelInfoEqualityComparer.Instance.Equals(null, null));
+        Assert.IsFalse(ModelInfoEqualityComparer.Instance.Equals(model, null));
+        Assert.ThrowsExactly<ArgumentNullException>(() => ModelInfoEqualityComparer.Instance.GetHashCode(null!));
+        HashSet<ModelInfo> identities = new(ModelInfoEqualityComparer.Instance) { model, annotated, differentlyCased };
+        Assert.HasCount(1, identities);
     }
-
-    #endregion
 }

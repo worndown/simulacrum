@@ -14,12 +14,21 @@ internal static class PdfTestSupport
         AdditionalProperties = pages is null ? null : new AdditionalPropertiesDictionary { ["llama.pdf.pages"] = pages }
     };
 
-    internal static IModelInfo Model(bool vision = false, LLamaInputOptions? input = null)
+    internal static ModelInfo Model(bool vision = false, LLamaInputOptions? input = null)
     {
-        IModelInfo basic = LlamaTestSupport.Model();
-        IModelInfo configured = new ModelInfo(basic.Publisher, basic.Id, basic.Name, basic.ContextLength, basic.MaxTokens,
-            basic.Features, basic.InputModality, basic.OutputModality,
-            new Dictionary<string, object> { ["llama.input_options"] = input ?? new LLamaInputOptions() });
+        ModelInfo basic = LlamaTestSupport.Model();
+        ModelInfo configured = new ModelInfo(basic.Id)
+        {
+            Publisher = basic.Publisher,
+            Name = basic.Name,
+            MaxOutputTokens = basic.ContextLength!.Value,
+            ContextLength = basic.MaxOutputTokens,
+            InputModality = basic.InputModality,
+            OutputModality = basic.OutputModality,
+            Properties = new Dictionary<string, object> { ["llama.input_options"] = input ?? new LLamaInputOptions() },
+            Capabilities = new ModelCapabilities { Chat = true, Functions = basic.Capabilities.Functions },
+            Reasoning = ReasoningCapabilities.None
+        };
         return LLamaModelCapabilities.VerifyImages(configured, vision ? new ScriptedProjector() : null);
     }
 

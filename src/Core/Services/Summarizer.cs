@@ -50,7 +50,7 @@ internal sealed class Summarizer : ISummarizer
 
         options.Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low };
 
-        IModelInfo modelInfo = ((ChatClientBase)this.client).ModelInfo;
+        ModelInfo modelInfo = ((ChatClientBase)this.client).ModelInfo;
         ChatClientMetadata? clientMetadata = this.client.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata;
 
         using (CancellationTokenSource cts = new(TimeSpan.FromSeconds(10)))

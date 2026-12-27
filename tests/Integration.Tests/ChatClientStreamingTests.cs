@@ -765,17 +765,17 @@ public class ChatClientStreamingTests : IntegrationTestsBase
         }
     }
 
-    private static void AssertMessageContentPresent(IModelInfo modelInfo, ChatMessage message, ReasoningEffort reasoningEffort)
+    private static void AssertMessageContentPresent(ModelInfo modelInfo, ChatMessage message, ReasoningEffort reasoningEffort)
     {
         Assert.IsTrue(message.Contents.Count(x => x is TextContent) > 0);
         Assert.IsFalse(string.IsNullOrEmpty(message.Text));
 
-        if (!modelInfo.Reasoning.IsSupported)
+        if (modelInfo.Reasoning.IsSupported != true)
         {
             return;
         }
 
-        if (reasoningEffort == ReasoningEffort.None && modelInfo.Reasoning.CanDisable)
+        if (reasoningEffort == ReasoningEffort.None && modelInfo.Reasoning.CanDisable == true)
         {
             Assert.IsTrue(string.IsNullOrEmpty(message.ReasoningText));
         }
@@ -800,7 +800,7 @@ public class ChatClientStreamingTests : IntegrationTestsBase
     /// <returns>The assistant message to append to subsequent conversation history.</returns>
     private static async Task<ChatMessage> ExecuteConversationTurnAsync(
         IChatClient client,
-        IModelInfo modelInfo,
+        ModelInfo modelInfo,
         ReasoningEffort reasoningEffort,
         List<ChatMessage> input,
         ChatOptions options,

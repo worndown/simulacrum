@@ -620,10 +620,10 @@ internal sealed class ChatApplication
         cancellationToken.ThrowIfCancellationRequested();
         this.localStartup = settings.Provider == Provider.LLama;
         using IModelProvider provider = this.CreateProvider(settings);
-        IModelInfo? model;
+        ModelInfo? model;
         if (settings.Provider == Provider.LLama)
         {
-            IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
             model = ChatLocalModels.FindByPath(models, settings.ModelPath)
                     ?? throw new InvalidOperationException($"Saved GGUF '{settings.ModelPath}' is not a discoverable chat model. Run `Chat config` again.");
             ChatLocalModels.ValidateContext(model, settings.ContextSize!.Value);
@@ -802,7 +802,7 @@ internal sealed class ChatApplication
                 directoryText = suggestedDirectory ?? string.Empty;
             }
 
-            IModelInfo[] models;
+            ModelInfo[] models;
             string directory;
             try
             {
@@ -814,7 +814,7 @@ internal sealed class ChatApplication
                 directory = Path.GetFullPath(directoryText.Trim());
 
                 using IModelProvider discovery = this.providerFactory.CreateLLamaProvider(new LLamaProviderOptions { ModelsDirectoryPath = directory });
-                IReadOnlyList<IModelInfo> discovered = await discovery.GetModelsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+                IReadOnlyList<ModelInfo> discovered = await discovery.GetModelsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
                 models = ChatLocalModels.Catalog(discovered, directory);
                 if (models.Length == 0)
                 {
@@ -829,8 +829,8 @@ internal sealed class ChatApplication
                 continue;
             }
 
-            IModelInfo suggestedModel = ChatLocalModels.FindByPath(models, current?.ModelPath) ?? models[0];
-            IModelInfo selected;
+            ModelInfo suggestedModel = ChatLocalModels.FindByPath(models, current?.ModelPath) ?? models[0];
+            ModelInfo selected;
             if (command.ModelId.IsSpecified)
             {
                 selected = ChatLocalModels.Select(models, directory, command.ModelId.Value ?? string.Empty, allowNumber: false);
@@ -840,7 +840,7 @@ internal sealed class ChatApplication
                 Console.WriteLine("Available local models:");
                 for (int index = 0; index < models.Length; index++)
                 {
-                    IModelInfo model = models[index];
+                    ModelInfo model = models[index];
                     string marker = ReferenceEquals(model, suggestedModel) ? " (default)" : string.Empty;
                     Console.WriteLine($"  {index + 1}. {model.Id} | {model.Name} | {Path.GetRelativePath(directory, ChatLocalModels.ModelPath(model))}{marker}");
                 }
@@ -864,7 +864,7 @@ internal sealed class ChatApplication
 
             int suggestedContext = current?.ContextSize is { } savedContext && savedContext > 0 && savedContext <= selected.ContextLength
                 ? savedContext
-                : Math.Min(8192, selected.ContextLength);
+                : Math.Min(8192, selected.ContextLength ?? throw new ArgumentException("Local chat requires a known context length."));
             int context = await this.ResolveIntegerAsync(command.ContextSize, "Context size", suggestedContext,
                 value => ChatLocalModels.ValidateContext(selected, value), cancellationToken).ConfigureAwait(false);
             int layers = await this.ResolveIntegerAsync(command.GpuLayers, "GPU layers (-1 = all, 0 = CPU, positive = partial)",
@@ -937,7 +937,7 @@ internal sealed class ChatApplication
         {
             string suggestedModel = currentModel ?? ChatModelCatalog.GetSuggestedModelId(provider);
             Console.WriteLine($"Available models for {provider}:");
-            foreach (IModelInfo model in ChatModelCatalog.GetModels(provider))
+            foreach (ModelInfo model in ChatModelCatalog.GetModels(provider))
             {
                 string marker = string.Equals(model.Id, suggestedModel, StringComparison.OrdinalIgnoreCase) ? " (default)" : string.Empty;
                 Console.WriteLine($"  {model.Id}{marker}");

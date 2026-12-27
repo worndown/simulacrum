@@ -69,7 +69,7 @@ public sealed class RerankingProfileTests
     {
         using GgufTestFiles files = new();
         string path = RerankerTestSupport.HeadFile(files, 1024, 2);
-        IRerankingModelInfo model = RerankerTestSupport.Model(properties: new() { ["path"] = path, ["arch"] = "qwen3", ["qwen3.classifier.output_labels"] = new[] { "yes", "no" } });
+        ModelInfo model = RerankerTestSupport.Model(properties: new() { ["path"] = path, ["arch"] = "qwen3", ["qwen3.classifier.output_labels"] = new[] { "yes", "no" } });
         LLamaRerankerClient.ExecutionParameters defaults = LLamaRerankerClient.ValidateOptions(model, null);
         Assert.AreEqual(512, defaults.BatchSize);
         Assert.AreEqual(512, defaults.MicroBatchSize);
@@ -90,9 +90,9 @@ public sealed class RerankingProfileTests
         }
         RerankerTestSupport.HeadFile(files, 1024, 2);
         Assert.AreEqual(1024, new Qwen3RerankingProfile(model, path).HeadInputWidth);
-        Assert.ThrowsExactly<ArgumentException>(() => new LLamaRerankerClient(new InvalidDescriptor(ModelOperations.Chat, 4096)));
-        Assert.ThrowsExactly<ArgumentException>(() => new LLamaRerankerClient(new InvalidDescriptor(ModelOperations.Embeddings, 4096)));
-        Assert.ThrowsExactly<ArgumentException>(() => new LLamaRerankerClient(new InvalidDescriptor(ModelOperations.Reranking, 0)));
+        Assert.ThrowsExactly<ArgumentException>(() => new LLamaRerankerClient(Descriptor(ModelOperations.Chat, 4096)));
+        Assert.ThrowsExactly<ArgumentException>(() => new LLamaRerankerClient(Descriptor(ModelOperations.Embeddings, 4096)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new LLamaRerankerClient(Descriptor(ModelOperations.Reranking, 0)));
     }
 
     [TestMethod]
@@ -109,7 +109,17 @@ public sealed class RerankingProfileTests
             [$"{architecture}.attention.causal"] = "true",
             ["tokenizer.chat_template.rerank"] = LLamaRerankTemplate.Reference
         };
-        IRerankingModelInfo Model(string name) => new RerankingModelInfo(ModelPublishers.Unknown, name, name, 4096, metadata);
+        ModelInfo Model(string name) => new ModelInfo(name)
+        {
+            Publisher = ModelPublishers.Unknown,
+            Name = name,
+            ContextLength = 4096,
+            Properties = metadata,
+            Capabilities = new ModelCapabilities { Reranking = true, Functions = false },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Scalar,
+            Reasoning = ReasoningCapabilities.None
+        };
         Qwen3RerankingProfile profile = new(Model(identity), path);
         Assert.AreEqual(architecture, profile.Architecture);
         Assert.AreEqual(width, profile.HeadInputWidth);
@@ -130,21 +140,11 @@ public sealed class RerankingProfileTests
         Assert.ThrowsExactly<NotSupportedException>(() => new LLamaRerankerClient(Model(identity)));
     }
 
-    private sealed class InvalidDescriptor(ModelOperations operations, int context) : IRerankingModelInfo
+    private static ModelInfo Descriptor(ModelOperations operations, int? context) => new("external")
     {
-        public string Publisher => ModelPublishers.Unknown;
-        public string Id => "invalid";
-        public string Name => "invalid";
-        public ModelOperations Operations => operations;
-        public int ContextLength => context;
-        public int MaxTokens => 0;
-        public Features Features => Features.None;
-        public Modalities InputModality => Modalities.Text;
-        public Modalities OutputModality => Modalities.Scalar;
-        public ReasoningCapabilities Reasoning => ReasoningCapabilities.None;
-        public IReadOnlyDictionary<string, object>? Properties => null;
-        public bool Equals(IModelInfo? other) => ReferenceEquals(this, other);
-    }
+        ContextLength = context,
+        Capabilities = new() { Chat = operations.HasFlag(ModelOperations.Chat), Embeddings = operations.HasFlag(ModelOperations.Embeddings), Reranking = operations.HasFlag(ModelOperations.Reranking) },
+    };
 
     [TestMethod]
     public void TensorDescriptors_AreBoundedAndTruncationIsRejected()

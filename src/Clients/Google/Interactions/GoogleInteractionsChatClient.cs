@@ -51,7 +51,7 @@ public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     /// <summary>
     /// Initializes the Google adapter with an SDK client and model information.
     /// </summary>
-    internal GoogleInteractionsChatClient(Client client, IModelInfo modelInfo)
+    internal GoogleInteractionsChatClient(Client client, ModelInfo modelInfo)
         : base(modelInfo, Provider.Google, new Uri("https://generativelanguage.googleapis.com/"))
     {
         this.client = client;
@@ -63,7 +63,7 @@ public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     /// <param name="apiKey">Gemini API key.</param>
     /// <param name="modelInfo">Model info.</param>
     /// <exception cref="ArgumentException"></exception>
-    public GoogleInteractionsChatClient(string apiKey, IModelInfo modelInfo)
+    public GoogleInteractionsChatClient(string apiKey, ModelInfo modelInfo)
         : base(modelInfo, Provider.Google, new Uri("https://generativelanguage.googleapis.com/"))
     {
         if (string.IsNullOrEmpty(apiKey))
@@ -267,7 +267,7 @@ public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
             return null;
         }
 
-        if (serviceType == typeof(IModelInfo))
+        if (serviceType == typeof(ModelInfo))
         {
             return this.ModelInfo;
         }

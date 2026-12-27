@@ -10,16 +10,16 @@ public sealed class RerankingContractTests
     public async Task LegacySourceProvider_DefaultsToEmptyCatalogAndUnsupportedFactories()
     {
         using IModelProvider provider = new LegacyModelProvider();
-        IRerankingModelInfo model = new RerankingModelInfoTests.ExternalRerankingModelInfo();
+        ModelInfo model = RerankingModelInfoTests.Model;
 
-        Assert.HasCount(0, (await provider.GetModelsAsync()).OfType<IRerankingModelInfo>().ToArray());
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray());
         NotSupportedException defaultException = Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(model));
         Assert.AreEqual("Reranking is not supported by this provider.", defaultException.Message);
         NotSupportedException optionsException = Assert.ThrowsExactly<NotSupportedException>(
             () => provider.GetReranker(model, new LLamaRerankingOptions()));
         Assert.AreEqual("Local reranking execution options are not supported by this provider.", optionsException.Message);
-        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray());
-        Assert.HasCount(0, (await provider.GetModelsAsync()).OfType<IEmbeddingModelInfo>().ToArray());
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
     }
 
     [TestMethod]
@@ -325,12 +325,12 @@ public sealed class RerankingContractTests
     private sealed class LegacyModelProvider : IModelProvider
     {
         public Provider Type => Provider.OpenAI;
-        public Task<IReadOnlyList<IModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<ModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult<IReadOnlyList<IModelInfo>>(Array.AsReadOnly<IModelInfo>([]));
+            return Task.FromResult<IReadOnlyList<ModelInfo>>(Array.AsReadOnly<ModelInfo>([]));
         }
-        public IChatClient GetChatClient(IModelInfo modelInfo) => throw new NotSupportedException();
+        public IChatClient GetChatClient(ModelInfo modelInfo) => throw new NotSupportedException();
         public void Dispose() { }
     }
 }

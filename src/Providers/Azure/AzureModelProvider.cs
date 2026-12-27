@@ -54,7 +54,7 @@ internal class AzureModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <param name="cancellationToken">The token to monitor for cancellation.</param>
     /// <returns>Task representing async operation.</returns>
-    protected override Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
+    protected override Task<IReadOnlyList<ModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(ModelRegistry.OpenAI.AllModels);
@@ -65,7 +65,7 @@ internal class AzureModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <param name="modelInfo">Model information.</param>
     /// <returns>Chat client instance.</returns>
-    public IChatClient GetChatClient(IModelInfo modelInfo)
+    public IChatClient GetChatClient(ModelInfo modelInfo)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
 
@@ -104,7 +104,7 @@ internal class AzureModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <param name="modelInfo">Embedding model information.</param>
     /// <returns>An embedding generator that produces one vector per input string.</returns>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(IEmbeddingModelInfo modelInfo)
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(ModelInfo modelInfo)
     {
         ArgumentNullException.ThrowIfNull(modelInfo);
 

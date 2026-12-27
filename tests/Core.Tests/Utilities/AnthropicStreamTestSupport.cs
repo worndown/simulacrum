@@ -75,7 +75,7 @@ internal static class AnthropicStreamTestSupport
         Assert.IsEmpty(updates.SelectMany(update => update.Contents).OfType<ErrorContent>());
     }
 
-    internal static void AssertPrematureEof(SimulacrumChatException failure, IModelInfo model)
+    internal static void AssertPrematureEof(SimulacrumChatException failure, ModelInfo model)
     {
         Assert.AreEqual(PrematureEofMessage, failure.Message);
         Assert.AreSame(model, failure.Model);

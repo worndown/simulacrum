@@ -219,10 +219,10 @@ public sealed class GenericFunctionTests
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ToolProfile = "generic-json" } }
         });
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IModelInfo discovery = (await provider.GetModelsAsync()).Where(model => (model.Operations & ModelOperations.Chat) != 0).Single();
-        Assert.AreEqual(Features.Functions, discovery.Features);
-        IModelInfo effective = LLamaModelCapabilities.VerifyText(discovery, new LLamaLoadedModelChecks(new Dictionary<string, string>(), 4096, false, true, false, true));
-        Assert.AreEqual(Features.Functions, effective.Features);
+        ModelInfo discovery = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
+        Assert.IsTrue(discovery.Capabilities.Functions == true);
+        ModelInfo effective = LLamaModelCapabilities.VerifyText(discovery, new LLamaLoadedModelChecks(new Dictionary<string, string>(), 4096, false, true, false, true));
+        Assert.IsTrue(effective.Capabilities.Functions == true);
         LLamaCapability capability = LLamaModelCapabilities.GetReport(effective).Functions;
         Assert.IsTrue(capability.IsSupported);
         Assert.AreEqual(LLamaSupportState.Unknown, capability.ModelSupport);
@@ -244,13 +244,23 @@ public sealed class GenericFunctionTests
         Assert.AreEqual(value, ((LLamaFunctionCallPart)replay.Messages[0].Parts[0]).Arguments.GetProperty("count").GetInt64());
     }
 
-    internal static IModelInfo Model(IModelInfo? basic = null)
+    internal static ModelInfo Model(ModelInfo? basic = null)
     {
         basic ??= LlamaTestSupport.Model();
         Dictionary<string, object> properties = basic.Properties?.ToDictionary() ?? [];
         properties["llama.options"] = new LLamaModelOptions { ToolProfile = "generic-json" };
-        return new ModelInfo(basic.Publisher, basic.Id, basic.Name, basic.ContextLength, basic.MaxTokens,
-            Features.Functions, basic.InputModality, basic.OutputModality, properties);
+        return new ModelInfo(basic.Id)
+        {
+            Publisher = basic.Publisher,
+            Name = basic.Name,
+            MaxOutputTokens = basic.ContextLength!.Value,
+            ContextLength = basic.MaxOutputTokens,
+            InputModality = basic.InputModality,
+            OutputModality = basic.OutputModality,
+            Properties = properties,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = true },
+            Reasoning = ReasoningCapabilities.None
+        };
     }
 
     internal static AIFunctionDeclaration Function(string schema = CitySchema, string name = "weather")

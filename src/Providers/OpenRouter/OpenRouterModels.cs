@@ -52,7 +52,7 @@ internal sealed class OpenRouterPaginationLinks
 }
 
 /// <summary>
-/// OpenRouter model metadata, before conversion to IModelInfo.
+/// OpenRouter model metadata, before conversion to ModelInfo.
 /// </summary>
 internal sealed class OpenRouterModel
 {

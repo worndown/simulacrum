@@ -16,19 +16,19 @@ public class OpenAIEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
     /// <summary>
     /// Initializes the embedding adapter with an OpenAI embedding client and model information.
     /// </summary>
-    internal OpenAIEmbeddingGenerator(EmbeddingClient client, IEmbeddingModelInfo modelInfo)
+    internal OpenAIEmbeddingGenerator(EmbeddingClient client, ModelInfo modelInfo)
         : base(modelInfo, Provider.OpenAI)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
     }
 
-    public OpenAIEmbeddingGenerator(string apiKey, IEmbeddingModelInfo modelInfo)
+    public OpenAIEmbeddingGenerator(string apiKey, ModelInfo modelInfo)
         : base(modelInfo, Provider.OpenAI)
     {
         this.client = CreateEmbeddingClient(apiKey, modelInfo, null);
     }
 
-    public OpenAIEmbeddingGenerator(Uri baseUri, string apiKey, IEmbeddingModelInfo modelInfo, Provider? provider)
+    public OpenAIEmbeddingGenerator(Uri baseUri, string apiKey, ModelInfo modelInfo, Provider? provider)
         : base(modelInfo, provider)
     {
         this.client = CreateEmbeddingClient(apiKey, modelInfo, NormalizeEndpoint(baseUri));
@@ -84,18 +84,18 @@ public class OpenAIEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
             return null;
         }
 
-        if (dimensions > this.ModelInfo.DefaultDimensions ||
-            (!this.ModelInfo.SupportsDimensionReduction && dimensions != this.ModelInfo.DefaultDimensions))
+        if (dimensions > this.ModelInfo.Embedding?.DefaultDimensions ||
+            (this.ModelInfo.Embedding?.SupportsDimensionReduction == false && dimensions != this.ModelInfo.Embedding?.DefaultDimensions))
         {
             throw new ArgumentException(
-                $"Invalid number of dimensions {dimensions}. Model {this.ModelInfo.Id} supports {this.ModelInfo.DefaultDimensions} dimensions.",
+                $"Invalid number of dimensions {dimensions}. Model {this.ModelInfo.Id} supports {this.ModelInfo.Embedding?.DefaultDimensions} dimensions.",
                 nameof(options));
         }
 
         // Fixed-width models accept their default width, but the SDK parameter must be omitted.
-        return this.ModelInfo.SupportsDimensionReduction
-            ? new OpenAIEmbeddingGenerationOptions { Dimensions = dimensions }
-            : null;
+        return this.ModelInfo.Embedding?.SupportsDimensionReduction == false
+            ? null
+            : new OpenAIEmbeddingGenerationOptions { Dimensions = dimensions };
     }
 
     /// <summary>
@@ -105,7 +105,7 @@ public class OpenAIEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
     /// <param name="modelInfo">Model info.</param>
     /// <param name="endpoint">Endpoint Uri or null.</param>
     /// <returns>OpenAI embedding client.</returns>
-    private static EmbeddingClient CreateEmbeddingClient(string apiKey, IEmbeddingModelInfo modelInfo, Uri? endpoint)
+    private static EmbeddingClient CreateEmbeddingClient(string apiKey, ModelInfo modelInfo, Uri? endpoint)
     {
         OpenAIClientOptions options = endpoint is null
             ? new OpenAIClientOptions { NetworkTimeout = RequestTimeout, RetryPolicy = new ClientRetryPolicy() }

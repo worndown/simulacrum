@@ -17,8 +17,8 @@ public sealed class OpenRouterDiscoveryTests
         using HttpClient http = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
         using OpenRouterModelProvider provider = new(apiKey, http);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
-        IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
-        IModelInfo[] chatModels = models.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
+        IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
+        ModelInfo[] chatModels = models.Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         AssertValidCatalog(chatModels);
 
         OpenRouterModel[] sources = handler.Pages
@@ -27,12 +27,12 @@ public sealed class OpenRouterDiscoveryTests
             .Where(id => !id.EndsWith(":batch", StringComparison.Ordinal) &&
                          !id.EndsWith(":free", StringComparison.Ordinal) && !id.StartsWith("~", StringComparison.Ordinal)).ToArray();
         CollectionAssert.AreEqual(expectedIds, chatModels.Select(model => model.Id).ToArray());
-        foreach (IModelInfo model in chatModels)
+        foreach (ModelInfo model in chatModels)
         {
             OpenRouterModel source = sources.Single(entry => entry.Id == model.Id);
             Assert.AreEqual(source.Name, model.Name);
             Assert.AreEqual(source.ContextLength, model.ContextLength);
-            Assert.AreEqual(source.TopProvider?.MaxCompletionTokens ?? source.ContextLength, model.MaxTokens);
+            Assert.AreEqual(source.TopProvider?.MaxCompletionTokens ?? source.ContextLength, model.MaxOutputTokens);
         }
     }
 }

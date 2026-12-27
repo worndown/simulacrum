@@ -13,32 +13,37 @@ public partial class ModelRegistry
         /// <summary>
         /// The built-in definition of DeepSeek-V4.1-Flash.
         /// </summary>
-        public static readonly IModelInfo DeepSeek4Flash = new ModelInfo(
-            ModelPublishers.DeepSeek,
-            "deepseek-flash",
-            "DeepSeek-V4.1-Flash",
-            393216, 1048576,
-            Features.Functions,
-            Modalities.Text | Modalities.Image,
-            Modalities.Text,
-            reasoning: ReasoningCapabilities.DeepSeek4);
+        public static readonly ModelInfo DeepSeek4Flash = new ModelInfo("deepseek-flash")
+        {
+            Publisher = ModelPublishers.DeepSeek,
+            Name = "DeepSeek-V4.1-Flash",
+            MaxOutputTokens = 393216,
+            ContextLength = 1048576,
+            InputModality = Modalities.Text | Modalities.Image,
+            OutputModality = Modalities.Text,
+            Reasoning = ReasoningCapabilities.DeepSeek4,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = true }
+        };
 
         /// <summary>
         /// The built-in definition of DeepSeek-V4-Pro.
         /// </summary>
-        public static readonly IModelInfo DeepSeek4Pro = new ModelInfo(
-            ModelPublishers.DeepSeek,
-            "deepseek-v4-pro", "DeepSeek-V4-Pro",
-            393216, 1048576,
-            Features.Functions,
-            Modalities.Text,
-            Modalities.Text,
-            reasoning: ReasoningCapabilities.DeepSeek4);
+        public static readonly ModelInfo DeepSeek4Pro = new ModelInfo("deepseek-v4-pro")
+        {
+            Publisher = ModelPublishers.DeepSeek,
+            Name = "DeepSeek-V4-Pro",
+            MaxOutputTokens = 393216,
+            ContextLength = 1048576,
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Text,
+            Reasoning = ReasoningCapabilities.DeepSeek4,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = true }
+        };
 
         /// <summary>
         /// Gets all built-in DeepSeek model definitions.
         /// </summary>
-        public static IReadOnlyList<IModelInfo> AllModels =>
+        public static IReadOnlyList<ModelInfo> AllModels =>
         [
             DeepSeek4Flash,
             DeepSeek4Pro

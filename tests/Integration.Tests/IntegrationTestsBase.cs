@@ -71,8 +71,8 @@ public abstract class IntegrationTestsBase
     protected async Task<IChatClient> CreateChatClientAsync(Provider provider, string modelId)
     {
         using IModelProvider aiProvider = ModelProviderFactory.Default.CreateProvider(provider);
-        IReadOnlyList<IModelInfo> aiProviderModels = await aiProvider.GetModelsAsync();
-        IModelInfo? modelInfo = aiProviderModels.Where(model => (model.Operations & ModelOperations.Chat) != 0).FirstOrDefault(model => model.Id == modelId);
+        IReadOnlyList<ModelInfo> aiProviderModels = await aiProvider.GetModelsAsync();
+        ModelInfo? modelInfo = aiProviderModels.Where(model => model.Supports(ModelOperations.Chat) == true).FirstOrDefault(model => model.Id == modelId);
         Assert.IsNotNull(modelInfo);
         IChatClient client = aiProvider.GetChatClient(modelInfo);
         Assert.IsNotNull(client.ModelInfo);

@@ -18,12 +18,12 @@ public sealed class OpenAIEmbeddingGeneratorTests
 
     public static IEnumerable<object?[]> AcceptedDimensions()
     {
-        foreach (IEmbeddingModelInfo model in ModelRegistry.OpenAI.AllEmbeddingModels)
+        foreach (ModelInfo model in ModelRegistry.OpenAI.AllEmbeddingModels)
         {
             yield return [model, null, false];
             yield return [model, null, true];
-            yield return [model, model.DefaultDimensions, true];
-            if (model.SupportsDimensionReduction)
+            yield return [model, model.Embedding?.DefaultDimensions, true];
+            if (model.Embedding?.SupportsDimensionReduction == true)
             {
                 yield return [model, 1, true];
                 yield return [model, 512, true];
@@ -33,14 +33,14 @@ public sealed class OpenAIEmbeddingGeneratorTests
 
     public static IEnumerable<object[]> RejectedDimensions()
     {
-        foreach (IEmbeddingModelInfo model in ModelRegistry.OpenAI.AllEmbeddingModels)
+        foreach (ModelInfo model in ModelRegistry.OpenAI.AllEmbeddingModels)
         {
-            yield return [model, model.DefaultDimensions + 1];
-            if (!model.SupportsDimensionReduction)
+            yield return [model, model.Embedding!.DefaultDimensions!.Value + 1];
+            if (model.Embedding?.SupportsDimensionReduction == false)
             {
                 yield return [model, 1];
                 yield return [model, 512];
-                yield return [model, model.DefaultDimensions - 1];
+                yield return [model, model.Embedding!.DefaultDimensions!.Value - 1];
             }
         }
     }
@@ -48,9 +48,9 @@ public sealed class OpenAIEmbeddingGeneratorTests
     [TestMethod]
     [DynamicData(nameof(AcceptedDimensions))]
     public async Task AcceptedDimensions_SendExpectedRequestAndReturnOrderedEmbeddings(
-        IEmbeddingModelInfo model, int? dimensions, bool supplyOptions)
+        ModelInfo model, int? dimensions, bool supplyOptions)
     {
-        int width = dimensions ?? model.DefaultDimensions;
+        int width = dimensions ?? model.Embedding!.DefaultDimensions!.Value;
         float[] first = new float[width];
         float[] second = new float[width];
         first[0] = 0.25f;
@@ -70,7 +70,7 @@ public sealed class OpenAIEmbeddingGeneratorTests
         CollectionAssert.AreEqual(Inputs,
             body.RootElement.GetProperty("input").EnumerateArray().Select(value => value.GetString()).ToArray());
         bool hasDimensions = body.RootElement.TryGetProperty("dimensions", out JsonElement requestedDimensions);
-        Assert.AreEqual(model.SupportsDimensionReduction && dimensions.HasValue, hasDimensions);
+        Assert.AreEqual(model.Embedding?.SupportsDimensionReduction == true && dimensions.HasValue, hasDimensions);
         if (hasDimensions)
         {
             Assert.AreEqual(dimensions!.Value, requestedDimensions.GetInt32());
@@ -86,7 +86,7 @@ public sealed class OpenAIEmbeddingGeneratorTests
 
     [TestMethod]
     [DynamicData(nameof(RejectedDimensions))]
-    public async Task UnsupportedDimensions_ThrowBeforeSendingRequest(IEmbeddingModelInfo model, int dimensions)
+    public async Task UnsupportedDimensions_ThrowBeforeSendingRequest(ModelInfo model, int dimensions)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson();
         using HttpClient http = new(handler);
@@ -99,15 +99,15 @@ public sealed class OpenAIEmbeddingGeneratorTests
         Assert.AreEqual("options", exception.ParamName);
         StringAssert.Contains(exception.Message, dimensions.ToString());
         StringAssert.Contains(exception.Message, model.Id);
-        StringAssert.Contains(exception.Message, model.DefaultDimensions.ToString());
+        StringAssert.Contains(exception.Message, model.Embedding?.DefaultDimensions.ToString());
         Assert.IsEmpty(handler.Requests);
     }
 
     [TestMethod]
     public async Task RejectedDimensions_DoNotPreventSubsequentValidRequest()
     {
-        IEmbeddingModelInfo model = ModelRegistry.OpenAI.TextEmbeddingAda002;
-        float[] vector = new float[model.DefaultDimensions];
+        ModelInfo model = ModelRegistry.OpenAI.TextEmbeddingAda002;
+        float[] vector = new float[model.Embedding!.DefaultDimensions!.Value];
         vector[0] = 0.25f;
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Response(model, vector));
         using HttpClient http = new(handler);
@@ -118,7 +118,7 @@ public sealed class OpenAIEmbeddingGeneratorTests
         Assert.IsEmpty(handler.Requests);
 
         GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync(
-            [Inputs[0]], new() { Dimensions = model.DefaultDimensions });
+            [Inputs[0]], new() { Dimensions = model.Embedding?.DefaultDimensions });
 
         Assert.HasCount(1, handler.Requests);
         using JsonDocument body = JsonDocument.Parse(handler.Requests[0].Body!);
@@ -173,7 +173,7 @@ public sealed class OpenAIEmbeddingGeneratorTests
         }
     }
 
-    private static OpenAIEmbeddingGenerator Generator(HttpClient http, IEmbeddingModelInfo model)
+    private static OpenAIEmbeddingGenerator Generator(HttpClient http, ModelInfo model)
         => new(new OpenAIClient(new ApiKeyCredential("test-key"),
                 new OpenAIClientOptions
                 {
@@ -182,7 +182,7 @@ public sealed class OpenAIEmbeddingGeneratorTests
                 })
             .GetEmbeddingClient(model.Id), model);
 
-    private static string Response(IEmbeddingModelInfo model, params float[][] vectors)
+    private static string Response(ModelInfo model, params float[][] vectors)
         => JsonSerializer.Serialize(new
         {
             @object = "list",

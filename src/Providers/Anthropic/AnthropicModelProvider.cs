@@ -5,8 +5,8 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
+using AnthropicModelCapabilities = Anthropic.Models.Models.ModelCapabilities;
 using AnthropicModelInfo = Anthropic.Models.Models.ModelInfo;
-using ModelInfo = Simulacrum.AI.Core.ModelInfo;
 
 namespace Simulacrum.AI.Providers.Anthropic;
 
@@ -73,7 +73,7 @@ internal class AnthropicModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <param name="modelInfo">Model information.</param>
     /// <returns>Chat client instance.</returns>
-    public IChatClient GetChatClient(IModelInfo modelInfo)
+    public IChatClient GetChatClient(ModelInfo modelInfo)
     {
         EnsureModelPublisher(modelInfo, ModelPublishers.Anthropic);
         return new AnthropicMessagesChatClient(new Uri(this.client.BaseUrl), this.apiKey, modelInfo, Provider.Anthropic);
@@ -87,17 +87,17 @@ internal class AnthropicModelProvider : ModelProvider, IModelProvider
     internal static ModelInfo? ConvertModelInfo(AnthropicModelInfo source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        IModelInfo? registered = ModelRegistry.Anthropic.AllModels.FirstOrDefault(model =>
+        ModelInfo? registered = ModelRegistry.Anthropic.AllModels.FirstOrDefault(model =>
             string.Equals(model.Id, source.ID, StringComparison.Ordinal));
-        ModelCapabilities? capabilities = source.Capabilities;
+        AnthropicModelCapabilities? capabilities = source.Capabilities;
         long? contextLength = source.MaxInputTokens ?? registered?.ContextLength;
-        long? maxOutputTokens = source.MaxTokens ?? registered?.MaxTokens;
+        long? maxOutputTokens = source.MaxTokens ?? registered?.MaxOutputTokens;
         if (contextLength is null || maxOutputTokens is null || (capabilities is null && registered is null))
         {
             return null;
         }
 
-        Modalities inputModalities = capabilities is null ? registered!.InputModality : Modalities.Text;
+        Modalities? inputModalities = capabilities is null ? registered!.InputModality : Modalities.Text;
         if (capabilities?.PdfInput.Supported == true)
         {
             inputModalities |= Modalities.Pdf;
@@ -110,16 +110,17 @@ internal class AnthropicModelProvider : ModelProvider, IModelProvider
 
         ReasoningCapabilities reasoning = capabilities is null ? registered!.Reasoning : ConvertReasoning(capabilities);
 
-        ModelInfo model = new(
-            ModelPublishers.Anthropic,
-            source.ID,
-            source.DisplayName,
-            checked((int)maxOutputTokens.Value),
-            checked((int)contextLength.Value),
-            Features.Functions,
-            inputModalities,
-            Modalities.Text,
-            reasoning: reasoning);
+        ModelInfo model = new ModelInfo(source.ID)
+        {
+            Publisher = ModelPublishers.Anthropic,
+            Name = source.DisplayName,
+            MaxOutputTokens = checked((int)maxOutputTokens.Value),
+            ContextLength = checked((int)contextLength.Value),
+            InputModality = inputModalities,
+            OutputModality = Modalities.Text,
+            Reasoning = reasoning,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = true }
+        };
         ReasoningValidation.ValidateModel(model);
         return model;
     }
@@ -129,7 +130,7 @@ internal class AnthropicModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <param name="capabilities">SDK capabilities advertised by the model.</param>
     /// <returns>Reasoning capabilities with confirmed effort controls, or no reasoning support when thinking is unsupported.</returns>
-    private static ReasoningCapabilities ConvertReasoning(ModelCapabilities capabilities)
+    private static ReasoningCapabilities ConvertReasoning(AnthropicModelCapabilities capabilities)
     {
         if (!capabilities.Thinking.Supported)
         {
@@ -191,9 +192,9 @@ internal class AnthropicModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Converts each page of active models in API response order.
     /// </summary>
-    protected override async Task<IReadOnlyList<IModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
+    protected override async Task<IReadOnlyList<ModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
-        List<IModelInfo> models = [];
+        List<ModelInfo> models = [];
         ModelListPage page = await this.client.Models.List(new ModelListParams
         {
             Lifecycle = [Lifecycle.Active],

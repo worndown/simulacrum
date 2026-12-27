@@ -91,19 +91,19 @@ internal sealed class SampleProviderFactory : IModelProviderFactory
         return result;
     }
 
-    internal sealed class SampleProvider(SampleProviderFactory owner, Provider type, IReadOnlyList<IModelInfo> models, IModelProvider? metadata = null) : IModelProvider
+    internal sealed class SampleProvider(SampleProviderFactory owner, Provider type, IReadOnlyList<ModelInfo> models, IModelProvider? metadata = null) : IModelProvider
     {
-        private readonly IReadOnlyList<IModelInfo> modelSnapshot = Array.AsReadOnly(models.ToArray());
+        private readonly IReadOnlyList<ModelInfo> modelSnapshot = Array.AsReadOnly(models.ToArray());
 
         public int DisposeCalls { get; private set; }
         public Provider Type => type;
-        public Task<IReadOnlyList<IModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<ModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             return metadata?.GetModelsAsync(refresh, cancellationToken) ?? Task.FromResult(this.modelSnapshot);
         }
-        public IChatClient GetChatClient(IModelInfo modelInfo) => this.Create(modelInfo, null, null);
-        public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount) => this.Create(modelInfo, contextSize, gpuLayerCount);
+        public IChatClient GetChatClient(ModelInfo modelInfo) => this.Create(modelInfo, null, null);
+        public IChatClient GetChatClient(ModelInfo modelInfo, int contextSize, int gpuLayerCount) => this.Create(modelInfo, contextSize, gpuLayerCount);
 
         public void Dispose()
         {
@@ -111,7 +111,7 @@ internal sealed class SampleProviderFactory : IModelProviderFactory
             metadata?.Dispose();
         }
 
-        private IChatClient Create(IModelInfo model, int? context, int? layers)
+        private IChatClient Create(ModelInfo model, int? context, int? layers)
         {
             owner.ClientCreations++;
             owner.ContextSize = context;
@@ -130,7 +130,7 @@ internal sealed class SampleProviderFactory : IModelProviderFactory
 
 internal sealed class SampleClient : IChatClient
 {
-    public IModelInfo? Model { get; set; }
+    public ModelInfo? Model { get; set; }
     public Provider Provider { get; set; }
     public List<(ChatMessage[] Messages, ChatOptions? Options)> Requests { get; } = [];
     public Func<int, Exception?>? Failure { get; set; }
@@ -156,7 +156,7 @@ internal sealed class SampleClient : IChatClient
         };
     }
 
-    public object? GetService(Type serviceType, object? serviceKey = null) => serviceType == typeof(IModelInfo) ? this.Model : null;
+    public object? GetService(Type serviceType, object? serviceKey = null) => serviceType == typeof(ModelInfo) ? this.Model : null;
     public void Dispose() => this.DisposeCalls++;
 
     private ChatResponse Respond(IEnumerable<ChatMessage> messages, ChatOptions? options)

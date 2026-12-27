@@ -1,8 +1,6 @@
-﻿using System.Diagnostics;
-using Google.GenAI;
+﻿using System.Text.Json;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Providers.Google;
@@ -13,7 +11,7 @@ namespace Simulacrum.AI.Providers.Google;
 internal class GoogleModelProvider : CloudModelProvider, IModelProvider
 {
     private const string KeyEnvVar = "GEMINI_API_KEY";
-    private readonly Func<Client> clientFactory;
+    private readonly HttpClient discoveryClient;
 
     /// <summary>
     /// Initializes a new instance of the GoogleModelProvider class.
@@ -33,15 +31,11 @@ internal class GoogleModelProvider : CloudModelProvider, IModelProvider
     }
 
     /// <summary>
-    /// Initializes a provider with an optional factory for per-refresh SDK clients.
+    /// Initializes a provider with an optional HTTP transport.
     /// </summary>
-    /// <remarks>
-    /// Each client returned by the factory is disposed after enumeration.
-    /// </remarks>
-    internal GoogleModelProvider(string apiKey, Func<Client>? clientFactory)
-        : base(Provider.Google, new CloudProviderOptions { ApiKey = apiKey })
+    internal GoogleModelProvider(string apiKey, HttpClient? httpClient)
+        : this(new CloudProviderOptions { ApiKey = apiKey }, httpClient)
     {
-        this.clientFactory = clientFactory ?? (() => base.CreateGoogleClient());
     }
 
     /// <summary>
@@ -50,124 +44,108 @@ internal class GoogleModelProvider : CloudModelProvider, IModelProvider
     internal GoogleModelProvider(CloudProviderOptions options, HttpClient? httpClient = null)
         : base(Provider.Google, options, httpClient)
     {
-        this.clientFactory = () => base.CreateGoogleClient();
+        this.discoveryClient = this.CreateHttpClient();
     }
-
-    protected override Client CreateGoogleClient() => this.clientFactory();
 
     /// <summary>
     /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
     /// </summary>
     public void Dispose()
     {
+        this.discoveryClient.Dispose();
     }
 
     /// <summary>
-    /// Converts supported SDK metadata, filling missing capabilities from an exact registry match.
+    /// Converts SDK metadata without inferring capabilities from the model ID.
     /// </summary>
-    internal static ModelInfo? ConvertModelInfo(Model source)
+    internal static ModelInfo ConvertModelInfo(Model source)
     {
-        try
+        ArgumentNullException.ThrowIfNull(source);
+        string id = source.Name ?? throw new JsonException("Google models must contain a non-empty name.");
+        if (id.StartsWith("models/", StringComparison.Ordinal))
         {
-            ArgumentNullException.ThrowIfNull(source);
-            string id = source.Name ?? throw new ArgumentException("Missing model ID.");
-            if (id.StartsWith("models/", StringComparison.Ordinal))
-            {
-                id = id[7..];
-            }
-
-            ArgumentException.ThrowIfNullOrWhiteSpace(id);
-            if (source.SupportedActions?.Contains("embedContent", StringComparer.Ordinal) == true)
-            {
-                ModelInfo? embedding = ModelRegistry.Google.AllEmbeddingModels.FirstOrDefault(model =>
-                    string.Equals(model.Id, id, StringComparison.Ordinal));
-                if (embedding is null)
-                {
-                    Trace.TraceWarning("Skipping Google embedding model '{0}': missing registered dimensions.", id);
-                    return null;
-                }
-
-                return new ModelInfo(id)
-                {
-                    Publisher = ModelPublishers.Google,
-                    Name = string.IsNullOrWhiteSpace(source.DisplayName) ? id : source.DisplayName,
-                    ContextLength = source.InputTokenLimit ?? embedding.ContextLength,
-                    Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
-                    Embedding = new EmbeddingModelDetails { DefaultDimensions = embedding.Embedding?.DefaultDimensions, SupportsDimensionReduction = embedding.Embedding?.SupportsDimensionReduction },
-                    InputModality = Modalities.Text,
-                    OutputModality = Modalities.Vector,
-                    Reasoning = ReasoningCapabilities.None
-                };
-            }
-
-            if (id.Contains("preview", StringComparison.Ordinal) ||
-                id.Contains("embedding", StringComparison.Ordinal) ||
-                source.SupportedActions?.Contains("generateContent", StringComparer.Ordinal) != true)
-            {
-                return null;
-            }
-
-            ModelInfo? registered = ModelRegistry.Google.AllModels.FirstOrDefault(model =>
-                string.Equals(model.Id, id, StringComparison.Ordinal));
-            int? maxOutputTokens = source.OutputTokenLimit ?? registered?.MaxOutputTokens;
-            int? contextLength = source.InputTokenLimit ?? registered?.ContextLength;
-            if (maxOutputTokens is null || contextLength is null)
-            {
-                Trace.TraceWarning("Skipping Google model '{0}': missing token limits.", id);
-                return null;
-            }
-
-            ReasoningCapabilities reasoning = source.Thinking switch
-            {
-                false => ReasoningCapabilities.None,
-                true => registered?.Reasoning.IsSupported == true ? registered.Reasoning : new ReasoningCapabilities { IsSupported = true },
-                null => registered?.Reasoning ?? new ReasoningCapabilities()
-            };
-
-            return new ModelInfo(id)
-            {
-                Publisher = ModelPublishers.Google,
-                Name = string.IsNullOrWhiteSpace(source.DisplayName) ? id : source.DisplayName,
-                MaxOutputTokens = maxOutputTokens.Value,
-                ContextLength = contextLength.Value,
-                InputModality = registered?.InputModality ?? Modalities.Text,
-                OutputModality = registered?.OutputModality ?? Modalities.Text,
-                Reasoning = reasoning,
-                Capabilities = new ModelCapabilities { Chat = true, Functions = registered?.Capabilities.Functions }
-            };
+            id = id[7..];
         }
-        catch (ArgumentException ex)
+        if (string.IsNullOrWhiteSpace(id) || source.InputTokenLimit is <= 0 || source.OutputTokenLimit is <= 0)
         {
-            Trace.TraceWarning("Skipping Google model '{0}': {1}", source?.Name ?? "<missing>", ex.Message);
-            return null;
+            throw new JsonException("Google models must contain non-empty IDs and positive token limits when supplied.");
         }
+
+        bool? chat = source.SupportedActions?.Contains("generateContent", StringComparer.Ordinal);
+        bool? embeddings = source.SupportedActions?.Contains("embedContent", StringComparer.Ordinal);
+        return new ModelInfo(id)
+        {
+            Publisher = ModelPublishers.Google,
+            Name = string.IsNullOrWhiteSpace(source.DisplayName) ? id : source.DisplayName,
+            ContextLength = source.InputTokenLimit,
+            MaxOutputTokens = source.OutputTokenLimit,
+            Capabilities = new ModelCapabilities { Chat = chat, Embeddings = embeddings },
+            Reasoning = source.Thinking == false ? ReasoningCapabilities.None : new() { IsSupported = source.Thinking },
+            SupportedChatProtocols = chat == true ? [ChatProtocol.GenerateContent] : null
+        };
     }
 
     /// <summary>
-    /// Converts each page of SDK model metadata in API response order.
+    /// Validates and converts every model page in API response order.
     /// </summary>
     protected override async Task<IReadOnlyList<ModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         List<ModelInfo> models = [];
-        await using Client client = this.clientFactory();
-
-        ListModelsConfig config = new() { PageSize = 50 };
-        Pager<Model, ListModelsConfig, ListModelsResponse> result = await client.Models.ListAsync(config, cancellationToken).ConfigureAwait(false);
+        HashSet<string> visitedTokens = new(StringComparer.Ordinal);
+        string? nextToken = null;
         do
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (Model source in result.CurrentPage)
+            string endpoint = "v1/models?pageSize=50";
+            if (nextToken is not null)
+            {
+                endpoint += "&pageToken=" + Uri.EscapeDataString(nextToken);
+            }
+            using HttpRequestMessage request = new(HttpMethod.Get, new Uri(this.Endpoint, endpoint));
+            request.Headers.Add("x-goog-api-key", this.ApiKey);
+            using HttpResponseMessage response = await this.discoveryClient.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using JsonDocument page = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+            if (page.RootElement.ValueKind != JsonValueKind.Object ||
+                !page.RootElement.TryGetProperty("models", out JsonElement entries) || entries.ValueKind != JsonValueKind.Array)
+            {
+                throw new JsonException("Google model pages must contain a models array.");
+            }
+            nextToken = null;
+            if (page.RootElement.TryGetProperty("nextPageToken", out JsonElement token) && token.ValueKind != JsonValueKind.Null)
+            {
+                if (token.ValueKind != JsonValueKind.String)
+                {
+                    throw new JsonException("Google model page tokens must be strings.");
+                }
+                nextToken = token.GetString();
+            }
+            foreach (JsonElement entry in entries.EnumerateArray())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (ConvertModelInfo(source) is { } model)
+                if (entry.ValueKind != JsonValueKind.Object)
                 {
-                    models.Add(model);
+                    throw new JsonException("Google model entries must be objects.");
                 }
+                Model source = entry.Deserialize<Model>(JsonSerializerOptions.Web)
+                    ?? throw new JsonException("Google model entries must not be null.");
+                if (entry.TryGetProperty("supportedGenerationMethods", out JsonElement actions))
+                {
+                    source = source with { SupportedActions = actions.Deserialize<List<string>>() };
+                }
+                models.Add(ConvertModelInfo(source));
             }
-
-            // The SDK captures ListAsync's cancellation token for subsequent requests.
-        } while (await result.NextPageAsync().ConfigureAwait(false));
-
+            if (string.IsNullOrEmpty(nextToken))
+            {
+                break;
+            }
+            if (string.IsNullOrWhiteSpace(nextToken) || !visitedTokens.Add(nextToken))
+            {
+                throw new JsonException("Google returned an invalid or repeated model page token.");
+            }
+        } while (true);
         return models;
     }
 }

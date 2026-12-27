@@ -1,6 +1,5 @@
 ﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Providers.OpenAI;
@@ -72,7 +71,7 @@ internal class OpenAIModelProvider : CloudModelProvider, IModelProvider
     }
 
     /// <summary>
-    /// Converts OpenAI models response into the registered model information supported by the provider.
+    /// Converts every model using only metadata supplied by OpenAI.
     /// </summary>
     private static IReadOnlyList<ModelInfo> ConvertModels(OpenAIModelsResponse response, CancellationToken cancellationToken)
     {
@@ -81,10 +80,7 @@ internal class OpenAIModelProvider : CloudModelProvider, IModelProvider
             throw new JsonException("OpenAI model responses must contain a non-null data array of model objects.");
         }
 
-        Dictionary<string, ModelInfo> registeredModels = ModelRegistry.OpenAI.AllModels
-            .Concat(ModelRegistry.OpenAI.AllEmbeddingModels)
-            .ToDictionary(model => model.Id, StringComparer.Ordinal);
-        List<ModelInfo> supportedModels = [];
+        List<ModelInfo> models = [];
         foreach (OpenAIModel model in response.Data)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -93,15 +89,32 @@ internal class OpenAIModelProvider : CloudModelProvider, IModelProvider
                 throw new JsonException("OpenAI model responses must contain model objects with non-empty IDs.");
             }
 
-            // Use the registry for capabilities absent from the API response.
-            if (registeredModels.TryGetValue(model.Id, out ModelInfo? modelInfo))
+            Dictionary<string, object> properties = [];
+            if (model.Object is { } type)
             {
-                supportedModels.Add(modelInfo);
+                properties["object"] = type;
             }
+            if (model.Created is { } created)
+            {
+                properties["created"] = created;
+            }
+            if (model.OwnedBy is { } owner)
+            {
+                properties["owned_by"] = owner;
+            }
+            if (model.ShutdownDate is { } shutdown)
+            {
+                properties["shutdown_date"] = shutdown;
+            }
+            models.Add(new ModelInfo(model.Id)
+            {
+                Publisher = string.IsNullOrWhiteSpace(model.OwnedBy) ? null : model.OwnedBy,
+                Properties = properties.Count == 0 ? null : properties
+            });
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return supportedModels;
+        return models;
     }
 
     /// <summary>

@@ -45,9 +45,9 @@ public sealed class PublisherRoutingTests
         using HttpClient http = new(handler);
         using OpenRouterModelProvider provider = new("test-key", http);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.AreEqual("openai", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[0].Publisher);
-        Assert.AreEqual("openai/custom-model", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[0].Id);
-        Assert.AreEqual(ModelPublishers.Unknown, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[1].Publisher);
+        Assert.AreEqual("openai", (await provider.GetModelsAsync()).ToArray()[0].Publisher);
+        Assert.AreEqual("openai/custom-model", (await provider.GetModelsAsync()).ToArray()[0].Id);
+        Assert.IsNull((await provider.GetModelsAsync()).ToArray()[1].Publisher);
         ModelInfo custom = Model("new-publisher", "new-publisher/outside-catalog");
         using IChatClient client = provider.GetChatClient(custom);
         ChatClientMetadata metadata = (ChatClientMetadata)client.GetService(typeof(ChatClientMetadata))!;

@@ -10,7 +10,7 @@ namespace Simulacrum.AI.Integration.Tests.Providers.OpenAI;
 public sealed class OpenAIDiscoveryTests
 {
     [TestMethod]
-    public async Task Models_RefreshCloudIdsWithRegistryCapabilities()
+    public async Task Models_RefreshEveryCloudIdWithoutRegistryEnrichment()
     {
         string apiKey = RequireApiKey("OPENAI_API_KEY");
         using DiscoveryHandler handler = new();
@@ -18,19 +18,17 @@ public sealed class OpenAIDiscoveryTests
         using OpenAIModelProvider provider = new(apiKey, http);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
         IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
-        ModelInfo[] chatModels = models.Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
-        AssertValidCatalog(chatModels);
-
+        AssertValidCatalog(models);
         JsonElement raw = handler.Pages.Single();
-        HashSet<string> registeredIds = Core.ModelRegistry.OpenAI.AllModels.Select(model => model.Id)
-            .ToHashSet(StringComparer.Ordinal);
-        string[] expectedIds = raw.GetProperty("data").EnumerateArray()
-            .Select(model => model.GetProperty("id").GetString()!)
-            .Where(registeredIds.Contains).ToArray();
-        CollectionAssert.AreEqual(expectedIds, chatModels.Select(model => model.Id).ToArray());
-        foreach (ModelInfo model in chatModels)
+        string[] expectedIds = raw.GetProperty("data").EnumerateArray().Select(model => model.GetProperty("id").GetString()!).ToArray();
+        CollectionAssert.AreEqual(expectedIds, models.Select(model => model.Id).ToArray());
+        foreach (ModelInfo model in models)
         {
-            Assert.AreSame(Core.ModelRegistry.OpenAI.AllModels.Single(entry => entry.Id == model.Id), model);
+            Assert.IsNull(model.Capabilities.Chat);
+            Assert.IsNull(model.Capabilities.Embeddings);
+            Assert.IsNull(model.ContextLength);
+            Assert.IsNull(model.MaxOutputTokens);
+            Assert.IsNull(model.Reasoning.IsSupported);
         }
     }
 }

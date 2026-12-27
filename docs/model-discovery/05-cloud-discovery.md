@@ -26,8 +26,17 @@ Keep the existing concurrency behavior in [ModelProvider](../../src/Core/ModelPr
 
 Use [provider fixtures](../../tests/Core.Tests/Providers) and [catalog tests](../../tests/Core.Tests/ModelCatalogTests.cs) with controlled responses.
 
-- [ ] Each provider passes its row above. A registry-known ID with incomplete remote metadata stays incomplete. No provider discovery path reads `ModelRegistry`.
-- [ ] An unregistered OpenAI ID appears with unknown support and creates a working client against a mock service. A familiar-looking name alone confirms no operation.
-- [ ] One Google record advertising both actions works with both factories. An embedding entry without dimensions generates default-width vectors and the catalog stays unchanged.
-- [ ] Missing optional fields retain valid entries. A malformed later page or cancellation publishes no partial results. A failed first call can retry. A failed refresh preserves the exact previous snapshot.
-- [ ] Tests count one enumeration for concurrent initial reads, including an empty result, and one per serialized refresh. During a blocked refresh readers immediately receive the old snapshot. Successful replacement leaves earlier snapshots unchanged.
+- [x] Each provider passes its row above. A registry-known ID with incomplete remote metadata stays incomplete. No provider discovery path reads `ModelRegistry`.
+- [x] An unregistered OpenAI ID appears with unknown support and creates a working client against a mock service. A familiar-looking name alone confirms no operation.
+- [x] One Google record advertising both actions works with both factories. An embedding entry without dimensions generates default-width vectors and the catalog stays unchanged.
+- [x] Missing optional fields retain valid entries. A malformed later page or cancellation publishes no partial results. A failed first call can retry. A failed refresh preserves the exact previous snapshot.
+- [x] Tests count one enumeration for concurrent initial reads, including an empty result, and one per serialized refresh. During a blocked refresh readers immediately receive the old snapshot. Successful replacement leaves earlier snapshots unchanged.
+
+Verified with 2,740 Core unit tests, 828 AI tests, 57 chat sample tests, and 541
+SQLite storage tests. The Release test solution builds without warnings. Controlled
+responses cover partial metadata, duplicate IDs, previews, endpoint protocols,
+later-page failures, cancellation, retries, and immutable refresh snapshots. An
+unknown OpenAI ID completes a mock request; one Google descriptor supports both
+factories and returns service-default embedding dimensions without changing the
+catalog. Live discovery fixtures were updated and compiled; verification used
+offline responses.

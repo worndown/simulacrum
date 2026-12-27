@@ -73,21 +73,24 @@ internal class DeepSeekModelProvider : CloudModelProvider, IModelProvider
             cancellationToken.ThrowIfCancellationRequested();
             DeepSeekModel? source = response.Data[i];
             if (source is null || string.IsNullOrWhiteSpace(source.Id) ||
-                source.MaxOutputTokens is not > 0 || source.ContextWindow is not > 0)
+                source.MaxOutputTokens is <= 0 || source.ContextWindow is <= 0)
             {
-                throw new JsonException("DeepSeek models must have non-empty IDs and positive output and context token limits.");
+                throw new JsonException("DeepSeek models must have non-empty IDs and positive token limits when supplied.");
             }
 
             models[i] = ReasoningValidation.ValidateModel(new ModelInfo(source.Id)
             {
                 Publisher = ModelPublishers.DeepSeek,
                 Name = string.IsNullOrWhiteSpace(source.Name) ? source.Id : source.Name,
-                MaxOutputTokens = source.MaxOutputTokens.Value,
-                ContextLength = source.ContextWindow.Value,
+                MaxOutputTokens = source.MaxOutputTokens,
+                ContextLength = source.ContextWindow,
                 InputModality = ConvertModalities(source.InputModalities),
                 OutputModality = ConvertModalities(source.OutputModalities),
                 Reasoning = ConvertReasoning(source.Effort),
-                Capabilities = new ModelCapabilities { Chat = true, Functions = true }
+                Capabilities = new ModelCapabilities { Chat = true, Functions = true },
+                SupportedChatProtocols = [ChatProtocol.ChatCompletions],
+                Properties = source.ApiCapabilities is { ValueKind: not JsonValueKind.Null } capabilities
+                    ? new Dictionary<string, object> { ["api_capabilities"] = capabilities } : null
             });
         }
 
@@ -124,22 +127,28 @@ internal class DeepSeekModelProvider : CloudModelProvider, IModelProvider
     }
 
     /// <summary>
-    /// Maps advertised effort levels to reasoning capabilities, using DeepSeek defaults when metadata is absent.
+    /// Maps advertised effort levels without inferring model-specific reasoning controls.
     /// </summary>
     private static ReasoningCapabilities ConvertReasoning(DeepSeekEffort? effort)
     {
         if (effort is null)
         {
-            return ReasoningCapabilities.DeepSeek4;
+            return new ReasoningCapabilities();
         }
 
         List<ReasoningEffort> supported = [ReasoningEffort.None];
-        bool minimal = false;
-        bool max = false;
+        bool? minimal = effort.SupportedLevels is null ? null : false;
+        bool? max = effort.SupportedLevels is null ? null : false;
         foreach (string level in effort.SupportedLevels ?? [])
         {
-            minimal |= level == "minimal";
-            max |= level == "max";
+            if (level == "minimal")
+            {
+                minimal = true;
+            }
+            if (level == "max")
+            {
+                max = true;
+            }
             ReasoningEffort? standard = level switch
             {
                 "low" => ReasoningEffort.Low,
@@ -161,7 +170,7 @@ internal class DeepSeekModelProvider : CloudModelProvider, IModelProvider
             CanDisable = true,
             MinimalReasoning = minimal,
             MaxReasoning = max,
-            SupportedEfforts = supported.Count > 1 || minimal || max ? supported.ToArray() : null
+            SupportedEfforts = effort.SupportedLevels is null ? null : supported.ToArray()
         };
     }
 

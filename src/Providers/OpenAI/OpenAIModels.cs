@@ -21,7 +21,7 @@ internal sealed class OpenAIModelsResponse
 }
 
 /// <summary>
-/// Basic OpenAI model metadata, before resolution against the registry.
+/// Basic model metadata supplied by OpenAI.
 /// </summary>
 internal sealed class OpenAIModel
 {
@@ -35,17 +35,17 @@ internal sealed class OpenAIModel
     /// Gets the API object type of the model metadata.
     /// </summary>
     [JsonPropertyName("object")]
-    public string Object { get; init; } = string.Empty;
+    public string? Object { get; init; }
 
     /// <summary>Creation time expressed in Unix seconds.</summary>
     [JsonPropertyName("created")]
-    public long Created { get; init; }
+    public long? Created { get; init; }
 
     /// <summary>
     /// Gets the organization that owns the model.
     /// </summary>
     [JsonPropertyName("owned_by")]
-    public string OwnedBy { get; init; } = string.Empty;
+    public string? OwnedBy { get; init; }
 
     /// <summary>
     /// Gets the model's scheduled shutdown date, when supplied by the API.

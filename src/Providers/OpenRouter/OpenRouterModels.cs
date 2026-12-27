@@ -94,7 +94,7 @@ internal sealed class OpenRouterModel
     /// Gets the context window size in tokens.
     /// </summary>
     [JsonPropertyName("context_length")]
-    public int ContextLength { get; init; }
+    public int? ContextLength { get; init; }
 
     /// <summary>
     /// Gets the model's modality and tokenizer metadata.
@@ -125,7 +125,7 @@ internal sealed class OpenRouterModel
     /// Gets the request parameter names supported by the model.
     /// </summary>
     [JsonPropertyName("supported_parameters")]
-    public string[] SupportedParameters { get; init; } = [];
+    public string[]? SupportedParameters { get; init; }
 
     /// <summary>
     /// Gets the model's default sampling and penalty settings.
@@ -161,7 +161,7 @@ internal sealed class OpenRouterModel
     /// Gets the endpoint identifiers advertised for the model.
     /// </summary>
     [JsonPropertyName("endpoints")]
-    public string[] Endpoints { get; init; } = [];
+    public string[]? Endpoints { get; init; }
 
     /// <summary>
     /// Gets the model targeted by this alias, when applicable.
@@ -203,13 +203,13 @@ internal sealed class OpenRouterArchitecture
     /// Gets the input modality names advertised by the model.
     /// </summary>
     [JsonPropertyName("input_modalities")]
-    public string[] InputModalities { get; init; } = [];
+    public string[]? InputModalities { get; init; }
 
     /// <summary>
     /// Gets the output modality names advertised by the model.
     /// </summary>
     [JsonPropertyName("output_modalities")]
-    public string[] OutputModalities { get; init; } = [];
+    public string[]? OutputModalities { get; init; }
 
     /// <summary>
     /// Gets the tokenizer identifier advertised for the model.

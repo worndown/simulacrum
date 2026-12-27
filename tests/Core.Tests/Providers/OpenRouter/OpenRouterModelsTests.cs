@@ -154,7 +154,7 @@ public sealed class OpenRouterModelsTests
         Assert.AreEqual(3000000000L, model.Created);
         Assert.HasCount(3, model.AdditionalProperties!["future_model"].EnumerateArray().ToArray());
         Assert.AreEqual("FutureTokenizer", model.Architecture!.Tokenizer);
-        Assert.AreEqual("hologram", model.Architecture.InputModalities[0]);
+        Assert.AreEqual("hologram", model.Architecture.InputModalities![0]);
         Assert.IsTrue(model.Architecture.AdditionalProperties!["future_architecture"].GetBoolean());
         Assert.AreEqual("future", model.Architecture.InstructType!.Value.GetProperty("template").GetString());
         Assert.AreEqual("1e-12", model.Pricing!.Prompt);

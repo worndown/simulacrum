@@ -1,10 +1,8 @@
-﻿using System.Diagnostics;
-using System.Net;
-using Google.GenAI;
+﻿using System.Net;
+using System.Text.Json;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Core.Tests.Utilities;
-using Simulacrum.AI.Core.Utilities;
 using Simulacrum.AI.Providers.Google;
 using static Simulacrum.AI.Core.Tests.Providers.Google.GoogleTestSupport;
 
@@ -15,366 +13,230 @@ namespace Simulacrum.AI.Core.Tests.Providers.Google;
 public sealed class GoogleModelProviderTests
 {
     [TestMethod]
-    [DataRow("models/gemini-embedding-001", 1024)]
-    [DataRow("gemini-embedding-001", 4096)]
-    [DataRow("models/gemini-embedding-001", null)]
-    public void EmbeddingConversion_UsesExactRegistryDimensionsAndApiInputLimit(string name, int? inputTokenLimit)
-    {
-        ModelInfo registered = ModelRegistry.Google.GeminiEmbedding001;
-        Model source = EmbeddingSource() with { Name = name, InputTokenLimit = inputTokenLimit };
-        ModelInfo model = (ModelInfo)GoogleModelProvider.ConvertModelInfo(source)!;
-
-        Assert.AreEqual(ModelPublishers.Google, model.Publisher);
-        Assert.AreEqual("gemini-embedding-001", model.Id);
-        Assert.AreEqual("Cloud embedding", model.Name);
-        Assert.AreEqual(inputTokenLimit ?? 2048, model.ContextLength);
-        Assert.AreEqual(registered.Embedding?.DefaultDimensions, model.Embedding?.DefaultDimensions);
-        Assert.IsTrue(model.Embedding?.SupportsDimensionReduction);
-        Assert.IsTrue(model.Supports(ModelOperations.Embeddings) == true);
-        Assert.IsNull(model.MaxOutputTokens);
-        Assert.IsTrue(model.Capabilities.Functions == false);
-        Assert.AreEqual(Modalities.Text, model.InputModality);
-        Assert.AreEqual(Modalities.Vector, model.OutputModality);
-        Assert.AreSame(ReasoningCapabilities.None, model.Reasoning);
-    }
-
-    [TestMethod]
-    public void EmbeddingConversion_TakesPrecedenceOverChatAndIgnoresChatCapabilities()
-    {
-        Model source = Source("gemini-embedding-001") with
-        {
-            SupportedActions = ["generateContent", "embedContent", "countTokens"], OutputTokenLimit = 0
-        };
-        ModelInfo model = GoogleModelProvider.ConvertModelInfo(source)!;
-        Assert.IsInstanceOfType<ModelInfo>(model);
-        Assert.IsNull(model.MaxOutputTokens);
-        Assert.IsTrue(model.Capabilities.Functions == false);
-        Assert.AreSame(ReasoningCapabilities.None, model.Reasoning);
-
-        // An unknown embedding must not fall through to chat when dimensions are absent.
-        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(source with { Name = "models/unknown", OutputTokenLimit = 8192 }));
-        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(source with { Name = "models/gemini-4-hydrogen", OutputTokenLimit = 8192 }));
-    }
-
-    [TestMethod]
-    [DataRow("generateContent")]
-    [DataRow("countTokens")]
-    [DataRow("EmbedContent")]
-    [DataRow("embedcontent")]
-    [DataRow(null)]
-    public void EmbeddingConversion_RequiresExactAdvertisedAction(string? action)
-    {
-        Model source = EmbeddingSource() with { SupportedActions = action is null ? null : [action] };
-        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(source));
-    }
-
-    [TestMethod]
-    [DataRow(null)]
-    [DataRow(" ")]
-    public void EmbeddingConversion_MissingDisplayNameFallsBackToRequestId(string? displayName)
-    {
-        ModelInfo model = GoogleModelProvider.ConvertModelInfo(EmbeddingSource() with { DisplayName = displayName })!;
-        Assert.AreEqual("gemini-embedding-001", model.Id);
-        Assert.AreEqual(model.Id, model.Name);
-    }
-
-    [TestMethod]
-    [DataRow("models/GEMINI-EMBEDDING-001")]
-    [DataRow("models/gemini-embedding-001-preview")]
-    [DataRow("models/models/gemini-embedding-001")]
-    [DataRow("models/unknown-embedding")]
-    [DataRow("models/gemini-embedding-001 ")]
-    public void EmbeddingConversion_UnknownDimensionsAreSkippedEvenWithValidApiLimits(string name)
-    {
-        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(EmbeddingSource() with { Name = name, InputTokenLimit = 2048 }));
-    }
-
-    [TestMethod]
-    [DataRow(0)]
-    [DataRow(-1)]
-    public void EmbeddingConversion_InvalidApiInputLimitDoesNotUseRegistryFallback(int inputTokenLimit)
-    {
-        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(EmbeddingSource() with { InputTokenLimit = inputTokenLimit }));
-    }
-
-    [TestMethod]
-    [DataRow("gemini-3.8-flash")]
     [DataRow("gemini-4-hydrogen")]
-    public void Conversion_UsesApiMetadataAndRegistryCapabilities(string id)
+    [DataRow("gemini-embedding-001")]
+    [DataRow("unknown-preview")]
+    public void Conversion_KeepsMissingMetadataUnknownEvenForRegisteredIds(string id)
     {
-        ModelInfo registered = ModelRegistry.Google.AllModels.Single(model => model.Id == id);
-        ModelInfo model = GoogleModelProvider.ConvertModelInfo(Source(id))!;
-        Assert.AreEqual(ModelPublishers.Google, model.Publisher);
+        ModelInfo model = GoogleModelProvider.ConvertModelInfo(new Model { Name = "models/" + id });
         Assert.AreEqual(id, model.Id);
-        Assert.AreEqual("Cloud model", model.Name);
-        Assert.AreEqual(200000, model.ContextLength);
-        Assert.AreEqual(8192, model.MaxOutputTokens);
-        Assert.AreEqual(registered.Capabilities.Functions, model.Capabilities.Functions);
-        Assert.AreEqual(registered.InputModality, model.InputModality);
-        Assert.AreEqual(registered.OutputModality, model.OutputModality);
-        Assert.AreSame(registered.Reasoning, model.Reasoning);
+        Assert.AreEqual(id, model.Name);
+        Assert.IsNull(model.Capabilities.Chat);
+        Assert.IsNull(model.Capabilities.Embeddings);
+        Assert.IsNull(model.Capabilities.Functions);
+        Assert.IsNull(model.ContextLength);
+        Assert.IsNull(model.MaxOutputTokens);
+        Assert.IsNull(model.Embedding);
+        Assert.IsNull(model.InputModality);
+        Assert.IsNull(model.OutputModality);
+        Assert.IsNull(model.Reasoning.IsSupported);
     }
 
     [TestMethod]
-    public void Conversion_FillsMissingMetadataFromExactRegistryMatch()
+    [DataRow("generateContent", true, false)]
+    [DataRow("embedContent", false, true)]
+    [DataRow("EmbedContent", false, false)]
+    [DataRow("countTokens", false, false)]
+    public void Conversion_MapsActionsIndependentlyAndExactly(string action, bool chat, bool embeddings)
     {
-        ModelInfo registered = ModelRegistry.Google.Gemini38Flash;
-        Model source = Source(registered.Id) with { InputTokenLimit = null, OutputTokenLimit = null, Thinking = null };
-        ModelInfo model = GoogleModelProvider.ConvertModelInfo(source)!;
-        Assert.AreEqual(registered.ContextLength, model.ContextLength);
-        Assert.AreEqual(registered.MaxOutputTokens, model.MaxOutputTokens);
-        Assert.AreSame(registered.Reasoning, model.Reasoning);
-        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(source with { Name = source.Name!.ToUpperInvariant() }));
-        Assert.AreSame(ReasoningCapabilities.None,
-            GoogleModelProvider.ConvertModelInfo(source with { Thinking = false })!.Reasoning);
+        ModelInfo model = GoogleModelProvider.ConvertModelInfo(new Model
+        {
+            Name = "models/models/embedding-preview ", SupportedActions = [action]
+        });
+        Assert.AreEqual("models/embedding-preview ", model.Id);
+        Assert.AreEqual(chat, model.Capabilities.Chat);
+        Assert.AreEqual(embeddings, model.Capabilities.Embeddings);
+        Assert.IsNull(model.Embedding);
     }
 
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     [DataRow(null)]
-    public void Conversion_UnknownModelsAdvertiseOnlyConfirmedThinking(bool? thinking)
+    public void Conversion_MapsOnlySuppliedLimitsAndThinking(bool? thinking)
     {
-        ModelInfo model = GoogleModelProvider.ConvertModelInfo(Source() with { Thinking = thinking })!;
-        Assert.IsNull(model.Capabilities.Functions);
-        Assert.AreEqual(Modalities.Text, model.InputModality);
-        Assert.AreEqual(Modalities.Text, model.OutputModality);
+        ModelInfo model = GoogleModelProvider.ConvertModelInfo(Source("gemini-4-hydrogen") with { Thinking = thinking });
+        Assert.AreEqual(200000, model.ContextLength);
+        Assert.AreEqual(8192, model.MaxOutputTokens);
         Assert.AreEqual(thinking, model.Reasoning.IsSupported);
-        if (thinking == false) Assert.HasCount(0, model.Reasoning.SupportedEfforts!);
-        else Assert.IsNull(model.Reasoning.SupportedEfforts);
-        Assert.AreEqual(thinking == false ? false : (bool?)null, model.Reasoning.CanDisable);
-        Assert.AreEqual(thinking == false ? false : (bool?)null, model.Reasoning.MinimalReasoning);
-        Assert.AreEqual(thinking == false ? false : (bool?)null, model.Reasoning.MaxReasoning);
-        ReasoningValidation.ResolveOptions(model, new ChatOptions());
-        Assert.ThrowsExactly<SimulacrumException>(() => ReasoningValidation.ResolveOptions(model,
-            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low } }));
+        Assert.IsNull(model.Capabilities.Functions);
+        if (thinking == false) Assert.AreSame(ReasoningCapabilities.None, model.Reasoning);
+        else
+        {
+            Assert.IsNull(model.Reasoning.CanDisable);
+            Assert.IsNull(model.Reasoning.MinimalReasoning);
+            Assert.IsNull(model.Reasoning.MaxReasoning);
+            Assert.IsNull(model.Reasoning.SupportedEfforts);
+        }
     }
 
     [TestMethod]
-    [DataRow("input")]
-    [DataRow("output")]
-    public void Conversion_UnknownModelsWithMissingLimitsAreSkipped(string missing)
-    {
-        Model source = Source();
-        source = missing == "input" ? source with { InputTokenLimit = null } : source with { OutputTokenLimit = null };
-        Assert.IsNull(GoogleModelProvider.ConvertModelInfo(source));
-    }
-
-    [TestMethod]
-    [DataRow(null)]
-    [DataRow(" ")]
-    public void Conversion_MissingDisplayNameFallsBackToNormalizedId(string? displayName)
-    {
-        ModelInfo model = GoogleModelProvider.ConvertModelInfo(Source() with { DisplayName = displayName })!;
-        Assert.AreEqual("unknown", model.Name);
-        Assert.AreEqual("unknown", GoogleModelProvider.ConvertModelInfo(Source() with { Name = "unknown" })!.Id);
-    }
-
-    [TestMethod]
-    public async Task Refresh_FiltersModelsPreservesPageOrderAndReplacesCatalog()
+    public async Task Discovery_PreservesAllEntriesAcrossPagesAndReplacesSnapshot()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
-            Page("next", Source("first"), Source("model-preview"), Source("model-embedding"),
-                Source("count-only") with { SupportedActions = ["countTokens"] },
-                Source("no-actions") with { SupportedActions = null },
-                EmbeddingSource() with { InputTokenLimit = 1024, DisplayName = "First embedding" }),
-            Page("last", EmbeddingSource("unknown-embedding"), Source("unknown-dual-action") with
-            {
-                SupportedActions = ["embedContent", "generateContent"]
-            }),
-            Page(Source("second") with { Name = "second" }, EmbeddingSource() with
-            {
-                Name = "gemini-embedding-001", DisplayName = "Second embedding",
-                SupportedActions = ["generateContent", "embedContent"]
-            }),
-            Page(Source("replacement")), Page(EmbeddingSource()), Page());
-        List<TrackingHttpClient> clients = [];
-        using GoogleModelProvider provider = new("test-key", Factory(handler, clients));
-        Assert.IsEmpty(handler.Requests);
-        Assert.IsEmpty(clients);
-        await provider.GetModelsAsync();
-        CollectionAssert.AreEqual(new[] { "first", "second" }, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Select(model => model.Id).ToArray());
-        CollectionAssert.AreEqual(new[] { "First embedding", "Second embedding" },
-            (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Select(model => model.Name).ToArray());
-        Assert.AreEqual(1024, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray()[0].ContextLength);
-        Assert.AreEqual(2048, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray()[1].ContextLength);
-        Assert.HasCount(3, handler.Requests);
-        Assert.AreEqual(HttpMethod.Get, handler.Requests[0].Method);
+            Page("next +/", Source("first-preview"), EmbeddingSource("unknown-embedding"), new Model { Name = "models/count-only" }),
+            Page(Source("duplicate"), Source("duplicate") with { DisplayName = "Other entry" }),
+            Page(Source("replacement")), Page());
+        using HttpClient http = new(handler);
+        using GoogleModelProvider provider = new("test-key", http);
+        IReadOnlyList<ModelInfo> original = await provider.GetModelsAsync();
+        CollectionAssert.AreEqual(new[] { "first-preview", "unknown-embedding", "count-only", "duplicate", "duplicate" },
+            original.Select(model => model.Id).ToArray());
+        Assert.AreNotSame(original[3], original[4]);
+        Assert.AreEqual("Other entry", original[4].Name);
+        Assert.IsTrue(original[1].Capabilities.Embeddings);
+        Assert.IsNull(original[1].ContextLength);
+        Assert.IsNull(original[1].Embedding);
+        Assert.HasCount(2, handler.Requests);
         Assert.AreEqual("/v1/models", handler.Requests[0].Uri!.AbsolutePath);
         StringAssert.Contains(handler.Requests[0].Uri!.Query, "pageSize=50");
-        StringAssert.Contains(handler.Requests[1].Uri!.Query, "pageToken=next");
-        StringAssert.Contains(handler.Requests[2].Uri!.Query, "pageToken=last");
-        IReadOnlyList<ModelInfo> originalSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<ModelInfo> original = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
-        IReadOnlyList<ModelInfo> originalEmbeddingsSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<ModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.AreEqual("replacement", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
-        Assert.HasCount(2, original);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
-        Assert.HasCount(2, originalEmbeddings);
-        Assert.AreEqual("First embedding", originalEmbeddings[0].Name);
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        Assert.AreEqual("gemini-embedding-001", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Id);
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
-        Assert.HasCount(6, handler.Requests);
-        Assert.HasCount(4, clients);
-        Assert.IsTrue(clients.All(client => client.Disposed));
+        StringAssert.Contains(handler.Requests[1].Uri!.Query, "pageToken=next%20%2B%2F");
+        Assert.AreSame(original, await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> replacement = await provider.GetModelsAsync(refresh: true);
+        Assert.AreEqual("replacement", replacement.Single().Id);
+        Assert.HasCount(5, original);
+        Assert.IsEmpty(await provider.GetModelsAsync(refresh: true));
+        Assert.IsEmpty(await provider.GetModelsAsync());
+        Assert.HasCount(4, handler.Requests);
     }
 
     [TestMethod]
-    [DoNotParallelize]
-    public async Task InvalidEntries_AreTracedAndSkippedWithoutDiscardingValidModels()
+    public async Task DualActionRecord_WorksWithBothFactoriesWithoutChangingUnknownDimensions()
     {
-        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page(
-            Source("first"), Source("zero-output") with { OutputTokenLimit = 0 },
-            Source("negative-input") with { InputTokenLimit = -1 }, Source() with { Name = "models/ " },
-            Source() with { Name = null }, Source("last"),
-            EmbeddingSource("unknown-embedding"), EmbeddingSource() with { InputTokenLimit = 0 },
-            EmbeddingSource() with { InputTokenLimit = -1 }, EmbeddingSource() with { Name = "models/ " },
-            EmbeddingSource() with { Name = null }, EmbeddingSource()));
-        using StringWriter warnings = new();
-        using TextWriterTraceListener listener = new(warnings);
-        Trace.Listeners.Add(listener);
-        try
-        {
-            using GoogleModelProvider provider = new("test-key", Factory(handler));
-            await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-            CollectionAssert.AreEqual(new[] { "first", "last" }, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Select(model => model.Id).ToArray());
-            Assert.AreEqual("gemini-embedding-001", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Id);
-            StringAssert.Contains(warnings.ToString(), "Skipping Google model 'models/zero-output'");
-            StringAssert.Contains(warnings.ToString(), "Skipping Google model 'models/negative-input'");
-            StringAssert.Contains(warnings.ToString(), "Missing model ID.");
-            StringAssert.Contains(warnings.ToString(), "Skipping Google embedding model 'unknown-embedding': missing registered dimensions.");
-            StringAssert.Contains(warnings.ToString(), "Skipping Google model 'models/gemini-embedding-001'");
-            StringAssert.Contains(warnings.ToString(), "ContextLength");
-            Assert.DoesNotContain("test-key", warnings.ToString());
-        }
-        finally
-        {
-            Trace.Listeners.Remove(listener);
-        }
-    }
-
-    [TestMethod]
-    public async Task LaterPageFailure_PreservesCatalog()
-    {
-        int requests = 0;
-        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(++requests == 1
-            ? ScriptedHttpHandler.JsonResponse(Page(Source("original"), EmbeddingSource()))
-            : requests == 2
-            ? ScriptedHttpHandler.JsonResponse(Page("next", Source("partial"), EmbeddingSource() with { InputTokenLimit = 512 }))
-            : ScriptedHttpHandler.JsonResponse(Error, HttpStatusCode.ServiceUnavailable)));
-        using GoogleModelProvider provider = new("test-key", Factory(handler));
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<ModelInfo> originalSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<ModelInfo> original = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
-        IReadOnlyList<ModelInfo> originalEmbeddingsSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<ModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
-        await Assert.ThrowsAsync<ServerError>(() => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
-        Assert.AreSame(originalSnapshot, (await provider.GetModelsAsync()));
-        Assert.AreSame(originalEmbeddingsSnapshot, (await provider.GetModelsAsync()));
+        float[] vector = new float[3072];
+        vector[0] = 0.25f;
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
+            Page(new Model { Name = "models/dual-preview", SupportedActions = ["generateContent", "embedContent"] }),
+            Response("""[{"text":"ok"}]"""), JsonSerializer.Serialize(new { embeddings = new[] { new { values = vector } } }));
+        using HttpClient http = new(handler);
+        using GoogleModelProvider provider = new("test-key", http);
+        IReadOnlyList<ModelInfo> catalog = await provider.GetModelsAsync();
+        ModelInfo model = catalog.Single();
+        Assert.IsTrue(model.Capabilities.Chat);
+        Assert.IsTrue(model.Capabilities.Embeddings);
+        using IChatClient chat = provider.GetChatClient(model);
+        Assert.AreEqual("ok", (await chat.GetResponseAsync([new ChatMessage(ChatRole.User, "Hello")])).Text);
+        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model);
+        GeneratedEmbeddings<Embedding<float>> embeddings = await generator.GenerateAsync(["Hello"]);
+        CollectionAssert.AreEqual(vector, embeddings.Single().Vector.ToArray());
+        using JsonDocument request = JsonDocument.Parse(handler.Requests[2].Body!);
+        Assert.IsFalse(request.RootElement.GetProperty("requests")[0].TryGetProperty("outputDimensionality", out _));
+        Assert.AreSame(catalog, await provider.GetModelsAsync());
+        Assert.AreSame(model, catalog.Single());
+        Assert.IsNull(model.Embedding);
+        Assert.IsNull(model.ContextLength);
         Assert.HasCount(3, handler.Requests);
     }
 
+    public static IEnumerable<object[]> MalformedPages =>
+        from initialized in new[] { false, true }
+        from json in new[]
+        {
+            "{", "null", "{}", "{\"models\":null}", "{\"models\":{}}", "{\"models\":[null]}",
+            "{\"models\":[{}]}", "{\"models\":[{\"name\":\"models/ \"}]}",
+            "{\"models\":[{\"name\":\"valid\",\"inputTokenLimit\":0}]}",
+            "{\"models\":[{\"name\":\"valid\",\"outputTokenLimit\":-1}]}",
+            "{\"models\":[{\"name\":\"valid\",\"thinking\":\"invalid\"}]}",
+            "{\"models\":[],\"nextPageToken\":17}", "{\"models\":[],\"nextPageToken\":\" \"}"
+        }
+        select new object[] { initialized, json };
+
     [TestMethod]
-    public async Task LaterPageCancellation_PreservesCatalog()
+    [DynamicData(nameof(MalformedPages))]
+    public async Task MalformedLaterPage_PublishesNothingAndAllowsRetry(bool initialized, string json)
     {
-        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        int requests = 0;
-        using ScriptedHttpHandler handler = new(async (_, token) =>
-        {
-            if (++requests == 1)
-            {
-                return ScriptedHttpHandler.JsonResponse(Page(Source("original"), EmbeddingSource()));
-            }
-
-            if (requests == 2)
-            {
-                return ScriptedHttpHandler.JsonResponse(Page("next", Source("partial"), EmbeddingSource() with { InputTokenLimit = 512 }));
-            }
-
-            started.TrySetResult();
-            await Task.Delay(Timeout.InfiniteTimeSpan, token);
-            return ScriptedHttpHandler.JsonResponse(Page());
-        });
-        using GoogleModelProvider provider = new("test-key", Factory(handler));
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        IReadOnlyList<ModelInfo> originalSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<ModelInfo> original = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
-        IReadOnlyList<ModelInfo> originalEmbeddingsSnapshot = (await provider.GetModelsAsync());
-        IReadOnlyList<ModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
-        using CancellationTokenSource cancellation = new();
-        Task refresh = provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token);
-        try
-        {
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            cancellation.Cancel();
-            await Assert.ThrowsAsync<OperationCanceledException>(() => refresh.WaitAsync(TimeSpan.FromSeconds(5)));
-            Assert.AreSame(originalSnapshot, (await provider.GetModelsAsync()));
-            Assert.AreSame(originalEmbeddingsSnapshot, (await provider.GetModelsAsync()));
-            Assert.HasCount(3, handler.Requests);
-        }
-        finally
-        {
-            cancellation.Cancel();
-        }
+        List<string> pages = [];
+        if (initialized) pages.Add(Page(Source("original")));
+        pages.Add(Page("next", Source("partial")));
+        pages.Add(json);
+        pages.Add(Page(Source("recovered")));
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(pages.ToArray());
+        using HttpClient http = new(handler);
+        using GoogleModelProvider provider = new("test-key", http);
+        IReadOnlyList<ModelInfo>? previous = initialized ? await provider.GetModelsAsync() : null;
+        await Assert.ThrowsAsync<JsonException>(() => provider.GetModelsAsync(refresh: initialized));
+        if (initialized) Assert.AreSame(previous, await provider.GetModelsAsync());
+        Assert.AreEqual("recovered", (await provider.GetModelsAsync(refresh: initialized)).Single().Id);
+        if (initialized) Assert.AreEqual("original", previous!.Single().Id);
     }
 
     [TestMethod]
-    public async Task ConcurrentRefreshes_AreSerializedAndWaitingRefreshCanBeCancelled()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task LaterPageCancellation_PreservesSnapshotAndAllowsRetry(bool initialized)
     {
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
         using ScriptedHttpHandler handler = new(async (_, token) =>
         {
-            int index = Interlocked.Increment(ref requests);
-            if (index == 1)
+            int index = ++requests;
+            if (initialized && index == 1) return ScriptedHttpHandler.JsonResponse(Page(Source("original")));
+            if (index == (initialized ? 2 : 1)) return ScriptedHttpHandler.JsonResponse(Page("next", Source("partial")));
+            if (index == (initialized ? 3 : 2))
             {
                 started.TrySetResult();
-                await release.Task.WaitAsync(token);
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
             }
-
-            return ScriptedHttpHandler.JsonResponse(Page(Source("refresh-" + index)));
+            return ScriptedHttpHandler.JsonResponse(Page(Source("recovered")));
         });
-        using GoogleModelProvider provider = new("test-key", Factory(handler));
-        Task first = provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        using HttpClient http = new(handler);
+        using GoogleModelProvider provider = new("test-key", http);
+        IReadOnlyList<ModelInfo>? previous = initialized ? await provider.GetModelsAsync() : null;
+        using CancellationTokenSource cancellation = new();
+        Task pending = provider.GetModelsAsync(refresh: initialized, cancellationToken: cancellation.Token);
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            using CancellationTokenSource cancellation = new();
-            Task cancelled = provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token);
             cancellation.Cancel();
-            await Assert.ThrowsAsync<OperationCanceledException>(() => cancelled);
-            Task second = provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-            Assert.HasCount(1, handler.Requests);
-            Task<IReadOnlyList<ModelInfo>> initialRead = provider.GetModelsAsync();
-            Assert.IsFalse(initialRead.IsCompleted);
-            release.TrySetResult();
-            await Task.WhenAll(first, second, initialRead).WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.HasCount(2, handler.Requests);
-            Assert.AreEqual("refresh-2", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
+            await Assert.ThrowsAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+            if (initialized) Assert.AreSame(previous, await provider.GetModelsAsync());
+            Assert.AreEqual("recovered", (await provider.GetModelsAsync(refresh: initialized)).Single().Id);
         }
-        finally
-        {
-            release.TrySetResult();
-        }
+        finally { cancellation.Cancel(); }
     }
 
     [TestMethod]
-    public async Task FirstRefreshFailure_DisposesClientWithoutPublishingModels()
+    public async Task Discovery_UsesConfiguredEndpointAndApiKeyHeader()
     {
-        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(
-            ScriptedHttpHandler.JsonResponse(Error, HttpStatusCode.ServiceUnavailable)));
-        List<TrackingHttpClient> clients = [];
-        using GoogleModelProvider provider = new("test-key", Factory(handler, clients));
-        await Assert.ThrowsExactlyAsync<ServerError>(() => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
-        Assert.HasCount(1, handler.Requests);
-        Assert.HasCount(1, clients);
-        Assert.IsTrue(clients[0].Disposed);
+        bool authenticated = false;
+        using ScriptedHttpHandler handler = new((request, _) =>
+        {
+            authenticated = request.Headers.GetValues("x-goog-api-key").Single() == "test-key";
+            return Task.FromResult(ScriptedHttpHandler.JsonResponse(Page()));
+        });
+        using HttpClient http = new(handler);
+        using GoogleModelProvider provider = new(new CloudProviderOptions
+        {
+            ApiKey = "test-key", Endpoint = new Uri("https://google.invalid/proxy/")
+        }, http);
+        Assert.IsEmpty(await provider.GetModelsAsync());
+        Assert.IsTrue(authenticated);
+        Assert.AreEqual("https://google.invalid/proxy/v1/models?pageSize=50", handler.Requests.Single().Uri!.AbsoluteUri);
+    }
+
+    [TestMethod]
+    public async Task RepeatedPageToken_FailsWithoutPublishingPartialEntries()
+    {
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Page("next", Source("first")), Page("next", Source("second")), Page());
+        using HttpClient http = new(handler);
+        using GoogleModelProvider provider = new("test-key", http);
+        await Assert.ThrowsAsync<JsonException>(() => provider.GetModelsAsync());
+        Assert.HasCount(2, handler.Requests);
+        Assert.IsEmpty(await provider.GetModelsAsync());
+    }
+
+    [TestMethod]
+    public async Task HttpFailureAndDisposal_PreserveInjectedTransport()
+    {
+        using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)));
+        using HttpClient http = new(handler);
+        using GoogleModelProvider provider = new("test-key", http);
+        await Assert.ThrowsAsync<HttpRequestException>(() => provider.GetModelsAsync());
+        provider.Dispose();
+        provider.Dispose();
+        Assert.IsFalse(handler.Disposed);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => provider.GetModelsAsync());
+        using HttpResponseMessage response = await http.GetAsync("https://google.invalid/models");
+        Assert.AreEqual(HttpStatusCode.ServiceUnavailable, response.StatusCode);
     }
 }

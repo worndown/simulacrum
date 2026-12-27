@@ -10,7 +10,7 @@ namespace Simulacrum.AI.Integration.Tests.Providers.OpenRouter;
 public sealed class OpenRouterDiscoveryTests
 {
     [TestMethod]
-    public async Task Models_RefreshCloudMetadataWithoutAliases()
+    public async Task Models_RefreshEveryVariantAndAdvertisedMetadata()
     {
         string apiKey = RequireApiKey(OpenRouterModelProvider.ApiKeyEnvVar);
         using DiscoveryHandler handler = new();
@@ -18,21 +18,18 @@ public sealed class OpenRouterDiscoveryTests
         using OpenRouterModelProvider provider = new(apiKey, http);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
         IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
-        ModelInfo[] chatModels = models.Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
-        AssertValidCatalog(chatModels);
+        AssertValidCatalog(models);
 
         OpenRouterModel[] sources = handler.Pages
             .SelectMany(page => page.Deserialize<OpenRouterModelsResponse>(JsonSerializerOptions.Web)!.Data!).ToArray();
-        string[] expectedIds = sources.Select(model => model.Id)
-            .Where(id => !id.EndsWith(":batch", StringComparison.Ordinal) &&
-                         !id.EndsWith(":free", StringComparison.Ordinal) && !id.StartsWith("~", StringComparison.Ordinal)).ToArray();
-        CollectionAssert.AreEqual(expectedIds, chatModels.Select(model => model.Id).ToArray());
-        foreach (ModelInfo model in chatModels)
+        CollectionAssert.AreEqual(sources.Select(model => model.Id).ToArray(), models.Select(model => model.Id).ToArray());
+        for (int i = 0; i < sources.Length; i++)
         {
-            OpenRouterModel source = sources.Single(entry => entry.Id == model.Id);
-            Assert.AreEqual(source.Name, model.Name);
+            OpenRouterModel source = sources[i];
+            ModelInfo model = models[i];
+            Assert.AreEqual(string.IsNullOrWhiteSpace(source.Name) ? source.Id : source.Name, model.Name);
             Assert.AreEqual(source.ContextLength, model.ContextLength);
-            Assert.AreEqual(source.TopProvider?.MaxCompletionTokens ?? source.ContextLength, model.MaxOutputTokens);
+            Assert.AreEqual(source.TopProvider?.MaxCompletionTokens, model.MaxOutputTokens);
         }
     }
 }

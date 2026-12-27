@@ -31,8 +31,8 @@ public sealed class DeepSeekDiscoveryTests
             Assert.AreEqual(data[i].GetProperty("id").GetString(), model.Id);
             string? name = data[i].TryGetProperty("name", out JsonElement displayName) ? displayName.GetString() : null;
             Assert.AreEqual(string.IsNullOrWhiteSpace(name) ? model.Id : name, model.Name);
-            Assert.AreEqual(data[i].GetProperty("context_window").GetInt32(), model.ContextLength);
-            Assert.AreEqual(data[i].GetProperty("max_output_tokens").GetInt32(), model.MaxOutputTokens);
+            Assert.AreEqual(data[i].TryGetProperty("context_window", out JsonElement context) && context.ValueKind != JsonValueKind.Null ? context.GetInt32() : (int?)null, model.ContextLength);
+            Assert.AreEqual(data[i].TryGetProperty("max_output_tokens", out JsonElement output) && output.ValueKind != JsonValueKind.Null ? output.GetInt32() : (int?)null, model.MaxOutputTokens);
         }
     }
 }

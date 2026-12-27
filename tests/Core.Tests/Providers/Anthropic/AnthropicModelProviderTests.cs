@@ -110,7 +110,7 @@ public sealed class AnthropicModelProviderTests
 
         effort["max"] = Support(max);
         ModelInfo model = Convert(source);
-        Assert.IsNull(model.Reasoning.SupportedEfforts?.ToArray());
+        CollectionAssert.AreEqual(new[] { ReasoningEffort.None }, model.Reasoning.SupportedEfforts!.ToArray());
         Assert.IsTrue(model.Reasoning.CanDisable);
         Assert.AreEqual(effortSupported && max, model.Reasoning.MaxReasoning);
         ReasoningValidation.ResolveOptions(model, new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
@@ -131,33 +131,61 @@ public sealed class AnthropicModelProviderTests
     [DataRow("capabilities")]
     [DataRow("max_input_tokens")]
     [DataRow("max_tokens")]
-    public void Conversion_FillsOnlyMissingMetadataFromExactRegistryMatch(string missing)
+    public void Conversion_PreservesMissingMetadataForKnownAndUnknownIds(string missing)
     {
-        ModelInfo registered = ModelRegistry.Anthropic.ClaudeHaiku55;
-        JsonObject source = Source(registered.Id);
-        source[missing] = null;
-        ModelInfo model = Convert(source);
-        Assert.AreEqual("Cloud model", model.Name);
-        Assert.AreEqual(missing == "max_input_tokens" ? registered.ContextLength : 200000, model.ContextLength);
-        Assert.AreEqual(missing == "max_tokens" ? registered.MaxOutputTokens : 65536, model.MaxOutputTokens);
-        if (missing == "capabilities")
+        foreach (string id in new[] { "new-model", ModelRegistry.Anthropic.ClaudeHaiku55.Id })
         {
-            Assert.AreSame(registered.Reasoning, model.Reasoning);
+            JsonObject source = Source(id);
+            source.Remove(missing);
+            ModelInfo model = Convert(source);
+            Assert.AreEqual(id, model.Id);
+            Assert.IsTrue(model.Capabilities.Chat);
+            Assert.AreEqual(missing == "max_input_tokens" ? null : (int?)200000, model.ContextLength);
+            Assert.AreEqual(missing == "max_tokens" ? null : (int?)65536, model.MaxOutputTokens);
+            if (missing == "capabilities")
+            {
+                Assert.IsNull(model.Reasoning.IsSupported);
+                Assert.IsNull(model.Reasoning.CanDisable);
+                Assert.IsNull(model.Reasoning.SupportedEfforts);
+                Assert.AreEqual(Modalities.Text, model.InputModality);
+            }
         }
-
-        source["id"] = registered.Id.ToUpperInvariant();
-        Assert.IsNull(AnthropicModelProvider.ConvertModelInfo(Sdk(source)));
     }
 
     [TestMethod]
-    [DataRow("capabilities")]
-    [DataRow("max_input_tokens")]
-    [DataRow("max_tokens")]
-    public void Conversion_SkipsUnknownModelsWithMissingMetadata(string missing)
+    public void Conversion_PartialCapabilitiesDoNotRequireThinkingOrLimits()
+    {
+        ModelInfo model = Convert(JsonNode.Parse("""
+                                                {"id":"partial","capabilities":{"image_input":{"supported":true}}}
+                                                """)!.AsObject());
+        Assert.AreEqual("partial", model.Name);
+        Assert.AreEqual(Modalities.Text | Modalities.Image, model.InputModality);
+        Assert.IsTrue(model.Capabilities.Chat);
+        Assert.IsNull(model.Reasoning.IsSupported);
+        Assert.IsNull(model.ContextLength);
+        Assert.IsNull(model.MaxOutputTokens);
+    }
+
+    [TestMethod]
+    public void Conversion_PartialEffortEvidenceDoesNotRequireAnOverallSupportFlag()
+    {
+        ModelInfo model = Convert(JsonNode.Parse("""
+                                                {"id":"partial","capabilities":{"thinking":{"supported":true},
+                                                  "effort":{"low":{"supported":true},"max":{"supported":true}}}}
+                                                """)!.AsObject());
+        Assert.IsTrue(model.Reasoning.IsSupported);
+        Assert.IsTrue(model.Reasoning.MaxReasoning);
+        CollectionAssert.AreEqual(new[] { ReasoningEffort.Low }, model.Reasoning.SupportedEfforts!.ToArray());
+        Assert.IsNull(model.Reasoning.CanDisable);
+    }
+
+    [TestMethod]
+    public void Conversion_MalformedEffortMetadataFailsEvenWithoutThinkingSupport()
     {
         JsonObject source = Source();
-        source.Remove(missing);
-        Assert.IsNull(AnthropicModelProvider.ConvertModelInfo(Sdk(source)));
+        source["capabilities"]!["thinking"]!["supported"] = false;
+        source["capabilities"]!["effort"] = "invalid";
+        Assert.ThrowsExactly<JsonException>(() => Convert(source));
     }
 
     [TestMethod]
@@ -205,7 +233,7 @@ public sealed class AnthropicModelProviderTests
     }
 
     [TestMethod]
-    public async Task Refresh_FiltersModelsPreservesPageOrderAndReplacesCatalog()
+    public async Task Refresh_KeepsActiveModelsRegardlessOfThinkingAndPreservesPageOrder()
     {
         JsonObject deprecated = Source("deprecated");
         deprecated["lifecycle"] = "deprecated";
@@ -224,7 +252,7 @@ public sealed class AnthropicModelProviderTests
             Page(noThinking, unknown, known, Source("last")), Page(Source("replacement")), Page());
         using AnthropicModelProvider provider = new("test-key", Client(handler));
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        CollectionAssert.AreEqual(new[] { "first", known["id"]!.GetValue<string>(), "last" },
+        CollectionAssert.AreEqual(new[] { "first", old["id"]!.GetValue<string>(), "no-thinking", "unknown", known["id"]!.GetValue<string>(), "last" },
             (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Select(model => model.Id).ToArray());
         Assert.HasCount(2, handler.Requests);
         Assert.AreEqual(HttpMethod.Get, handler.Requests[0].Method);
@@ -235,7 +263,7 @@ public sealed class AnthropicModelProviderTests
         IReadOnlyList<ModelInfo> first = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
         await provider.GetModelsAsync(refresh: true);
         Assert.AreEqual("replacement", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
-        Assert.HasCount(3, first);
+        Assert.HasCount(6, first);
         await provider.GetModelsAsync(refresh: true);
         Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
     }
@@ -358,6 +386,50 @@ public sealed class AnthropicModelProviderTests
         Assert.AreEqual("available", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
         provider.Dispose();
         Assert.IsTrue(handler.Disposed);
+    }
+
+    public static IEnumerable<object[]> MalformedPages =>
+        from initialized in new[] { false, true }
+        from json in new[]
+        {
+            "{", "null", "{}", "{\"data\":null,\"has_more\":false}",
+            "{\"data\":{},\"has_more\":false}", "{\"data\":[],\"has_more\":\"false\"}",
+            "{\"data\":[null],\"has_more\":false}", "{\"data\":[{\"id\":\" \"}],\"has_more\":false}",
+            "{\"data\":[],\"has_more\":true}", "{\"data\":[],\"has_more\":true,\"last_id\":\" \"}",
+            "{\"data\":[{\"id\":\"model\",\"capabilities\":{\"thinking\":{\"supported\":17}}}],\"has_more\":false}"
+        }
+        select new object[] { initialized, json };
+
+    [TestMethod]
+    [DynamicData(nameof(MalformedPages))]
+    public async Task MalformedLaterPage_PreservesSnapshotAndAllowsRetry(bool initialized, string json)
+    {
+        List<string> pages = [];
+        if (initialized) pages.Add(Page(Source("original")));
+        pages.Add(Page(true, Source("partial")));
+        pages.Add(json);
+        pages.Add(Page(Source("recovered")));
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(pages.ToArray());
+        using AnthropicModelProvider provider = new("test-key", Client(handler));
+        IReadOnlyList<ModelInfo>? previous = initialized ? await provider.GetModelsAsync() : null;
+        await Assert.ThrowsAsync<Exception>(() => provider.GetModelsAsync(refresh: initialized));
+        if (initialized) Assert.AreSame(previous, await provider.GetModelsAsync());
+        Assert.AreEqual("recovered", (await provider.GetModelsAsync(refresh: initialized)).Single().Id);
+        if (initialized) Assert.AreEqual("original", previous!.Single().Id);
+    }
+
+    [TestMethod]
+    public async Task Discovery_PreservesDuplicateIdsAndRejectsRepeatedPaginationIds()
+    {
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
+            Page(Source("same"), Source("same")), Page(true, Source("next")), Page(true, Source("next")));
+        using AnthropicModelProvider provider = new("test-key", Client(handler));
+        IReadOnlyList<ModelInfo> original = await provider.GetModelsAsync();
+        Assert.HasCount(2, original);
+        Assert.AreNotSame(original[0], original[1]);
+        await Assert.ThrowsAsync<JsonException>(() => provider.GetModelsAsync(refresh: true));
+        Assert.AreSame(original, await provider.GetModelsAsync());
+        Assert.HasCount(3, handler.Requests);
     }
 
     private static ModelInfo Convert(JsonObject source)

@@ -30,17 +30,10 @@ public sealed class AnthropicDiscoveryTests
         foreach (ModelInfo model in chatModels)
         {
             AnthropicModelInfo source = sources.Single(entry => entry.ID == model.Id);
-            ModelInfo? registered = Core.ModelRegistry.Anthropic.AllModels.FirstOrDefault(entry => entry.Id == model.Id);
             Assert.IsTrue(source.Lifecycle == ModelInfoLifecycle.Active);
-            if (source.Capabilities is { } capabilities)
-            {
-                Assert.IsTrue(capabilities.Thinking.Supported);
-                Assert.IsTrue(capabilities.Thinking.Types.Adaptive.Supported);
-            }
-
             Assert.AreEqual(source.DisplayName, model.Name);
-            Assert.AreEqual(source.MaxInputTokens ?? registered!.ContextLength, (long?)model.ContextLength);
-            Assert.AreEqual(source.MaxTokens ?? registered!.MaxOutputTokens, (long?)model.MaxOutputTokens);
+            Assert.AreEqual(source.MaxInputTokens, (long?)model.ContextLength);
+            Assert.AreEqual(source.MaxTokens, (long?)model.MaxOutputTokens);
         }
     }
 }

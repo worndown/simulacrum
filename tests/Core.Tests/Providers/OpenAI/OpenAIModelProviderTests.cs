@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.AI;
 using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Providers.OpenAI;
 
@@ -12,82 +13,82 @@ public sealed class OpenAIModelProviderTests
     private const string OriginalResponse = """{"data":[{"id":"gpt-5.4"},{"id":"text-embedding-3-small"}]}""";
 
     [TestMethod]
-    public async Task Refresh_UsesAuthenticatedModelsEndpointAndRegistryCapabilities()
+    public async Task Discovery_PreservesEveryIdAndSuppliedMetadataWithoutRegistryEnrichment()
     {
-        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""
-                                                                        {
-                                                                          "object":"list",
-                                                                          "data":[
-                                                                            {"id":"gpt-5.4-mini","object":"model","created":1773763200,
-                                                                             "owned_by":"system","shutdown_date":null},
-                                                                            {"id":"unregistered-model"},
-                                                                            {"id":"GPT-5.4"},
-                                                                            {"id":"gpt-5.4-2026-03-05"},
-                                                                            {"id":"text-embedding-3-large","display_name":"Another request ID"},
-                                                                            {"id":"unknown-embedding"},
-                                                                            {"id":"TEXT-EMBEDDING-3-SMALL"},
-                                                                            {"id":"text-embedding-3-small-2026-01-01"},
-                                                                            {"id":" text-embedding-ada-002"},
-                                                                            {"id":"text-embedding-ada-002"},
-                                                                            {"id":"gpt-6.1-sol","object":"model","created":1790812800,
-                                                                             "owned_by":"system","shutdown_date":null,"future_property":true},
-                                                                            {"id":"text-embedding-3-small"}
-                                                                          ]
-                                                                        }
-                                                                        """);
-        using HttpClient httpClient = new(handler);
-        using OpenAIModelProvider provider = new("test-key", httpClient);
-        await provider.GetModelsAsync();
+        const string json = """
+                            {"data":[{"id":"gpt-5.4","object":"model","created":1773763200,"owned_by":"system",
+                              "shutdown_date":"2027-01-01"},{"id":"unregistered-model"},{"id":"text-embedding-3-small"},
+                              {"id":"GPT-5.4"},{"id":" gpt-5.4 "},{"id":"gpt-5.4","owned_by":"other"}]}
+                            """;
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(json);
+        using HttpClient http = new(handler);
+        using OpenAIModelProvider provider = new("test-key", http);
+        IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+        CollectionAssert.AreEqual(new[] { "gpt-5.4", "unregistered-model", "text-embedding-3-small", "GPT-5.4", " gpt-5.4 ", "gpt-5.4" },
+            models.Select(model => model.Id).ToArray());
+        foreach (ModelInfo model in models)
+        {
+            Assert.IsNull(model.Capabilities.Chat);
+            Assert.IsNull(model.Capabilities.Embeddings);
+            Assert.IsNull(model.Capabilities.Reranking);
+            Assert.IsNull(model.Capabilities.Functions);
+            Assert.IsNull(model.ContextLength);
+            Assert.IsNull(model.MaxOutputTokens);
+            Assert.IsNull(model.Embedding);
+            Assert.IsNull(model.InputModality);
+            Assert.IsNull(model.OutputModality);
+            Assert.IsNull(model.Reasoning.IsSupported);
+            Assert.IsNull(model.SupportedChatProtocols);
+        }
+        Assert.AreEqual("system", models[0].Publisher);
+        Assert.AreEqual(1773763200L, models[0].Properties!["created"]);
+        Assert.AreEqual("2027-01-01", models[0].Properties!["shutdown_date"]);
+        Assert.IsNull(models[1].Publisher);
+        Assert.IsNull(models[1].Properties);
+        Assert.AreEqual("other", models[^1].Publisher);
+        Assert.AreNotSame(models[0], models[^1]);
+        Assert.AreSame(models, await provider.GetModelsAsync());
+        RecordedRequest request = handler.Requests.Single();
+        Assert.AreEqual(new Uri("https://api.openai.com/v1/models"), request.Uri);
+        Assert.AreEqual(HttpMethod.Get, request.Method);
+        Assert.AreEqual("Bearer test-key", request.Authorization);
+        Assert.AreEqual("application/json", request.Accept);
+        Assert.IsNull(request.Body);
+    }
 
-        Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        Assert.AreSame(ModelRegistry.OpenAI.Gpt54Mini, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[0]);
-        Assert.AreSame(ModelRegistry.OpenAI.Gpt61Sol, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[1]);
-        CollectionAssert.AreEqual(new[] { "text-embedding-3-large", "text-embedding-ada-002", "text-embedding-3-small" },
-            (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Select(model => model.Id).ToArray());
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Large, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray()[0]);
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray()[1]);
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Small, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray()[2]);
-        Assert.HasCount(1, handler.Requests);
-        Assert.AreEqual(new Uri("https://api.openai.com/v1/models"), handler.Requests[0].Uri);
-        Assert.AreEqual(HttpMethod.Get, handler.Requests[0].Method);
-        Assert.AreEqual("Bearer test-key", handler.Requests[0].Authorization);
-        Assert.AreEqual("application/json", handler.Requests[0].Accept);
-        Assert.IsNull(handler.Requests[0].Body);
+    [TestMethod]
+    public async Task DiscoveredUnknownId_CreatesWorkingClientWithoutConfirmingAnOperation()
+    {
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
+            """{"data":[{"id":"new-model-id"}]}""", OpenAIResponsesTestSupport.Envelope());
+        using HttpClient http = new(handler);
+        using OpenAIModelProvider provider = new("test-key", http);
+        IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+        ModelInfo model = models.Single();
+        using IChatClient client = provider.GetChatClient(model);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Hello")]);
+        using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
+        Assert.AreEqual(model.Id, request.RootElement.GetProperty("model").GetString());
+        Assert.AreEqual("/v1/responses", handler.Requests[1].Uri!.AbsolutePath);
+        Assert.IsNull(model.Capabilities.Chat);
+        Assert.AreSame(models, await provider.GetModelsAsync());
+        Assert.HasCount(2, handler.Requests);
     }
 
     [TestMethod]
     public async Task RepeatedRefresh_ReplacesCatalogAndAcceptsEmptyResults()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(
-            OriginalResponse, """{"data":[{"id":"gpt-5.5"},{"id":"text-embedding-3-large"}]}""", """{"data":[]}""",
-            """{"data":[{"id":"text-embedding-ada-002"}]}""", """{"data":[{"id":"unregistered-model"}]}""");
-        using HttpClient httpClient = new(handler);
-        using OpenAIModelProvider provider = new("test-key", httpClient);
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-
-        IReadOnlyList<ModelInfo> original = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
-        IReadOnlyList<ModelInfo> originalEmbeddings = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
-        Assert.HasCount(1, original);
-        Assert.AreSame(ModelRegistry.OpenAI.Gpt54, original[0]);
-
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        Assert.AreSame(ModelRegistry.OpenAI.Gpt55, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[0]);
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Large, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single());
-        Assert.AreSame(ModelRegistry.OpenAI.Gpt54, original[0]);
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbedding3Small, originalEmbeddings.Single());
-
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
-
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single());
-
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
+            OriginalResponse, """{"data":[{"id":"replacement"}]}""", """{"data":[]}""");
+        using HttpClient http = new(handler);
+        using OpenAIModelProvider provider = new("test-key", http);
+        IReadOnlyList<ModelInfo> original = await provider.GetModelsAsync();
+        IReadOnlyList<ModelInfo> replacement = await provider.GetModelsAsync(refresh: true);
+        Assert.AreEqual("replacement", replacement.Single().Id);
+        CollectionAssert.AreEqual(new[] { "gpt-5.4", "text-embedding-3-small" }, original.Select(model => model.Id).ToArray());
+        Assert.IsEmpty(await provider.GetModelsAsync(refresh: true));
+        Assert.IsEmpty(await provider.GetModelsAsync());
+        Assert.HasCount(3, handler.Requests);
     }
 
     [TestMethod]
@@ -245,8 +246,8 @@ public sealed class OpenAIModelProviderTests
             Assert.HasCount(2, handler.Requests);
             release.TrySetResult();
             await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.AreSame(ModelRegistry.OpenAI.Gpt61Sol, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single());
-            Assert.AreSame(ModelRegistry.OpenAI.TextEmbeddingAda002, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single());
+            CollectionAssert.AreEqual(new[] { "gpt-6.1-sol", "text-embedding-ada-002" },
+                (await provider.GetModelsAsync()).Select(model => model.Id).ToArray());
             using OpenAIModelProvider other = new("test-key", http);
             Assert.HasCount(3, handler.Requests);
             IReadOnlyList<ModelInfo> otherModels = await other.GetModelsAsync();

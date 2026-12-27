@@ -1,10 +1,9 @@
 ﻿using System.Text.Json;
 using Anthropic;
+using Anthropic.Core;
 using Anthropic.Models.Models;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
-using AnthropicModelCapabilities = Anthropic.Models.Models.ModelCapabilities;
 using AnthropicModelInfo = Anthropic.Models.Models.ModelInfo;
 
 namespace Simulacrum.AI.Providers.Anthropic;
@@ -70,163 +69,179 @@ internal class AnthropicModelProvider : CloudModelProvider, IModelProvider
     }
 
     /// <summary>
-    /// Converts SDK model metadata, using an exact registry match to fill missing capabilities or token limits.
+    /// Converts supplied metadata and documented Messages endpoint behavior.
     /// </summary>
-    /// <param name="source">SDK metadata for the model to convert.</param>
-    /// <returns>Validated model information, or null when the metadata and registry cannot supply the required information.</returns>
-    internal static ModelInfo? ConvertModelInfo(AnthropicModelInfo source)
+    internal static ModelInfo ConvertModelInfo(AnthropicModelInfo source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        ModelInfo? registered = ModelRegistry.Anthropic.AllModels.FirstOrDefault(model =>
-            string.Equals(model.Id, source.ID, StringComparison.Ordinal));
-        AnthropicModelCapabilities? capabilities = source.Capabilities;
-        long? contextLength = source.MaxInputTokens ?? registered?.ContextLength;
-        long? maxOutputTokens = source.MaxTokens ?? registered?.MaxOutputTokens;
-        if (contextLength is null || maxOutputTokens is null || (capabilities is null && registered is null))
+        JsonElement raw = JsonSerializer.SerializeToElement(source);
+        JsonElement identity = OptionalProperty(raw, "id");
+        if (identity.ValueKind != JsonValueKind.String)
         {
-            return null;
+            throw new JsonException("Anthropic models must contain string IDs.");
         }
-
-        Modalities? inputModalities = capabilities is null ? registered!.InputModality : Modalities.Text;
-        if (capabilities?.PdfInput.Supported == true)
+        string id = identity.GetString()!;
+        JsonElement capabilities = OptionalProperty(raw, "capabilities");
+        Modalities input = Modalities.Text;
+        if (Supported(OptionalProperty(capabilities, "pdf_input")) == true)
         {
-            inputModalities |= Modalities.Pdf;
+            input |= Modalities.Pdf;
         }
-
-        if (capabilities?.ImageInput.Supported == true)
+        if (Supported(OptionalProperty(capabilities, "image_input")) == true)
         {
-            inputModalities |= Modalities.Image;
+            input |= Modalities.Image;
         }
-
-        ReasoningCapabilities reasoning = capabilities is null ? registered!.Reasoning : ConvertReasoning(capabilities);
-
-        ModelInfo model = new ModelInfo(source.ID)
+        JsonElement displayName = OptionalProperty(raw, "display_name");
+        string? name = displayName.ValueKind == JsonValueKind.Undefined ? null : displayName.GetString();
+        return new ModelInfo(id)
         {
             Publisher = ModelPublishers.Anthropic,
-            Name = source.DisplayName,
-            MaxOutputTokens = checked((int)maxOutputTokens.Value),
-            ContextLength = checked((int)contextLength.Value),
-            InputModality = inputModalities,
+            Name = string.IsNullOrWhiteSpace(name) ? id : name,
+            ContextLength = source.MaxInputTokens is { } context ? checked((int)context) : null,
+            MaxOutputTokens = source.MaxTokens is { } output ? checked((int)output) : null,
+            InputModality = input,
             OutputModality = Modalities.Text,
-            Reasoning = reasoning,
-            Capabilities = new ModelCapabilities { Chat = true, Functions = true }
+            Reasoning = ConvertReasoning(capabilities),
+            Capabilities = new ModelCapabilities { Chat = true, Functions = true },
+            SupportedChatProtocols = [ChatProtocol.Messages]
         };
-        ReasoningValidation.ValidateModel(model);
-        return model;
     }
 
     /// <summary>
-    /// Maps SDK thinking and effort support to reasoning capabilities.
+    /// Reads an optional JSON property while rejecting malformed objects.
     /// </summary>
-    /// <param name="capabilities">SDK capabilities advertised by the model.</param>
-    /// <returns>Reasoning capabilities with confirmed effort controls, or no reasoning support when thinking is unsupported.</returns>
-    private static ReasoningCapabilities ConvertReasoning(AnthropicModelCapabilities capabilities)
+    private static JsonElement OptionalProperty(JsonElement source, string name)
     {
-        if (!capabilities.Thinking.Supported)
+        if (source.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+        {
+            return default;
+        }
+        if (source.ValueKind != JsonValueKind.Object)
+        {
+            throw new JsonException("Anthropic metadata must contain objects.");
+        }
+        return source.TryGetProperty(name, out JsonElement value) && value.ValueKind != JsonValueKind.Null ? value : default;
+    }
+
+    /// <summary>
+    /// Reads a supplied capability flag without treating an absent flag as false.
+    /// </summary>
+    private static bool? Supported(JsonElement source)
+    {
+        JsonElement value = OptionalProperty(source, "supported");
+        return value.ValueKind switch
+        {
+            JsonValueKind.Undefined => null,
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw new JsonException("Anthropic capability support must be boolean.")
+        };
+    }
+
+    /// <summary>
+    /// Maps thinking and effort evidence independently of adaptive-thinking support.
+    /// </summary>
+    private static ReasoningCapabilities ConvertReasoning(JsonElement capabilities)
+    {
+        JsonElement thinking = OptionalProperty(capabilities, "thinking");
+        bool? supported = Supported(thinking);
+        bool? canDisable = Supported(OptionalProperty(OptionalProperty(thinking, "types"), "disabled"));
+        JsonElement effort = OptionalProperty(capabilities, "effort");
+        bool? effortSupported = Supported(effort);
+        bool? low = Supported(OptionalProperty(effort, "low"));
+        bool? medium = Supported(OptionalProperty(effort, "medium"));
+        bool? high = Supported(OptionalProperty(effort, "high"));
+        bool? xhigh = Supported(OptionalProperty(effort, "xhigh"));
+        bool? max = Supported(OptionalProperty(effort, "max"));
+        if (supported == false)
         {
             return ReasoningCapabilities.None;
         }
 
-        bool canDisableReasoning = capabilities.Thinking.Types.Disabled.Supported;
-        bool maxEffort = false;
-        List<ReasoningEffort> supportedEfforts = [];
-        if (capabilities.Effort is { Supported: true } effort)
+        bool knownEfforts = effortSupported is not null || low is not null || medium is not null || high is not null || xhigh is not null;
+        List<ReasoningEffort>? efforts = knownEfforts ? [] : null;
+        if (efforts is not null && canDisable == true)
         {
-            if (effort.Low.Supported)
+            efforts.Add(ReasoningEffort.None);
+        }
+        if (effortSupported != false)
+        {
+            if (low == true)
             {
-                supportedEfforts.Add(ReasoningEffort.Low);
+                efforts!.Add(ReasoningEffort.Low);
             }
-
-            if (effort.Medium.Supported)
+            if (medium == true)
             {
-                supportedEfforts.Add(ReasoningEffort.Medium);
+                efforts!.Add(ReasoningEffort.Medium);
             }
-
-            if (effort.High.Supported)
+            if (high == true)
             {
-                supportedEfforts.Add(ReasoningEffort.High);
+                efforts!.Add(ReasoningEffort.High);
             }
-
-            if (effort.Xhigh?.Supported ?? false)
+            if (xhigh == true)
             {
-                supportedEfforts.Add(ReasoningEffort.ExtraHigh);
-            }
-
-            if (effort.Max.Supported)
-            {
-                maxEffort = true;
+                efforts!.Add(ReasoningEffort.ExtraHigh);
             }
         }
-
-        // Null permits provider defaults without advertising unsupported effort controls.
-        ReasoningEffort[]? efforts = null;
-        if (supportedEfforts.Count > 0)
-        {
-            if (canDisableReasoning)
-            {
-                supportedEfforts.Insert(0, ReasoningEffort.None);
-            }
-
-            efforts = [.. supportedEfforts];
-        }
-
         return new ReasoningCapabilities
         {
-            IsSupported = true,
-            CanDisable = canDisableReasoning,
-            MaxReasoning = maxEffort,
+            IsSupported = supported,
+            CanDisable = canDisable,
+            MaxReasoning = effortSupported == false ? false : max,
             SupportedEfforts = efforts
         };
     }
 
     /// <summary>
-    /// Converts each page of active models in API response order.
+    /// Reads and validates every page of active models before publishing the catalog.
     /// </summary>
     protected override async Task<IReadOnlyList<ModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)
     {
         List<ModelInfo> models = [];
-        ModelListPage page = await this.client.Models.List(new ModelListParams
-        {
-            Lifecycle = [Lifecycle.Active],
-            Limit = 1000
-        }, cancellationToken).ConfigureAwait(false);
-
+        HashSet<string> visitedIds = new(StringComparer.Ordinal);
+        ModelListParams parameters = new() { Lifecycle = [Lifecycle.Active], Limit = 1000 };
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (AnthropicModelInfo source in page.Items)
+            using HttpResponse<ModelListPage> response = await this.client.Models.WithRawResponse.List(parameters, cancellationToken).ConfigureAwait(false);
+            string body = await response.ReadAsString(cancellationToken).ConfigureAwait(false);
+            using JsonDocument page = JsonDocument.Parse(body);
+            if (page.RootElement.ValueKind != JsonValueKind.Object ||
+                !page.RootElement.TryGetProperty("data", out JsonElement entries) || entries.ValueKind != JsonValueKind.Array ||
+                !page.RootElement.TryGetProperty("has_more", out JsonElement more) ||
+                more.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                throw new JsonException("Anthropic model pages must contain a data array and a boolean has_more field.");
+            }
+            foreach (JsonElement entry in entries.EnumerateArray())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (source is null)
+                if (entry.ValueKind != JsonValueKind.Object)
                 {
-                    throw new JsonException("Anthropic model lists must not contain null entries.");
+                    throw new JsonException("Anthropic model entries must be objects.");
                 }
-
-                if (source.Lifecycle != ModelInfoLifecycle.Active)
-                {
-                    continue;
-                }
-
-                if (source.Capabilities is { } capabilities &&
-                    (!capabilities.Thinking.Supported || !capabilities.Thinking.Types.Adaptive.Supported))
+                AnthropicModelInfo source = entry.Deserialize<AnthropicModelInfo>()
+                    ?? throw new JsonException("Anthropic model entries must not be null.");
+                ModelInfo model = ConvertModelInfo(source);
+                JsonElement lifecycle = OptionalProperty(entry, "lifecycle");
+                if (lifecycle.ValueKind != JsonValueKind.Undefined && lifecycle.GetString() != "active")
                 {
                     continue;
                 }
-
-                if (ConvertModelInfo(source) is { } model)
-                {
-                    models.Add(model);
-                }
+                models.Add(model);
             }
-
-            if (!page.HasNext())
+            if (!more.GetBoolean())
             {
                 break;
             }
-
-            page = await page.Next(cancellationToken).ConfigureAwait(false);
+            JsonElement last = OptionalProperty(page.RootElement, "last_id");
+            string? lastId = last.ValueKind == JsonValueKind.Undefined ? null : last.GetString();
+            if (string.IsNullOrWhiteSpace(lastId) || !visitedIds.Add(lastId))
+            {
+                throw new JsonException("Anthropic returned a missing or repeated model pagination ID.");
+            }
+            parameters = parameters with { AfterID = lastId };
         }
-
         return models;
     }
 }

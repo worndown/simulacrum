@@ -108,14 +108,23 @@ internal class OpenRouterModelProvider : CloudModelProvider, IModelProvider
     {
         return new ModelInfo(model.Id)
         {
-            Publisher = model.Id.IndexOf('/') is > 0 and var separator ? model.Id[..separator] : ModelPublishers.Unknown,
-            Name = model.Name,
-            MaxOutputTokens = model.TopProvider?.MaxCompletionTokens ?? model.ContextLength,
+            Publisher = model.Id.IndexOf('/') is > 0 and var separator ? model.Id[..separator] : null,
+            Name = string.IsNullOrWhiteSpace(model.Name) ? model.Id : model.Name,
+            MaxOutputTokens = model.TopProvider?.MaxCompletionTokens,
             ContextLength = model.ContextLength,
             InputModality = ConvertModalities(model.Architecture?.InputModalities),
             OutputModality = ConvertModalities(model.Architecture?.OutputModalities),
             Reasoning = ConvertReasoning(model),
-            Capabilities = new ModelCapabilities { Chat = true, Functions = model.SupportedParameters?.Contains("tools") == true ? true : false }
+            Capabilities = new ModelCapabilities
+            {
+                Chat = model.Endpoints?.Any(endpoint => ParseChatProtocol(endpoint) is not null),
+                Embeddings = model.Endpoints?.Contains("/api/v1/embeddings", StringComparer.Ordinal),
+                Reranking = model.Endpoints?.Contains("/api/v1/rerank", StringComparer.Ordinal),
+                Functions = model.SupportedParameters?.Contains("tools", StringComparer.Ordinal)
+            },
+            SupportedChatProtocols = model.Endpoints?.Select(ParseChatProtocol).OfType<ChatProtocol>().Distinct().ToArray(),
+            Properties = model.Endpoints is { } endpoints
+                ? new Dictionary<string, object> { ["endpoints"] = endpoints } : null
         };
     }
 
@@ -124,10 +133,14 @@ internal class OpenRouterModelProvider : CloudModelProvider, IModelProvider
     /// </summary>
     /// <param name="modalities">Advertised modality names, or null when no modalities are supplied.</param>
     /// <returns>Combined modality flags, with unknown names ignored.</returns>
-    private static Modalities ConvertModalities(string[]? modalities)
+    private static Modalities? ConvertModalities(string[]? modalities)
     {
+        if (modalities is null)
+        {
+            return null;
+        }
         Modalities result = 0;
-        foreach (string modality in modalities ?? [])
+        foreach (string modality in modalities)
         {
             result |= modality switch
             {
@@ -155,20 +168,20 @@ internal class OpenRouterModelProvider : CloudModelProvider, IModelProvider
             model.SupportedParameters?.Contains("reasoning") != true &&
             model.SupportedParameters?.Contains("reasoning_effort") != true)
         {
-            return ReasoningCapabilities.None;
+            return model.SupportedParameters is null ? new ReasoningCapabilities() : ReasoningCapabilities.None;
         }
 
         return new ReasoningCapabilities
         {
             IsSupported = true,
-            CanDisable = model.Reasoning?.Mandatory == false,
+            CanDisable = model.Reasoning?.Mandatory is { } mandatory ? !mandatory : null,
             SupportedEfforts = model.Reasoning?.SupportedEfforts?
                 .Select(ParseReasoningEffort)
                 .OfType<ReasoningEffort>()
                 .Distinct()
                 .ToArray(),
-            MaxReasoning = model.Reasoning?.SupportedEfforts?.Contains("max") ?? false,
-            MinimalReasoning = model.Reasoning?.SupportedEfforts?.Contains("minimal") ?? false
+            MaxReasoning = model.Reasoning?.SupportedEfforts?.Contains("max"),
+            MinimalReasoning = model.Reasoning?.SupportedEfforts?.Contains("minimal")
         };
     }
 
@@ -182,10 +195,10 @@ internal class OpenRouterModelProvider : CloudModelProvider, IModelProvider
         return effort switch
         {
             "none" => ReasoningEffort.None,
-            "minimal" or "low" => ReasoningEffort.Low,
+            "low" => ReasoningEffort.Low,
             "medium" => ReasoningEffort.Medium,
             "high" => ReasoningEffort.High,
-            "xhigh" or "max" => ReasoningEffort.ExtraHigh,
+            "xhigh" => ReasoningEffort.ExtraHigh,
             _ => null
         };
     }
@@ -200,16 +213,20 @@ internal class OpenRouterModelProvider : CloudModelProvider, IModelProvider
         foreach (OpenRouterModel model in models)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (model.Id.EndsWith(":batch", StringComparison.Ordinal) ||
-                model.Id.EndsWith(":free", StringComparison.Ordinal) ||
-                model.Id.StartsWith("~", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
             supported.Add(ConvertModel(model));
         }
 
         return supported;
     }
+
+    /// <summary>
+    /// Maps advertised chat endpoints independently of other operations.
+    /// </summary>
+    private static ChatProtocol? ParseChatProtocol(string? endpoint) => endpoint switch
+    {
+        "/api/v1/chat/completions" => ChatProtocol.ChatCompletions,
+        "/api/v1/responses" => ChatProtocol.Responses,
+        "/api/v1/messages" => ChatProtocol.Messages,
+        _ => null
+    };
 }

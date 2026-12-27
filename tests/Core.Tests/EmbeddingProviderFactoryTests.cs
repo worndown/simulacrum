@@ -53,7 +53,7 @@ public sealed class EmbeddingProviderFactoryTests
             OutputModality = Modalities.Vector,
             Reasoning = ReasoningCapabilities.None
         };
-        IReadOnlyList<ModelInfo> previousCatalog = emptyCatalog ? [] : (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray();
+        IReadOnlyList<ModelInfo> previousCatalog = emptyCatalog ? [] : await provider.GetModelsAsync();
 
         foreach (ModelInfo model in registered.Append(uncatalogued))
         {
@@ -204,7 +204,7 @@ public sealed class EmbeddingProviderFactoryTests
         => type switch
         {
             Provider.OpenAI => new OpenAIModelProvider("test-key", httpClient),
-            Provider.Google => new GoogleModelProvider("test-key", GoogleTestSupport.Factory(handler)),
+            Provider.Google => new GoogleModelProvider("test-key", httpClient),
             Provider.Azure => new AzureModelProvider(new CloudProviderOptions
             {
                 ApiKey = "test-key", Endpoint = new Uri("https://azure.invalid/"), Models = []

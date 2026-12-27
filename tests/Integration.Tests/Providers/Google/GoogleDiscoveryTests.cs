@@ -1,6 +1,4 @@
 using System.Text.Json;
-using Google.GenAI;
-using Google.GenAI.Types;
 using Simulacrum.AI.Providers.Google;
 using static Simulacrum.AI.Integration.Tests.Providers.DiscoveryTestSupport;
 
@@ -16,35 +14,24 @@ public sealed class GoogleDiscoveryTests
     {
         string apiKey = RequireApiKey("GEMINI_API_KEY");
         using DiscoveryHandler handler = new();
-        using GoogleModelProvider provider = new(apiKey, () => new Client(
-            vertexAI: false,
-            apiKey: apiKey,
-            httpOptions: new HttpOptions { RetryOptions = new HttpRetryOptions { Attempts = 1 } },
-            clientOptions: new ClientOptions
-            {
-                HttpClientFactory = () => new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(30) }
-            }));
+        using HttpClient http = new(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(30) };
+        using GoogleModelProvider provider = new(apiKey, http);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
         IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
-        ModelInfo[] chatModels = models.Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
-        AssertValidCatalog(chatModels);
-
+        AssertValidCatalog(models);
         JsonElement[] sources = handler.Pages.SelectMany(page => page.GetProperty("models").EnumerateArray()).ToArray();
-        foreach (ModelInfo model in chatModels)
+        Assert.HasCount(sources.Length, models);
+        for (int i = 0; i < sources.Length; i++)
         {
-            JsonElement source = sources.Single(entry =>
-            {
-                string? id = entry.GetProperty("name").GetString();
-                return id == "models/" + model.Id || id == model.Id;
-            });
-            ModelInfo? registered = Core.ModelRegistry.Google.AllModels.FirstOrDefault(entry => entry.Id == model.Id);
-            Assert.IsTrue(source.GetProperty("supportedGenerationMethods").EnumerateArray().Any(action => action.GetString() == "generateContent"));
-            Assert.IsFalse(model.Id.Contains("preview", StringComparison.Ordinal));
-            Assert.IsFalse(model.Id.Contains("embedding", StringComparison.Ordinal));
+            JsonElement source = sources[i];
+            ModelInfo model = models[i];
+            string id = source.GetProperty("name").GetString()!;
+            Assert.AreEqual(id.StartsWith("models/", StringComparison.Ordinal) ? id[7..] : id, model.Id);
             string? name = source.TryGetProperty("displayName", out JsonElement displayName) ? displayName.GetString() : null;
             Assert.AreEqual(string.IsNullOrWhiteSpace(name) ? model.Id : name, model.Name);
-            Assert.AreEqual(source.TryGetProperty("inputTokenLimit", out JsonElement input) ? input.GetInt32() : registered!.ContextLength, model.ContextLength);
-            Assert.AreEqual(source.TryGetProperty("outputTokenLimit", out JsonElement output) ? output.GetInt32() : registered!.MaxOutputTokens, model.MaxOutputTokens);
+            Assert.AreEqual(source.TryGetProperty("inputTokenLimit", out JsonElement input) ? input.GetInt32() : (int?)null, model.ContextLength);
+            Assert.AreEqual(source.TryGetProperty("outputTokenLimit", out JsonElement output) ? output.GetInt32() : (int?)null, model.MaxOutputTokens);
+            Assert.IsNull(model.Embedding);
         }
     }
 }

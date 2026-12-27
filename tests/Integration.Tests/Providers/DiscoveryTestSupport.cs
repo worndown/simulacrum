@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Integration.Tests.Providers;
@@ -22,12 +21,11 @@ internal static class DiscoveryTestSupport
         Assert.IsNotEmpty(models);
         foreach (ModelInfo model in models)
         {
-            Assert.IsFalse(string.IsNullOrWhiteSpace(model.Publisher));
+            if (model.Publisher is not null) Assert.IsFalse(string.IsNullOrWhiteSpace(model.Publisher));
             Assert.IsFalse(string.IsNullOrWhiteSpace(model.Id));
             Assert.IsFalse(string.IsNullOrWhiteSpace(model.Name));
-            Assert.IsTrue(model.ContextLength > 0);
-            Assert.IsTrue(model.MaxOutputTokens > 0);
-            ReasoningValidation.ValidateModel(model);
+            Assert.IsTrue(model.ContextLength is null or > 0);
+            Assert.IsTrue(model.MaxOutputTokens is null or > 0);
         }
     }
 

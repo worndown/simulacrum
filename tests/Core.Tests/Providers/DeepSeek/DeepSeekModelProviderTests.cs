@@ -17,7 +17,7 @@ public sealed class DeepSeekModelProviderTests
     private const string EmptyResponse = """{"data":[]}""";
 
     [TestMethod]
-    public async Task Fixture_UsesAuthenticatedGetAndMatchesUpdatedRegistry()
+    public async Task Fixture_MapsAuthenticatedResponseAndPreservesApiCapabilities()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Fixture());
         using HttpClient http = new(handler);
@@ -46,7 +46,8 @@ public sealed class DeepSeekModelProviderTests
             Assert.AreEqual(393216, model.MaxOutputTokens);
             Assert.AreEqual(Modalities.Text, model.OutputModality);
             Assert.IsTrue(model.Capabilities.Functions == true);
-            Assert.IsNull(model.Properties);
+            JsonElement capabilities = (JsonElement)model.Properties!["api_capabilities"];
+            Assert.IsTrue(capabilities.TryGetProperty("anthropic_messages", out _));
             Assert.IsTrue(model.Reasoning.IsSupported);
             Assert.IsTrue(model.Reasoning.CanDisable);
             Assert.IsTrue(model.Reasoning.MaxReasoning);
@@ -102,7 +103,10 @@ public sealed class DeepSeekModelProviderTests
         Assert.AreEqual(Modalities.Text, model.InputModality);
         Assert.AreEqual(Modalities.Text, model.OutputModality);
         Assert.IsTrue(model.Capabilities.Functions == true);
-        Assert.AreSame(ReasoningCapabilities.DeepSeek4, model.Reasoning);
+        Assert.IsNull(model.Reasoning.IsSupported);
+        Assert.IsNull(model.Reasoning.CanDisable);
+        Assert.IsNull(model.Reasoning.SupportedEfforts);
+        Assert.IsNull(model.Reasoning.MaxReasoning);
     }
 
     [TestMethod]
@@ -159,9 +163,11 @@ public sealed class DeepSeekModelProviderTests
         ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.IsTrue(model.Reasoning.IsSupported);
         Assert.IsTrue(model.Reasoning.CanDisable);
-        Assert.IsNull(model.Reasoning.SupportedEfforts?.ToArray());
-        Assert.IsFalse(model.Reasoning.MaxReasoning);
-        Assert.IsFalse(model.Reasoning.MinimalReasoning);
+        bool hasLevels = effort != "{}";
+        if (hasLevels) CollectionAssert.AreEqual(new[] { ReasoningEffort.None }, model.Reasoning.SupportedEfforts!.ToArray());
+        else Assert.IsNull(model.Reasoning.SupportedEfforts);
+        Assert.AreEqual(hasLevels ? false : (bool?)null, model.Reasoning.MaxReasoning);
+        Assert.AreEqual(hasLevels ? false : (bool?)null, model.Reasoning.MinimalReasoning);
         using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient(model);
         SerializeOptions(client, new ChatOptions());
         SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
@@ -215,14 +221,11 @@ public sealed class DeepSeekModelProviderTests
     [DataRow("{\"data\":[null]}")]
     [DataRow("{\"data\":[{\"context_window\":8192,\"max_output_tokens\":4096}]}")]
     [DataRow("{\"data\":[{\"id\":\" \",\"context_window\":8192,\"max_output_tokens\":4096}]}")]
-    [DataRow("{\"data\":[{\"id\":\"model\",\"max_output_tokens\":4096}]}")]
-    [DataRow("{\"data\":[{\"id\":\"model\",\"context_window\":8192}]}")]
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_window\":0,\"max_output_tokens\":4096}]}")]
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_window\":8192,\"max_output_tokens\":-1}]}")]
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_window\":2147483648,\"max_output_tokens\":4096}]}")]
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_window\":8192,\"max_output_tokens\":2147483648}]}")]
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_window\":8192,\"max_output_tokens\":\"invalid\"}]}")]
-    [DataRow("{\"data\":[{\"id\":\"valid\",\"context_window\":8192,\"max_output_tokens\":4096},{\"id\":\"invalid\"}]}")]
     public async Task InvalidRefresh_PreservesCatalogAndAllowsNextRefresh(string invalid)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OriginalResponse, invalid, EmptyResponse);
@@ -374,6 +377,26 @@ public sealed class DeepSeekModelProviderTests
         Assert.IsFalse(handler.Disposed);
         using HttpResponseMessage response = await http.GetAsync("https://api.deepseek.com/models");
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task MissingLimitsAndDuplicateIds_RemainVisibleWithoutReasoningPresets()
+    {
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""
+                                                                        {"data":[{"id":"deepseek-flash"},{"id":"deepseek-flash","name":"Other"},
+                                                                          {"id":"unknown","max_output_tokens":4096},{"id":"unknown","context_window":8192}]}
+                                                                        """);
+        using HttpClient http = new(handler);
+        using DeepSeekModelProvider provider = new("test-key", http);
+        IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+        CollectionAssert.AreEqual(new[] { "deepseek-flash", "deepseek-flash", "unknown", "unknown" }, models.Select(model => model.Id).ToArray());
+        Assert.AreNotSame(models[0], models[1]);
+        Assert.AreEqual("Other", models[1].Name);
+        Assert.IsNull(models[0].ContextLength);
+        Assert.IsNull(models[0].MaxOutputTokens);
+        Assert.IsNull(models[2].ContextLength);
+        Assert.IsNull(models[3].MaxOutputTokens);
+        Assert.IsTrue(models.All(model => model.Capabilities.Chat == true && model.Reasoning.IsSupported is null));
     }
 
     private static string Fixture() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "DeepSeek", "models_response.json"));

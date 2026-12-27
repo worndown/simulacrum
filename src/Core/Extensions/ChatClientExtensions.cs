@@ -14,6 +14,10 @@ public static class ChatClientExtensions
         /// <summary>
         /// Creates a summarizer with application-supplied options, including any required token budget.
         /// </summary>
+        /// <remarks>
+        /// Use this method instead of assuming an ISummarizer service is available. Messages requests require
+        /// an explicit ChatOptions.MaxOutputTokens value, including for title generation.
+        /// </remarks>
         public ISummarizer CreateSummarizer(ChatOptions? options = null) => new Summarizer(chatClient, options);
 
         /// <summary>

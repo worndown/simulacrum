@@ -22,11 +22,14 @@ internal sealed record ConfigCommandArguments(
     OptionValue<string> Endpoint,
     OptionValue<string> ModelsPath,
     OptionValue<int> ContextSize,
-    OptionValue<int> GpuLayers);
+    OptionValue<int> GpuLayers,
+    OptionValue<string> ChatProtocol,
+    OptionValue<int> MaxOutputTokens);
 
 internal sealed record RunCommandArguments(
     bool Stream,
-    bool Verbose);
+    bool Verbose,
+    bool GenerateTitle = false);
 
 internal sealed record ChatCommandLine(
     ChatAppMode Mode,
@@ -51,6 +54,9 @@ internal static class ChatCommandLineParser
     private const string GpuLayersOption = "--gpu-layers";
     private const string StreamOption = "--stream";
     private const string VerboseOption = "--verbose";
+    private const string ChatProtocolOption = "--chat-protocol";
+    private const string MaxOutputTokensOption = "--max-output-tokens";
+    private const string GenerateTitleOption = "--generate-title";
 
     public static CommandLineParseResult Parse(string[] args)
     {
@@ -73,9 +79,10 @@ internal static class ChatCommandLineParser
     {
         return """
                Usage:
-                 Chat config [--provider <openai|azure|anthropic|google|deepseek|llama>] [--model <model-id-or-GGUF-path>] [--api-key <key>] [--endpoint <url>]
+                 Chat config [--provider <openai|azure|anthropic|google|deepseek|openrouter|llama>] [--model <model-id-or-GGUF-path>] [--api-key <key>] [--endpoint <url>]
                  Local options: --models-path <directory> --context-size <tokens> --gpu-layers <-1|0|positive>
-                 Chat run [--stream] [--verbose]
+                 Cloud options: --chat-protocol <responses|chat-completions|messages|generate-content> --max-output-tokens <tokens>
+                 Chat run [--stream] [--verbose] [--generate-title]
 
                Chat commands during `run`:
                  /help      Show available commands
@@ -93,7 +100,7 @@ internal static class ChatCommandLineParser
         for (int i = 1; i < args.Length; i++)
         {
             string token = args[i];
-            if (token is not (ProviderOption or ModelOption or ApiKeyOption or EndpointOption or ModelsPathOption or ContextSizeOption or GpuLayersOption))
+            if (token is not (ProviderOption or ModelOption or ApiKeyOption or EndpointOption or ModelsPathOption or ContextSizeOption or GpuLayersOption or ChatProtocolOption or MaxOutputTokensOption))
             {
                 return new CommandLineParseResult(null, $"Unknown option '{token}' for config mode.");
             }
@@ -118,7 +125,8 @@ internal static class ChatCommandLineParser
         }
 
         if (!TryGetInteger(options, ContextSizeOption, out OptionValue<int> context, out string? error) ||
-            !TryGetInteger(options, GpuLayersOption, out OptionValue<int> layers, out error))
+            !TryGetInteger(options, GpuLayersOption, out OptionValue<int> layers, out error) ||
+            !TryGetInteger(options, MaxOutputTokensOption, out OptionValue<int> budget, out error))
         {
             return new CommandLineParseResult(null, error);
         }
@@ -133,12 +141,18 @@ internal static class ChatCommandLineParser
             return new CommandLineParseResult(null, "GPU layers must be -1, 0, or a positive integer.");
         }
 
+        if (budget.IsSpecified && budget.Value <= 0)
+        {
+            return new CommandLineParseResult(null, "Max output tokens must be positive.");
+        }
+
         ConfigCommandArguments config = new(
             GetOption(options, ProviderOption),
             GetOption(options, ModelOption),
             GetOption(options, ApiKeyOption),
             GetOption(options, EndpointOption),
-            GetOption(options, ModelsPathOption), context, layers);
+            GetOption(options, ModelsPathOption), context, layers,
+            GetOption(options, ChatProtocolOption), budget);
 
         return new CommandLineParseResult(new ChatCommandLine(ChatAppMode.Config, config, null), null);
     }
@@ -147,12 +161,21 @@ internal static class ChatCommandLineParser
     {
         bool stream = false;
         bool verbose = false;
+        bool generateTitle = false;
 
         for (int i = 1; i < args.Length; i++)
         {
             string token = args[i];
             switch (token)
             {
+                case GenerateTitleOption:
+                    if (generateTitle)
+                    {
+                        return new CommandLineParseResult(null, $"Option '{GenerateTitleOption}' was specified more than once.");
+                    }
+
+                    generateTitle = true;
+                    break;
                 case StreamOption:
                     if (stream)
                     {
@@ -176,7 +199,7 @@ internal static class ChatCommandLineParser
             }
         }
 
-        return new CommandLineParseResult(new ChatCommandLine(ChatAppMode.Run, null, new RunCommandArguments(stream, verbose)), null);
+        return new CommandLineParseResult(new ChatCommandLine(ChatAppMode.Run, null, new RunCommandArguments(stream, verbose, generateTitle)), null);
     }
 
     private static OptionValue<string> GetOption(Dictionary<string, string?> options, string name)

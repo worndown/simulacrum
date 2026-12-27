@@ -35,7 +35,7 @@ public sealed record ModelInfo(string Id)
     }
 
     /// <summary>
-    /// The positive output budget, when known for a generating model.
+    /// The positive output capacity, when known for a generating model. This does not set a request budget.
     /// </summary>
     public int? MaxOutputTokens
     {

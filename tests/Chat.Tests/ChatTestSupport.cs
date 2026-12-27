@@ -68,6 +68,11 @@ internal sealed class SampleProviderFactory : IModelProviderFactory
     public List<(Provider Provider, string ApiKey, Uri? Endpoint)> CloudOptions { get; } = [];
     public SampleClient Client { get; } = new();
     public Exception? LoadFailure { get; set; }
+    public Exception? DiscoveryFailure { get; set; }
+    public IReadOnlyList<ModelInfo> CloudModels { get; set; } = [];
+    public int DiscoveryCalls { get; private set; }
+    public List<CloudProviderOptions> ConnectionOptions { get; } = [];
+    public List<string> ManualIds { get; } = [];
     public int? ContextSize { get; private set; }
     public int? GpuLayers { get; private set; }
     public int ClientCreations { get; private set; }
@@ -86,9 +91,15 @@ internal sealed class SampleProviderFactory : IModelProviderFactory
     public IModelProvider CreateProvider(Provider provider, string apiKey, Uri? endpoint = null)
     {
         this.CloudOptions.Add((provider, apiKey, endpoint));
-        SampleProvider result = new(this, provider, ChatModelCatalog.GetModels(provider));
+        SampleProvider result = new(this, provider, this.CloudModels);
         this.Providers.Add(result);
         return result;
+    }
+
+    public IModelProvider CreateProvider(Provider provider, CloudProviderOptions options)
+    {
+        this.ConnectionOptions.Add(options);
+        return this.CreateProvider(provider, options.ApiKey!, options.Endpoint);
     }
 
     internal sealed class SampleProvider(SampleProviderFactory owner, Provider type, IReadOnlyList<ModelInfo> models, IModelProvider? metadata = null) : IModelProvider
@@ -100,7 +111,18 @@ internal sealed class SampleProviderFactory : IModelProviderFactory
         public Task<IReadOnlyList<ModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            owner.DiscoveryCalls++;
+            if (metadata is null && owner.DiscoveryFailure is { } failure)
+            {
+                throw failure;
+            }
+
             return metadata?.GetModelsAsync(refresh, cancellationToken) ?? Task.FromResult(this.modelSnapshot);
+        }
+        public IChatClient GetChatClient(string modelId)
+        {
+            owner.ManualIds.Add(modelId);
+            return this.Create(new ModelInfo(modelId), null, null);
         }
         public IChatClient GetChatClient(ModelInfo modelInfo) => this.Create(modelInfo, null, null);
         public IChatClient GetChatClient(ModelInfo modelInfo, int contextSize, int gpuLayerCount) => this.Create(modelInfo, contextSize, gpuLayerCount);

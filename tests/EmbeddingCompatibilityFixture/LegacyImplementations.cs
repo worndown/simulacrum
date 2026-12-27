@@ -2,7 +2,8 @@ using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.EmbeddingCompatibilityFixture;
 
-// Implement only required provider members, using the shared descriptor directly.
+// Recompiled source provider: implement required members using the shared descriptor.
+// Optional ID, embedding, and reranking factories retain throwing interface defaults.
 public sealed class LegacyModelProvider : IModelProvider
 {
     public Provider Type => Provider.OpenAI;

@@ -22,10 +22,9 @@ Set `OPENAI_API_KEY` in your shell: `$env:OPENAI_API_KEY = "your-api-key"` in Po
 ```csharp
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Core;
 
 using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.OpenAI);
-using IChatClient client = provider.GetChatClient(ModelRegistry.OpenAI.Gpt54Mini);
+using IChatClient client = provider.GetChatClient("gpt-5.4-mini");
 
 ChatMessage[] messages = [new(ChatRole.User, "Explain why the sky appears blue in two short sentences.")];
 ChatResponse response = await client.GetResponseAsync(messages);
@@ -34,7 +33,9 @@ Console.WriteLine(response.Text);
 
 Run with `dotnet run`.
 
-This example uses a known model definition. To [discover available models](docs/packages.md#model-discovery), call `await provider.GetModelsAsync()`. The first call discovers models; later calls reuse the immutable snapshot for that provider instance. Pass `refresh: true` to repeat discovery.
+This example sends an exact ID without discovery or registry membership. A named definition such as `ModelRegistry.OpenAI.Gpt54Mini` can also supply optional diagnostics. Cloud turns send only caller-selected inference settings; Messages requires an explicit `ChatOptions.MaxOutputTokens` budget. To [discover available models](docs/packages.md#model-discovery), call `await provider.GetModelsAsync()`. The first call discovers models; later calls reuse the immutable snapshot for that provider instance. Pass `refresh: true` to repeat discovery.
+
+The [breaking API migration guide](docs/packages.md#migrating-model-consumers) covers `ModelInfo`, nullable capabilities, custom providers, and explicit Azure protocols.
 
 For SQLite persistence, install `Simulacrum.AI.Storage.Sqlite`.
 

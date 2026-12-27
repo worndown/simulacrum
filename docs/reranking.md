@@ -7,7 +7,7 @@ separate reranking package is required.
 
 The local LLaMA provider implements text reranking for Qwen3 and Qwen3-VL two-class
 rank-head GGUF exports. Cloud providers discover no reranking descriptors and throw `NotSupportedException` from both `GetReranker` overloads.
-Existing provider implementations inherit those defaults.
+Custom providers must recompile with `ModelInfo` factory signatures and inherit throwing defaults for unimplemented operations. See [consumer migration](packages.md#migrating-model-consumers).
 
 ## Discover and rerank
 
@@ -23,8 +23,8 @@ using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider
     ModelsDirectoryPath = Environment.GetEnvironmentVariable("LLAMA_MODELS_PATH")
 });
 
-IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync();
-IRerankingModelInfo model = models.OfType<IRerankingModelInfo>().Single(
+IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+ModelInfo model = models.Where(candidate => candidate.Supports(ModelOperations.Reranking) == true).Single(
     candidate => candidate.Id == "Qwen3-VL-Reranker-2B-BF16");
 using IReranker reranker = provider.GetReranker(model, new LLamaRerankingOptions
 {
@@ -69,12 +69,11 @@ Ambiguous files can use a `Reranking` operation override. See
 [reranker discovery](llama.md#reranker-discovery) for precedence and sidecars.
 `Id` is the filename stem; use `Properties["path"]` when filenames are duplicated.
 
-`IRerankingModelInfo` reports `ModelOperations.Reranking`, text input, and
-`Modalities.Scalar` output (128), with `MaxTokens = 0`, no chat features, and no
-reasoning capabilities. `Simulacrum.AI.Core.RerankingModelInfo` copies its optional
-properties into a read-only dictionary. Both provider factories accept suitable
-descriptors independently of catalog membership; they require the reranking
-operation, positive context length, an existing nonblank model path, and a supported
+`ModelInfo` reports confirmed reranking support, text input, and `Modalities.Scalar`
+output (128). Generative output capacity remains null. Optional properties are copied
+into read-only collections. Both provider factories accept suitable descriptors independently
+of catalog membership; local execution requires confirmed reranking support, positive
+context length, an existing nonblank model path, and a supported
 profile. Factory construction validates execution options and bounded head metadata
 before loading weights, then owns a new weights/context pair.
 
@@ -201,12 +200,12 @@ Use typed service discovery with `using Simulacrum.AI.Core.Extensions;`:
 
 ```csharp
 RerankerMetadata metadata = reranker.GetRequiredService<RerankerMetadata>();
-IRerankingModelInfo configuredModel = reranker.GetRequiredService<IRerankingModelInfo>();
-Console.WriteLine($"{metadata.ProviderName}: {configuredModel.Id}");
+ModelInfo? configuredModel = reranker.GetService(typeof(ModelInfo)) as ModelInfo;
+Console.WriteLine($"{metadata.ProviderName}: {configuredModel?.Id ?? metadata.DefaultModelId}");
 ```
 
 The local client returns itself for compatible types (including `IReranker`), the
-configured descriptor for `IRerankingModelInfo` or `IModelInfo`, and metadata with
+configured descriptor for `ModelInfo`, and metadata with
 provider name `LLama`, null provider URI, and the model ID. Unknown types and non-null
 keys return null; null service types throw `ArgumentNullException`. A required missing
 service throws `InvalidOperationException`. Mutable native contexts are not exposed.

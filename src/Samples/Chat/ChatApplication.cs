@@ -4,6 +4,7 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Core;
+using Simulacrum.AI.Core.Extensions;
 using Simulacrum.AI.Core.Utilities;
 
 namespace Chat;
@@ -38,20 +39,14 @@ internal sealed class ChatApplication
             .ExecuteAsync(args, cancellationToken);
     }
 
-    internal static ChatOptions? CreateTurnOptions(Provider provider, bool streaming)
+    internal static ChatOptions? CreateTurnOptions(Provider provider, bool streaming, int? maxOutputTokens = null)
     {
         if (provider == Provider.LLama)
         {
-            return new ChatOptions { ResponseFormat = ChatResponseFormat.Text };
+            return new ChatOptions { ResponseFormat = ChatResponseFormat.Text, MaxOutputTokens = maxOutputTokens };
         }
 
-        return streaming
-            ? new ChatOptions
-            {
-                Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High, Output = ReasoningOutput.Full },
-                ResponseFormat = ChatResponseFormat.Text
-            }
-            : null;
+        return maxOutputTokens is null ? null : new ChatOptions { MaxOutputTokens = maxOutputTokens };
     }
 
     internal static void WriteStreamingCompletionMessages(
@@ -197,12 +192,12 @@ internal sealed class ChatApplication
     private static async Task ExecuteSyncTurnAsync(
         Conversation conversation,
         ChatMessage userMessage,
-        Provider provider,
+        ChatSettings settings,
         bool verbose,
         CancellationToken cancellationToken)
     {
         int messageCountBefore = conversation.Messages.Count;
-        IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(userMessage, CreateTurnOptions(provider, streaming: false), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<ChatResponse> responses = await conversation.CompleteAsync(userMessage, CreateTurnOptions(settings.Provider, streaming: false, settings.MaxOutputTokens), cancellationToken).ConfigureAwait(false);
         WriteTurnMessages(conversation.Messages.Skip(messageCountBefore + 1), verbose);
 
         if (verbose)
@@ -214,7 +209,7 @@ internal sealed class ChatApplication
     private static async Task ExecuteStreamingTurnAsync(
         Conversation conversation,
         ChatMessage userMessage,
-        Provider provider,
+        ChatSettings settings,
         bool verbose,
         CancellationToken cancellationToken)
     {
@@ -225,7 +220,7 @@ internal sealed class ChatApplication
         bool reasoningStreamed = false;
         StreamedOutputSection activeSection = StreamedOutputSection.None;
 
-        ChatOptions? options = CreateTurnOptions(provider, streaming: true);
+        ChatOptions? options = CreateTurnOptions(settings.Provider, streaming: true, settings.MaxOutputTokens);
 
         await foreach (ChatResponseUpdate update in conversation
                            .CompleteStreamingAsync(userMessage, options, cancellationToken)
@@ -399,6 +394,8 @@ internal sealed class ChatApplication
 
         Console.WriteLine($"API key: {MaskSecret(settings.ApiKey)}");
         Console.WriteLine($"Endpoint: {settings.Endpoint ?? "<default>"}");
+        Console.WriteLine($"Chat protocol: {settings.ChatProtocol?.ToString() ?? "<provider default>"}");
+        Console.WriteLine($"Max output tokens: {settings.MaxOutputTokens?.ToString(CultureInfo.InvariantCulture) ?? "<unset>"}");
     }
 
     private static string MaskSecret(string secret)
@@ -620,7 +617,7 @@ internal sealed class ChatApplication
         cancellationToken.ThrowIfCancellationRequested();
         this.localStartup = settings.Provider == Provider.LLama;
         using IModelProvider provider = this.CreateProvider(settings);
-        ModelInfo? model;
+        ModelInfo? model = settings.Model;
         if (settings.Provider == Provider.LLama)
         {
             IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -631,15 +628,9 @@ internal sealed class ChatApplication
             Console.WriteLine($"Loading local model: {settings.ModelPath}");
             this.initializeLocalBackend(settings.GpuLayerCount!.Value);
         }
-        else if (!ChatModelCatalog.TryGetModel(settings.Provider, settings.ModelId, out model))
-        {
-            Console.Error.WriteLine($"Saved model '{settings.ModelId}' is not valid for provider '{settings.Provider}'. Run `Chat config` again.");
-            return 1;
-        }
-
         using IChatClient client = settings.Provider == Provider.LLama
             ? provider.GetChatClient(model!, settings.ContextSize!.Value, settings.GpuLayerCount!.Value)
-            : provider.GetChatClient(model!);
+            : model is null ? provider.GetChatClient(settings.ModelId) : provider.GetChatClient(model);
 
         Console.WriteLine("Interactive chat session started.");
         Console.WriteLine("Type /help for commands.");
@@ -649,6 +640,7 @@ internal sealed class ChatApplication
         }
 
         Conversation conversation = new(client);
+        bool titleGenerated = false;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -669,6 +661,7 @@ internal sealed class ChatApplication
 
                 case SessionCommandKind.New:
                     conversation = new Conversation(client);
+                    titleGenerated = false;
                     Console.WriteLine("Started a new in-memory conversation.");
                     continue;
 
@@ -704,11 +697,19 @@ internal sealed class ChatApplication
 
                 if (command.Stream)
                 {
-                    await ExecuteStreamingTurnAsync(conversation, userMessage, settings.Provider, command.Verbose, cancellationToken).ConfigureAwait(false);
+                    await ExecuteStreamingTurnAsync(conversation, userMessage, settings, command.Verbose, cancellationToken).ConfigureAwait(false);
                 }
                 else
                 {
-                    await ExecuteSyncTurnAsync(conversation, userMessage, settings.Provider, command.Verbose, cancellationToken).ConfigureAwait(false);
+                    await ExecuteSyncTurnAsync(conversation, userMessage, settings, command.Verbose, cancellationToken).ConfigureAwait(false);
+                }
+
+                if (command.GenerateTitle && !titleGenerated)
+                {
+                    var title = await client.CreateSummarizer(CreateTurnOptions(settings.Provider, streaming: false, settings.MaxOutputTokens))
+                        .GenerateConversationNameAsync(userMessage).ConfigureAwait(false);
+                    Console.WriteLine($"Title: {title.Response}");
+                    titleGenerated = true;
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -728,12 +729,13 @@ internal sealed class ChatApplication
         Provider provider = await this.ResolveProviderAsync(existing, command.Provider).ConfigureAwait(false);
         if (provider == Provider.LLama)
         {
-            if (command.ApiKey.IsSpecified || command.Endpoint.IsSpecified)
+            if (command.ApiKey.IsSpecified || command.Endpoint.IsSpecified || command.ChatProtocol.IsSpecified)
             {
-                throw new InvalidOperationException("LLama uses local models; --api-key and --endpoint are cloud-only options.");
+                throw new InvalidOperationException("LLama uses local models; --api-key, --endpoint, and --chat-protocol are cloud-only options.");
             }
 
-            return await this.ResolveLocalSettingsAsync(existing, command, cancellationToken).ConfigureAwait(false);
+            ChatSettings local = await this.ResolveLocalSettingsAsync(existing, command, cancellationToken).ConfigureAwait(false);
+            return local with { MaxOutputTokens = command.MaxOutputTokens.IsSpecified ? command.MaxOutputTokens.Value : existing?.Provider == provider ? existing.MaxOutputTokens : null };
         }
 
         if (command.ModelsPath.IsSpecified || command.ContextSize.IsSpecified || command.GpuLayers.IsSpecified)
@@ -741,17 +743,19 @@ internal sealed class ChatApplication
             throw new InvalidOperationException("--models-path, --context-size, and --gpu-layers require --provider llama.");
         }
 
-        string modelId = await this.ResolveModelIdAsync(provider, existing, command.ModelId).ConfigureAwait(false);
         string apiKey = await this.ResolveApiKeyAsync(provider, existing, command.ApiKey).ConfigureAwait(false);
         string? endpoint = await this.ResolveEndpointAsync(provider, existing, command.Endpoint).ConfigureAwait(false);
+        ChatProtocol? protocol = this.ResolveChatProtocol(provider, existing, command);
 
-        return new ChatSettings
+        ChatSettings settings = new()
         {
             Provider = provider,
-            ModelId = modelId,
             ApiKey = apiKey,
-            Endpoint = endpoint
+            Endpoint = endpoint,
+            ChatProtocol = protocol,
+            MaxOutputTokens = command.MaxOutputTokens.IsSpecified ? command.MaxOutputTokens.Value : existing?.Provider == provider ? existing.MaxOutputTokens : null
         };
+        return await this.ResolveCloudModelAsync(settings, existing, command.ModelId, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<Provider> ResolveProviderAsync(ChatSettings? existing, OptionValue<string> providerOption)
@@ -916,41 +920,106 @@ internal sealed class ChatApplication
         }
     }
 
-    private async Task<string> ResolveModelIdAsync(
-        Provider provider,
-        ChatSettings? existing,
-        OptionValue<string> modelOption)
+    private ChatProtocol? ResolveChatProtocol(Provider provider, ChatSettings? existing, ConfigCommandArguments command)
     {
-        string? currentModel = existing?.Provider == provider ? existing.ModelId : null;
-        if (modelOption.IsSpecified)
+        ChatProtocol? current = existing?.Provider == provider ? existing.ChatProtocol : null;
+        if (!command.ChatProtocol.IsSpecified && command.ModelId.IsSpecified)
         {
-            string modelId = modelOption.Value?.Trim() ?? string.Empty;
-            if (ChatModelCatalog.TryGetModel(provider, modelId, out _))
-            {
-                return modelId;
-            }
-
-            throw new InvalidOperationException($"Model '{modelId}' is not valid for provider '{provider}'.");
+            return current;
         }
 
         while (true)
         {
-            string suggestedModel = currentModel ?? ChatModelCatalog.GetSuggestedModelId(provider);
-            Console.WriteLine($"Available models for {provider}:");
-            foreach (ModelInfo model in ChatModelCatalog.GetModels(provider))
+            string value = command.ChatProtocol.IsSpecified ? command.ChatProtocol.Value ?? string.Empty
+                : this.Prompt($"Chat protocol [{current?.ToString() ?? "provider default"}] (responses, chat-completions, messages, generate-content; '-' to clear): ");
+            if (string.IsNullOrWhiteSpace(value))
             {
-                string marker = string.Equals(model.Id, suggestedModel, StringComparison.OrdinalIgnoreCase) ? " (default)" : string.Empty;
-                Console.WriteLine($"  {model.Id}{marker}");
+                return current;
             }
 
-            string value = this.Prompt($"Model [{suggestedModel}]: ");
-            string modelId = string.IsNullOrWhiteSpace(value) ? suggestedModel : value.Trim();
-            if (ChatModelCatalog.TryGetModel(provider, modelId, out _))
+            if (value == "-")
             {
-                return modelId;
+                return null;
             }
 
-            Console.Error.WriteLine($"Model '{modelId}' is not valid for provider '{provider}'.");
+            string normalized = value.Trim().Replace("-", string.Empty, StringComparison.Ordinal);
+            if (Enum.TryParse(normalized, ignoreCase: true, out ChatProtocol protocol) && Enum.IsDefined(protocol))
+            {
+                return protocol;
+            }
+
+            const string error = "Unknown chat protocol. Use responses, chat-completions, messages, or generate-content.";
+            if (command.ChatProtocol.IsSpecified)
+            {
+                throw new InvalidOperationException(error);
+            }
+
+            Console.Error.WriteLine(error);
+        }
+    }
+
+    private async Task<ChatSettings> ResolveCloudModelAsync(ChatSettings settings, ChatSettings? existing,
+        OptionValue<string> modelOption, CancellationToken cancellationToken)
+    {
+        ChatSettings? current = existing?.Provider == settings.Provider ? existing : null;
+        if (modelOption.IsSpecified)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(modelOption.Value, "model");
+            return settings with { ModelId = modelOption.Value, Model = null };
+        }
+
+        if (current is not null)
+        {
+            string value = this.Prompt($"Model [{current.ModelId}] (Enter to keep, 'list' to discover, or manual ID): ");
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return settings with { ModelId = current.ModelId, Model = current.Model };
+            }
+
+            if (value != "list")
+            {
+                return settings with { ModelId = value, Model = null };
+            }
+        }
+
+        ModelInfo[] models = [];
+        try
+        {
+            using IModelProvider discovery = this.CreateProvider(settings);
+            models = ChatModelCatalog.GetCandidates(await discovery.GetModelsAsync(cancellationToken: cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Console.Error.WriteLine($"Model discovery unavailable: {ex.Message} Enter a manual model or deployment ID.");
+        }
+
+        Console.WriteLine($"Chat candidates for {settings.Provider}:");
+        for (int index = 0; index < models.Length; index++)
+        {
+            Console.WriteLine($"  {index + 1}. {ChatModelCatalog.Describe(models[index])}");
+        }
+
+        if (models.Length == 0)
+        {
+            Console.WriteLine("No chat candidates discovered. Enter a manual model or deployment ID.");
+        }
+
+        while (true)
+        {
+            string value = this.Prompt("Model (number or manual ID; 'manual:<id>' for numeric IDs): ");
+            if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number >= 1 && number <= models.Length)
+            {
+                ModelInfo selected = models[number - 1];
+                return settings with { ModelId = selected.Id, Model = selected };
+            }
+
+            string id = value.StartsWith("manual:", StringComparison.Ordinal) ? value[7..] : value;
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                return settings with { ModelId = id, Model = null };
+            }
+
+            Console.Error.WriteLine("Model id is required.");
             await Task.Yield();
         }
     }
@@ -1050,7 +1119,10 @@ internal sealed class ChatApplication
         }
 
         Uri? endpoint = settings.Endpoint is null ? null : new Uri(settings.Endpoint);
-        return this.providerFactory.CreateProvider(settings.Provider, settings.ApiKey, endpoint);
+        return this.providerFactory.CreateProvider(settings.Provider, new CloudProviderOptions
+        {
+            ApiKey = settings.ApiKey, Endpoint = endpoint, ChatProtocol = settings.ChatProtocol
+        });
     }
 
     private string Prompt(string prompt)

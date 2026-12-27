@@ -15,25 +15,24 @@ using Simulacrum.AI;
 
 // Reads OPENAI_API_KEY.
 using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.OpenAI);
-IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync();
-foreach (IEmbeddingModelInfo model in models.OfType<IEmbeddingModelInfo>())
+IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+foreach (ModelInfo model in models.Where(model => model.Supports(ModelOperations.Embeddings) == true))
 {
-    Console.WriteLine($"{model.Id}: {model.DefaultDimensions} dimensions, " +
-                      $"{model.ContextLength} input tokens, reduction={model.SupportsDimensionReduction}");
+    Console.WriteLine($"{model.Id}: {model.Embedding?.DefaultDimensions} dimensions, " +
+                      $"{model.ContextLength} input tokens, reduction={model.Embedding?.SupportsDimensionReduction}");
 }
 ```
 
 `GetModelsAsync()` returns one immutable snapshot of all discovered descriptors.
-Use `OfType<IEmbeddingModelInfo>()` to select embeddings and filter by
-`ModelOperations.Chat` for chat models. Anthropic, DeepSeek, and OpenRouter
+Use `model.Supports(ModelOperations.Embeddings) == true` for confirmed embedding support.
+Use `model.Supports(ModelOperations.Chat) != false` for chat candidates, labeling unknown support. Anthropic, DeepSeek, and OpenRouter
 discover no embedding descriptors. Azure uses an explicitly configured catalog
 and supports arbitrary embedding deployment IDs. The first call discovers models;
 subsequent calls reuse the cached snapshot, including empty results. Pass `refresh: true`
 to repeat discovery. Previously returned snapshots remain unchanged, and failed
 or cancelled discovery preserves the previous snapshot.
 
-Catalog entries require known, valid metadata and are not exhaustive provider
-inventories. Use `Id` as the request identifier and `Name` for display. IDs retain
+Catalog metadata can be unknown; discovery does not guarantee access or exhaust provider inventories. Use `Id` as the request identifier and `Name` for display. IDs retain
 their exact spelling; Google discovery removes the leading `models/` prefix.
 
 The separate `ModelRegistry.OpenAI.AllEmbeddingModels` and
@@ -52,66 +51,56 @@ Individual definitions are available as `ModelRegistry.OpenAI.TextEmbedding3Smal
 chat-only. Azure catalogs contain the descriptors supplied through
 `CloudProviderOptions.Models`.
 
-OpenAI includes only exact registered IDs returned by its model-list response.
-Google classifies the exact `embedContent` action before chat actions, including
-when a model advertises both. Google uses the API input token limit when supplied
-and the registry limit otherwise; dimensions and reduction support require an
-exact registry match. Unknown dimensions and invalid required metadata are traced
-and skipped. The initial Google registry covers text-only `gemini-embedding-001`.
+OpenAI preserves all valid listed IDs with unknown operation support; it does not enrich
+models from the registry. Google maps `embedContent` and `generateContent` independently.
+A model advertising both appears once and can be passed to both factories on a host that
+implements them. Missing dimensions and reduction support remain unknown. Token limits
+come from the API; optional metadata is not filled from registry definitions.
 
 See [provider discovery and refresh](packages.md#model-discovery) for the full lifecycle.
 
 ## Metadata and compatibility
 
-`IEmbeddingModelInfo` extends `IModelInfo` with `DefaultDimensions` and
-`SupportsDimensionReduction`. It reports `ModelOperations.Embeddings` even through
-`IModelInfo`. Legacy `IModelInfo` implementations and `ModelInfo` report `Chat`.
-Built-in descriptors have one operation. Select local rerankers from the same
-snapshot using `OfType<IRerankingModelInfo>()`; combined operations remain unsupported for
-built-in local models. Rerankers score query/document pairs and return scalar relevance
-scores and original indices; embedding generators return vectors. See the
-[reranking guide](reranking.md) for the local Qwen3 profile and execution limits.
+The breaking API replaces operation-specific interfaces and concrete subtypes with one
+immutable `ModelInfo`. Recompile custom providers with the shared descriptor signatures;
+replace subtype filters and `MaxTokens` as described in [consumer migration](packages.md#migrating-model-consumers).
+Operation flags are independently nullable. `model.Embedding?.DefaultDimensions` and
+`model.Embedding?.SupportsDimensionReduction` are optional and do not imply support.
+Local built-in models still require one operation; rerankers return scalar scores rather
+than vectors. See [reranking](reranking.md).
 
 ```csharp
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Core;
 
-EmbeddingModelInfo model = new(
-    publisher: "OpenAI",
-    id: "text-embedding-3-small",
-    name: "Text Embedding 3 Small",
-    contextLength: 8192,
-    defaultDimensions: 1536,
-    supportsDimensionReduction: true);
-IModelInfo baseModel = model;
-Console.WriteLine(baseModel.Operations); // Embeddings
+ModelInfo model = new("text-embedding-3-small")
+{
+    Publisher = ModelPublishers.OpenAI,
+    Name = "Text Embedding 3 Small",
+    ContextLength = 8192,
+    Capabilities = new() { Embeddings = true },
+    Embedding = new() { DefaultDimensions = 1536, SupportsDimensionReduction = true }
+};
+Console.WriteLine(model.Supports(ModelOperations.Embeddings)); // True
 EmbeddingGenerationOptions requested = new() { Dimensions = 512 };
 ```
 
-`EmbeddingModelInfo` requires a nonblank publisher and ID and positive context
-length and dimensions. It reports text input, `Modalities.Vector` output (value
-64), `MaxTokens = 0`, `Features.None`, and `ReasoningCapabilities.None`. It copies
-supplied properties into a read-only dictionary. Equality and hashing use the
-existing publisher-and-ID identity; display names, dimensions, and operations do
-not change identity. The `ModelInfo` constructor and its positive token-limit
-validation are unchanged.
+`ModelInfo` requires a nonblank exact ID. Supplied token limits and dimensions must be
+positive; omitted values stay null. Properties are copied into read-only collections.
+Record equality includes metadata; `ModelInfoEqualityComparer.Instance` from
+`Simulacrum.AI` compares publisher and exact ID. Preserve distinct catalog records when
+IDs repeat. `ModelInfo.MaxOutputTokens` describes capacity and never supplies a request budget.
 
-`DefaultDimensions` describes the normal vector width. Microsoft's existing
-`EmbeddingGenerationOptions.Dimensions` expresses a requested width. Dimension
-requests for local generators must match the model's advertised width.
-
-Existing provider implementations need no new members: `IModelProvider` defaults to
-an empty embedding catalog and `NotSupportedException` for both metadata-based
-embedding factory overloads. Source-contract tests compile a minimal provider against
-the current abstractions and the freshly packed package to verify these defaults.
+Custom providers implement unified discovery and their supported factories. Optional
+embedding, reranking, and ID-only factory methods default to `NotSupportedException`.
+The minimal provider fixture is recompiled against the fresh package to verify the contract.
 
 ## Factory behavior
 
 All factory overloads return the Microsoft
 `IEmbeddingGenerator<string, Embedding<float>>` type and accept embedding metadata:
 
-| Provider | `GetEmbeddingGenerator(IEmbeddingModelInfo)` | Metadata + `LLamaEmbeddingOptions` |
+| Provider | `GetEmbeddingGenerator(ModelInfo)` | Metadata + `LLamaEmbeddingOptions` |
 |---|---|---|
 | OpenAI, Google, Azure | Creates a generator | `NotSupportedException` |
 | LLaMA | Creates a generator with default execution settings | Creates a generator with validated execution settings |
@@ -120,15 +109,50 @@ All factory overloads return the Microsoft
 For an initialized OpenAI provider, create a generator from registered metadata:
 
 ```csharp
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+using Simulacrum.AI.Core;
+
 using IEmbeddingGenerator<string, Embedding<float>> generator =
     provider.GetEmbeddingGenerator(ModelRegistry.OpenAI.TextEmbedding3Small);
 GeneratedEmbeddings<Embedding<float>> vectors = await generator.GenerateAsync(["Hello"]);
 ```
 
-Cloud generators accept model metadata
-independently of catalog completeness. LLaMA requires discovered metadata, including
-the model file path, validates execution settings, and loads local weights during
-generator construction.
+Cloud generators also accept an exact ID without discovery or dimension metadata:
+
+```csharp
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+
+using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.OpenAI);
+using IEmbeddingGenerator<string, Embedding<float>> generator =
+    provider.GetEmbeddingGenerator("new-embedding-id");
+GeneratedEmbeddings<Embedding<float>> vectors = await generator.GenerateAsync(["Hello"]);
+ModelInfo? metadata = generator.GetService(typeof(ModelInfo)) as ModelInfo;
+Console.WriteLine(vectors[0].Vector.Length); // Actual service output width.
+```
+
+The same discovered record can be used for chat and embeddings without casts:
+
+```csharp
+using Microsoft.Extensions.AI;
+using Simulacrum.AI;
+
+IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+ModelInfo[] candidates = models.Where(model => model.Supports(ModelOperations.Chat) == true &&
+    model.Supports(ModelOperations.Embeddings) == true).ToArray();
+int selectedIndex = 0; // Choose a position, preserving distinct entries with repeated IDs.
+ModelInfo selected = candidates[selectedIndex];
+using IChatClient client = provider.GetChatClient(selected);
+using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(selected);
+GeneratedEmbeddings<Embedding<float>> vectors = await generator.GenerateAsync(["Hello"]);
+```
+
+Cloud generators accept model metadata independently of catalog completeness. They forward
+only caller-selected dimensions and return the actual service output width. Metadata lookup
+is optional for ID-only clients. LLaMA requires a complete descriptor with confirmed
+embedding support, positive context capacity and dimensions, and the model file path.
+It validates execution settings and loads local weights during generator construction.
 
 ## Local discovery and execution options
 
@@ -227,11 +251,11 @@ default HTTP requests. Native and local-fixture tests remain opt-in. Dependency
 restore can access NuGet; test execution requires no cloud credentials or weights.
 
 The [package consumer checks](packages.md#verifying-packages) verify Microsoft
-embedding types, both metadata factory overloads, legacy interface dispatch,
+embedding types, ID and descriptor factories, shared-record operation dispatch,
 registries, and repeated discovery using metadata-only GGUF fixtures. They also
 exercise missing-path and invalid execution-option handling before native initialization.
 
-Multimodal embedding inputs, dual-operation built-in models, and retrieval storage
+Multimodal embedding inputs, dual-operation built-in local models, and retrieval storage
 remain follow-up work. Local reranking execution is available through `IReranker`;
 its causal Qwen evaluation can span batches within context, while embedding inputs
 retain the single-batch limit described above.

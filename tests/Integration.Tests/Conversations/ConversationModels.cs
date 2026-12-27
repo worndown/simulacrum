@@ -37,15 +37,15 @@ public static class ConversationModels
         try
         {
             using IModelProvider catalog = ModelProviderFactory.Default.CreateProvider(provider);
+            if (provider != Provider.LLama)
+            {
+                return catalog.GetChatClient(modelId);
+            }
+
             IReadOnlyList<ModelInfo> catalogModels = await catalog.GetModelsAsync();
             ModelInfo? descriptor = catalogModels.Where(model => model.Supports(ModelOperations.Chat) == true).SingleOrDefault(m => string.Equals(m.Id, modelId,
                 provider == Provider.LLama ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
             Assert.IsNotNull(descriptor, $"Missing {provider}/{modelId}. {guidance}");
-            if (provider != Provider.LLama)
-            {
-                return catalog.GetChatClient(descriptor);
-            }
-
             string profile = modelId == "Llama-3.2-3B-Instruct-bf16" ? "llama3-json" : "qwen-xml";
             string path = (string)descriptor.Properties!["path"];
             using JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "tool-profiles", "models.json")));

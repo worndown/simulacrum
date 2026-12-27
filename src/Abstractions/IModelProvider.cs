@@ -8,7 +8,7 @@ namespace Simulacrum.AI;
 /// <remarks>
 /// Await <see cref="GetModelsAsync"/> to discover models on the first call and reuse the cached
 /// snapshot on subsequent calls. Request an explicit refresh to repeat discovery. You can create
-/// clients from known model definitions without discovery. Applications control persistence,
+/// cloud clients from exact IDs or known model definitions without discovery. Applications control persistence,
 /// expiration, and offline access.
 /// Cloud discovery uses the provider's configured base URI through its SDK or the internal REST client.
 /// A configured cloud catalog replaces remote discovery. Azure requires a configured catalog to list
@@ -42,7 +42,11 @@ public interface IModelProvider : IDisposable
     /// <summary>
     /// Creates a chat client for a model hosted by this provider, using the provider's endpoint and chat protocol.
     /// </summary>
-    /// <remarks>Cloud descriptors supply diagnostics without changing the request or requiring catalog membership.</remarks>
+    /// <remarks>
+    /// Cloud descriptors supply diagnostics without changing the request or requiring catalog membership.
+    /// The same record can be passed to multiple operation factories on a host implementing them.
+    /// Local LLaMA requires a complete descriptor, including a file path and context capacity.
+    /// </remarks>
     /// <param name="modelInfo">Model information.</param>
     /// <returns>Ready to use instance of IChatClient.</returns>
     IChatClient GetChatClient(ModelInfo modelInfo);
@@ -50,6 +54,7 @@ public interface IModelProvider : IDisposable
     /// <summary>
     /// Creates a cloud chat client for an exact model or deployment ID without discovery.
     /// </summary>
+    /// <remarks>Model metadata returned by IChatClient.GetService(typeof(ModelInfo)) is optional on this path.</remarks>
     /// <param name="modelId">Exact request ID.</param>
     /// <returns>A ready to use chat client.</returns>
     /// <exception cref="NotSupportedException">The provider requires a descriptor or does not implement chat.</exception>

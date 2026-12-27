@@ -30,7 +30,7 @@ services.AddSqliteConversations("chats.db");
 await using ServiceProvider app = services.BuildServiceProvider();
 ```
 
-For a custom backend, register an `IConversationStore` instance and call `services.AddConversations()`. That registers a scoped service and default context builder, while preserving existing `TimeProvider` and context-builder registrations. Supply logging separately and pass the client to each turn. An `ISummarizer` registration is optional.
+For a custom backend, register an `IConversationStore` instance and call `services.AddConversations()`. That registers a scoped service and default context builder, while preserving existing `TimeProvider` and context-builder registrations. Supply logging separately and pass the client to each turn. An `ISummarizer` registration is optional. Create one explicitly with `client.CreateSummarizer(new ChatOptions { MaxOutputTokens = 1024 })` from `Simulacrum.AI.Core.Extensions` when enabling titles. This example chooses a title budget; choose an appropriate value for your application. Messages requires a caller-selected budget on both completion options and title options. The client does not supply implicit reasoning, format, or output settings. ID-only clients may return null from `GetService(typeof(ModelInfo))`; persisted usage falls back to request identity and unknown publisher metadata. See [consumer migration](packages.md#migrating-model-consumers).
 
 `IConversationStore` requires directory and single-file Markdown export/import methods as well as `CompactAsync`; custom backends must implement them. SQLite provides readable backups with authoritative encoded metadata and atomic restore, preserving IDs, messages, attachments, original paths, and empty folders. See [backup and restore](storage-sqlite.md#markdown-backup-and-restore) for examples, overwrite behavior, and the usage/journal backup boundaries.
 
@@ -47,7 +47,7 @@ using Simulacrum.AI;
 using Simulacrum.AI.Chat;
 
 using IModelProvider aiProvider = ModelProviderFactory.Default.CreateProvider(Provider.OpenAI);
-using IChatClient client = aiProvider.GetChatClient(ModelRegistry.OpenAI.Gpt54Mini);
+using IChatClient client = aiProvider.GetChatClient("gpt-5.4-mini");
 using IServiceScope scope = app.CreateScope();
 IConversationService conversations = scope.ServiceProvider.GetRequiredService<IConversationService>();
 

@@ -29,7 +29,10 @@ dotnet test tests/Integration.Tests/Integration.Tests.csproj -c Release --filter
 ```
 
 Discovery tests refresh isolated catalogs and report inconclusive results when API keys
-are missing. Azure uses the bundled registry. The live hosted web search smoke tests
+are missing. Cloud execution fixtures use exact IDs without discovery; Azure does not
+enumerate deployments without an explicitly configured catalog. Messages scenarios
+choose a 4,096-token completion budget, and enabled title generation uses an explicit
+1,024-token budget. Client model metadata is optional. The live hosted web search smoke tests
 validate citations when the provider returns them.
 
 ## Native conversation tests

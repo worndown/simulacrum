@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Simulacrum.AI.Chat;
 using Simulacrum.AI.Chat.Querying;
 using Simulacrum.AI.Core.Utilities;
+using Simulacrum.AI.Core.Extensions;
 using Simulacrum.AI.Execution;
 using Simulacrum.AI.Services;
 
@@ -28,8 +29,7 @@ internal sealed class ConversationHarness : IAsyncDisposable
         this.journaling = journaling;
         if (naming)
         {
-            ISummarizer? supplied = this.Client.GetService(typeof(ISummarizer)) as ISummarizer;
-            Assert.IsNotNull(supplied, "The live client must provide ISummarizer.");
+            ISummarizer supplied = this.Client.CreateSummarizer(new ChatOptions { MaxOutputTokens = 1024 });
             this.Summarizer = new RecordingSummarizer(supplied);
             this.summarizer = this.Summarizer;
         }
@@ -112,7 +112,7 @@ internal sealed class ConversationHarness : IAsyncDisposable
             },
         Temperature = this.Provider == Provider.LLama ? 0 : null,
         Seed = this.Provider == Provider.LLama ? 42 : null,
-        MaxOutputTokens = this.Provider == Provider.LLama ? 1024 : null
+        MaxOutputTokens = this.Provider == Provider.LLama ? 1024 : this.Provider is Provider.Anthropic or Provider.OpenRouter ? 4096 : null
     };
 
     public async Task ReopenAsync()
@@ -189,7 +189,7 @@ internal sealed class ConversationHarness : IAsyncDisposable
         }
 
         ChatClientMetadata metadata = (ChatClientMetadata)this.Client.GetService(typeof(ChatClientMetadata))!;
-        ModelInfo model = (ModelInfo)this.Client.GetService(typeof(ModelInfo))!;
+        ModelInfo? model = this.Client.GetService(typeof(ModelInfo)) as ModelInfo;
         Assert.AreEqual(this.Provider.ToString(), metadata.ProviderName, "The adapter's provider attribution differs from the selected provider.");
         Assert.IsTrue(string.Equals(this.Model, metadata.DefaultModelId,
             this.Provider == Provider.LLama ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal), "The adapter's model attribution differs from the selected model.");
@@ -205,7 +205,7 @@ internal sealed class ConversationHarness : IAsyncDisposable
             Assert.IsNotNull(row, "Persisted usage/token fields or assistant message attribution differ from the actual response.");
             unmatched.Remove(row);
             Assert.AreEqual(metadata.ProviderName, row.Provider);
-            Assert.AreEqual(model.Publisher, row.Publisher);
+            Assert.AreEqual(model?.Publisher ?? ModelPublishers.Unknown, row.Publisher);
             Assert.AreEqual(response.ModelId ?? metadata.DefaultModelId, row.ModelId);
             Assert.AreEqual(row.ModelId, row.ModelName);
         }

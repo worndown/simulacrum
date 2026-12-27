@@ -29,12 +29,14 @@ using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider
     },
     Input = new() { PdfMode = PdfMode.Auto }
 });
-IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync();
-IModelInfo model = models.Single(m => (m.Operations & ModelOperations.Chat) != 0 && m.Id == "model");
+IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+ModelInfo model = models.Single(m => m.Supports(ModelOperations.Chat) == true && m.Id == "model");
 using IChatClient client = provider.GetChatClient(model, contextSize: 8192, gpuLayerCount: -1);
 ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "Hello.")]);
 Console.WriteLine(response.Text);
 ```
+
+Local execution requires a complete `ModelInfo` descriptor with confirmed operation support, positive context capacity, and an existing `Properties["path"]`. ID-only calls are rejected before native loading. Select by file path when IDs repeat. See [consumer migration](packages.md#migrating-model-consumers).
 
 A null `ModelsDirectoryPath` uses `LLAMA_MODELS_PATH`.
 `CreateProvider(Provider.LLama)` and `CreateProvider(Provider.LLama, modelsDirectoryPath)` are also supported.
@@ -84,7 +86,7 @@ reuse the cached snapshot, including successful empty results. Discovery reads G
 metadata without loading native libraries or weights. Classification excludes
 projectors and incomplete candidates and returns chat, embedding, and reranking
 descriptors together. Filter by `ModelOperations.Chat` for chat models,
-`OfType<IEmbeddingModelInfo>()` for embeddings, and `OfType<IRerankingModelInfo>()`
+`model.Supports(ModelOperations.Embeddings) == true` for embeddings, and `model.Supports(ModelOperations.Reranking) == true`
 for rerankers.
 IDs are filenames without `.gguf`; names and quantization labels come from metadata.
 Publisher comes from `general.organization`, then `general.base_model.0.organization`,
@@ -168,10 +170,10 @@ using IModelProvider embeddings = ModelProviderFactory.Default.CreateLLamaProvid
         }
     }
 });
-IReadOnlyList<IModelInfo> models = await embeddings.GetModelsAsync();
-foreach (IEmbeddingModelInfo model in models.OfType<IEmbeddingModelInfo>())
+IReadOnlyList<ModelInfo> models = await embeddings.GetModelsAsync();
+foreach (ModelInfo model in models.Where(model => model.Supports(ModelOperations.Embeddings) == true))
 {
-    Console.WriteLine($"{model.Properties!["path"]}: {model.DefaultDimensions} dimensions");
+    Console.WriteLine($"{model.Properties!["path"]}: {model.Embedding?.DefaultDimensions} dimensions");
 }
 ```
 
@@ -299,7 +301,7 @@ weights and produce one normalized sequence vector per input. `LLamaEmbeddingOpt
 configures context, GPU layers, and batch sizes. Invalid options and unequal resolved
 batch sizes fail before native initialization.
 Both factories also load a selected vision projector when vision is enabled.
-After native loading, `GetService(typeof(IEmbeddingModelInfo))` exposes the generator's
+After native loading, `GetService(typeof(ModelInfo))` exposes the generator's
 model snapshot with verified projector support in `Properties["llama.capabilities"]`.
 Null context uses the model context length; null batch sizes independently retain
 the SDK defaults, currently 512 each. Pooling and attention use model/native defaults,
@@ -343,7 +345,7 @@ fails during native loading.
 `Properties["llama.capabilities"]` contains an immutable `LLamaCapabilityReport` with
 provider availability, model support evidence, verification status, and evidence sources.
 Discovery reports inferred support. Chat client creation verifies the loaded model/projector
-and exposes effective snapshots through `GetService(typeof(IModelInfo))` and
+and exposes effective snapshots through `GetService(typeof(ModelInfo))` and
 `GetService(typeof(LLamaCapabilityReport))`, then refreshes the provider catalog entry.
 Previously returned descriptors remain unchanged. PDF support describes provider
 preprocessing; verified function support establishes protocol compatibility, not model

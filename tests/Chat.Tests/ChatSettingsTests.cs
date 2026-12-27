@@ -93,11 +93,12 @@ public sealed class ChatSettingsTests
     }
 
     [TestMethod]
-    public void ModelCatalog_RejectsMismatchedModel()
+    public void Validate_ManualCloudModel_DoesNotRequireRegistryMembership()
     {
-        bool found = ChatModelCatalog.TryGetModel(Provider.OpenAI, "claude-sonnet-4-6", out _);
-
-        Assert.IsFalse(found);
+        Assert.IsEmpty(ChatSettingsValidator.Validate(new ChatSettings
+        {
+            Provider = Provider.OpenAI, ModelId = "future-model", ApiKey = "secret"
+        }));
     }
 
     [TestMethod]

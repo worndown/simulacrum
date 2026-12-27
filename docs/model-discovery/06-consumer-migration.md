@@ -44,8 +44,14 @@ using var client =
 
 ## Acceptance criteria
 
-- [ ] [Chat tests](../../tests/Chat.Tests) show confirmed and unknown candidates, label unknown support, exclude confirmed non-chat entries from chat candidates and allow manual IDs independently of this list.
-- [ ] Manual entry and reopening saved settings work with zero discovery calls, including an arbitrary Azure deployment. A saved explicit protocol survives a restart. Local duplicate IDs remain distinguishable by file path.
-- [ ] The interactive picker lists models after connection setup and handles unavailable or empty catalogs. An SDK consumer uses one dual-operation record for both operations without casts.
-- [ ] Ordinary cloud turns send only requested settings. A Messages route requiring a budget receives the caller's value on each enabled request path. Missing required input produces actionable feedback.
-- [ ] The migration examples cover ID-only and descriptor use, optional `GetService(typeof(ModelInfo))`, nullable metadata and local requirements. Consumer sources use the new contract and are ready for verification against freshly built packages.
+- [x] [Chat tests](../../tests/Chat.Tests) show confirmed and unknown candidates, label unknown support, exclude confirmed non-chat entries from chat candidates and allow manual IDs independently of this list.
+- [x] Manual entry and reopening saved settings work with zero discovery calls, including an arbitrary Azure deployment. A saved explicit protocol survives a restart. Local duplicate IDs remain distinguishable by file path.
+- [x] The interactive picker lists models after connection setup and handles unavailable or empty catalogs. An SDK consumer uses one dual-operation record for both operations without casts.
+- [x] Ordinary cloud turns send only requested settings. A Messages route requiring a budget receives the caller's value on each enabled request path. Missing required input produces actionable feedback.
+- [x] The migration examples cover ID-only and descriptor use, optional `GetService(typeof(ModelInfo))`, nullable metadata and local requirements. Consumer sources use the new contract and are ready for verification against freshly built packages.
+
+## Verification
+
+- `dotnet test Simulacrum.Tests.slnx -c Release /p:TreatWarningsAsErrors=true`: 4,884 passed, including 67 Chat tests.
+- `dotnet test tests/Integration.Tests/Integration.Tests.csproj -c Release --filter "TestCategory=Unit" /p:TreatWarningsAsErrors=true`: 11 passed.
+- `scripts/Test-PackageConsumers.ps1`: fresh AI/SQLite packages passed package checks, 113 packed client tests, compiled guide examples, embedding/reranking consumers, and journal/backup consumers. The packed test project now includes its required Anthropic helper source.

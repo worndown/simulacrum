@@ -16,6 +16,9 @@ Check(ReferenceEquals(legacyModels, await legacy.GetModelsAsync()), "Custom prov
 Check(legacyModel.Supports(ModelOperations.Chat) == true, "Legacy model chat default");
 Check(!legacyModels.Where(model => model.Supports(ModelOperations.Embeddings) == true).Any(), "Custom provider has no embeddings");
 Check(!legacyModels.Where(model => model.Supports(ModelOperations.Reranking) == true).Any(), "Custom provider has no rerankers");
+ExpectException<NotSupportedException>(() => legacy.GetChatClient("manual-id"));
+ExpectException<NotSupportedException>(() => legacy.GetEmbeddingGenerator("manual-id"));
+ExpectException<NotSupportedException>(() => legacy.GetReranker("manual-id"));
 await legacy.GetModelsAsync(refresh: true);
 Check(((LegacyModelProvider)legacy).RefreshCount == 2, "Custom provider explicit refresh dispatch");
 ExpectException<NotSupportedException>(() => legacy.GetChatClient(legacyModel));
@@ -38,7 +41,7 @@ ModelInfo embedding = new ModelInfo("text-embedding-3-small")
 properties["source"] = "changed";
 ModelInfo specialized = embedding;
 ModelInfo baseModel = specialized;
-Check(baseModel.Supports(ModelOperations.Embeddings) == true, "Embedding operation through base interface");
+Check(baseModel.Supports(ModelOperations.Embeddings) == true, "Embedding operation through shared descriptor");
 Check(specialized.Embedding?.DefaultDimensions == 1536 && specialized.Embedding?.SupportsDimensionReduction == true, "Embedding dimensions");
 Check(baseModel.MaxOutputTokens is null && baseModel.Capabilities.Functions == false &&
       baseModel.Reasoning == ReasoningCapabilities.None, "Embedding feature invariants");
@@ -166,6 +169,22 @@ Check(ModelRegistry.Google.AllEmbeddingModels.Single().Equals(ModelRegistry.Goog
       ModelRegistry.Google.GeminiEmbedding001.Embedding?.DefaultDimensions == 3072, "Google embedding registry");
 Check(ModelRegistry.OpenAI.AllModels.Concat(ModelRegistry.Google.AllModels)
     .All(model => model.Supports(ModelOperations.Chat) == true), "Chat registries remain separate");
+
+ModelInfo dual = new("dual-operation-deployment") { Capabilities = new() { Chat = true, Embeddings = true } };
+using (IModelProvider cloud = ModelProviderFactory.Default.CreateProvider(Provider.Azure, new CloudProviderOptions
+       {
+           ApiKey = "test-key", Endpoint = new Uri("https://azure.invalid/"), Models = [dual]
+       }))
+{
+    ModelInfo selected = (await cloud.GetModelsAsync())[0];
+    using IChatClient chat = cloud.GetChatClient(selected);
+    using IEmbeddingGenerator<string, Embedding<float>> generator = cloud.GetEmbeddingGenerator(selected);
+    Check(ReferenceEquals(selected, chat.GetService(typeof(ModelInfo))) &&
+          ReferenceEquals(selected, generator.GetService(typeof(ModelInfo))), "One record for both operation factories");
+    Check(selected.Embedding is null && selected.ContextLength is null, "Unknown metadata stays nullable");
+    using IChatClient manual = cloud.GetChatClient("arbitrary-deployment");
+    Check(manual.GetService(typeof(ModelInfo)) is null, "ID-only metadata is optional");
+}
 
 string fixtures = Path.GetFullPath(args.Single());
 Directory.CreateDirectory(fixtures);

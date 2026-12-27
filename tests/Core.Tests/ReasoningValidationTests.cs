@@ -30,7 +30,7 @@ public sealed class ReasoningValidationTests
     [DataRow(4)]
     [DataRow(5)]
     [DataRow(7)]
-    public void InvalidCapabilities_AreRejectedByCloudAndCoreClients(int scenario)
+    public void InvalidCapabilities_AreDiagnosticForCloudAndRejectedByLocalValidation(int scenario)
     {
         ReasoningCapabilities capabilities = scenario switch
         {
@@ -46,7 +46,7 @@ public sealed class ReasoningValidationTests
             _ => new ReasoningCapabilities { IsSupported = true, CanDisable = true, SupportedEfforts = [ReasoningEffort.None] }
         };
         ModelInfo model = ReasoningTestSupport.Model(capabilities);
-        Assert.ThrowsExactly<ArgumentException>(() => new CloudProbe(model));
+        Assert.AreSame(model, new CloudProbe(model).ModelInfo);
         Assert.ThrowsExactly<ArgumentException>(() => new CoreProbe(model));
     }
 
@@ -199,10 +199,9 @@ public sealed class ReasoningValidationTests
 
     private static void AssertUnsupportedBoth(ModelInfo model, ChatOptions options)
     {
-        SimulacrumException cloud = Assert.ThrowsExactly<SimulacrumException>(() => new CloudProbe(model).Check(options));
+        new CloudProbe(model).Check(options);
         SimulacrumException core = Assert.ThrowsExactly<SimulacrumException>(() => new CoreProbe(model).Check(options));
-        Assert.AreEqual(cloud.Message, core.Message);
-        StringAssert.Contains(cloud.Message, model.Id);
+        StringAssert.Contains(core.Message, model.Id);
     }
 
     private sealed class CloudProbe(ModelInfo model) : ChatClientBase(model)
@@ -210,10 +209,10 @@ public sealed class ReasoningValidationTests
         public void Check(ChatOptions? options) => this.ValidateOptions(options);
     }
 
-    private sealed class CoreProbe(ModelInfo model) : ChatClientBase(model)
+    private sealed class CoreProbe(ModelInfo model) : ChatClientBase(ReasoningValidation.ValidateModel(model))
     {
-        public void Check(ChatOptions? options) => this.ValidateOptions(options);
-        public void CheckReasoning(ReasoningOptions? options) => this.ValidateReasoningOptions(options);
+        public void Check(ChatOptions? options) => ReasoningValidation.ResolveOptions(model, options);
+        public void CheckReasoning(ReasoningOptions? options) => ReasoningValidation.ResolveOptions(model, new ChatOptions { Reasoning = options });
     }
 
 }

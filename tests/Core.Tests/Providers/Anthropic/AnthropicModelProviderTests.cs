@@ -58,23 +58,23 @@ public sealed class AnthropicModelProviderTests
         if (xhigh)
         {
             Assert.AreEqual(Effort.Xhigh, AnthropicConverter.ToMessageCreateParams([], model,
-                new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } }).OutputConfig!.Effort!.Value());
+                new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } }).OutputConfig!.Effort!.Value());
         }
         else
         {
             Assert.ThrowsExactly<SimulacrumException>(() => ReasoningValidation.ResolveOptions(model,
-                new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } }));
+                new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } }));
         }
 
         if (max)
         {
             Assert.AreEqual(Effort.Max, AnthropicConverter.ToMessageCreateParams([], model,
-                new ChatOptions { ReasoningEffortOverride = "max" }).OutputConfig!.Effort!.Value());
+                new ChatOptions { MaxOutputTokens = 2048, ReasoningEffortOverride = "max" }).OutputConfig!.Effort!.Value());
         }
         else
         {
             Assert.ThrowsExactly<SimulacrumException>(() => ReasoningValidation.ResolveOptions(model,
-                new ChatOptions { ReasoningEffortOverride = "max" }));
+                new ChatOptions { MaxOutputTokens = 2048, ReasoningEffortOverride = "max" }));
         }
     }
 
@@ -113,10 +113,10 @@ public sealed class AnthropicModelProviderTests
         Assert.IsNull(model.Reasoning.SupportedEfforts?.ToArray());
         Assert.IsTrue(model.Reasoning.CanDisable);
         Assert.AreEqual(effortSupported && max, model.Reasoning.MaxReasoning);
-        ReasoningValidation.ResolveOptions(model, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
-        ReasoningValidation.ResolveOptions(model, new ChatOptions { Reasoning = new ReasoningOptions { Output = ReasoningOutput.Summary } });
+        ReasoningValidation.ResolveOptions(model, new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
+        ReasoningValidation.ResolveOptions(model, new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Output = ReasoningOutput.Summary } });
         Assert.ThrowsExactly<SimulacrumException>(() => ReasoningValidation.ResolveOptions(model,
-            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low } }));
+            new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low } }));
     }
 
     [TestMethod]

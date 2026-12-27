@@ -17,21 +17,48 @@ public class OpenAIEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
     /// Initializes the embedding adapter with an OpenAI embedding client and model information.
     /// </summary>
     internal OpenAIEmbeddingGenerator(EmbeddingClient client, ModelInfo modelInfo)
-        : base(modelInfo, Provider.OpenAI)
+        : this(client, modelInfo.Id, modelInfo)
+    {
+    }
+
+    /// <summary>
+    /// Initializes the adapter with an exact request ID and optional diagnostics.
+    /// </summary>
+    internal OpenAIEmbeddingGenerator(EmbeddingClient client, string modelId, ModelInfo? modelInfo = null,
+        Provider? provider = Provider.OpenAI, Uri? endpoint = null)
+        : base(modelId, provider, endpoint ?? new Uri("https://api.openai.com/v1/"), modelInfo)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
     }
 
     public OpenAIEmbeddingGenerator(string apiKey, ModelInfo modelInfo)
-        : base(modelInfo, Provider.OpenAI)
+        : base(modelInfo.Id, Provider.OpenAI, new Uri("https://api.openai.com/v1/"), modelInfo)
     {
-        this.client = CreateEmbeddingClient(apiKey, modelInfo, null);
+        this.client = CreateEmbeddingClient(apiKey, this.ModelId, null);
     }
 
     public OpenAIEmbeddingGenerator(Uri baseUri, string apiKey, ModelInfo modelInfo, Provider? provider)
-        : base(modelInfo, provider)
+        : base(modelInfo.Id, provider, NormalizeEndpoint(baseUri), modelInfo)
     {
-        this.client = CreateEmbeddingClient(apiKey, modelInfo, NormalizeEndpoint(baseUri));
+        this.client = CreateEmbeddingClient(apiKey, this.ModelId, NormalizeEndpoint(baseUri));
+    }
+
+    /// <summary>
+    /// Creates an embedding generator without requiring dimension metadata.
+    /// </summary>
+    public OpenAIEmbeddingGenerator(string apiKey, string modelId)
+        : base(modelId, Provider.OpenAI, new Uri("https://api.openai.com/v1/"))
+    {
+        this.client = CreateEmbeddingClient(apiKey, modelId, null);
+    }
+
+    /// <summary>
+    /// Creates an embedding generator for the selected host and exact ID.
+    /// </summary>
+    public OpenAIEmbeddingGenerator(Uri baseUri, string apiKey, string modelId, Provider? provider = null)
+        : base(modelId, provider, NormalizeEndpoint(baseUri))
+    {
+        this.client = CreateEmbeddingClient(apiKey, modelId, NormalizeEndpoint(baseUri));
     }
 
     /// <summary>Generates embeddings for each of the supplied <paramref name="values" />.</summary>
@@ -84,33 +111,23 @@ public class OpenAIEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
             return null;
         }
 
-        if (dimensions > this.ModelInfo.Embedding?.DefaultDimensions ||
-            (this.ModelInfo.Embedding?.SupportsDimensionReduction == false && dimensions != this.ModelInfo.Embedding?.DefaultDimensions))
-        {
-            throw new ArgumentException(
-                $"Invalid number of dimensions {dimensions}. Model {this.ModelInfo.Id} supports {this.ModelInfo.Embedding?.DefaultDimensions} dimensions.",
-                nameof(options));
-        }
-
-        // Fixed-width models accept their default width, but the SDK parameter must be omitted.
-        return this.ModelInfo.Embedding?.SupportsDimensionReduction == false
-            ? null
-            : new OpenAIEmbeddingGenerationOptions { Dimensions = dimensions };
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(dimensions, nameof(options.Dimensions));
+        return new OpenAIEmbeddingGenerationOptions { Dimensions = dimensions };
     }
 
     /// <summary>
     /// Creates embedding client.
     /// </summary>
     /// <param name="apiKey">API key.</param>
-    /// <param name="modelInfo">Model info.</param>
+    /// <param name="modelId">Exact request ID.</param>
     /// <param name="endpoint">Endpoint Uri or null.</param>
     /// <returns>OpenAI embedding client.</returns>
-    private static EmbeddingClient CreateEmbeddingClient(string apiKey, ModelInfo modelInfo, Uri? endpoint)
+    private static EmbeddingClient CreateEmbeddingClient(string apiKey, string modelId, Uri? endpoint)
     {
         OpenAIClientOptions options = endpoint is null
             ? new OpenAIClientOptions { NetworkTimeout = RequestTimeout, RetryPolicy = new ClientRetryPolicy() }
             : new OpenAIClientOptions { Endpoint = endpoint, NetworkTimeout = RequestTimeout, RetryPolicy = new ClientRetryPolicy() };
 
-        return new EmbeddingClient(modelInfo.Id, new ApiKeyCredential(apiKey), options);
+        return new EmbeddingClient(modelId, new ApiKeyCredential(apiKey), options);
     }
 }

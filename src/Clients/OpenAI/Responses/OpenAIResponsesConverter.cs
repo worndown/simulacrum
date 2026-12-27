@@ -37,10 +37,23 @@ internal class OpenAIResponsesConverter
         ChatOptions? chatOptions,
         ModelInfo modelInfo,
         bool? streaming = null)
+        => ToResponseCreationOptions(inputMessages, chatOptions, modelInfo.Id, streaming);
+
+    /// <summary>
+    /// Converts caller settings using only the exact request ID.
+    /// </summary>
+    public static CreateResponseOptions ToResponseCreationOptions(
+        IEnumerable<ChatMessage> inputMessages, ChatOptions? chatOptions, string modelId, bool? streaming = null)
     {
-        ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(modelInfo, chatOptions);
+        ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(chatOptions);
+        if (chatOptions?.TopK is not null || chatOptions?.Seed is not null ||
+            chatOptions?.FrequencyPenalty is not null || chatOptions?.PresencePenalty is not null ||
+            chatOptions?.StopSequences is { Count: > 0 })
+        {
+            throw new NotSupportedException("Responses cannot encode TopK, Seed, frequency or presence penalties, or stop sequences.");
+        }
         List<ResponseItem> inputItems = ToOpenAIResponses(inputMessages);
-        CreateResponseOptions result = new(modelInfo.Id, inputItems)
+        CreateResponseOptions result = new(modelId, inputItems)
         {
             StreamingEnabled = streaming
         };
@@ -51,12 +64,13 @@ internal class OpenAIResponsesConverter
         }
 
         result.Instructions = chatOptions.Instructions;
-        result.StoredOutputEnabled = false;
         result.Temperature = chatOptions.Temperature;
         result.TopP = chatOptions.TopP;
         result.MaxOutputTokenCount = chatOptions.MaxOutputTokens;
         result.TextOptions = ToOpenAITextOptions(chatOptions);
         result.ReasoningOptions = ToOpenAIReasoningOptions(reasoning);
+        result.ToolChoice = ToOpenAIToolChoice(chatOptions.ToolMode);
+        result.ParallelToolCallsEnabled = chatOptions.AllowMultipleToolCalls;
 
         if (chatOptions.Tools is not null && chatOptions.Tools.Count > 0)
         {
@@ -68,12 +82,11 @@ internal class OpenAIResponsesConverter
                     continue;
                 }
 
-                if (tool is HostedWebSearchTool webSearch)
+                if (tool is HostedWebSearchTool)
                 {
-                    // TODO: add user location
                     WebSearchTool webSearchTool = ResponseTool.CreateWebSearchTool();
-                    webSearchTool.UserLocation = WebSearchToolLocation.CreateApproximateLocation(country: "US", city: "North Bend", region: "Washington");
                     result.Tools.Add(webSearchTool);
+                    continue;
                 }
 
                 if (tool is HostedFileSearchTool fileSearch)
@@ -96,10 +109,10 @@ internal class OpenAIResponsesConverter
                     }
 
                     result.Tools.Add(ResponseTool.CreateFileSearchTool(vectorStoreIds));
+                    continue;
                 }
+                throw new NotSupportedException($"Responses cannot encode tool '{tool.GetType().Name}'.");
             }
-
-            result.ToolChoice = ToOpenAIToolChoice(chatOptions.ToolMode);
         }
 
         return result;
@@ -504,6 +517,7 @@ internal class OpenAIResponsesConverter
 
         if (toolMode is RequiredChatToolMode requiredChatTool)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(requiredChatTool.RequiredFunctionName);
             return ResponseToolChoice.CreateFunctionChoice(requiredChatTool.RequiredFunctionName);
         }
 
@@ -515,8 +529,12 @@ internal class OpenAIResponsesConverter
     /// </summary>
     /// <param name="chatOptions">The chat options to convert.</param>
     /// <returns>OpenAI text options with configured response format.</returns>
-    private static ResponseTextOptions ToOpenAITextOptions(ChatOptions? chatOptions)
+    private static ResponseTextOptions? ToOpenAITextOptions(ChatOptions? chatOptions)
     {
+        if (chatOptions?.ResponseFormat is null)
+        {
+            return null;
+        }
         ResponseTextFormat? responseTextFormat = null;
 
         if (chatOptions?.ResponseFormat is ChatResponseFormatJson format)

@@ -43,7 +43,7 @@ internal sealed class ConversationServiceHarness : IDisposable
     /// without a summarizer, so auto-naming never triggers (mirrors a deployment that opts out of
     /// titling).
     /// </summary>
-    public static ConversationServiceHarness Create(bool withSummarizer = true)
+    public static ConversationServiceHarness Create(bool withSummarizer = true, Simulacrum.AI.Services.ISummarizer? summarizerOverride = null)
     {
         FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         InMemoryConversationStore store = new(time);
@@ -54,7 +54,7 @@ internal sealed class ConversationServiceHarness : IDisposable
             time,
             new SharedStoreScopeFactory(store),
             NullLogger<ConversationService>.Instance,
-            withSummarizer ? summarizer : null);
+            withSummarizer ? summarizerOverride ?? summarizer : null);
 
         return new ConversationServiceHarness(service, store, summarizer, time);
     }

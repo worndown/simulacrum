@@ -11,6 +11,15 @@ namespace Simulacrum.AI.Clients.LLama;
 /// </summary>
 public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerator<string, Embedding<float>>
 {
+    /// <summary>
+    /// The complete local embedding descriptor.
+    /// </summary>
+    public new ModelInfo ModelInfo
+    {
+        get => base.ModelInfo!;
+        protected init => base.ModelInfo = value;
+    }
+
     internal const int MinimumDimensions = 64;
 
     private readonly SemaphoreSlim generationGate = new(1, 1);

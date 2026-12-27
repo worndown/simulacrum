@@ -1,3 +1,4 @@
+using static Simulacrum.AI.Core.Tests.Providers.Anthropic.AnthropicTestSupport;
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using System.Net;
@@ -78,7 +79,7 @@ public sealed class ChatClientResponseMappingTests
 
         ChatResponse response = streaming
             ? (await CollectUpdatesAsync(client)).ToChatResponseWithRawRepresentation()
-            : await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Search for North Bend news.")]);
+            : await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Search for North Bend news.")], RequestOptions(client));
 
         Assert.HasCount(1, response.Messages);
         Assert.AreEqual(ChatRole.Assistant, response.Messages[0].Role);
@@ -117,7 +118,7 @@ public sealed class ChatClientResponseMappingTests
         StreamingFunctionCallAccumulator functions = new();
         ChatResponse response = streaming
             ? (await CollectUpdatesAsync(client, functions)).ToChatResponseWithRawRepresentation()
-            : await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Look up the weather.")]);
+            : await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Look up the weather.")], RequestOptions(client));
 
         Assert.HasCount(1, response.Messages);
         ChatMessage assistant = response.Messages[0];
@@ -141,7 +142,7 @@ public sealed class ChatClientResponseMappingTests
         ChatResponse final = await client.GetResponseAsync([
             new ChatMessage(ChatRole.User, "Look up the weather."), assistant,
             new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, "Cloudy, 16 C.")])
-        ]);
+        ], RequestOptions(client));
         Assert.AreEqual("Cloudy, 16 C.", final.Text);
         Assert.HasCount(2, handler.Requests);
         using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
@@ -194,7 +195,7 @@ public sealed class ChatClientResponseMappingTests
         ChatResponse final = await client.GetResponseAsync([
             new ChatMessage(ChatRole.User, "Look up the weather."), assistant,
             new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, "Cloudy, 16 C.")])
-        ]);
+        ], RequestOptions(client));
         Assert.AreEqual("Cloudy, 16 C.", final.Text);
         Assert.HasCount(2, handler.Requests);
         using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
@@ -232,7 +233,7 @@ public sealed class ChatClientResponseMappingTests
         using HttpClient http = new(handler);
         using AnthropicMessagesChatClient client = AnthropicChatClient(http);
 
-        ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Look up the weather.")]);
+        ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Look up the weather.")], RequestOptions(client));
 
         ChatMessage assistant = response.Messages.Single();
         Assert.AreEqual(ChatRole.Assistant, assistant.Role);
@@ -252,7 +253,7 @@ public sealed class ChatClientResponseMappingTests
         ChatResponse final = await client.GetResponseAsync([
             new ChatMessage(ChatRole.User, "Look up the weather."), assistant,
             new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, "Cloudy, 16 C.")])
-        ]);
+        ], RequestOptions(client));
         Assert.AreEqual("Cloudy, 16 C.", final.Text);
         Assert.HasCount(2, handler.Requests);
         using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
@@ -283,7 +284,7 @@ public sealed class ChatClientResponseMappingTests
         using HttpClient http = new(handler);
         using AnthropicMessagesChatClient client = AnthropicChatClient(http);
 
-        ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")]);
+        ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")], RequestOptions(client));
 
         ChatMessage assistant = response.Messages.Single();
         Assert.AreEqual(first + second, response.Text);
@@ -293,7 +294,7 @@ public sealed class ChatClientResponseMappingTests
 
         ChatResponse final = await client.GetResponseAsync([
             new ChatMessage(ChatRole.User, "question"), assistant, new ChatMessage(ChatRole.User, "follow up")
-        ]);
+        ], RequestOptions(client));
         Assert.AreEqual("ok", final.Text);
         Assert.HasCount(2, handler.Requests);
         using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
@@ -323,7 +324,7 @@ public sealed class ChatClientResponseMappingTests
         using HttpClient http = new(handler);
         using AnthropicMessagesChatClient client = AnthropicChatClient(http);
 
-        ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")]);
+        ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")], RequestOptions(client));
 
         ChatMessage assistant = response.Messages.Single();
         Assert.HasCount(withCitations ? 1 : 0, assistant.Contents);
@@ -393,7 +394,7 @@ public sealed class ChatClientResponseMappingTests
         ChatResponse final = await client.GetResponseAsync([
             new ChatMessage(ChatRole.User, "Look up the weather."), assistant,
             new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, "Cloudy, 16 C.")])
-        ]);
+        ], RequestOptions(client));
         Assert.AreEqual("Cloudy, 16 C.", final.Text);
 
         Assert.HasCount(2, handler.Requests);
@@ -658,7 +659,7 @@ public sealed class ChatClientResponseMappingTests
         Conversation conversation = new(client);
         List<ChatResponseUpdate> updates = [];
 
-        await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(new ChatMessage(ChatRole.User, "question")))
+        await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(new ChatMessage(ChatRole.User, "question"), RequestOptions(client)))
         {
             updates.Add(update);
         }
@@ -691,7 +692,7 @@ public sealed class ChatClientResponseMappingTests
         ChatResponse final = await client.GetResponseAsync([
             conversation.Messages[0], replayDeserialized ? restoredAssistant : assistant,
             new ChatMessage(ChatRole.User, "continue")
-        ]);
+        ], RequestOptions(client));
 
         Assert.AreEqual("Please try again.", final.Text);
         Assert.HasCount(2, handler.Requests);
@@ -726,7 +727,7 @@ public sealed class ChatClientResponseMappingTests
         Anthropic.Exceptions.AnthropicSseException failure =
             await Assert.ThrowsExactlyAsync<Anthropic.Exceptions.AnthropicSseException>(async () =>
             {
-                await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")]))
+                await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")], RequestOptions(client)))
                 {
                     updates.Add(update);
                     functions.Add(update);
@@ -762,7 +763,7 @@ public sealed class ChatClientResponseMappingTests
 
         ChatResponse response = streaming
             ? (await CollectUpdatesAsync(client, functions)).ToChatResponseWithRawRepresentation()
-            : await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Look up the weather.")]);
+            : await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Look up the weather.")], RequestOptions(client));
 
         ChatMessage assistant = response.Messages.Single();
         Assert.AreEqual(ChatFinishReason.ToolCalls, response.FinishReason);
@@ -801,7 +802,7 @@ public sealed class ChatClientResponseMappingTests
         ChatResponse final = await client.GetResponseAsync([
             new ChatMessage(ChatRole.User, "Look up the weather."), assistant,
             new ChatMessage(ChatRole.Tool, [new FunctionResultContent(call.CallId, "Cloudy, 16 C.")])
-        ]);
+        ], RequestOptions(client));
         Assert.AreEqual("Cloudy, 16 C.", final.Text);
         Assert.HasCount(2, handler.Requests);
         using JsonDocument request = JsonDocument.Parse(handler.Requests[1].Body!);
@@ -840,7 +841,7 @@ public sealed class ChatClientResponseMappingTests
 
         ChatResponse response = streaming
             ? (await CollectUpdatesAsync(client)).ToChatResponseWithRawRepresentation()
-            : await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Look up the weather.")]);
+            : await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Look up the weather.")], RequestOptions(client));
 
         FunctionCallContent call = response.Messages.Single().Contents.OfType<FunctionCallContent>().Single();
         Assert.IsFalse(string.IsNullOrEmpty(call.CallId));
@@ -961,7 +962,7 @@ public sealed class ChatClientResponseMappingTests
         IChatClient client, StreamingFunctionCallAccumulator? functions = null)
     {
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Look up the weather.")]))
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Look up the weather.")], RequestOptions(client)))
         {
             functions?.Add(update);
             updates.Add(update);

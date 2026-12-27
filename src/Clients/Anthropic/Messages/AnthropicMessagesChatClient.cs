@@ -20,15 +20,30 @@ namespace Simulacrum.AI.Clients.Anthropic.Messages;
 /// </remarks>
 public sealed class AnthropicMessagesChatClient : ChatClientBase, IChatClient
 {
-    private readonly AnthropicClient client;
+    private readonly IAnthropicClient client;
+
+    private bool RequiresMaxTokens => this.HostingProvider != Provider.OpenRouter &&
+        !(this.HostingProvider is null && this.ClientMetadata.ProviderUri?.Host.Equals("openrouter.ai", StringComparison.OrdinalIgnoreCase) == true);
 
     /// <summary>
     /// Initializes the Messages adapter with an Anthropic client and model information.
     /// </summary>
     internal AnthropicMessagesChatClient(AnthropicClient client, ModelInfo modelInfo)
-        : base(modelInfo, Provider.Anthropic)
+        : this(client, modelInfo.Id, modelInfo)
     {
-        this.client = client ?? throw new ArgumentNullException(nameof(client));
+    }
+
+    /// <summary>
+    /// Initializes the adapter with an exact request ID and optional diagnostics.
+    /// </summary>
+    internal AnthropicMessagesChatClient(AnthropicClient client, string modelId, ModelInfo? modelInfo = null,
+        Provider? provider = Provider.Anthropic, Uri? endpoint = null)
+        : base(modelId, provider, endpoint ?? new Uri((client ?? throw new ArgumentNullException(nameof(client))).BaseUrl), modelInfo)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        // A fixed transport timeout avoids the SDK deriving one from MaxTokens,
+        // which is optional on some Messages hosts.
+        this.client = client.WithOptions(options => options with { Timeout = options.Timeout ?? RequestTimeout });
     }
 
     /// <summary>
@@ -39,6 +54,29 @@ public sealed class AnthropicMessagesChatClient : ChatClientBase, IChatClient
     public AnthropicMessagesChatClient(string apiKey, ModelInfo modelInfo)
         : this(new Uri("https://api.anthropic.com/"), apiKey, modelInfo, Provider.Anthropic)
     {
+    }
+
+    /// <summary>
+    /// Creates an Anthropic Messages client without requiring model metadata.
+    /// </summary>
+    public AnthropicMessagesChatClient(string apiKey, string modelId)
+        : this(new Uri("https://api.anthropic.com/"), apiKey, modelId, Provider.Anthropic)
+    {
+    }
+
+    /// <summary>
+    /// Creates a Messages client for the selected host and exact model or deployment ID.
+    /// </summary>
+    public AnthropicMessagesChatClient(Uri endpoint, string apiKey, string modelId, Provider? provider = null)
+        : base(modelId, provider, NormalizeEndpoint(endpoint))
+    {
+        this.client = new AnthropicClient
+        {
+            BaseUrl = NormalizeEndpoint(endpoint).AbsoluteUri,
+            ApiKey = apiKey,
+            Timeout = RequestTimeout,
+            MaxRetries = 3
+        };
     }
 
     /// <summary>
@@ -155,7 +193,7 @@ public sealed class AnthropicMessagesChatClient : ChatClientBase, IChatClient
         this.ValidateOptions(options);
 
         ChatMessage chatMessage = new(ChatRole.Assistant, new List<AIContent>());
-        MessageCreateParams parameters = AnthropicConverter.ToMessageCreateParams(messages, this.ModelInfo, options);
+        MessageCreateParams parameters = AnthropicConverter.ToMessageCreateParams(messages, this.ModelId, options, this.RequiresMaxTokens);
         Message message = await this.client.Messages.Create(parameters, cancellationToken).ConfigureAwait(false);
 
         foreach (ContentBlock contentBlock in message.Content)
@@ -262,12 +300,12 @@ public sealed class AnthropicMessagesChatClient : ChatClientBase, IChatClient
                 }
                 else
                 {
-                    throw new SimulacrumChatException(this.ModelInfo, $"Unexpected Web Search tool result: {webSearchToolResultBlock}", null, this.HostingProvider);
+                    throw this.CreateChatException($"Unexpected Web Search tool result: {webSearchToolResultBlock}");
                 }
             }
             else
             {
-                throw new SimulacrumChatException(this.ModelInfo, $"Unsupported content block type: {contentBlock.GetType().Name}.", null, this.HostingProvider);
+                throw this.CreateChatException($"Unsupported content block type: {contentBlock.GetType().Name}.");
             }
         }
 
@@ -353,7 +391,7 @@ public sealed class AnthropicMessagesChatClient : ChatClientBase, IChatClient
     {
         this.ValidateOptions(options);
 
-        MessageCreateParams parameters = AnthropicConverter.ToMessageCreateParams(messages, this.ModelInfo, options);
+        MessageCreateParams parameters = AnthropicConverter.ToMessageCreateParams(messages, this.ModelId, options, this.RequiresMaxTokens);
         Dictionary<long, AnthropicEventProcessor> blockMap = new();
 
         ApiEnum<string, StopReason>? stopReason = null;
@@ -554,11 +592,7 @@ public sealed class AnthropicMessagesChatClient : ChatClientBase, IChatClient
         if (!messageStopReceived)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            throw new SimulacrumChatException(
-                this.ModelInfo,
-                "Anthropic message stream ended before receiving message_stop.",
-                null,
-                this.HostingProvider);
+            throw this.CreateChatException("Anthropic message stream ended before receiving message_stop.");
         }
     }
 

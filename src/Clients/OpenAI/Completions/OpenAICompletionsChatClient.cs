@@ -34,7 +34,16 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
     /// Initializes the Chat Completions adapter with an OpenAI chat client and model information.
     /// </summary>
     internal OpenAICompletionsChatClient(ChatClient chatClient, ModelInfo modelInfo)
-        : base(modelInfo, Provider.OpenAI)
+        : this(chatClient, modelInfo.Id, modelInfo)
+    {
+    }
+
+    /// <summary>
+    /// Initializes the adapter with an exact request ID and optional diagnostics.
+    /// </summary>
+    internal OpenAICompletionsChatClient(ChatClient chatClient, string modelId, ModelInfo? modelInfo = null,
+        Provider? provider = Provider.OpenAI, Uri? endpoint = null)
+        : base(modelId, provider, endpoint ?? new Uri("https://api.openai.com/v1/"), modelInfo)
     {
         this.chatClient = chatClient ?? throw new ArgumentNullException(nameof(chatClient));
     }
@@ -48,6 +57,24 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
         : base(modelInfo, Provider.OpenAI, new Uri("https://api.openai.com/v1/"))
     {
         this.chatClient = this.CreateChatClient(apiKey, endpoint: null);
+    }
+
+    /// <summary>
+    /// Creates a Chat Completions client without requiring model metadata.
+    /// </summary>
+    public OpenAICompletionsChatClient(string apiKey, string modelId)
+        : base(modelId, Provider.OpenAI, new Uri("https://api.openai.com/v1/"))
+    {
+        this.chatClient = this.CreateChatClient(apiKey, endpoint: null);
+    }
+
+    /// <summary>
+    /// Creates a Chat Completions client for the selected host and exact model or deployment ID.
+    /// </summary>
+    public OpenAICompletionsChatClient(Uri endpoint, string apiKey, string modelId, Provider? provider = null)
+        : base(modelId, provider, NormalizeEndpoint(endpoint))
+    {
+        this.chatClient = this.CreateChatClient(apiKey, NormalizeEndpoint(endpoint));
     }
 
     /// <summary>
@@ -88,7 +115,7 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
         ChatCompletionOptions completionOptions = this.ToOpenAIChatCompletionOptions(options);
 
         ClientResult<ChatCompletion>? openAIResponse = await this.chatClient.CompleteChatAsync(inputMessages, completionOptions, cancellationToken).ConfigureAwait(false);
-        ChatCompletion openAICompletion = openAIResponse?.Value ?? throw new SimulacrumChatException(this.ModelInfo, "No result was returned.", null, this.HostingProvider);
+        ChatCompletion openAICompletion = openAIResponse?.Value ?? throw this.CreateChatException("No result was returned.");
 
         ChatMessage returnMessage = new()
         {
@@ -309,8 +336,8 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
         if (!receivedFinishReason)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            throw new SimulacrumChatException(this.ModelInfo,
-                "OpenAI Chat Completions stream ended before receiving a finish reason.", null, this.HostingProvider);
+            throw this.CreateChatException(
+                "OpenAI Chat Completions stream ended before receiving a finish reason.");
         }
 
         // Forced tool calls can end with Stop. Finalize once, only after successful stream exhaustion.
@@ -446,7 +473,7 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
             ? new OpenAIClientOptions { NetworkTimeout = RequestTimeout, RetryPolicy = new ClientRetryPolicy() }
             : new OpenAIClientOptions { Endpoint = endpoint, NetworkTimeout = RequestTimeout, RetryPolicy = new ClientRetryPolicy() };
         OpenAIClient openAIClient = new(new ApiKeyCredential(apiKey), options);
-        return openAIClient.GetChatClient(this.ModelInfo.Id);
+        return openAIClient.GetChatClient(this.ModelId);
     }
 
     #region To OpenAI types conversions
@@ -519,7 +546,15 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
     /// <returns>The configured chat completion options.</returns>
     internal ChatCompletionOptions ToOpenAIChatCompletionOptions(ChatOptions? options)
     {
-        ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(this.ModelInfo, options);
+        ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(options);
+        if (options?.TopK is not null)
+        {
+            throw new NotSupportedException("Chat Completions cannot encode TopK.");
+        }
+        if (reasoning.Output is not null && this.HostingProvider != Provider.OpenRouter)
+        {
+            throw new NotSupportedException("This Chat Completions route cannot encode reasoning output selection.");
+        }
         ChatCompletionOptions result = new();
         if (options is null)
         {
@@ -530,6 +565,9 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
         result.TopP = options.TopP;
         result.FrequencyPenalty = options.FrequencyPenalty;
         result.PresencePenalty = options.PresencePenalty;
+        result.Seed = options.Seed;
+        result.ToolChoice = ToOpenAIToolChoice(options.ToolMode);
+        result.AllowParallelToolCalls = options.AllowMultipleToolCalls;
 
         if (options.MaxOutputTokens is not null)
         {
@@ -565,14 +603,14 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
                     continue;
                 }
 
-                if (tool is HostedWebSearchTool webSearch)
+                if (tool is HostedWebSearchTool)
                 {
                     result.WebSearchOptions ??= new ChatWebSearchOptions();
+                    continue;
                 }
+                throw new NotSupportedException($"Chat Completions cannot encode tool '{tool.GetType().Name}'.");
             }
 
-            // TODO: check nullability correctness
-            result.ToolChoice = ToOpenAIToolChoice(options.ToolMode);
         }
 
         return result;
@@ -918,30 +956,32 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
     /// <exception cref="NotSupportedException">Thrown when the tool mode is not supported.</exception>
     private static ChatToolChoice? ToOpenAIToolChoice(ChatToolMode? toolMode)
     {
-        if (toolMode is not null)
+        if (toolMode is null)
         {
-            if (toolMode.Equals(ChatToolMode.None))
-            {
-                return ChatToolChoice.CreateNoneChoice();
-            }
-
-            if (toolMode.Equals(ChatToolMode.Auto))
-            {
-                return ChatToolChoice.CreateAutoChoice();
-            }
-
-            if (toolMode.Equals(ChatToolMode.RequireAny))
-            {
-                return ChatToolChoice.CreateRequiredChoice();
-            }
-
-            if (toolMode is RequiredChatToolMode requiredChatTool)
-            {
-                return ChatToolChoice.CreateFunctionChoice(requiredChatTool.RequiredFunctionName);
-            }
+            return null;
+        }
+        if (toolMode.Equals(ChatToolMode.None))
+        {
+            return ChatToolChoice.CreateNoneChoice();
         }
 
-        return null;
+        if (toolMode.Equals(ChatToolMode.Auto))
+        {
+            return ChatToolChoice.CreateAutoChoice();
+        }
+
+        if (toolMode.Equals(ChatToolMode.RequireAny))
+        {
+            return ChatToolChoice.CreateRequiredChoice();
+        }
+
+        if (toolMode is RequiredChatToolMode requiredChatTool)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(requiredChatTool.RequiredFunctionName);
+            return ChatToolChoice.CreateFunctionChoice(requiredChatTool.RequiredFunctionName);
+        }
+
+        throw new NotSupportedException($"Chat Completions cannot encode tool mode '{toolMode.GetType().Name}'.");
     }
 
     /// <summary>
@@ -978,7 +1018,7 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
 
         if (provider == Provider.OpenRouter)
         {
-            if (effort is null)
+            if (effort is null && reasoning.Output is null)
             {
                 return;
             }
@@ -988,14 +1028,24 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
                 ReasoningOutput.Full => "detailed",
                 ReasoningOutput.Summary => "concise",
                 ReasoningOutput.None => null,
-                _ => "auto"
+                _ => null
             };
 
-            string patch = summary is null
-                ? $"{{\"effort\":\"{effort}\"}}"
-                : $"{{\"effort\":\"{effort}\",\"summary\":\"{summary}\"}}";
+            Dictionary<string, object> controls = [];
+            if (effort is not null)
+            {
+                controls["effort"] = effort;
+            }
+            if (summary is not null)
+            {
+                controls["summary"] = summary;
+            }
+            if (reasoning.Output == ReasoningOutput.None)
+            {
+                controls["exclude"] = true;
+            }
 
-            target.Patch.Set("$.reasoning"u8, Encoding.UTF8.GetBytes(patch));
+            target.Patch.Set("$.reasoning"u8, JsonSerializer.SerializeToUtf8Bytes(controls));
 
             return;
         }

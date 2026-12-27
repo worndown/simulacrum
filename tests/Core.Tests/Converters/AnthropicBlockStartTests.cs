@@ -142,7 +142,7 @@ public sealed class AnthropicBlockStartTests
         List<ChatResponseUpdate> updates = [];
         DateTimeOffset before = DateTimeOffset.UtcNow;
 
-        await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(new ChatMessage(ChatRole.User, "Question")))
+        await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(new ChatMessage(ChatRole.User, "Question"), Budget()))
         {
             updates.Add(update);
         }
@@ -151,7 +151,7 @@ public sealed class AnthropicBlockStartTests
         Assert.HasCount(2, conversation.Messages);
         AssertMixedContent(conversation.Messages[1]);
         Assert.HasCount(1, handler.Requests);
-        IReadOnlyList<ChatResponse> followUp = await conversation.CompleteAsync(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call1", "result")]));
+        IReadOnlyList<ChatResponse> followUp = await conversation.CompleteAsync(new ChatMessage(ChatRole.Tool, [new FunctionResultContent("call1", "result")]), Budget());
         Assert.AreEqual("ok", followUp.Single().Text);
         AssertReplayedBlocks(handler, MixedBlocks);
     }
@@ -168,7 +168,7 @@ public sealed class AnthropicBlockStartTests
             return Task.FromResult(response);
         });
         using AnthropicMessagesChatClient client = ChatClient(handler);
-        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Question")]).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Question")], Budget()).GetAsyncEnumerator();
         DateTimeOffset before = DateTimeOffset.UtcNow;
         Task<bool>? pendingMove = null;
         try
@@ -230,7 +230,7 @@ public sealed class AnthropicBlockStartTests
     private static async Task<List<ChatResponseUpdate>> Collect(AnthropicMessagesChatClient client)
     {
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Question")]))
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Question")], Budget()))
         {
             updates.Add(update);
         }
@@ -328,7 +328,7 @@ public sealed class AnthropicBlockStartTests
         }
 
         messages.Add(new ChatMessage(ChatRole.User, "Continue"));
-        Assert.AreEqual("ok", (await client.GetResponseAsync(messages)).Text);
+        Assert.AreEqual("ok", (await client.GetResponseAsync(messages, Budget())).Text);
         AssertReplayedBlocks(handler, expected);
     }
 

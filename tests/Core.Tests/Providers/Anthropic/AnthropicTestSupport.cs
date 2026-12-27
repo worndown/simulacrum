@@ -35,6 +35,16 @@ internal static class AnthropicTestSupport
     internal static AnthropicMessagesChatClient ChatClient(ScriptedHttpHandler handler)
         => new(Client(handler), ModelRegistry.Anthropic.ClaudeHaiku55);
 
+    internal static Microsoft.Extensions.AI.ChatOptions Budget(Microsoft.Extensions.AI.ChatOptions? options = null)
+    {
+        Microsoft.Extensions.AI.ChatOptions request = options?.Clone() ?? new();
+        request.MaxOutputTokens ??= 2048;
+        return request;
+    }
+
+    internal static Microsoft.Extensions.AI.ChatOptions? RequestOptions(Microsoft.Extensions.AI.IChatClient client,
+        Microsoft.Extensions.AI.ChatOptions? options = null) => client is AnthropicMessagesChatClient ? Budget(options) : options;
+
     internal static string MessageResponse(string usage) => $$"""
                                                               {"id":"msg1","type":"message","role":"assistant","model":"test-model",
                                                                "content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","stop_sequence":null,"usage":{{usage}}}

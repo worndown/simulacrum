@@ -83,8 +83,10 @@ public sealed class DeepSeekModelProviderTests
         Assert.AreEqual("max", max.GetProperty("reasoning_effort").GetString());
         JsonElement disabled = SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
         Assert.AreEqual("disabled", disabled.GetProperty("thinking").GetProperty("type").GetString());
-        Assert.Throws<SimulacrumException>(() => SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } }));
-        Assert.Throws<SimulacrumException>(() => SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Medium } }));
+        Assert.AreEqual("xhigh", SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } })
+            .GetProperty("reasoning_effort").GetString());
+        Assert.AreEqual("medium", SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Medium } })
+            .GetProperty("reasoning_effort").GetString());
     }
 
     [TestMethod]
@@ -162,7 +164,8 @@ public sealed class DeepSeekModelProviderTests
         using OpenAICompletionsChatClient client = (OpenAICompletionsChatClient)provider.GetChatClient(model);
         SerializeOptions(client, new ChatOptions());
         SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
-        Assert.Throws<SimulacrumException>(() => SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High } }));
+        Assert.AreEqual("high", SerializeOptions(client, new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High } })
+            .GetProperty("reasoning_effort").GetString());
     }
 
     [TestMethod]

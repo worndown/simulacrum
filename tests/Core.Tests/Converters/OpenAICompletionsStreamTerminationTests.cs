@@ -459,7 +459,7 @@ public sealed class OpenAICompletionsStreamTerminationTests
         _ => throw new ArgumentOutOfRangeException(nameof(shape))
     };
 
-    private static void AssertPrematureEof(SimulacrumChatException failure, ModelInfo model)
+    private static void AssertPrematureEof(SimulacrumChatException failure, ModelInfo? model)
     {
         Assert.AreEqual(PrematureEofMessage, failure.Message);
         Assert.AreSame(model, failure.Model);

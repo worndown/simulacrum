@@ -35,13 +35,8 @@ public sealed class OpenAIEmbeddingGeneratorTests
     {
         foreach (ModelInfo model in ModelRegistry.OpenAI.AllEmbeddingModels)
         {
-            yield return [model, model.Embedding!.DefaultDimensions!.Value + 1];
-            if (model.Embedding?.SupportsDimensionReduction == false)
-            {
-                yield return [model, 1];
-                yield return [model, 512];
-                yield return [model, model.Embedding!.DefaultDimensions!.Value - 1];
-            }
+            yield return [model, 0];
+            yield return [model, -1];
         }
     }
 
@@ -70,7 +65,7 @@ public sealed class OpenAIEmbeddingGeneratorTests
         CollectionAssert.AreEqual(Inputs,
             body.RootElement.GetProperty("input").EnumerateArray().Select(value => value.GetString()).ToArray());
         bool hasDimensions = body.RootElement.TryGetProperty("dimensions", out JsonElement requestedDimensions);
-        Assert.AreEqual(model.Embedding?.SupportsDimensionReduction == true && dimensions.HasValue, hasDimensions);
+        Assert.AreEqual(dimensions.HasValue, hasDimensions);
         if (hasDimensions)
         {
             Assert.AreEqual(dimensions!.Value, requestedDimensions.GetInt32());
@@ -86,20 +81,13 @@ public sealed class OpenAIEmbeddingGeneratorTests
 
     [TestMethod]
     [DynamicData(nameof(RejectedDimensions))]
-    public async Task UnsupportedDimensions_ThrowBeforeSendingRequest(ModelInfo model, int dimensions)
+    public async Task InvalidDimensions_ThrowBeforeSendingRequest(ModelInfo model, int dimensions)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson();
         using HttpClient http = new(handler);
         using OpenAIEmbeddingGenerator generator = Generator(http, model);
-        EmbeddingGenerationOptions options = new() { Dimensions = dimensions };
-
-        ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
-            () => generator.GenerateAsync(Inputs, options));
-
-        Assert.AreEqual("options", exception.ParamName);
-        StringAssert.Contains(exception.Message, dimensions.ToString());
-        StringAssert.Contains(exception.Message, model.Id);
-        StringAssert.Contains(exception.Message, model.Embedding?.DefaultDimensions.ToString());
+        await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(
+            () => generator.GenerateAsync(Inputs, new() { Dimensions = dimensions }));
         Assert.IsEmpty(handler.Requests);
     }
 
@@ -113,8 +101,8 @@ public sealed class OpenAIEmbeddingGeneratorTests
         using HttpClient http = new(handler);
         using OpenAIEmbeddingGenerator generator = Generator(http, model);
 
-        await Assert.ThrowsExactlyAsync<ArgumentException>(() => generator.GenerateAsync(
-            [Inputs[0]], new() { Dimensions = 512 }));
+        await Assert.ThrowsExactlyAsync<ArgumentOutOfRangeException>(() => generator.GenerateAsync(
+            [Inputs[0]], new() { Dimensions = 0 }));
         Assert.IsEmpty(handler.Requests);
 
         GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync(
@@ -122,7 +110,7 @@ public sealed class OpenAIEmbeddingGeneratorTests
 
         Assert.HasCount(1, handler.Requests);
         using JsonDocument body = JsonDocument.Parse(handler.Requests[0].Body!);
-        Assert.IsFalse(body.RootElement.TryGetProperty("dimensions", out _));
+        Assert.AreEqual(model.Embedding?.DefaultDimensions, body.RootElement.GetProperty("dimensions").GetInt32());
         Assert.HasCount(1, result);
         CollectionAssert.AreEqual(vector, result[0].Vector.ToArray());
     }

@@ -29,7 +29,7 @@ public sealed class AnthropicStreamTerminationTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
 
-        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]), updates));
+        SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget()), updates));
 
         AssertPrematureEof(failure, client.ModelInfo);
         AssertPartialUpdates(updates, stage >= 3 ? "partial" : "");
@@ -55,7 +55,7 @@ public sealed class AnthropicStreamTerminationTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
 
-        await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]), updates));
+        await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget()), updates));
 
         AssertPartialUpdates(updates, "partial");
         Assert.HasCount(2, updates);
@@ -69,7 +69,7 @@ public sealed class AnthropicStreamTerminationTests
         body.Append(TextPrefix());
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using AnthropicMessagesChatClient client = ChatClient(handler);
-        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget()).GetAsyncEnumerator();
         Task<bool>? pendingMove = null;
         try
         {
@@ -108,7 +108,7 @@ public sealed class AnthropicStreamTerminationTests
         DateTimeOffset before = DateTimeOffset.UtcNow;
         List<ChatResponseUpdate> updates = [];
 
-        await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]), updates);
+        await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget()), updates);
 
         Assert.HasCount(3, updates);
         AssertPartialUpdates(updates[..^1], "ok");
@@ -159,7 +159,7 @@ public sealed class AnthropicStreamTerminationTests
         TrackingSseContent content = (TrackingSseContent)response.Content;
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(response));
         using AnthropicMessagesChatClient client = ChatClient(handler);
-        IAsyncEnumerable<ChatResponseUpdate> enumerable = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]);
+        IAsyncEnumerable<ChatResponseUpdate> enumerable = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget());
         List<ChatResponseUpdate> updates = [];
 
         if (explicitDisposal)
@@ -192,8 +192,7 @@ public sealed class AnthropicStreamTerminationTests
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using AnthropicMessagesChatClient client = ChatClient(handler);
         using CancellationTokenSource cancellation = new();
-        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync(
-            [new ChatMessage(ChatRole.User, "hi")], cancellationToken: cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget(), cancellationToken: cancellation.Token).GetAsyncEnumerator();
         Assert.IsTrue(await stream.MoveNextAsync().AsTask().WaitAsync(WaitTimeout));
         ChatResponseUpdate partial = stream.Current;
         Task<bool> pendingMove = stream.MoveNextAsync().AsTask();
@@ -230,7 +229,7 @@ public sealed class AnthropicStreamTerminationTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
 
-        AnthropicIOException failure = await Assert.ThrowsExactlyAsync<AnthropicIOException>(() => Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]), updates));
+        AnthropicIOException failure = await Assert.ThrowsExactlyAsync<AnthropicIOException>(() => Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget()), updates));
 
         Assert.AreSame(original, failure);
         AssertPartialUpdates(updates, "partial");
@@ -248,7 +247,7 @@ public sealed class AnthropicStreamTerminationTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         List<ChatResponseUpdate> updates = [];
 
-        AnthropicSseException failure = await Assert.ThrowsExactlyAsync<AnthropicSseException>(() => Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]), updates));
+        AnthropicSseException failure = await Assert.ThrowsExactlyAsync<AnthropicSseException>(() => Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget()), updates));
 
         StringAssert.Contains(failure.Message, "Overloaded");
         Assert.AreEqual("partial", string.Concat(updates.Select(update => update.Text)));
@@ -271,7 +270,7 @@ public sealed class AnthropicStreamTerminationTests
         body.Append(CompleteStream());
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(StreamResponse(body)));
         using AnthropicMessagesChatClient client = ChatClient(handler);
-        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget()).GetAsyncEnumerator();
         Task<bool>? pendingMove = null;
         try
         {
@@ -308,7 +307,7 @@ public sealed class AnthropicStreamTerminationTests
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(
             completions.Dequeue() ? CompleteStream() : IncompleteStream(5))));
         using AnthropicMessagesChatClient client = ChatClient(handler);
-        IAsyncEnumerable<ChatResponseUpdate> enumerable = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]);
+        IAsyncEnumerable<ChatResponseUpdate> enumerable = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget());
 
         for (int i = 0; i < 3; i++)
         {

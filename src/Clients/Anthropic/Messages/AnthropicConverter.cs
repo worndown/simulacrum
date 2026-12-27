@@ -22,18 +22,44 @@ internal static class AnthropicConverter
     /// <param name="options">Optional chat configuration options.</param>
     /// <returns>A <see cref="MessageCreateParams"/> object configured for the Anthropic API.</returns>
     public static MessageCreateParams ToMessageCreateParams(IEnumerable<ChatMessage> messages, ModelInfo modelInfo, ChatOptions? options)
+        => ToMessageCreateParams(messages, modelInfo.Id, options);
+
+    /// <summary>
+    /// Converts explicit caller settings, preserving omitted budgets on hosts that allow them.
+    /// </summary>
+    public static MessageCreateParams ToMessageCreateParams(IEnumerable<ChatMessage> messages, string modelId,
+        ChatOptions? options, bool requiresMaxTokens = true)
     {
-        ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(modelInfo, options);
+        ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(options);
         if (reasoning.Override == "minimal")
         {
-            throw ReasoningValidation.Unsupported(modelInfo, "minimal reasoning in the Anthropic Messages adapter");
+            throw new NotSupportedException("The Anthropic Messages adapter cannot encode minimal reasoning.");
+        }
+        long? maxTokens = options?.MaxOutputTokens;
+        if (requiresMaxTokens && maxTokens is null)
+        {
+            throw new ArgumentException("Messages requires an explicit ChatOptions.MaxOutputTokens budget.", nameof(options));
+        }
+        if (options?.Seed is not null || options?.FrequencyPenalty is not null || options?.PresencePenalty is not null)
+        {
+            throw new NotSupportedException("Messages cannot encode Seed or frequency or presence penalties.");
         }
 
         (List<MessageParam> messageParams, MessageCreateParamsSystem? system) = ToMessageParams(messages, options);
 
-        ToolChoice toolChoice = ToAnthropicToolChoice(options?.ToolMode);
-        long maxTokens = options?.MaxOutputTokens ?? modelInfo.MaxOutputTokens
-            ?? throw new ArgumentException("Messages requires a MaxOutputTokens budget.", nameof(options));
+        ToolChoice? toolChoice = ToAnthropicToolChoice(options?.ToolMode);
+        if (options?.AllowMultipleToolCalls is { } allowMultiple)
+        {
+            if (toolChoice is null || options.ToolMode is NoneChatToolMode)
+            {
+                throw new NotSupportedException("Messages requires an explicit auto or required tool choice to encode AllowMultipleToolCalls.");
+            }
+            Dictionary<string, JsonElement> choice = new(toolChoice.Json.EnumerateObject()
+                .ToDictionary(property => property.Name, property => property.Value));
+            choice["disable_parallel_tool_use"] = JsonSerializer.SerializeToElement(!allowMultiple);
+            toolChoice = JsonSerializer.Deserialize<ToolChoice>(JsonSerializer.Serialize(choice));
+        }
+
         ThinkingConfigParam? thinkingConfig = null;
         Effort? effort = null;
         JsonOutputFormat? format = null;
@@ -57,7 +83,7 @@ internal static class AnthropicConverter
                 : reasoning.Effort is { } requestedEffort
                     ? ToEffort(requestedEffort)
                     : null;
-            if (effort is not null || reasoning.Output is ReasoningOutput.Summary or ReasoningOutput.Full)
+            if (effort is not null || reasoning.Output is not null)
             {
                 thinkingConfig = new ThinkingConfigParam(new ThinkingConfigAdaptive
                 {
@@ -102,13 +128,12 @@ internal static class AnthropicConverter
                 if (aiTool is HostedWebSearchTool)
                 {
                     // TODO: add current location
-                    WebSearchTool20250305 webSearchTool = new()
-                    {
-                        MaxUses = 3
-                    };
+                    WebSearchTool20250305 webSearchTool = new();
 
                     tools.Add(new ToolUnion(webSearchTool));
+                    continue;
                 }
+                throw new NotSupportedException($"Messages cannot encode tool '{aiTool.GetType().Name}'.");
             }
         }
 
@@ -117,7 +142,7 @@ internal static class AnthropicConverter
             if (options.ResponseFormat == ChatResponseFormat.Json)
             {
                 // TODO: Anthropic messages protocol doesn't support non-schematized Json output
-                throw new SimulacrumChatException(modelInfo, "Only JSON schema response format is supported by Messages API.");
+                throw new NotSupportedException("Only JSON schema response format is supported by Messages API.");
             }
 
             if (options.ResponseFormat is ChatResponseFormatJson { Schema: not null } jsonSchema)
@@ -138,18 +163,37 @@ internal static class AnthropicConverter
             };
         }
 
-        return new MessageCreateParams
+        // Raw parameters preserve omission where the SDK's required MaxTokens property
+        // is stricter than the selected host. No placeholder budget is serialized.
+        Dictionary<string, JsonElement> parameters = new()
         {
-            Messages = messageParams,
-            Model = modelInfo.Id,
-            MaxTokens = maxTokens,
-            System = system,
-            Tools = tools,
-            ToolChoice = toolChoice,
-            Thinking = thinkingConfig,
-            OutputConfig = outputConfig,
-            StopSequences = stopSequences
+            ["messages"] = JsonSerializer.SerializeToElement(messageParams),
+            ["model"] = JsonSerializer.SerializeToElement(modelId)
         };
+
+        Add("max_tokens", maxTokens);
+        Add("temperature", options?.Temperature);
+        Add("top_p", options?.TopP);
+        Add("top_k", options?.TopK);
+        Add("system", system);
+        Add("tools", tools);
+        Add("tool_choice", toolChoice);
+        Add("thinking", thinkingConfig);
+        Add("output_config", outputConfig);
+        Add("stop_sequences", stopSequences);
+        
+        return MessageCreateParams.FromRawUnchecked(
+            rawBodyData: parameters,
+            rawQueryData: new Dictionary<string, JsonElement>(),
+            rawHeaderData: new Dictionary<string, JsonElement>());
+
+        void Add(string name, object? value)
+        {
+            if (value is not null)
+            {
+                parameters[name] = JsonSerializer.SerializeToElement(value);
+            }
+        }
     }
 
     /// <summary>
@@ -312,12 +356,11 @@ internal static class AnthropicConverter
     /// <returns>The corresponding Anthropic tool choice, or <c>null</c> if <paramref name="toolMode"/> is <c>null</c>.</returns>
     /// <exception cref="ArgumentException">Thrown when the tool mode requires a function name but none is provided.</exception>
     /// <exception cref="NotSupportedException">Thrown when the tool mode type is not supported.</exception>
-    internal static ToolChoice ToAnthropicToolChoice(ChatToolMode? toolMode)
+    internal static ToolChoice? ToAnthropicToolChoice(ChatToolMode? toolMode)
     {
         if (toolMode is null)
         {
-            // Tool choice is a mandatory parameter
-            return new ToolChoice(new ToolChoiceNone());
+            return null;
         }
 
         if (toolMode.Equals(ChatToolMode.None))

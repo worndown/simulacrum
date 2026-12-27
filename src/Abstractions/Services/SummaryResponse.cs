@@ -10,12 +10,14 @@ public sealed class SummaryResponse<T>
     /// <summary>
     /// Initializes a summary response with its value, usage, model, and optional client metadata.
     /// </summary>
-    public SummaryResponse(T response, UsageDetails usageDetails, ModelInfo modelInfo, ChatClientMetadata? clientMetadata = null)
+    public SummaryResponse(T response, UsageDetails usageDetails, ModelInfo? modelInfo,
+        ChatClientMetadata? clientMetadata = null, string? modelId = null)
     {
         this.Response = response;
         this.UsageDetails = usageDetails;
         this.ModelInfo = modelInfo;
         this.ClientMetadata = clientMetadata;
+        this.ModelId = modelId ?? clientMetadata?.DefaultModelId ?? modelInfo?.Id;
     }
 
     /// <summary>
@@ -31,7 +33,12 @@ public sealed class SummaryResponse<T>
     /// <summary>
     /// Gets the model used to generate the summary.
     /// </summary>
-    public ModelInfo ModelInfo { get; }
+    public ModelInfo? ModelInfo { get; }
+
+    /// <summary>
+    /// Gets the summary request's model ID independently of optional metadata.
+    /// </summary>
+    public string? ModelId { get; }
 
     /// <summary>
     /// The summarizing client's hosting service and request model metadata, when available.

@@ -59,8 +59,7 @@ public sealed class SummarizerTests
 
         Assert.IsNotNull(client.LastOptions);
         Assert.AreEqual(ExpectedSystemPrompt, client.LastOptions.Instructions);
-        Assert.IsNotNull(client.LastOptions.Reasoning);
-        Assert.AreEqual(ReasoningEffort.Low, client.LastOptions.Reasoning.Effort);
+        Assert.IsNull(client.LastOptions.Reasoning);
 
         Assert.AreEqual("Weekend trip planning", response.Response);
         Assert.AreEqual(11, response.UsageDetails.InputTokenCount);
@@ -199,7 +198,7 @@ public sealed class SummarizerTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        public object? GetService(Type serviceType, object? serviceKey = null) => serviceType == typeof(ModelInfo) ? this.ModelInfo : null;
 
         public void Dispose()
         {

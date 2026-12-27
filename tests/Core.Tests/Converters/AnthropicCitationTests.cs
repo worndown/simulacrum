@@ -286,7 +286,7 @@ public sealed class AnthropicCitationTests
             return Task.FromResult(response);
         });
         using AnthropicMessagesChatClient client = ChatClient(handler);
-        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Question")]).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Question")], Budget()).GetAsyncEnumerator();
         Assert.IsTrue(await stream.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
         ChatResponseUpdate initial = stream.Current;
         Assert.AreEqual("Initial ", initial.Text);
@@ -333,7 +333,7 @@ public sealed class AnthropicCitationTests
         Conversation conversation = new(client) { AutoInvokeTools = false };
         List<ChatResponseUpdate> updates = [];
 
-        await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(new ChatMessage(ChatRole.User, "Question")))
+        await foreach (ChatResponseUpdate update in conversation.CompleteStreamingAsync(new ChatMessage(ChatRole.User, "Question"), Budget()))
         {
             updates.Add(update);
         }
@@ -347,7 +347,7 @@ public sealed class AnthropicCitationTests
             AssertAnnotations((TextContent)assistant.Contents[i], [citation]);
         }
 
-        await conversation.CompleteAsync(new ChatMessage(ChatRole.User, "Continue"));
+        await conversation.CompleteAsync(new ChatMessage(ChatRole.User, "Continue"), Budget());
         Assert.HasCount(2, handler.Requests);
         AssertReplayedBlocks(handler, blocks);
     }
@@ -356,10 +356,10 @@ public sealed class AnthropicCitationTests
     {
         if (!streaming)
         {
-            return await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Question")]);
+            return await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Question")], Budget());
         }
 
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Question")]))
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Question")], Budget()))
         {
             updates.Add(update);
         }
@@ -477,7 +477,7 @@ public sealed class AnthropicCitationTests
     private static async Task AssertReplay(AnthropicMessagesChatClient client, ScriptedHttpHandler handler, ChatResponse response, string[] blocks)
     {
         Assert.HasCount(1, handler.Requests);
-        ChatResponse next = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Question"), response.Messages.Single(), new ChatMessage(ChatRole.User, "Continue")]);
+        ChatResponse next = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Question"), response.Messages.Single(), new ChatMessage(ChatRole.User, "Continue")], Budget());
         Assert.AreEqual("ok", next.Text);
         Assert.HasCount(2, handler.Requests);
         AssertReplayedBlocks(handler, blocks);

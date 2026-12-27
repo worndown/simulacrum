@@ -88,8 +88,22 @@ internal static class GoogleInteractionsConverter
     /// <param name="options">Optional chat options (temperature, tools, etc.).</param>
     /// <returns>A tuple of converted content list and generation config.</returns>
     public static (List<Content> Contents, GenerateContentConfig Config) CreateRequest(ModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options)
+        => CreateRequest(modelInfo.Id, messages, options);
+
+    /// <summary>
+    /// Creates a request without consulting model capability hints.
+    /// </summary>
+    public static (List<Content> Contents, GenerateContentConfig Config) CreateRequest(string modelId, IEnumerable<ChatMessage> messages, ChatOptions? options)
     {
-        ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(modelInfo, options);
+        ReasoningSelection reasoning = ReasoningValidation.ResolveOptions(options);
+        if (reasoning.Override == "max")
+        {
+            throw new NotSupportedException("The Google adapter cannot encode max reasoning.");
+        }
+        if (options?.AllowMultipleToolCalls is not null)
+        {
+            throw new NotSupportedException("Google generateContent cannot encode AllowMultipleToolCalls.");
+        }
         List<Content> contents = [];
         GenerateContentConfig config = new();
 
@@ -117,7 +131,7 @@ internal static class GoogleInteractionsConverter
 
             if (options.Seed is { } seed)
             {
-                config.Seed ??= (int)seed;
+                config.Seed ??= checked((int)seed);
             }
 
             if (options.StopSequences is { } stopSequences)
@@ -140,7 +154,7 @@ internal static class GoogleInteractionsConverter
                 config.TopK ??= topK;
             }
 
-            config.ThinkingConfig = CreateThinkingConfig(modelInfo, reasoning);
+            config.ThinkingConfig = CreateThinkingConfig(reasoning);
 
             // Populate tools. Each kind of tool is added on its own, except for function declarations,
             // which are grouped into a single FunctionDeclaration.
@@ -172,6 +186,8 @@ internal static class GoogleInteractionsConverter
                         case HostedWebSearchTool:
                             (config.Tools ??= new List<Tool>()).Add(new Tool { GoogleSearch = new GoogleSearch() });
                             break;
+                        default:
+                            throw new NotSupportedException($"Google generateContent cannot encode tool '{tool.GetType().Name}'.");
                     }
                 }
             }
@@ -184,7 +200,7 @@ internal static class GoogleInteractionsConverter
             }
 
             // Transfer over the tool mode if there are any tools.
-            if (options.ToolMode is { } toolMode && config.Tools?.Count > 0)
+            if (options.ToolMode is { } toolMode)
             {
                 switch (toolMode)
                 {
@@ -204,6 +220,8 @@ internal static class GoogleInteractionsConverter
                         }
 
                         break;
+                    default:
+                        throw new NotSupportedException($"Google generateContent cannot encode tool mode '{toolMode.GetType().Name}'.");
                 }
             }
 
@@ -255,16 +273,10 @@ internal static class GoogleInteractionsConverter
     /// <summary>
     /// Creates a <see cref="ThinkingConfig"/> from the validated reasoning controls.
     /// </summary>
-    /// <param name="modelInfo">Model information used to determine supported thinking levels.</param>
     /// <param name="reasoning">The effective reasoning controls.</param>
     /// <returns>A configured <see cref="ThinkingConfig"/>, or null for provider defaults.</returns>
-    private static ThinkingConfig? CreateThinkingConfig(ModelInfo modelInfo, ReasoningSelection reasoning)
+    private static ThinkingConfig? CreateThinkingConfig(ReasoningSelection reasoning)
     {
-        if (reasoning.Override == "max")
-        {
-            throw ReasoningValidation.Unsupported(modelInfo, "max reasoning in the Google adapter");
-        }
-
         if (reasoning == default)
         {
             return null;

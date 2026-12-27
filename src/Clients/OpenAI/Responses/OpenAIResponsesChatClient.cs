@@ -73,7 +73,16 @@ public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
     /// Initializes the Responses adapter with an OpenAI Responses client and model information.
     /// </summary>
     internal OpenAIResponsesChatClient(ResponsesClient client, ModelInfo modelInfo)
-        : base(modelInfo, Provider.OpenAI)
+        : this(client, modelInfo.Id, modelInfo)
+    {
+    }
+
+    /// <summary>
+    /// Initializes the adapter with an exact request ID and optional diagnostics.
+    /// </summary>
+    internal OpenAIResponsesChatClient(ResponsesClient client, string modelId, ModelInfo? modelInfo = null,
+        Provider? provider = Provider.OpenAI, Uri? endpoint = null)
+        : base(modelId, provider, endpoint ?? new Uri("https://api.openai.com/v1/"), modelInfo)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
     }
@@ -87,6 +96,24 @@ public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
         : base(modelInfo, Provider.OpenAI, new Uri("https://api.openai.com/v1/"))
     {
         this.client = CreateResponsesClient(apiKey, endpoint: null);
+    }
+
+    /// <summary>
+    /// Creates a Responses client without requiring model metadata.
+    /// </summary>
+    public OpenAIResponsesChatClient(string apiKey, string modelId)
+        : base(modelId, Provider.OpenAI, new Uri("https://api.openai.com/v1/"))
+    {
+        this.client = CreateResponsesClient(apiKey, endpoint: null);
+    }
+
+    /// <summary>
+    /// Creates a Responses client for the selected host and exact model or deployment ID.
+    /// </summary>
+    public OpenAIResponsesChatClient(Uri endpoint, string apiKey, string modelId, Provider? provider = null)
+        : base(modelId, provider, NormalizeEndpoint(endpoint))
+    {
+        this.client = CreateResponsesClient(apiKey, NormalizeEndpoint(endpoint));
     }
 
     /// <summary>
@@ -123,7 +150,7 @@ public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
         this.ValidateOptions(options);
 
         bool hasFunctionCalls = false;
-        CreateResponseOptions responseOptions = OpenAIResponsesConverter.ToResponseCreationOptions(messages, options, this.ModelInfo);
+        CreateResponseOptions responseOptions = OpenAIResponsesConverter.ToResponseCreationOptions(messages, options, this.ModelId);
         ClientResult<ResponseResult> response = await this.client.CreateResponseAsync(responseOptions, cancellationToken).ConfigureAwait(false);
         this.ThrowIfFailed(response.Value);
 
@@ -176,7 +203,7 @@ public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
             }
             else
             {
-                throw new SimulacrumChatException(this.ModelInfo, $"Unhandled response item: {item.GetType()}.", null, this.HostingProvider);
+                throw this.CreateChatException($"Unhandled response item: {item.GetType()}.");
             }
         }
 
@@ -214,7 +241,7 @@ public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
     {
         this.ValidateOptions(options);
 
-        CreateResponseOptions responseOptions = OpenAIResponsesConverter.ToResponseCreationOptions(messages, options, this.ModelInfo, true);
+        CreateResponseOptions responseOptions = OpenAIResponsesConverter.ToResponseCreationOptions(messages, options, this.ModelId, true);
 
         DateTimeOffset? createdAt = null;
         string? modelId = null;
@@ -388,8 +415,8 @@ public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
         if (!hasTerminalResponse)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            throw new SimulacrumChatException(this.ModelInfo,
-                "OpenAI Responses stream ended before receiving response.completed or response.incomplete.", null, this.HostingProvider);
+            throw this.CreateChatException(
+                "OpenAI Responses stream ended before receiving response.completed or response.incomplete.");
         }
     }
 
@@ -558,7 +585,7 @@ public class OpenAIResponsesChatClient : ChatClientBase, IChatClient
             description += $" Message: {message}";
         }
 
-        SimulacrumChatException failure = new(this.ModelInfo, description, null, this.HostingProvider);
+        SimulacrumChatException failure = this.CreateChatException(description);
         if (code is not null)
         {
             failure.Data["openai.responses.error_code"] = code;

@@ -52,7 +52,15 @@ public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     /// Initializes the Google adapter with an SDK client and model information.
     /// </summary>
     internal GoogleInteractionsChatClient(Client client, ModelInfo modelInfo)
-        : base(modelInfo, Provider.Google, new Uri("https://generativelanguage.googleapis.com/"))
+        : this(client, modelInfo.Id, modelInfo)
+    {
+    }
+
+    /// <summary>
+    /// Initializes the adapter with an exact request ID and optional diagnostics.
+    /// </summary>
+    internal GoogleInteractionsChatClient(Client client, string modelId, ModelInfo? modelInfo = null)
+        : base(modelId, Provider.Google, new Uri("https://generativelanguage.googleapis.com/"), modelInfo)
     {
         this.client = client;
     }
@@ -71,6 +79,16 @@ public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
             throw new ArgumentException("Missing Gemini API key.", nameof(apiKey));
         }
 
+        this.client = new Client(vertexAI: false, apiKey: apiKey);
+    }
+
+    /// <summary>
+    /// Creates a Google generateContent client without requiring model metadata.
+    /// </summary>
+    public GoogleInteractionsChatClient(string apiKey, string modelId)
+        : base(modelId, Provider.Google, new Uri("https://generativelanguage.googleapis.com/"))
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         this.client = new Client(vertexAI: false, apiKey: apiKey);
     }
 
@@ -95,11 +113,11 @@ public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
         this.ValidateOptions(options);
 
         // Prepare request
-        (List<Content> contents, GenerateContentConfig config) = GoogleInteractionsConverter.CreateRequest(this.ModelInfo, messages, options);
+        (List<Content> contents, GenerateContentConfig config) = GoogleInteractionsConverter.CreateRequest(this.ModelId, messages, options);
 
         // Generate response
         GenerateContentResponse generatedResponse =
-            await this.client.Models.GenerateContentAsync(this.ModelInfo.Id, contents, config, cancellationToken).ConfigureAwait(false);
+            await this.client.Models.GenerateContentAsync(this.ModelId, contents, config, cancellationToken).ConfigureAwait(false);
 
         // Convert response
         List<AIContent> aiContents = [];
@@ -111,7 +129,7 @@ public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
         // Return response
         return new ChatResponse(new ChatMessage(ChatRole.Assistant, aiContents))
         {
-            ModelId = this.ModelInfo.Id,
+            ModelId = this.ModelId,
             CreatedAt = generatedResponse.CreateTime ?? DateTimeOffset.UtcNow,
             ResponseId = generatedResponse.ResponseId,
             FinishReason = ResolveFinishReason(responseDetails, responseDetails.HasFunctionCalls),
@@ -150,11 +168,11 @@ public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
         this.ValidateOptions(options);
 
         // Prepare request
-        (List<Content> contents, GenerateContentConfig config) = GoogleInteractionsConverter.CreateRequest(this.ModelInfo, messages, options);
+        (List<Content> contents, GenerateContentConfig config) = GoogleInteractionsConverter.CreateRequest(this.ModelId, messages, options);
 
         // Generate response
         ConfiguredCancelableAsyncEnumerable<GenerateContentResponse> contentStream = this.client.Models.GenerateContentStreamAsync(
-            this.ModelInfo.Id,
+            this.ModelId,
             contents,
             config).WithCancellation(cancellationToken).ConfigureAwait(false);
 
@@ -174,7 +192,7 @@ public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
         {
             if (modelId is null)
             {
-                modelId = !string.IsNullOrWhiteSpace(generatedResponse.ModelVersion) ? generatedResponse.ModelVersion : this.ModelInfo.Id;
+                modelId = !string.IsNullOrWhiteSpace(generatedResponse.ModelVersion) ? generatedResponse.ModelVersion : this.ModelId;
                 responseId = generatedResponse.ResponseId;
                 createdAt = generatedResponse.CreateTime ?? DateTimeOffset.UtcNow;
             }
@@ -217,9 +235,9 @@ public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
         cancellationToken.ThrowIfCancellationRequested();
         if (!hasProviderCompletion)
         {
-            throw new SimulacrumChatException(this.ModelInfo,
+            throw this.CreateChatException(
                 "Google generateContent stream ended before receiving a terminal finish reason or blocked-prompt completion.",
-                null, this.HostingProvider);
+                null);
         }
 
         List<AIContent> completedAttribution = [];

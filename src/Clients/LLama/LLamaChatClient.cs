@@ -13,6 +13,11 @@ namespace Simulacrum.AI.Clients.LLama;
 /// </summary>
 public sealed class LLamaChatClient : ChatClientBase, IChatClient
 {
+    /// <summary>
+    /// The complete local execution descriptor, including verified capabilities.
+    /// </summary>
+    public new ModelInfo ModelInfo => base.ModelInfo!;
+
     private readonly int contextSize;
     private readonly Func<ChatOptions?, ILLamaGenerationBackend> createBackend;
     private readonly SemaphoreSlim generationGate = new(1, 1);

@@ -12,14 +12,17 @@ internal sealed class Summarizer : ISummarizer
     private const string RequestPrompt = "Generate short title for user request included above. Do not enclose title in parenthesis, do not use new lines, emojis, or other formatting. Do not use any prefixes, only resulting summary.";
 
     private readonly IChatClient client;
+    private readonly ChatOptions? options;
 
     /// <summary>
     /// Initializes a new instance of the Summarizer class.
     /// </summary>
     /// <param name="client">Chat client.</param>
-    public Summarizer(IChatClient client)
+    /// <param name="options">Application-supplied inference options, including any required budget.</param>
+    public Summarizer(IChatClient client, ChatOptions? options = null)
     {
         this.client = client;
+        this.options = options?.Clone();
     }
 
     /// <summary>
@@ -43,14 +46,10 @@ internal sealed class Summarizer : ISummarizer
             new(ChatRole.User, RequestPrompt)
         ];
 
-        ChatOptions options = new()
-        {
-            Instructions = SystemPrompt
-        };
+        ChatOptions options = this.options?.Clone() ?? new();
+        options.Instructions = SystemPrompt;
 
-        options.Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low };
-
-        ModelInfo modelInfo = ((ChatClientBase)this.client).ModelInfo;
+        ModelInfo? modelInfo = this.client.GetService(typeof(ModelInfo)) as ModelInfo;
         ChatClientMetadata? clientMetadata = this.client.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata;
 
         using (CancellationTokenSource cts = new(TimeSpan.FromSeconds(10)))
@@ -67,9 +66,11 @@ internal sealed class Summarizer : ISummarizer
                         {
                             InputTokenCount = response.Usage?.InputTokenCount ?? 0,
                             OutputTokenCount = response.Usage?.OutputTokenCount ?? 0,
-                            TotalTokenCount = response.Usage?.TotalTokenCount ?? 0
+                            TotalTokenCount = response.Usage?.TotalTokenCount ?? 0,
+                            CachedInputTokenCount = response.Usage?.CachedInputTokenCount,
+                            ReasoningTokenCount = response.Usage?.ReasoningTokenCount
                         },
-                        modelInfo, clientMetadata);
+                        modelInfo, clientMetadata, response.ModelId);
                 }
             }
             catch (OperationCanceledException)

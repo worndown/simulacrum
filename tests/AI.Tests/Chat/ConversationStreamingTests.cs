@@ -180,7 +180,7 @@ public sealed class ConversationStreamingTests
         FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         Conversation conversation = new(client, time);
         time.Advance(TimeSpan.FromMinutes(1));
-        await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(Chat.User("baseline question")))
+        await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(Chat.User("baseline question"), Budget()))
         {
         }
 
@@ -195,7 +195,7 @@ public sealed class ConversationStreamingTests
         time.Advance(TimeSpan.FromMinutes(1));
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(
-            conversation.CompleteStreamingAsync(Chat.User("interrupted question")), partial));
+            conversation.CompleteStreamingAsync(Chat.User("interrupted question"), Budget()), partial));
 
         AssertPrematureEof(failure, client.ModelInfo);
         AssertPartialUpdates(partial, stage >= 3 ? "partial" : "");
@@ -205,7 +205,7 @@ public sealed class ConversationStreamingTests
         Assert.HasCount(2, handler.Requests);
 
         time.Advance(TimeSpan.FromMinutes(1));
-        await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(Chat.User("recovery question")))
+        await foreach (ChatResponseUpdate _ in conversation.CompleteStreamingAsync(Chat.User("recovery question"), Budget()))
         {
         }
 

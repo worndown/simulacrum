@@ -9,6 +9,7 @@ using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Core.Extensions;
+using static Simulacrum.AI.Core.Tests.Providers.Anthropic.AnthropicTestSupport;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
 namespace Simulacrum.AI.Core.Tests.Converters;
@@ -29,7 +30,7 @@ public sealed class ReasoningConverterTests
             foreach (ChatOptions? options in new ChatOptions?[] { null, new(), new() { Reasoning = new ReasoningOptions() }, new() { ReasoningEffortOverride = "" } })
             {
                 Assert.IsNull(OpenAIResponsesConverter.ToResponseCreationOptions([], options, model).ReasoningOptions);
-                Assert.IsNull(AnthropicConverter.ToMessageCreateParams([], model, options).Thinking);
+                Assert.IsNull(AnthropicConverter.ToMessageCreateParams([], model, Budget(options)).Thinking);
                 Assert.IsNull(GoogleInteractionsConverter.CreateRequest(model, [], options).Config.ThinkingConfig);
                 using OpenAICompletionsChatClient client = new("test-key", model);
                 JsonElement json = Serialize(client.ToOpenAIChatCompletionOptions(options));
@@ -80,7 +81,7 @@ public sealed class ReasoningConverterTests
     public void DeepSeek_PreservesAdvertisedStandardEfforts(ReasoningEffort effort, string expected)
     {
         using OpenAICompletionsChatClient client = new(new Uri("https://api.deepseek.com/"), "test-key", ModelRegistry.DeepSeek.DeepSeek4Flash, Provider.DeepSeek);
-        JsonElement json = Serialize(client.ToOpenAIChatCompletionOptions(new ChatOptions { Reasoning = new ReasoningOptions { Effort = effort } }));
+        JsonElement json = Serialize(client.ToOpenAIChatCompletionOptions(new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = effort } }));
         Assert.AreEqual(expected, json.GetProperty("reasoning_effort").GetString());
     }
 
@@ -93,19 +94,19 @@ public sealed class ReasoningConverterTests
             ReasoningEffortOverride = "max", Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Medium }
         }));
         Assert.AreEqual("max", max.GetProperty("reasoning_effort").GetString());
-        JsonElement off = Serialize(deepSeek.ToOpenAIChatCompletionOptions(new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } }));
+        JsonElement off = Serialize(deepSeek.ToOpenAIChatCompletionOptions(new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } }));
         Assert.AreEqual("disabled", off.GetProperty("thinking").GetProperty("type").GetString());
         Assert.IsFalse(off.TryGetProperty("reasoning_effort", out _));
 
         using OpenAICompletionsChatClient generic = new("test-key", ModelRegistry.OpenAI.Gpt54Mini);
-        JsonElement extraHigh = Serialize(generic.ToOpenAIChatCompletionOptions(new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } }));
+        JsonElement extraHigh = Serialize(generic.ToOpenAIChatCompletionOptions(new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } }));
         Assert.AreEqual("xhigh", extraHigh.GetProperty("reasoning_effort").GetString());
-        JsonElement genericOff = Serialize(generic.ToOpenAIChatCompletionOptions(new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } }));
+        JsonElement genericOff = Serialize(generic.ToOpenAIChatCompletionOptions(new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } }));
         Assert.AreEqual("none", genericOff.GetProperty("reasoning_effort").GetString());
         Assert.IsFalse(genericOff.TryGetProperty("thinking", out _));
 
         using OpenAICompletionsChatClient otherHost = new(new Uri("https://other.invalid/"), "test-key", ModelRegistry.DeepSeek.DeepSeek4Flash);
-        JsonElement otherOff = Serialize(otherHost.ToOpenAIChatCompletionOptions(new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } }));
+        JsonElement otherOff = Serialize(otherHost.ToOpenAIChatCompletionOptions(new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } }));
         Assert.AreEqual("none", otherOff.GetProperty("reasoning_effort").GetString());
         Assert.IsFalse(otherOff.TryGetProperty("thinking", out _));
     }
@@ -114,29 +115,31 @@ public sealed class ReasoningConverterTests
     public void Anthropic_DistinguishesExtraHighAndMaxAndHonorsDisplay()
     {
         MessageCreateParams extraHigh = AnthropicConverter.ToMessageCreateParams([], ModelRegistry.Anthropic.ClaudeSonnet55,
-            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } });
+            new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } });
         Assert.AreEqual("xhigh", extraHigh.OutputConfig!.Effort?.Raw());
         MessageCreateParams max = AnthropicConverter.ToMessageCreateParams([], ModelRegistry.Anthropic.ClaudeSonnet55,
-            new ChatOptions { ReasoningEffortOverride = "max", Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None, Output = ReasoningOutput.None } });
+            new ChatOptions { MaxOutputTokens = 2048, ReasoningEffortOverride = "max", Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None, Output = ReasoningOutput.None } });
         Assert.AreEqual("max", max.OutputConfig!.Effort?.Raw());
         Assert.IsTrue(max.Thinking!.TryPickAdaptive(out ThinkingConfigAdaptive? adaptive));
         Assert.AreEqual("omitted", adaptive!.Display?.Raw());
         foreach (ReasoningOutput output in new[] { ReasoningOutput.Summary, ReasoningOutput.Full })
         {
             MessageCreateParams visible = AnthropicConverter.ToMessageCreateParams([], ModelRegistry.Anthropic.ClaudeSonnet55,
-                new ChatOptions { Reasoning = new ReasoningOptions { Output = output } });
+                new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Output = output } });
             Assert.IsTrue(visible.Thinking!.TryPickAdaptive(out adaptive));
             Assert.AreEqual("summarized", adaptive!.Display?.Raw());
             Assert.IsNull(visible.OutputConfig);
         }
 
         MessageCreateParams off = AnthropicConverter.ToMessageCreateParams([], ModelRegistry.Anthropic.ClaudeHaiku55,
-            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
+            new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
         Assert.IsTrue(off.Thinking!.TryPickDisabled(out _));
 
-        // Hiding output alone must not enable thinking on an optional model.
-        Assert.IsNull(AnthropicConverter.ToMessageCreateParams([], ModelRegistry.Anthropic.ClaudeHaiku55,
-            new ChatOptions { Reasoning = new ReasoningOptions { Output = ReasoningOutput.None } }).Thinking);
+        // The display request requires a thinking configuration, independently of metadata.
+        ThinkingConfigParam hidden = AnthropicConverter.ToMessageCreateParams([], ModelRegistry.Anthropic.ClaudeHaiku55,
+            new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Output = ReasoningOutput.None } }).Thinking!;
+        Assert.IsTrue(hidden.TryPickAdaptive(out ThinkingConfigAdaptive? hiddenConfig));
+        Assert.AreEqual("omitted", hiddenConfig!.Display?.Raw());
     }
 
     [TestMethod]
@@ -145,7 +148,7 @@ public sealed class ReasoningConverterTests
         foreach (ReasoningOutput output in Enum.GetValues<ReasoningOutput>())
         {
             ThinkingConfig config = GoogleInteractionsConverter.CreateRequest(ModelRegistry.Google.Gemini4Hydrogen, [],
-                new ChatOptions { Reasoning = new ReasoningOptions { Output = output } }).Config.ThinkingConfig!;
+                new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Output = output } }).Config.ThinkingConfig!;
             Assert.AreEqual(output != ReasoningOutput.None, config.IncludeThoughts);
             Assert.IsNull(config.ThinkingLevel);
         }
@@ -155,11 +158,11 @@ public sealed class ReasoningConverterTests
             IsSupported = true, MinimalReasoning = true, SupportedEfforts = [ReasoningEffort.High]
         }, ModelPublishers.Google);
         ThinkingConfig minimum = GoogleInteractionsConverter.CreateRequest(minimal, [],
-            new ChatOptions { ReasoningEffortOverride = "minimal", Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } }).Config.ThinkingConfig!;
+            new ChatOptions { MaxOutputTokens = 2048, ReasoningEffortOverride = "minimal", Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } }).Config.ThinkingConfig!;
         Assert.AreEqual(ThinkingLevel.Minimal, minimum.ThinkingLevel);
         ModelInfo optional = ReasoningTestSupport.Model(ReasoningCapabilities.Optional, ModelPublishers.Google);
         ThinkingConfig off = GoogleInteractionsConverter.CreateRequest(optional, [],
-            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None, Output = ReasoningOutput.Full } }).Config.ThinkingConfig!;
+            new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None, Output = ReasoningOutput.Full } }).Config.ThinkingConfig!;
         Assert.AreEqual(0, off.ThinkingBudget);
         Assert.AreEqual(false, off.IncludeThoughts);
     }
@@ -171,8 +174,8 @@ public sealed class ReasoningConverterTests
         {
             IsSupported = true, MinimalReasoning = true, MaxReasoning = true
         });
-        Assert.ThrowsExactly<SimulacrumException>(() => GoogleInteractionsConverter.CreateRequest(capabilities, UnreadableHistory(), new ChatOptions { ReasoningEffortOverride = "max" }));
-        Assert.ThrowsExactly<SimulacrumException>(() => AnthropicConverter.ToMessageCreateParams(UnreadableHistory(), capabilities, new ChatOptions { ReasoningEffortOverride = "minimal" }));
+        Assert.ThrowsExactly<NotSupportedException>(() => GoogleInteractionsConverter.CreateRequest(capabilities, UnreadableHistory(), new ChatOptions { MaxOutputTokens = 2048, ReasoningEffortOverride = "max" }));
+        Assert.ThrowsExactly<NotSupportedException>(() => AnthropicConverter.ToMessageCreateParams(UnreadableHistory(), capabilities, new ChatOptions { MaxOutputTokens = 2048, ReasoningEffortOverride = "minimal" }));
     }
 
     [TestMethod]

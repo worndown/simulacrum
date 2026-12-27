@@ -4,10 +4,58 @@ using Simulacrum.AI.Core.Extensions;
 namespace Simulacrum.AI.Core;
 
 /// <summary>
-/// Validates model metadata and resolves per-request reasoning controls.
+/// Validates local model metadata and resolves explicit per-request reasoning controls.
 /// </summary>
 internal static class ReasoningValidation
 {
+    /// <summary>
+    /// Resolves explicit reasoning controls without consulting model capabilities.
+    /// </summary>
+    public static ReasoningSelection ResolveOptions(ChatOptions? options)
+    {
+        if (options is null)
+        {
+            return default;
+        }
+
+        string? effortOverride = options.ReasoningEffortOverride;
+        if (effortOverride == string.Empty)
+        {
+            effortOverride = null;
+        }
+        if (effortOverride is not null and not ("minimal" or "max"))
+        {
+            throw new ArgumentException($"Invalid reasoning effort override '{effortOverride}'. Expected 'minimal' or 'max'.", nameof(options));
+        }
+
+        if (options.Reasoning?.Effort is { } effort && !Enum.IsDefined(effort))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), effort, "Undefined reasoning effort.");
+        }
+        if (options.Reasoning?.Output is { } output && !Enum.IsDefined(output))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), output, "Undefined reasoning output.");
+        }
+        if (options.MaxOutputTokens is <= 0 || options.TopK is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "Token budgets and TopK must be positive.");
+        }
+        ValidateNumber(options.Temperature, 0, 2, nameof(options.Temperature));
+        ValidateNumber(options.TopP, 0, 1, nameof(options.TopP));
+        ValidateNumber(options.FrequencyPenalty, -2, 2, nameof(options.FrequencyPenalty));
+        ValidateNumber(options.PresencePenalty, -2, 2, nameof(options.PresencePenalty));
+
+        return new(effortOverride is null ? options.Reasoning?.Effort : null, effortOverride, options.Reasoning?.Output);
+    }
+
+    private static void ValidateNumber(float? value, float minimum, float maximum, string name)
+    {
+        if (value is { } number && (!float.IsFinite(number) || number < minimum || number > maximum))
+        {
+            throw new ArgumentOutOfRangeException(name, number, $"Expected a finite value between {minimum} and {maximum}.");
+        }
+    }
+
     /// <summary>
     /// Validates reasoning capability consistency, returning the validated model.
     /// </summary>

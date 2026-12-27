@@ -5,7 +5,7 @@ using Simulacrum.AI.Core.Utilities;
 namespace Simulacrum.AI.Core;
 
 /// <summary>
-/// Provides common model validation, client metadata, and function invocation support for chat clients.
+/// Provides request validation, client metadata, and function invocation support for chat clients.
 /// </summary>
 public abstract class ChatClientBase
 {
@@ -21,11 +21,21 @@ public abstract class ChatClientBase
     /// <param name="provider">The hosting provider, when known.</param>
     /// <param name="providerUri">The hosting provider endpoint, when known.</param>
     protected ChatClientBase(ModelInfo modelInfo, Provider? provider = null, Uri? providerUri = null)
+        : this(modelInfo?.Id ?? throw new ArgumentNullException(nameof(modelInfo)), provider, providerUri, modelInfo)
     {
-        this.ModelInfo = ReasoningValidation.ValidateModel(modelInfo);
+    }
+
+    /// <summary>
+    /// Initializes a client with an exact request ID and optional diagnostic metadata.
+    /// </summary>
+    protected ChatClientBase(string modelId, Provider? provider = null, Uri? providerUri = null, ModelInfo? modelInfo = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
+        this.ModelId = modelId;
+        this.ModelInfo = modelInfo;
         this.HostingProvider = provider;
         this.ClientMetadata = new ChatClientMetadata(provider?.ToString() ?? providerUri?.Host ?? "Unknown",
-            providerUri, modelInfo.Id);
+            providerUri, modelId);
     }
 
     /// <summary>
@@ -39,9 +49,20 @@ public abstract class ChatClientBase
     protected ChatClientMetadata ClientMetadata { get; }
 
     /// <summary>
-    /// Model information.
+    /// Optional model information supplied by the caller.
     /// </summary>
-    public ModelInfo ModelInfo { get; }
+    public ModelInfo? ModelInfo { get; }
+
+    /// <summary>
+    /// The exact model or deployment ID used in requests.
+    /// </summary>
+    public string ModelId { get; }
+
+    /// <summary>
+    /// Creates a chat error retaining request identity and optional diagnostic metadata.
+    /// </summary>
+    protected SimulacrumChatException CreateChatException(string? message, Exception? innerException = null)
+        => new(this.ModelId, message, innerException, this.HostingProvider, this.ClientMetadata.ProviderUri, this.ModelInfo);
 
     /// <summary>
     /// Returns an endpoint URI whose path ends with a single slash.
@@ -55,12 +76,12 @@ public abstract class ChatClientBase
     }
 
     /// <summary>
-    /// Validates the model's per-request reasoning controls.
+    /// Validates request syntax independently of model metadata.
     /// </summary>
     /// <param name="options">The request options, or null to use provider defaults.</param>
     protected void ValidateOptions(ChatOptions? options)
     {
-        ReasoningValidation.ResolveOptions(this.ModelInfo, options);
+        ReasoningValidation.ResolveOptions(options);
     }
 
     /// <summary>

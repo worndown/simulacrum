@@ -61,13 +61,35 @@ public class SimulacrumChatException : SimulacrumException
     /// Initializes a chat exception with the specified model, error message, underlying error, and optional provider.
     /// </summary>
     public SimulacrumChatException(ModelInfo model, string? message, Exception? innerException, Provider? provider = null)
+        : this(model.Id, message, innerException, provider, model: model)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a chat exception with the exact request ID, hosting endpoint, and optional descriptor.
+    /// </summary>
+    public SimulacrumChatException(string modelId, string? message, Exception? innerException = null,
+        Provider? provider = null, Uri? providerUri = null, ModelInfo? model = null)
         : base(provider, message, innerException)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
+        this.ModelId = modelId;
+        this.ProviderUri = providerUri;
         this.Model = model;
     }
 
     /// <summary>
-    /// Gets the model associated with the chat error.
+    /// Gets optional diagnostic metadata associated with the chat error.
     /// </summary>
-    public ModelInfo Model { get; }
+    public ModelInfo? Model { get; }
+
+    /// <summary>
+    /// Gets the exact model or deployment ID used in the request.
+    /// </summary>
+    public string ModelId { get; }
+
+    /// <summary>
+    /// Gets the hosting endpoint, when known.
+    /// </summary>
+    public Uri? ProviderUri { get; }
 }

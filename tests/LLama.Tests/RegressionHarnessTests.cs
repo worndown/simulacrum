@@ -9,6 +9,7 @@ namespace Simulacrum.AI.LLama.Tests;
 [TestCategory("Unit")]
 public sealed class RegressionHarnessTests
 {
+    internal static int NativeInitializationAttempts;
     private static bool Offline => Environment.GetEnvironmentVariable("LLAMA_TEST_OFFLINE") == "1";
 
     [AssemblyInitialize]
@@ -48,6 +49,7 @@ public sealed class RegressionHarnessTests
 
         Assert.IsFalse(NativeLibraryConfig.LLama.LibraryHasLoaded, "Offline tests attempted to load llama.cpp.");
         Assert.IsFalse(NativeLibraryConfig.Mtmd.LibraryHasLoaded, "Offline tests attempted to load MTMD.");
+        Assert.AreEqual(0, NativeInitializationAttempts, "Offline tests attempted native initialization.");
     }
 
     [TestMethod]
@@ -83,7 +85,10 @@ public sealed class RegressionHarnessTests
         public IEnumerable<INativeLibrary> Apply(
             NativeLibraryConfig.Description description, SystemInfo systemInfo,
             NativeLogConfig.LLamaLogCallback? logCallback = null)
-            => throw new InvalidOperationException("The offline LLama suite must not load native libraries.");
+        {
+            Interlocked.Increment(ref NativeInitializationAttempts);
+            throw new InvalidOperationException("The offline LLama suite must not load native libraries.");
+        }
     }
 
     private sealed class RejectNetworkRequests : IWebProxy

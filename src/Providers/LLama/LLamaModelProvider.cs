@@ -20,6 +20,8 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     };
 
     private readonly Func<ModelInfo, int, int, LLamaChatClient> createClient;
+    private readonly Func<ModelInfo, LLamaEmbeddingOptions?, IEmbeddingGenerator<string, Embedding<float>>> createEmbeddingGenerator;
+    private readonly Func<ModelInfo, LLamaRerankerClient.ExecutionParameters, Qwen3RerankingProfile, ILLamaRerankingBackend> createRerankingBackend;
     private readonly LLamaProviderOptions options;
 
     /// <summary>
@@ -50,9 +52,11 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     }
 
     /// <summary>
-    /// Initializes a local provider with a custom chat client factory.
+    /// Initializes a local provider with custom factories for model-free execution tests.
     /// </summary>
-    internal LLamaModelProvider(LLamaProviderOptions options, Func<ModelInfo, int, int, LLamaChatClient> createClient)
+    internal LLamaModelProvider(LLamaProviderOptions options, Func<ModelInfo, int, int, LLamaChatClient> createClient,
+        Func<ModelInfo, LLamaEmbeddingOptions?, IEmbeddingGenerator<string, Embedding<float>>>? createEmbeddingGenerator = null,
+        Func<ModelInfo, LLamaRerankerClient.ExecutionParameters, Qwen3RerankingProfile, ILLamaRerankingBackend>? createRerankingBackend = null)
         : base(Provider.LLama)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -75,6 +79,8 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
             Input = options.Input with { }
         };
         this.createClient = createClient ?? throw new ArgumentNullException(nameof(createClient));
+        this.createEmbeddingGenerator = createEmbeddingGenerator ?? ((model, executionOptions) => new LLamaEmbeddingGenerator(model, executionOptions));
+        this.createRerankingBackend = createRerankingBackend ?? ((model, execution, profile) => new LLamaNativeRerankingBackend(model, execution, profile));
     }
 
     /// <summary>
@@ -99,8 +105,12 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// <summary>
     /// Creates a chat client using the model's context length and the default GPU offload setting.
     /// </summary>
-    public IChatClient GetChatClient(ModelInfo modelInfo) => this.GetChatClient(modelInfo, modelInfo.ContextLength
-        ?? throw new ArgumentException("Local chat requires a known context length.", nameof(modelInfo)));
+    public IChatClient GetChatClient(ModelInfo modelInfo)
+    {
+        ArgumentNullException.ThrowIfNull(modelInfo);
+        return this.GetChatClient(modelInfo, modelInfo.ContextLength
+            ?? throw new ArgumentException("Local chat requires a known context length.", nameof(modelInfo)));
+    }
 
     /// <summary>
     /// Creates a chat client with the specified context size and the default GPU offload setting.
@@ -112,8 +122,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// </summary>
     public IChatClient GetChatClient(ModelInfo modelInfo, int contextSize, int gpuLayerCount)
     {
-        ArgumentNullException.ThrowIfNull(modelInfo);
-
+        _ = LLamaChatClient.ValidateOptions(modelInfo, contextSize, gpuLayerCount);
         LLamaChatClient client = this.createClient(modelInfo, contextSize, gpuLayerCount);
         ModelInfo effective = client.ModelInfo;
         if (effective.Properties?.GetValueOrDefault("path") is string path)
@@ -121,8 +130,8 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
             // Replace chat entries under the refresh gate, preserving old snapshots, embeddings, and rerankers.
             this.UpdateChatModels(model =>
                 model.Properties?.GetValueOrDefault("path") is string modelPath &&
-                LLamaConfiguration.PathComparer.Equals(modelPath, path)
-                    ? effective
+                LLamaConfiguration.PathComparer.Equals(Path.GetFullPath(modelPath), Path.GetFullPath(path))
+                    ? PreserveOperationDetails(model, effective)
                     : model);
         }
 
@@ -136,7 +145,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// <returns>An embedding generator that produces one vector per input string.</returns>
     public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(ModelInfo modelInfo)
     {
-        return new LLamaEmbeddingGenerator(modelInfo, null);
+        return this.GetEmbeddingGenerator(modelInfo, null!);
     }
 
     /// <summary>
@@ -148,7 +157,8 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(
         ModelInfo modelInfo, LLamaEmbeddingOptions options)
     {
-        return new LLamaEmbeddingGenerator(modelInfo, options);
+        _ = LLamaEmbeddingGenerator.ValidateExecution(modelInfo, options);
+        return this.createEmbeddingGenerator(modelInfo, options);
     }
 
     /// <summary>
@@ -162,7 +172,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// </remarks>
     public IReranker GetReranker(ModelInfo modelInfo)
     {
-        return new LLamaRerankerClient(modelInfo);
+        return new LLamaRerankerClient(modelInfo, null, this.createRerankingBackend);
     }
 
     /// <summary>
@@ -177,8 +187,55 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     /// </remarks>
     public IReranker GetReranker(ModelInfo modelInfo, LLamaRerankingOptions options)
     {
-        return new LLamaRerankerClient(modelInfo, options);
+        return new LLamaRerankerClient(modelInfo, options, this.createRerankingBackend);
     }
+
+    private static ModelInfo PreserveOperationDetails(ModelInfo catalog, ModelInfo verified)
+    {
+        bool otherOperations = catalog.Capabilities.Embeddings == true || catalog.Capabilities.Reranking == true;
+        bool missingProperties = catalog.Properties?.Keys.Any(key => verified.Properties?.ContainsKey(key) != true) == true;
+        
+        if (!otherOperations &&
+            !missingProperties &&
+            catalog.Embedding == verified.Embedding &&
+            catalog.Reranking == verified.Reranking &&
+            catalog.Capabilities.Embeddings == verified.Capabilities.Embeddings &&
+            catalog.Capabilities.Reranking == verified.Capabilities.Reranking)
+        {
+            return verified;
+        }
+
+        Dictionary<string, object> properties = catalog.Properties?.ToDictionary() ?? [];
+        foreach ((string key, object value) in verified.Properties ?? new Dictionary<string, object>())
+        {
+            if (otherOperations && properties.ContainsKey(key) && IsOperationDetail(key))
+            {
+                continue;
+            }
+
+            properties[key] = value;
+        }
+
+        return verified with
+        {
+            Capabilities = verified.Capabilities with
+            {
+                Embeddings = catalog.Capabilities.Embeddings,
+                Reranking = catalog.Capabilities.Reranking
+            },
+            Embedding = catalog.Embedding,
+            Reranking = catalog.Reranking,
+            Properties = properties
+        };
+    }
+
+    private static bool IsOperationDetail(string key) =>
+        key is "tokenizer.chat_template.rerank" or "llama.reranking_detection" ||
+        key.EndsWith(".embedding_length", StringComparison.Ordinal) ||
+        key.EndsWith(".embedding_length_out", StringComparison.Ordinal) ||
+        key.EndsWith(".pooling_type", StringComparison.Ordinal) ||
+        key.EndsWith(".attention.causal", StringComparison.Ordinal) ||
+        key.EndsWith(".classifier.output_labels", StringComparison.Ordinal);
 
     /// <summary>
     /// Classifies local models, resolves projector and chat settings, and returns model descriptors.

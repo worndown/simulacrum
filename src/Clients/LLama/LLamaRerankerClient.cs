@@ -34,6 +34,15 @@ public sealed class LLamaRerankerClient : RerankerBase
     /// <param name="modelInfo">A reranking descriptor with an existing GGUF path and supported profile metadata.</param>
     /// <param name="options">Execution settings, or null for defaults.</param>
     public LLamaRerankerClient(ModelInfo modelInfo, LLamaRerankingOptions? options)
+        : this(modelInfo, options, (model, execution, profile) => new LLamaNativeRerankingBackend(model, execution, profile))
+    {
+    }
+
+    /// <summary>
+    /// Creates the selected backend only after managed execution and profile validation.
+    /// </summary>
+    internal LLamaRerankerClient(ModelInfo modelInfo, LLamaRerankingOptions? options,
+        Func<ModelInfo, ExecutionParameters, Qwen3RerankingProfile, ILLamaRerankingBackend> createBackend)
         : base(modelInfo, Provider.LLama)
     {
         ExecutionParameters execution = ValidateOptions(modelInfo, options);
@@ -43,7 +52,7 @@ public sealed class LLamaRerankerClient : RerankerBase
         // reference acceptance first; Qwen's format and yes/no outputs are model-specific.
         Qwen3RerankingProfile selected = new(modelInfo, execution.ModelPath);
         this.profile = selected;
-        this.backend = new LLamaNativeRerankingBackend(modelInfo, execution, selected);
+        this.backend = createBackend(modelInfo, execution, selected);
     }
 
     /// <summary>
@@ -298,6 +307,7 @@ public sealed class LLamaRerankerClient : RerankerBase
             throw new FileNotFoundException("Reranking GGUF model path does not exist.", path);
         }
 
+        LLamaExecutionValidation.ValidateMetadata(model, ModelOperations.Reranking);
         return new ExecutionParameters(path, context, options.GpuLayerCount, batch, microBatch);
     }
 

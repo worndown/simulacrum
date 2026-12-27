@@ -61,19 +61,9 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
     /// </summary>
     internal static ILLamaProjector? Load(ModelInfo model, Func<string, ILLamaProjector> load)
     {
-        LLamaModelOptions? options = model.Properties?.GetValueOrDefault("llama.options") as LLamaModelOptions;
-        if (options?.EnableVision == false)
+        string? path = ValidateOptions(model);
+        if (path is null)
         {
-            return null;
-        }
-
-        if (options?.ProjectorPath is not { } path)
-        {
-            if (options?.EnableVision == true)
-            {
-                throw ConfigurationError(model, "enableVision=true requires a configured projectorPath.");
-            }
-
             return null;
         }
 
@@ -99,6 +89,36 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
             throw ConfigurationError(model,
                 $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair. {exception.Message}", exception);
         }
+    }
+
+    /// <summary>
+    /// Checks projector configuration before loading model weights or native libraries.
+    /// </summary>
+    internal static string? ValidateOptions(ModelInfo model)
+    {
+        LLamaModelOptions? options = model.Properties?.GetValueOrDefault("llama.options") as LLamaModelOptions;
+        if (options?.EnableVision == false)
+        {
+            return null;
+        }
+
+        if (options?.ProjectorPath is not { } path)
+        {
+            if (options?.EnableVision == true)
+            {
+                throw ConfigurationError(model, "enableVision=true requires a configured projectorPath.");
+            }
+
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            throw ConfigurationError(model, $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair.",
+                new FileNotFoundException("The configured projector GGUF is missing.", path));
+        }
+
+        return path;
     }
 
     private static SimulacrumException ConfigurationError(ModelInfo model, string message, Exception? cause = null) =>

@@ -49,7 +49,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     /// Initializes a chat client with a backend factory and an optional model resource owned by the client.
     /// </summary>
     internal LLamaChatClient(ModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILLamaGenerationBackend> createBackend, IDisposable? modelResource = null)
-        : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Provider.LLama)
+        : base(ReasoningValidation.ValidateModel(modelInfo), Provider.LLama)
     {
         ValidateContextSize(modelInfo, contextSize);
         this.contextSize = contextSize;
@@ -193,19 +193,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     /// </summary>
     private static LoadedModel LoadModel(ModelInfo modelInfo, int contextSize, int gpuLayerCount)
     {
-        ArgumentNullException.ThrowIfNull(modelInfo);
-
-        ValidateContextSize(modelInfo, contextSize);
-        ArgumentOutOfRangeException.ThrowIfLessThan(gpuLayerCount, -1);
-
-        if (modelInfo.Properties is null ||
-            !modelInfo.Properties.TryGetValue("path", out object? path) ||
-            path is not string modelPath ||
-            string.IsNullOrWhiteSpace(modelPath))
-        {
-            throw new InvalidOperationException("Model path metadata is missing or blank.");
-        }
-
+        string modelPath = ValidateOptions(modelInfo, contextSize, gpuLayerCount);
         LLamaNativeLogging.EnsureInitialized();
         ModelParams modelParams = new(modelPath)
         {
@@ -253,6 +241,29 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
             new LLamaModelResources(weights, projector).Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Validates the local descriptor and execution settings before native initialization.
+    /// </summary>
+    internal static string ValidateOptions(ModelInfo modelInfo, int contextSize, int gpuLayerCount)
+    {
+        LLamaExecutionValidation.ValidateOperation(modelInfo, ModelOperations.Chat);
+        ValidateContextSize(modelInfo, contextSize);
+        ArgumentOutOfRangeException.ThrowIfLessThan(gpuLayerCount, -1);
+        if (modelInfo.Properties?.GetValueOrDefault("path") is not string path || string.IsNullOrWhiteSpace(path))
+        {
+            throw new InvalidOperationException("Model path metadata is missing or blank.");
+        }
+
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException("Chat GGUF model path does not exist.", path);
+        }
+
+        LLamaExecutionValidation.ValidateMetadata(modelInfo, ModelOperations.Chat);
+        ReasoningValidation.ValidateModel(modelInfo);
+        return path;
     }
 
     /// <summary>

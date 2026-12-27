@@ -38,7 +38,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     public LLamaEmbeddingGenerator(ModelInfo modelInfo, LLamaEmbeddingOptions? options)
         : base(LLamaModelCapabilities.WithEmbeddingDimensionReduction(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo))), Provider.LLama)
     {
-        ExecutionParameters execution = ValidateOptions(modelInfo, options);
+        ExecutionParameters execution = ValidateExecution(modelInfo, options);
         this.contextSize = execution.ContextSize;
         this.batchSize = execution.ResolvedBatchSize;
         LLamaNativeLogging.EnsureInitialized();
@@ -234,7 +234,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     /// <returns>Validated execution parameters.</returns>
     internal static ExecutionParameters ValidateOptions(ModelInfo modelInfo, LLamaEmbeddingOptions? options)
     {
-        ArgumentNullException.ThrowIfNull(modelInfo);
+        LLamaExecutionValidation.ValidateOperation(modelInfo, ModelOperations.Embeddings);
         options ??= new LLamaEmbeddingOptions();
 
         if (modelInfo.Embedding?.DefaultDimensions is null)
@@ -271,6 +271,21 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
         }
 
         return parameters;
+    }
+
+    /// <summary>
+    /// Validates file metadata as well as typed settings before native loading.
+    /// </summary>
+    internal static ExecutionParameters ValidateExecution(ModelInfo modelInfo, LLamaEmbeddingOptions? options)
+    {
+        ExecutionParameters execution = ValidateOptions(modelInfo, options);
+        if (!File.Exists(execution.ModelPath))
+        {
+            throw new FileNotFoundException("Embedding GGUF model path does not exist.", execution.ModelPath);
+        }
+
+        LLamaExecutionValidation.ValidateMetadata(modelInfo, ModelOperations.Embeddings);
+        return execution;
     }
 
     /// <summary>

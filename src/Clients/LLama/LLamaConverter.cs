@@ -5,6 +5,7 @@ using System.Text.Json;
 using LLama.Common;
 using LLama.Sampling;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Core.Extensions;
 
 namespace Simulacrum.AI.Clients.LLama;
 
@@ -64,7 +65,7 @@ internal static class LLamaConverter
             throw new NotSupportedException("Structured output is not supported by LLaMA text chat.");
         }
 
-        if (options.Reasoning is not null)
+        if (options.Reasoning is not null || !string.IsNullOrEmpty(options.ReasoningEffortOverride))
         {
             throw new NotSupportedException("Per-request reasoning controls are not supported by LLaMA text chat.");
         }

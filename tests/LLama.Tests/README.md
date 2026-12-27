@@ -24,6 +24,12 @@ tests with metadata-only GGUF fixtures, execution-option, token-limit, and outpu
 checks, and embedding concurrency/cancellation regressions. Native and local-fixture tests stay outside
 the default offline run. Restore can access NuGet; the tests need no credentials or weights.
 
+`LocalExecutionTests` exercise discovered and hand-written descriptors through the
+local factories with fake backends, including context/GPU overloads, embedding batch
+settings, reranking profiles and runtime score kinds. Metadata, file, projector,
+pooling, and option failures are checked before backend creation. The offline guard
+also counts native initialization attempts and requires zero for the entire suite.
+
 Reranker unit tests also cover metadata-only discovery and refresh and both provider factories,
 including option and descriptor validation before native loading. Adapter tests cover
 prompt preparation, head/label validation, exact prepared-token limits,

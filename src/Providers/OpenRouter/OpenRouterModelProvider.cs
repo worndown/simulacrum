@@ -1,7 +1,5 @@
 ﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Clients.Anthropic.Messages;
-using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Providers.OpenRouter;
@@ -9,13 +7,10 @@ namespace Simulacrum.AI.Providers.OpenRouter;
 /// <summary>
 /// OpenRouter provider with cloud model discovery.
 /// </summary>
-internal class OpenRouterModelProvider : ModelProvider, IModelProvider
+internal class OpenRouterModelProvider : CloudModelProvider, IModelProvider
 {
     private const string ModelsEndpoint = "models";
     public const string ApiKeyEnvVar = "OPENROUTER_API_KEY";
-    private static readonly Uri BaseUri = new("https://openrouter.ai/api/v1/");
-    private static readonly Uri BaseUriAnthropicMessages = new("https://openrouter.ai/api/");
-    private readonly string apiKey;
     private readonly RestClient client;
 
     /// <summary>
@@ -42,10 +37,17 @@ internal class OpenRouterModelProvider : ModelProvider, IModelProvider
     /// <param name="httpClient">HTTP client to use, or null to create one.</param>
     /// <remarks>The caller retains ownership of a supplied HTTP client.</remarks>
     public OpenRouterModelProvider(string apiKey, HttpClient? httpClient)
-        : base(Provider.OpenRouter)
+        : this(new CloudProviderOptions { ApiKey = apiKey }, httpClient)
     {
-        this.apiKey = apiKey;
-        this.client = new RestClient(BaseUri, apiKey, httpClient);
+    }
+
+    /// <summary>
+    /// Initializes a provider with cloud connection and catalog configuration.
+    /// </summary>
+    internal OpenRouterModelProvider(CloudProviderOptions options, HttpClient? httpClient = null)
+        : base(Provider.OpenRouter, options, httpClient)
+    {
+        this.client = new RestClient(this.Endpoint, this.ApiKey, httpClient);
     }
 
     /// <summary>
@@ -54,21 +56,6 @@ internal class OpenRouterModelProvider : ModelProvider, IModelProvider
     public void Dispose()
     {
         this.client.Dispose();
-    }
-
-    /// <summary>
-    /// Creates a chat client for the specified model.
-    /// </summary>
-    /// <param name="modelInfo">Model information.</param>
-    /// <returns>Ready to use instance of IChatClient.</returns>
-    public IChatClient GetChatClient(ModelInfo modelInfo)
-    {
-        ArgumentNullException.ThrowIfNull(modelInfo);
-
-        // OpenRouter exposes OpenAI responses endpoint for every model, but the reasoning output is broken there.
-        // At this point, Anthropic's messages API looks the best option that works for all models. Note, that
-        // Anthropic's C# SDK uses "v1/messages" as relative Uri so we can't use default OpenRouter's base uri.
-        return new AnthropicMessagesChatClient(BaseUriAnthropicMessages, this.apiKey, modelInfo, Provider.OpenRouter);
     }
 
     /// <summary>

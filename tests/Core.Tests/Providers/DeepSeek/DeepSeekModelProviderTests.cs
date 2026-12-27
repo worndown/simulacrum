@@ -65,7 +65,8 @@ public sealed class DeepSeekModelProviderTests
         }
 
         Assert.HasCount(1, handler.Requests);
-        Assert.Throws<ArgumentException>(() => provider.GetChatClient(ModelRegistry.OpenAI.AllModels[0]));
+        using IChatClient conflicting = provider.GetChatClient(ModelRegistry.OpenAI.AllModels[0]);
+        Assert.IsInstanceOfType<OpenAICompletionsChatClient>(conflicting);
     }
 
     [TestMethod]

@@ -88,6 +88,27 @@ public sealed class ModelProviderFactoryTests
         Assert.ThrowsExactly<ArgumentException>(() => ModelProviderFactory.Default.CreateProvider((Provider)int.MaxValue));
         Assert.ThrowsExactly<ArgumentException>(() => ModelProviderFactory.Default.CreateProvider((Provider)int.MaxValue, "test-key"));
         Assert.ThrowsExactly<ArgumentException>(() => ModelProviderFactory.Default.CreateProvider(Provider.Azure, "test-key"));
+        Assert.ThrowsExactly<ArgumentException>(() => ModelProviderFactory.Default.CreateProvider((Provider)int.MaxValue, new CloudProviderOptions()));
+        Assert.ThrowsExactly<ArgumentNullException>(() => ModelProviderFactory.Default.CreateProvider(Provider.OpenAI, (CloudProviderOptions)null!));
+        Assert.ThrowsExactly<NotSupportedException>(() => ModelProviderFactory.Default.CreateProvider(Provider.LLama, new CloudProviderOptions()));
+    }
+
+    [TestMethod]
+    [DataRow(Provider.OpenAI)]
+    [DataRow(Provider.Azure)]
+    [DataRow(Provider.Anthropic)]
+    [DataRow(Provider.Google)]
+    [DataRow(Provider.DeepSeek)]
+    [DataRow(Provider.OpenRouter)]
+    public async Task OptionsFactory_IsAvailableThroughDefaultInterface(Provider type)
+    {
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(type, new CloudProviderOptions
+        {
+            ApiKey = "test-key", Endpoint = type == Provider.Azure ? new Uri("https://azure.invalid/") : null,
+            Models = [new("configured-model")]
+        });
+        Assert.AreEqual(type, provider.Type);
+        Assert.AreEqual("configured-model", (await provider.GetModelsAsync()).Single().Id);
     }
 
     [TestMethod]
@@ -101,7 +122,7 @@ public sealed class ModelProviderFactoryTests
         foreach (Type factory in new[] { typeof(IModelProviderFactory), typeof(ModelProviderFactory) })
         {
             MethodInfo[] methods = factory.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
-            Assert.HasCount(3, methods);
+            Assert.HasCount(4, methods);
             Assert.IsTrue(methods.All(method => method.ReturnType == typeof(IModelProvider)));
             Assert.IsNotNull(factory.GetMethod(nameof(IModelProviderFactory.CreateProvider), [typeof(Provider)]));
             MethodInfo explicitFactory = factory.GetMethod(nameof(IModelProviderFactory.CreateProvider),
@@ -110,6 +131,7 @@ public sealed class ModelProviderFactoryTests
             Assert.IsTrue(explicitFactory.GetParameters()[2].IsOptional);
             Assert.IsNull(explicitFactory.GetParameters()[2].DefaultValue);
             Assert.IsNotNull(factory.GetMethod(nameof(IModelProviderFactory.CreateLLamaProvider), [typeof(LLamaProviderOptions)]));
+            Assert.IsNotNull(factory.GetMethod(nameof(IModelProviderFactory.CreateProvider), [typeof(Provider), typeof(CloudProviderOptions)]));
         }
 
         FieldInfo singleton = typeof(ModelProviderFactory).GetField(nameof(ModelProviderFactory.Default))!;

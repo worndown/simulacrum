@@ -57,6 +57,7 @@ public sealed class ModelProviderSourceContractTests
         using IModelProvider provider = new LegacyModelProvider();
         ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[0];
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetChatClient(model));
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetChatClient(model.Id));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetChatClient(model, 1024));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetChatClient(model, 1024, 0));
     }
@@ -82,6 +83,7 @@ public sealed class ModelProviderSourceContractTests
         Func<ModelInfo, LLamaEmbeddingOptions, IEmbeddingGenerator<string, Embedding<float>>> optionsFactory =
             provider.GetEmbeddingGenerator;
         Assert.ThrowsExactly<NotSupportedException>(() => factory(model));
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(model.Id));
         Assert.ThrowsExactly<NotSupportedException>(() => optionsFactory(model, new LLamaEmbeddingOptions()));
     }
 
@@ -96,7 +98,8 @@ public sealed class ModelProviderSourceContractTests
         Func<ModelInfo, LLamaRerankingOptions, IReranker> optionsFactory = provider.GetReranker;
         Assert.ThrowsExactly<NotSupportedException>(() => factory(model));
         Assert.ThrowsExactly<NotSupportedException>(() => optionsFactory(model, new LLamaRerankingOptions()));
-        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(null!));
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker((ModelInfo)null!));
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(model.Id));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(null!, null!));
     }
 }

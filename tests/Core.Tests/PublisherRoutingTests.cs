@@ -14,42 +14,13 @@ namespace Simulacrum.AI.Core.Tests;
 public sealed class PublisherRoutingTests
 {
     [TestMethod]
-    public async Task AzureCatalog_ReusesOpenAIRegistryDefinitions()
+    public async Task AzureCatalog_RequiresExplicitDeploymentDefinitions()
     {
         using AzureModelProvider provider = new("test-key", new Uri("https://azure.invalid/"));
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        Assert.AreEqual(Provider.Azure, provider.Type);
-        CollectionAssert.AreEqual(ModelRegistry.OpenAI.AllModels.ToArray(), (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        Assert.AreSame(ModelRegistry.OpenAI.Gpt54Mini, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => m.Id == "gpt-5.4-mini"));
-    }
-
-    [TestMethod]
-    [DataRow(ModelPublishers.OpenAI, typeof(OpenAIResponsesChatClient), "openai/v1/")]
-    [DataRow(ModelPublishers.Anthropic, typeof(AnthropicMessagesChatClient), "anthropic/v1/")]
-    [DataRow(ModelPublishers.DeepSeek, typeof(OpenAICompletionsChatClient), "openai/v1/")]
-    public void Azure_RoutesCustomDeploymentByPublisher(string publisher, Type clientType, string path)
-    {
-        Uri endpoint = new("https://azure.invalid/resource/");
-        using AzureModelProvider provider = new("test-key", endpoint);
-        ModelInfo model = Model(publisher, "my-production-deployment");
-        using IChatClient client = provider.GetChatClient(model);
-        Assert.AreEqual(clientType, client.GetType());
-        Assert.AreSame(model, client.GetService(typeof(ModelInfo)));
-        ChatClientMetadata metadata = (ChatClientMetadata)client.GetService(typeof(ChatClientMetadata))!;
-        Assert.AreEqual("Azure", metadata.ProviderName);
-        Assert.AreEqual(new Uri(endpoint, path), metadata.ProviderUri);
-        Assert.AreEqual(model.Id, metadata.DefaultModelId);
-    }
-
-    [TestMethod]
-    public void Azure_AcceptsOtherPublisherRegistryEntriesAndRejectsUnsupportedPublisher()
-    {
-        using AzureModelProvider provider = new("test-key", new Uri("https://azure.invalid/"));
-        using IChatClient anthropic = provider.GetChatClient(ModelRegistry.Anthropic.ClaudeSonnet55);
-        using IChatClient deepSeek = provider.GetChatClient(ModelRegistry.DeepSeek.DeepSeek4Flash);
-        Assert.IsInstanceOfType<AnthropicMessagesChatClient>(anthropic);
-        Assert.IsInstanceOfType<OpenAICompletionsChatClient>(deepSeek);
-        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetChatClient(Model(ModelPublishers.Unknown, "gpt-deployment")));
+        NotSupportedException error = await Assert.ThrowsExactlyAsync<NotSupportedException>(() => provider.GetModelsAsync());
+        StringAssert.Contains(error.Message, "CloudProviderOptions.Models");
+        using IChatClient client = provider.GetChatClient(Model(ModelPublishers.Anthropic, "production-deployment"));
+        Assert.IsInstanceOfType<OpenAIResponsesChatClient>(client);
     }
 
     [TestMethod]
@@ -62,7 +33,8 @@ public sealed class PublisherRoutingTests
         using IChatClient client = provider.GetChatClient(model);
         Assert.AreSame(model, client.GetService(typeof(ModelInfo)));
         Assert.AreEqual("OpenAI", ((ChatClientMetadata)client.GetService(typeof(ChatClientMetadata))!).ProviderName);
-        Assert.ThrowsExactly<ArgumentException>(() => provider.GetChatClient(Model(ModelPublishers.Anthropic, model.Id)));
+        using IChatClient conflicting = provider.GetChatClient(Model(ModelPublishers.Anthropic, model.Id));
+        Assert.IsInstanceOfType<OpenAIResponsesChatClient>(conflicting);
         Assert.IsEmpty(handler.Requests);
     }
 

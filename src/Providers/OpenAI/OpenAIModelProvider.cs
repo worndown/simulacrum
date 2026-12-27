@@ -1,7 +1,5 @@
 ﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Clients.OpenAI.Embeddings;
-using Simulacrum.AI.Clients.OpenAI.Responses;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
 
@@ -10,11 +8,9 @@ namespace Simulacrum.AI.Providers.OpenAI;
 /// <summary>
 /// OpenAI/Azure OpenAI provider.
 /// </summary>
-internal class OpenAIModelProvider : ModelProvider, IModelProvider
+internal class OpenAIModelProvider : CloudModelProvider, IModelProvider
 {
     private const string KeyEnvVar = "OPENAI_API_KEY";
-    private static readonly Uri BaseUri = new("https://api.openai.com/v1/");
-    private readonly string apiKey;
     private readonly RestClient restClient;
 
     /// <summary>
@@ -40,10 +36,17 @@ internal class OpenAIModelProvider : ModelProvider, IModelProvider
     /// <param name="apiKey">The API key used to authenticate.</param>
     /// <param name="httpClient">The HTTP client used for requests, or null to use the default client.</param>
     internal OpenAIModelProvider(string apiKey, HttpClient? httpClient)
-        : base(Provider.OpenAI)
+        : this(new CloudProviderOptions { ApiKey = apiKey }, httpClient)
     {
-        this.apiKey = apiKey;
-        this.restClient = new RestClient(BaseUri, apiKey, httpClient);
+    }
+
+    /// <summary>
+    /// Initializes a provider with cloud connection and catalog configuration.
+    /// </summary>
+    internal OpenAIModelProvider(CloudProviderOptions options, HttpClient? httpClient = null)
+        : base(Provider.OpenAI, options, httpClient)
+    {
+        this.restClient = new RestClient(this.Endpoint, this.ApiKey, httpClient);
     }
 
     /// <summary>
@@ -52,17 +55,6 @@ internal class OpenAIModelProvider : ModelProvider, IModelProvider
     public void Dispose()
     {
         this.restClient.Dispose();
-    }
-
-    /// <summary>
-    /// Gets chat client for the specified model.
-    /// </summary>
-    /// <param name="modelInfo">Model information.</param>
-    /// <returns>Chat client instance.</returns>
-    public IChatClient GetChatClient(ModelInfo modelInfo)
-    {
-        EnsureModelPublisher(modelInfo, ModelPublishers.OpenAI);
-        return new OpenAIResponsesChatClient(this.apiKey, modelInfo);
     }
 
     /// <summary>
@@ -77,18 +69,6 @@ internal class OpenAIModelProvider : ModelProvider, IModelProvider
     public IChatClient GetChatClient(ModelInfo modelInfo, int contextSize)
     {
         throw new NotSupportedException("This method is intended for local LLaMA models only.");
-    }
-
-    /// <summary>
-    /// Creates an embedding generator for the specified model.
-    /// </summary>
-    /// <param name="modelInfo">Embedding model information.</param>
-    /// <returns>An embedding generator that produces one vector per input string.</returns>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(ModelInfo modelInfo)
-    {
-        ArgumentNullException.ThrowIfNull(modelInfo);
-
-        return new OpenAIEmbeddingGenerator(this.apiKey, modelInfo);
     }
 
     /// <summary>

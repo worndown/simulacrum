@@ -95,6 +95,24 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
     }
 
     /// <summary>
+    /// Rejects ID-only chat creation before native initialization.
+    /// </summary>
+    public IChatClient GetChatClient(string modelId)
+        => throw new NotSupportedException("Local LLaMA chat requires a complete ModelInfo descriptor.");
+
+    /// <summary>
+    /// Rejects ID-only embedding creation before native initialization.
+    /// </summary>
+    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(string modelId)
+        => throw new NotSupportedException("Local LLaMA embeddings require a complete ModelInfo descriptor.");
+
+    /// <summary>
+    /// Rejects ID-only reranking creation before native initialization.
+    /// </summary>
+    public IReranker GetReranker(string modelId)
+        => throw new NotSupportedException("Local LLaMA reranking requires a complete ModelInfo descriptor.");
+
+    /// <summary>
     /// Scans local model metadata synchronously, returning a completed task.
     /// </summary>
     protected override Task<IReadOnlyList<ModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken)

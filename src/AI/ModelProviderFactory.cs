@@ -32,6 +32,34 @@ public sealed class ModelProviderFactory : IModelProviderFactory
     public IModelProvider CreateLLamaProvider(LLamaProviderOptions options) => new LLamaModelProvider(options);
 
     /// <summary>
+    /// Creates a cloud provider with explicit connection, chat protocol, and catalog configuration.
+    /// </summary>
+    /// <param name="provider">Cloud hosting service.</param>
+    /// <param name="options">Cloud provider configuration.</param>
+    /// <returns>Model provider instance.</returns>
+    public IModelProvider CreateProvider(Provider provider, CloudProviderOptions options)
+        => this.CreateProvider(provider, options, null);
+
+    /// <summary>
+    /// Creates a configured cloud provider with an optional transport owned by the caller.
+    /// </summary>
+    internal IModelProvider CreateProvider(Provider provider, CloudProviderOptions options, HttpClient? httpClient)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return provider switch
+        {
+            Provider.OpenAI => new OpenAIModelProvider(options, httpClient),
+            Provider.Azure => new AzureModelProvider(options, httpClient),
+            Provider.Anthropic => new AnthropicModelProvider(options, httpClient),
+            Provider.Google => new GoogleModelProvider(options, httpClient),
+            Provider.DeepSeek => new DeepSeekModelProvider(options, httpClient),
+            Provider.OpenRouter => new OpenRouterModelProvider(options, httpClient),
+            Provider.LLama => throw new NotSupportedException("Cloud provider configuration is not supported by local LLaMA. Use CreateLLamaProvider."),
+            _ => throw new ArgumentException($"Unknown provider: {provider}.")
+        };
+    }
+
+    /// <summary>
     /// Creates model provider instance.
     /// Reads API key from environment variable.
     /// </summary>

@@ -22,6 +22,15 @@ public interface IModelProviderFactory
     IModelProvider CreateProvider(Provider provider, string apiKey, Uri? endpoint = null);
 
     /// <summary>
+    /// Creates a cloud provider with explicit connection, chat protocol, and catalog configuration.
+    /// </summary>
+    /// <param name="provider">Cloud hosting service.</param>
+    /// <param name="options">Cloud provider configuration.</param>
+    /// <returns>Model provider instance.</returns>
+    IModelProvider CreateProvider(Provider provider, CloudProviderOptions options)
+        => throw new NotSupportedException("This factory does not support cloud provider configuration.");
+
+    /// <summary>
     /// Creates a local LLaMA provider with typed configuration.
     /// </summary>
     /// <param name="options">LLaMA provider options.</param>

@@ -2,7 +2,6 @@
 using Anthropic;
 using Anthropic.Models.Models;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
 using AnthropicModelCapabilities = Anthropic.Models.Models.ModelCapabilities;
@@ -13,11 +12,9 @@ namespace Simulacrum.AI.Providers.Anthropic;
 /// <summary>
 /// Anthropic provider.
 /// </summary>
-internal class AnthropicModelProvider : ModelProvider, IModelProvider
+internal class AnthropicModelProvider : CloudModelProvider, IModelProvider
 {
     public const string ApiKeyEnvVar = "ANTHROPIC_API_KEY";
-    private static readonly Uri BaseUri = new("https://api.anthropic.com/");
-    private readonly string apiKey;
     private readonly AnthropicClient client;
 
     /// <summary>
@@ -44,21 +41,25 @@ internal class AnthropicModelProvider : ModelProvider, IModelProvider
     /// <param name="client">SDK client to use, or null to create one.</param>
     /// <remarks>The provider owns the SDK client and disposes it on provider disposal.</remarks>
     internal AnthropicModelProvider(string? apiKey, AnthropicClient? client)
-        : base(Provider.Anthropic)
+        : base(Provider.Anthropic, new CloudProviderOptions { ApiKey = apiKey ?? throw new ArgumentException("Missing Anthropic API key.") })
     {
-        if (string.IsNullOrEmpty(apiKey))
-        {
-            throw new ArgumentException("Missing Anthropic API key.");
-        }
-
-        this.apiKey = apiKey;
-        this.client = client ?? new AnthropicClient
-        {
-            ApiKey = this.apiKey,
-            BaseUrl = BaseUri.AbsoluteUri,
-            MaxRetries = 3
-        };
+        this.client = client ?? this.CreateDiscoveryClient();
     }
+
+    /// <summary>
+    /// Initializes a provider with cloud connection and catalog configuration.
+    /// </summary>
+    internal AnthropicModelProvider(CloudProviderOptions options, HttpClient? httpClient = null)
+        : base(Provider.Anthropic, options, httpClient)
+    {
+        this.client = this.CreateDiscoveryClient();
+    }
+
+    private AnthropicClient CreateDiscoveryClient() => new()
+    {
+        ApiKey = this.ApiKey, BaseUrl = this.Endpoint.AbsoluteUri,
+        HttpClient = this.CreateHttpClient(), MaxRetries = 3
+    };
 
     /// <summary>
     /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
@@ -66,17 +67,6 @@ internal class AnthropicModelProvider : ModelProvider, IModelProvider
     public void Dispose()
     {
         this.client.Dispose();
-    }
-
-    /// <summary>
-    /// Gets chat client for the specified model.
-    /// </summary>
-    /// <param name="modelInfo">Model information.</param>
-    /// <returns>Chat client instance.</returns>
-    public IChatClient GetChatClient(ModelInfo modelInfo)
-    {
-        EnsureModelPublisher(modelInfo, ModelPublishers.Anthropic);
-        return new AnthropicMessagesChatClient(new Uri(this.client.BaseUrl), this.apiKey, modelInfo, Provider.Anthropic);
     }
 
     /// <summary>

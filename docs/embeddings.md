@@ -25,9 +25,10 @@ foreach (IEmbeddingModelInfo model in models.OfType<IEmbeddingModelInfo>())
 
 `GetModelsAsync()` returns one immutable snapshot of all discovered descriptors.
 Use `OfType<IEmbeddingModelInfo>()` to select embeddings and filter by
-`ModelOperations.Chat` for chat models. Azure, Anthropic, DeepSeek, and OpenRouter
-discover no embedding descriptors. The first call discovers models; subsequent
-calls reuse the cached snapshot, including empty results. Pass `refresh: true`
+`ModelOperations.Chat` for chat models. Anthropic, DeepSeek, and OpenRouter
+discover no embedding descriptors. Azure uses an explicitly configured catalog
+and supports arbitrary embedding deployment IDs. The first call discovers models;
+subsequent calls reuse the cached snapshot, including empty results. Pass `refresh: true`
 to repeat discovery. Previously returned snapshots remain unchanged, and failed
 or cancelled discovery preserves the previous snapshot.
 
@@ -48,7 +49,8 @@ The separate `ModelRegistry.OpenAI.AllEmbeddingModels` and
 Individual definitions are available as `ModelRegistry.OpenAI.TextEmbedding3Small`,
 `TextEmbedding3Large`, `TextEmbeddingAda002`, and
 `ModelRegistry.Google.GeminiEmbedding001`. Existing `AllModels` collections remain
-chat-only, including Azure's registry-backed catalog.
+chat-only. Azure catalogs contain the descriptors supplied through
+`CloudProviderOptions.Models`.
 
 OpenAI includes only exact registered IDs returned by its model-list response.
 Google classifies the exact `embedContent` action before chat actions, including

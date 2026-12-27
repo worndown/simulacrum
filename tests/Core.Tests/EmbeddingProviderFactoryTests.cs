@@ -135,18 +135,15 @@ public sealed class EmbeddingProviderFactoryTests
     }
 
     [TestMethod]
-    public void GoogleFactory_RejectsPublisherMismatchWithoutDiscovery()
+    public void GoogleFactory_AcceptsConflictingPublisherWithoutDiscovery()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(EmptyCatalog);
         using HttpClient httpClient = new(handler);
         using IModelProvider provider = CreateProvider(Provider.Google, handler, httpClient);
         int requests = handler.Requests.Count;
 
-        ArgumentException error = Assert.ThrowsExactly<ArgumentException>(
-            () => provider.GetEmbeddingGenerator(ModelRegistry.OpenAI.TextEmbedding3Small));
-
-        Assert.AreEqual("modelInfo", error.ParamName);
-        StringAssert.Contains(error.Message, "publisher mismatch");
+        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(ModelRegistry.OpenAI.TextEmbedding3Small);
+        Assert.IsInstanceOfType<GoogleEmbeddingGenerator>(generator);
         Assert.AreEqual(requests, handler.Requests.Count);
     }
 
@@ -197,7 +194,8 @@ public sealed class EmbeddingProviderFactoryTests
         Assert.AreSame(first, await provider.GetModelsAsync());
         Assert.HasCount(type == Provider.Azure ? 0 : 1, handler.Requests);
         IReadOnlyList<ModelInfo> refreshed = await provider.GetModelsAsync(refresh: true);
-        Assert.AreNotSame(first, refreshed);
+        if (type == Provider.Azure) Assert.AreSame(first, refreshed);
+        else Assert.AreNotSame(first, refreshed);
         Assert.AreSame(refreshed, await provider.GetModelsAsync());
         Assert.HasCount(type == Provider.Azure ? 0 : 2, handler.Requests);
     }
@@ -207,7 +205,10 @@ public sealed class EmbeddingProviderFactoryTests
         {
             Provider.OpenAI => new OpenAIModelProvider("test-key", httpClient),
             Provider.Google => new GoogleModelProvider("test-key", GoogleTestSupport.Factory(handler)),
-            Provider.Azure => new AzureModelProvider("test-key", new Uri("https://azure.invalid/")),
+            Provider.Azure => new AzureModelProvider(new CloudProviderOptions
+            {
+                ApiKey = "test-key", Endpoint = new Uri("https://azure.invalid/"), Models = []
+            }),
             Provider.Anthropic => new AnthropicModelProvider("test-key", AnthropicTestSupport.Client(handler)),
             Provider.DeepSeek => new DeepSeekModelProvider("test-key", httpClient),
             Provider.OpenRouter => new OpenRouterModelProvider("test-key", httpClient),

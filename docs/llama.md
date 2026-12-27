@@ -98,6 +98,21 @@ The provider keeps its [snapshot in memory](packages.md#refreshing-catalogs) unt
 the next successful refresh. It does not watch files. Creating a client loads
 weights and verifies capabilities separately.
 
+Local factories accept a discovered `ModelInfo` or a complete hand-written descriptor.
+The selected operation must be confirmed in `Capabilities`. Supply a known positive
+`ContextLength`, an existing GGUF in `Properties["path"]`, and nonblank architecture
+metadata in `Properties["arch"]`. Embeddings also require a known positive
+`Embedding.DefaultDimensions`; reranking requires metadata matching an implemented
+scoring profile. Optional `llama.options` and `llama.input_options` properties must
+contain valid `LLamaModelOptions` and `LLamaInputOptions`, respectively. Missing
+required metadata, invalid settings, and missing configured projectors fail before
+native initialization.
+
+Chat verification updates the cached entry by its full file path, preserving other
+files with the same ID and embedding and reranking details. Earlier snapshots remain
+unchanged. Creating a client from an explicit descriptor before discovery leaves
+the catalog uninitialized; the first discovery call still scans the directory.
+
 ## Embedding models
 
 Embedding discovery reads GGUF architecture, context length, `embedding_length`,
@@ -277,7 +292,8 @@ validation provenance, and package checks.
 
 ## Local embedding execution
 
-LLaMA embedding generators require discovered metadata, including the model path.
+LLaMA embedding generators require complete local metadata, including the model path,
+architecture, context capacity, and vector width.
 Both metadata overloads load
 weights and produce one normalized sequence vector per input. `LLamaEmbeddingOptions`
 configures context, GPU layers, and batch sizes. Invalid options and unequal resolved
@@ -291,6 +307,8 @@ with both `ModelParams` settings left unset. Native initialization resolves effe
 pooling, including when its metadata is missing; the application supplies no fallback.
 A temporary live context requires effective pooling to be Mean, CLS, or Last;
 per-token, rank, unspecified, and unknown results throw `NotSupportedException`.
+When pooling metadata is supplied, invalid declarations are rejected before loading
+weights. Absent declarations retain native defaults and still require native verification.
 LLamaSharp unconditionally L2-normalizes full output; the generator only adds a
 normalization pass when reducing the requested width.
 Every input, including special tokens, must fit within both the configured context

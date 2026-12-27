@@ -1,6 +1,5 @@
 ﻿using System.Text.Json;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Clients.OpenAI.Completions;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
 
@@ -9,13 +8,11 @@ namespace Simulacrum.AI.Providers.DeepSeek;
 /// <summary>
 /// DeepSeek provider with cloud model discovery and OpenAI-compatible completions.
 /// </summary>
-internal class DeepSeekModelProvider : ModelProvider, IModelProvider
+internal class DeepSeekModelProvider : CloudModelProvider, IModelProvider
 {
     private const string ModelsEndpoint = "models";
 
     public const string ApiKeyEnvVar = "DEEPSEEK_API_KEY";
-    private static readonly Uri BaseUri = new("https://api.deepseek.com/");
-    private readonly string apiKey;
     private readonly RestClient client;
 
     /// <summary>
@@ -39,15 +36,17 @@ internal class DeepSeekModelProvider : ModelProvider, IModelProvider
     /// </summary>
     /// <remarks>The caller retains ownership of a supplied HTTP client.</remarks>
     internal DeepSeekModelProvider(string? apiKey, HttpClient? httpClient)
-        : base(Provider.DeepSeek)
+        : this(new CloudProviderOptions { ApiKey = apiKey ?? throw new ArgumentException("Missing DeepSeek API key.") }, httpClient)
     {
-        if (string.IsNullOrWhiteSpace(apiKey))
-        {
-            throw new ArgumentException("Missing DeepSeek API key.");
-        }
+    }
 
-        this.apiKey = apiKey;
-        this.client = new RestClient(BaseUri, apiKey, httpClient);
+    /// <summary>
+    /// Initializes a provider with cloud connection and catalog configuration.
+    /// </summary>
+    internal DeepSeekModelProvider(CloudProviderOptions options, HttpClient? httpClient = null)
+        : base(Provider.DeepSeek, options, httpClient)
+    {
+        this.client = new RestClient(this.Endpoint, this.ApiKey, httpClient);
     }
 
     /// <summary>
@@ -56,19 +55,6 @@ internal class DeepSeekModelProvider : ModelProvider, IModelProvider
     public void Dispose()
     {
         this.client.Dispose();
-    }
-
-    /// <summary>
-    /// Gets chat client for the specified model.
-    /// </summary>
-    /// <param name="modelInfo">Model information.</param>
-    /// <returns>Chat client instance.</returns>
-    public IChatClient GetChatClient(ModelInfo modelInfo)
-    {
-        EnsureModelPublisher(modelInfo, ModelPublishers.DeepSeek);
-
-        // TODO: DeepSeek supports responses API now, but there's some issues with thinking
-        return new OpenAICompletionsChatClient(BaseUri, this.apiKey, modelInfo, Provider.DeepSeek);
     }
 
     /// <summary>

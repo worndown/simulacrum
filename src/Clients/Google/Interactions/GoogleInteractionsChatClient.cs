@@ -59,8 +59,8 @@ public sealed class GoogleInteractionsChatClient : ChatClientBase, IChatClient
     /// <summary>
     /// Initializes the adapter with an exact request ID and optional diagnostics.
     /// </summary>
-    internal GoogleInteractionsChatClient(Client client, string modelId, ModelInfo? modelInfo = null)
-        : base(modelId, Provider.Google, new Uri("https://generativelanguage.googleapis.com/"), modelInfo)
+    internal GoogleInteractionsChatClient(Client client, string modelId, ModelInfo? modelInfo = null, Uri? endpoint = null)
+        : base(modelId, Provider.Google, endpoint ?? new Uri("https://generativelanguage.googleapis.com/"), modelInfo)
     {
         this.client = client;
     }

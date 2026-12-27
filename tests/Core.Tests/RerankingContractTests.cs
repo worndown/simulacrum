@@ -31,7 +31,7 @@ public sealed class RerankingContractTests
             ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0
         };
 
-        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(null!));
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker((ModelInfo)null!));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(null!, options));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(null!, null!));
     }

@@ -10,8 +10,9 @@ namespace Simulacrum.AI;
 /// snapshot on subsequent calls. Request an explicit refresh to repeat discovery. You can create
 /// clients from known model definitions without discovery. Applications control persistence,
 /// expiration, and offline access.
-/// Cloud discovery uses the provider's default base URI through its SDK or the internal REST client.
-/// Azure uses the bundled model registry and a configured resource endpoint; local LLaMA scans GGUF files.
+/// Cloud discovery uses the provider's configured base URI through its SDK or the internal REST client.
+/// A configured cloud catalog replaces remote discovery. Azure requires a configured catalog to list
+/// models; local LLaMA scans GGUF files. Cloud client creation never requires discovery or registry membership.
 /// </remarks>
 public interface IModelProvider : IDisposable
 {
@@ -31,6 +32,7 @@ public interface IModelProvider : IDisposable
     /// discovery; every explicit refresh performs its own serialized discovery. Ordinary calls return
     /// an existing snapshot immediately, including during a refresh. Failure or cancellation preserves
     /// the previous snapshot and leaves an unsuccessful first discovery uninitialized.
+    /// A configured cloud catalog replaces discovery on both initial load and refresh.
     /// </remarks>
     /// <param name="refresh">Whether to perform fresh discovery and replace the cached snapshot.</param>
     /// <param name="cancellationToken">The token to monitor for cancellation.</param>
@@ -40,9 +42,19 @@ public interface IModelProvider : IDisposable
     /// <summary>
     /// Creates a chat client for a model hosted by this provider, using the provider's endpoint and chat protocol.
     /// </summary>
+    /// <remarks>Cloud descriptors supply diagnostics without changing the request or requiring catalog membership.</remarks>
     /// <param name="modelInfo">Model information.</param>
     /// <returns>Ready to use instance of IChatClient.</returns>
     IChatClient GetChatClient(ModelInfo modelInfo);
+
+    /// <summary>
+    /// Creates a cloud chat client for an exact model or deployment ID without discovery.
+    /// </summary>
+    /// <param name="modelId">Exact request ID.</param>
+    /// <returns>A ready to use chat client.</returns>
+    /// <exception cref="NotSupportedException">The provider requires a descriptor or does not implement chat.</exception>
+    IChatClient GetChatClient(string modelId)
+        => throw new NotSupportedException("ID-only chat client creation is not supported by this provider.");
 
     /// <summary>
     /// Creates a chat client for the specified model with the specified context size.
@@ -75,6 +87,14 @@ public interface IModelProvider : IDisposable
         => throw new NotSupportedException("Embedding generation is not supported by this provider.");
 
     /// <summary>
+    /// Creates a cloud embedding generator for an exact model or deployment ID without discovery.
+    /// </summary>
+    /// <param name="modelId">Exact request ID.</param>
+    /// <returns>An embedding generator that produces one vector per input string.</returns>
+    IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(string modelId)
+        => throw new NotSupportedException("ID-only embedding generation is not supported by this provider.");
+
+    /// <summary>
     /// Creates a local LLaMA embedding generator with the specified execution options.
     /// </summary>
     /// <param name="modelInfo">Discovered embedding model information.</param>
@@ -92,6 +112,14 @@ public interface IModelProvider : IDisposable
     /// <exception cref="NotSupportedException">The provider does not support reranking.</exception>
     IReranker GetReranker(ModelInfo modelInfo)
         => throw new NotSupportedException("Reranking is not supported by this provider.");
+
+    /// <summary>
+    /// Creates a text reranker for an exact model or deployment ID without discovery.
+    /// </summary>
+    /// <param name="modelId">Exact request ID.</param>
+    /// <returns>A ready to use reranker whose lifetime is owned by the caller.</returns>
+    IReranker GetReranker(string modelId)
+        => throw new NotSupportedException("ID-only reranking is not supported by this provider.");
 
     /// <summary>
     /// Creates a local LLaMA text reranker with the specified execution options.

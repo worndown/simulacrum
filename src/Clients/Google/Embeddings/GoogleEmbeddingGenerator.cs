@@ -23,8 +23,8 @@ public class GoogleEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
     /// <summary>
     /// Initializes the adapter with an exact request ID and optional diagnostics.
     /// </summary>
-    internal GoogleEmbeddingGenerator(Client client, string modelId, ModelInfo? modelInfo = null)
-        : base(modelId, Provider.Google, new Uri("https://generativelanguage.googleapis.com/"), modelInfo)
+    internal GoogleEmbeddingGenerator(Client client, string modelId, ModelInfo? modelInfo = null, Uri? endpoint = null)
+        : base(modelId, Provider.Google, endpoint ?? new Uri("https://generativelanguage.googleapis.com/"), modelInfo)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
         this.generator = this.client.AsIEmbeddingGenerator(this.ModelId);

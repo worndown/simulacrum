@@ -2,8 +2,6 @@
 using Google.GenAI;
 using Google.GenAI.Types;
 using Microsoft.Extensions.AI;
-using Simulacrum.AI.Clients.Google.Embeddings;
-using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Utilities;
 
@@ -12,10 +10,9 @@ namespace Simulacrum.AI.Providers.Google;
 /// <summary>
 /// Google model provider.
 /// </summary>
-internal class GoogleModelProvider : ModelProvider, IModelProvider
+internal class GoogleModelProvider : CloudModelProvider, IModelProvider
 {
     private const string KeyEnvVar = "GEMINI_API_KEY";
-    private readonly string apiKey;
     private readonly Func<Client> clientFactory;
 
     /// <summary>
@@ -42,39 +39,27 @@ internal class GoogleModelProvider : ModelProvider, IModelProvider
     /// Each client returned by the factory is disposed after enumeration.
     /// </remarks>
     internal GoogleModelProvider(string apiKey, Func<Client>? clientFactory)
-        : base(Provider.Google)
+        : base(Provider.Google, new CloudProviderOptions { ApiKey = apiKey })
     {
-        this.apiKey = apiKey;
-        this.clientFactory = clientFactory ?? (() => new Client(vertexAI: false, apiKey: this.apiKey));
+        this.clientFactory = clientFactory ?? (() => base.CreateGoogleClient());
     }
+
+    /// <summary>
+    /// Initializes a provider with cloud connection and catalog configuration.
+    /// </summary>
+    internal GoogleModelProvider(CloudProviderOptions options, HttpClient? httpClient = null)
+        : base(Provider.Google, options, httpClient)
+    {
+        this.clientFactory = () => base.CreateGoogleClient();
+    }
+
+    protected override Client CreateGoogleClient() => this.clientFactory();
 
     /// <summary>
     /// Performs application-defined tasks associated with freeing, releasing, or resetting unmanaged resources.
     /// </summary>
     public void Dispose()
     {
-    }
-
-    /// <summary>
-    /// Gets chat client for the specified model.
-    /// </summary>
-    /// <param name="modelInfo">Model information.</param>
-    /// <returns>Chat client instance.</returns>
-    public IChatClient GetChatClient(ModelInfo modelInfo)
-    {
-        EnsureModelPublisher(modelInfo, ModelPublishers.Google);
-        return new GoogleInteractionsChatClient(this.apiKey, modelInfo);
-    }
-
-    /// <summary>
-    /// Creates an embedding generator for the specified model.
-    /// </summary>
-    /// <param name="modelInfo">Embedding model information.</param>
-    /// <returns>An embedding generator that produces one vector per input string.</returns>
-    public IEmbeddingGenerator<string, Embedding<float>> GetEmbeddingGenerator(ModelInfo modelInfo)
-    {
-        EnsureModelPublisher(modelInfo, ModelPublishers.Google);
-        return new GoogleEmbeddingGenerator(this.apiKey, modelInfo);
     }
 
     /// <summary>

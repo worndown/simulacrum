@@ -8,15 +8,18 @@ namespace Simulacrum.AI.Core;
 internal abstract class ModelProvider
 {
     private readonly SemaphoreSlim refreshGate = new(1, 1);
+    private readonly IReadOnlyList<ModelInfo>? configuredModels;
     private IReadOnlyList<ModelInfo>? catalogSnapshot;
 
     /// <summary>
     /// Initializes a new instance of the ModelProvider class.
     /// </summary>
-    /// <param name="type"></param>
-    protected ModelProvider(Provider type)
+    /// <param name="type">Hosting service or local runtime.</param>
+    /// <param name="models">Optional configured catalog to snapshot instead of discovery.</param>
+    protected ModelProvider(Provider type, IReadOnlyList<ModelInfo>? models = null)
     {
         this.Type = type;
+        this.configuredModels = models is null ? null : ModelCatalogSnapshot.Create(models);
     }
 
     /// <summary>
@@ -31,6 +34,10 @@ internal abstract class ModelProvider
         bool refresh = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (this.configuredModels is { } configured)
+        {
+            return configured;
+        }
         IReadOnlyList<ModelInfo>? snapshot = Volatile.Read(ref this.catalogSnapshot);
         if (!refresh && snapshot is not null)
         {
@@ -64,18 +71,6 @@ internal abstract class ModelProvider
     /// Retrieves descriptors from the provider's discovery source.
     /// </summary>
     protected abstract Task<IReadOnlyList<ModelInfo>> EnumerateModelsAsync(CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Throws if the model's publisher does not match the expected publisher.
-    /// </summary>
-    protected static void EnsureModelPublisher(ModelInfo modelInfo, string publisher)
-    {
-        ArgumentNullException.ThrowIfNull(modelInfo);
-        if (!StringComparer.OrdinalIgnoreCase.Equals(modelInfo.Publisher, publisher))
-        {
-            throw new ArgumentException($"Model definition publisher mismatch. Expected: '{publisher}', received: '{modelInfo.Publisher}'.", nameof(modelInfo));
-        }
-    }
 
     /// <summary>
     /// Updates discovered chat entries under the discovery gate, preserving other entries and old snapshots.

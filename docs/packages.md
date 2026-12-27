@@ -19,7 +19,7 @@ Register `services.AddSqliteConversations("chats.db")` for persistence. Automati
 
 ## Providers and clients
 
-Providers discover models and create clients configured for their hosting service. `IModelProvider.Type` identifies the host; `IModelInfo.Publisher` identifies the model developer. For example, an OpenAI model can be hosted by OpenAI, Azure, or OpenRouter.
+Providers discover models and create clients configured for their hosting service. `IModelProvider.Type` identifies the host; `ModelInfo.Publisher` identifies the model developer. For example, an OpenAI model can be hosted by OpenAI, Azure, or OpenRouter.
 
 Clients implement chat protocols behind `Microsoft.Extensions.AI.IChatClient`:
 
@@ -68,7 +68,7 @@ Direct construction does not discover models. Compatibility, including tools and
 | Provider enum | Environment variables | Chat API |
 | --- | --- | --- |
 | `Provider.OpenAI` | `OPENAI_API_KEY` | Responses at `https://api.openai.com/v1/` |
-| `Provider.Azure` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` | Responses, Messages, or Chat Completions, selected by publisher |
+| `Provider.Azure` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` | Responses by default; explicit Messages or Chat Completions |
 | `Provider.Anthropic` | `ANTHROPIC_API_KEY` | Messages at `https://api.anthropic.com/` |
 | `Provider.Google` | `GEMINI_API_KEY` | Gemini `generateContent` |
 | `Provider.DeepSeek` | `DEEPSEEK_API_KEY` | Chat Completions at `https://api.deepseek.com/` |
@@ -77,9 +77,43 @@ Direct construction does not discover models. Compatibility, including tools and
 
 `ModelProviderFactory.Default.CreateProvider(provider)` reads these variables. For explicit credentials, use `CreateProvider(provider, apiKey, endpoint: ...)`. The factory's endpoint is required for Azure; other providers use default endpoints. Use [direct construction](#direct-client-construction) for another compatible host. Applications must load any `.env` files themselves.
 
+### Cloud provider configuration
+
+Use `CreateProvider(provider, new CloudProviderOptions { ... })` to configure an API key,
+base endpoint, optional `ChatProtocol`, and optional `Models` catalog. Omitted credentials
+and endpoints use the provider's environment variables and host defaults. Supply an API
+base URI with its version path for OpenAI-compatible hosts, a service base URI for
+Messages and Google, or a resource base URI for Azure. Keep
+inference settings in `ChatOptions` and `EmbeddingGenerationOptions`.
+
+| Host | Default chat protocol | Supported explicit protocols | Embeddings |
+| --- | --- | --- | --- |
+| OpenAI | Responses | Responses, Chat Completions | OpenAI |
+| Anthropic | Messages | Messages | Unsupported |
+| Google | `generateContent` | `GenerateContent` | Google |
+| DeepSeek | Chat Completions | Chat Completions | Unsupported |
+| OpenRouter | Messages | Messages, Responses, Chat Completions | Unsupported |
+| Azure | Responses | Responses, Messages, Chat Completions | OpenAI-compatible |
+
+An explicit supported protocol takes precedence. Publisher and advertised protocols are
+informational and cannot redirect a request. Unsupported host/protocol combinations throw
+`NotSupportedException`; failed requests never switch protocols or probe alternatives.
+
+Cloud callers can use `GetChatClient("model-or-deployment-id")` and, where implemented,
+`GetEmbeddingGenerator("model-or-deployment-id")` without discovery or registry membership.
+The descriptor overloads use the same ID-based request path and retain the descriptor for
+diagnostics. Capability, limit, reasoning, and dimension metadata cannot change the request.
+Cloud reranking is unsupported on both overloads. Local LLaMA requires complete descriptors
+and rejects ID-only calls before native initialization.
+
+A supplied `Models` collection is copied when the provider is created. It replaces remote
+enumeration on initial load and refresh, including an explicitly empty collection. Changes
+to the original list have no effect. Omit `Models` to use the provider's remote discovery;
+Azure requires a configured catalog only when listing models.
+
 ### Model discovery
 
-`GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)` returns one immutable collection containing chat, embedding, and reranking descriptors. The first call discovers models; later calls return the same cached snapshot, including successful empty results. **Breaking API change:** replace `RefreshModelsAsync` and the three `Supported*Models` properties with this method and recompile custom providers and consumers. Creating a provider or a client from a known definition does not trigger discovery.
+`GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)` returns one immutable collection containing chat, embedding, and reranking descriptors. The first call discovers models; later calls return the same cached snapshot, including successful empty results. **Breaking API change:** replace `RefreshModelsAsync` and the three `Supported*Models` properties with this method and recompile custom providers and consumers. Creating a provider or a client from an ID or descriptor does not trigger discovery. A configured cloud catalog replaces discovery, including on refresh.
 
 OpenAI, Google, and local LLaMA populate embedding catalogs and create generators. Local LLaMA discovers rerankers and creates clients for supported Qwen3 rank-head exports; cloud providers discover no reranking descriptors and inherit throwing factory defaults. See the [embeddings guide](embeddings.md) and [reranking guide](reranking.md) for metadata, configuration, and factory behavior.
 
@@ -88,16 +122,16 @@ using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 
 using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.OpenAI);
-IReadOnlyList<IModelInfo> models = await provider.GetModelsAsync();
-IModelInfo[] chatModels = models.Where(model => (model.Operations & ModelOperations.Chat) != 0).ToArray();
-foreach (IModelInfo model in chatModels)
+IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+ModelInfo[] chatModels = models.Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
+foreach (ModelInfo model in chatModels)
     Console.WriteLine($"{model.Id}: {model.Name}, context={model.ContextLength}, input={model.InputModality}");
 
-IModelInfo selected = chatModels.Single(m => m.Id == "gpt-5.4-mini");
+ModelInfo selected = chatModels.Single(m => m.Id == "gpt-5.4-mini");
 using IChatClient client = provider.GetChatClient(selected);
 ```
 
-`IModelInfo` describes operations, token limits, modalities, function support (`Features.Functions`), reasoning, and additional properties. `ModelRegistry` supplies optional definitions grouped by publisher, independently of the discovered catalog. `AllModels` collections remain chat-only; OpenAI and Google also have separate `AllEmbeddingModels` collections.
+`ModelInfo` describes nullable operation capabilities, token limits, modalities, function support, reasoning, and additional properties. `ModelRegistry` supplies optional definitions grouped by publisher, independently of the discovered catalog. `AllModels` collections remain chat-only; OpenAI and Google also have separate `AllEmbeddingModels` collections.
 
 | Provider | Catalog rules |
 | --- | --- |
@@ -106,46 +140,61 @@ using IChatClient client = provider.GetChatClient(selected);
 | Google | Lists all pages; removes `models/` and classifies `embedContent` as embeddings before chat actions, requiring exact registry dimensions. Other entries use chat conversion, excluding previews and models without `generateContent`. API limits/thinking metadata take precedence over registry fallbacks; missing required metadata causes omission |
 | DeepSeek | Calls `/models`; uses API metadata with no registry fallback. Missing IDs or positive token limits fail discovery |
 | OpenRouter | Calls `/api/v1/models` with pagination; maps API metadata and excludes `:batch`, `:free`, and IDs starting with `~` |
-| Azure | Uses `ModelRegistry.OpenAI.AllModels`; no remote discovery |
+| Azure | Uses the supplied `CloudProviderOptions.Models` snapshot; absent catalogs make only `GetModelsAsync` throw `NotSupportedException` |
 | Local LLama | Recursively reads GGUF metadata without loading weights or native libraries; see [local discovery](llama.md#model-discovery) |
 
-`GetChatClient` accepts discovered, registry, or hand-written definitions regardless of catalog membership. Direct publisher services require their expected publisher; Azure routes by publisher, OpenRouter accepts arbitrary publishers, and LLama requires file metadata. Catalog entries describe capabilities, not guaranteed model access or deployment availability.
+`GetChatClient` accepts exact IDs or discovered, registry, or hand-written definitions regardless of cloud catalog membership. Connection settings select the transport, and the ID identifies the target. LLama requires file metadata. Catalog entries describe capabilities, not guaranteed model access or deployment availability.
 
 Model identity compares publisher case-insensitively and request ID ordinally. `ModelInfo` trims publisher names and preserves their casing; `ModelPublishers` supplies common constants and `Unknown`. For OpenRouter, keep the full namespaced request ID, such as `openai/gpt-5.4-mini`.
 
 ### Refreshing catalogs
 
-Call `await provider.GetModelsAsync(refresh: true, cancellationToken: cancellationToken)` to query the provider again, read the bundled registry for Azure, or rescan local files. Each provider instance serializes discovery: concurrent initial calls share the first successful discovery, while every explicit refresh performs its own discovery. Ordinary calls return an existing snapshot immediately, even while a refresh runs. Cancellation is checked before returning cached results.
+Call `await provider.GetModelsAsync(refresh: true, cancellationToken: cancellationToken)` to query the provider again or rescan local files. Configured cloud catalogs return their original immutable snapshot on refresh. Each provider instance serializes discovery: concurrent initial calls share the first successful discovery, while every explicit refresh performs its own discovery. Ordinary calls return an existing snapshot immediately, even while a refresh runs. Cancellation is checked before returning cached results.
 
-A successful refresh returns and caches a copied, read-only snapshot, even when discovery returns no models. It preserves discovery order and distinct descriptors with duplicate IDs; each descriptor supporting multiple operations appears once. Previously returned snapshots remain unchanged. Failure or cancellation throws and preserves the current snapshot; a failed first discovery leaves the cache uninitialized so a later call retries. Select embeddings with `models.OfType<IEmbeddingModelInfo>()` and rerankers with `models.OfType<IRerankingModelInfo>()`.
+A successful refresh returns and caches a copied, read-only snapshot, even when discovery returns no models. It preserves discovery order and distinct descriptors with duplicate IDs; each descriptor supporting multiple operations appears once. Previously returned snapshots remain unchanged. Failure or cancellation throws and preserves the current snapshot; a failed first discovery leaves the cache uninitialized so a later call retries. Select embeddings with `model.Supports(ModelOperations.Embeddings) == true` and rerankers with `model.Supports(ModelOperations.Reranking) == true`.
 
 Applications manage persistence, expiration, and offline availability. The SDK ignores existing catalog cache files and leaves them on disk.
 
 ### Azure configuration
 
-Set `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. The provider uses the bundled OpenAI registry and reloads it locally on `GetModelsAsync(refresh: true)`.
+Set `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`, or supply explicit connection
+options. Azure has no remote deployment discovery in scope. Supply `Models` when the
+application needs a catalog; populated and explicitly empty catalogs are both supported.
 
 ```csharp
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
-using Simulacrum.AI.Core;
 
 using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(
     Provider.Azure,
-    apiKey: "your-azure-api-key",
-    endpoint: new Uri("https://your-resource.openai.azure.com/"));
-using IChatClient client = provider.GetChatClient(ModelRegistry.OpenAI.Gpt54Mini);
+    new CloudProviderOptions
+    {
+        ApiKey = "your-azure-api-key",
+        Endpoint = new Uri("https://your-resource.openai.azure.com/"),
+        Models =
+        [
+            new ModelInfo("production-chat")
+            {
+                Capabilities = new() { Chat = true }
+            }
+        ]
+    });
+using IChatClient client = provider.GetChatClient("another-deployment");
 ```
 
-Supply the resource base endpoint, without an API or deployment path. Routing is case-insensitive by publisher:
+Supply the resource base endpoint, without an API or deployment path. Responses is the
+default. Set `CloudProviderOptions.ChatProtocol` explicitly for another supported route:
 
-| Publisher | Client and appended path |
+| Chat protocol | Request path appended to the resource endpoint |
 | --- | --- |
-| `openai` | Responses, `openai/v1/` |
-| `anthropic` | Messages, `anthropic/v1/` |
-| `deepseek` | Chat Completions, `openai/v1/` |
+| `Responses` | `openai/v1/responses` |
+| `Messages` | `anthropic/v1/messages` |
+| `ChatCompletions` | `openai/v1/chat/completions` |
 
-The descriptor's `Id` is sent unchanged as the deployment name. Use a registry definition when your deployment has that ID. Otherwise create a `ModelInfo` with the deployment name and the underlying model's publisher, capabilities, and limits. Anthropic/DeepSeek definitions can be supplied even though the Azure catalog lists only OpenAI definitions.
+The requested ID is sent unchanged as the deployment name. Arbitrary deployment IDs work
+with populated, empty, or absent catalogs. An absent catalog makes only `GetModelsAsync`
+throw a descriptive `NotSupportedException`; chat and embeddings remain available.
+Embedding requests use `openai/v1/embeddings` regardless of the selected chat protocol.
 
 ## Streaming and tool results
 

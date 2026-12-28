@@ -25,6 +25,9 @@ internal abstract class CloudModelProvider : ModelProvider
     private readonly HttpClient? httpClient;
     private readonly bool hasExplicitEndpoint;
 
+    /// <summary>
+    /// Initializes a cloud model provider.
+    /// </summary>
     protected CloudModelProvider(Provider type, CloudProviderOptions options, HttpClient? httpClient = null)
         : base(type, options.Models)
     {
@@ -88,8 +91,14 @@ internal abstract class CloudModelProvider : ModelProvider
         this.hasExplicitEndpoint = options.Endpoint is not null;
     }
 
+    /// <summary>
+    /// Gets the API key used to authenticate with the cloud service.
+    /// </summary>
     protected string ApiKey { get; }
 
+    /// <summary>
+    /// Gets the endpoint URI.
+    /// </summary>
     protected Uri Endpoint { get; }
 
     /// <summary>
@@ -189,7 +198,6 @@ internal abstract class CloudModelProvider : ModelProvider
                     BaseUrl = endpoint.AbsoluteUri,
                     HttpClient = this.CreateHttpClient(),
                     MaxRetries = 3
-
                 },
                 modelId,
                 modelInfo,

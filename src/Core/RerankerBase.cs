@@ -17,8 +17,10 @@ public abstract class RerankerBase : IReranker
 
         this.ModelInfo = modelInfo;
         this.HostingProvider = provider;
-        this.ClientMetadata = new RerankerMetadata(provider?.ToString() ?? providerUri?.Host,
-            providerUri, modelInfo.Id);
+        this.ClientMetadata = new RerankerMetadata(
+            provider?.ToString() ?? providerUri?.Host,
+            providerUri,
+            modelInfo.Id);
     }
 
     /// <summary>

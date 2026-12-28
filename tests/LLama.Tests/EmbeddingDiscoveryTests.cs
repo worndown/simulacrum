@@ -1,5 +1,4 @@
 using Simulacrum.AI.Clients.LLama;
-using Simulacrum.AI.Core;
 using Simulacrum.AI.Providers.LLama;
 using static Simulacrum.AI.LLama.Tests.GgufTestFiles;
 
@@ -26,9 +25,9 @@ public sealed class EmbeddingDiscoveryTests
         using LLamaModelProvider provider = files.Discover();
         IModelProvider entryPoint = provider;
         Assert.IsEmpty((await entryPoint.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        ModelInfo model = (await entryPoint.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single();
+        ModelInfo model = (await entryPoint.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true);
         Assert.IsInstanceOfType<ModelInfo>(model);
-        Assert.IsTrue(model.Supports(ModelOperations.Embeddings) == true);
+        Assert.IsTrue(model.Supports(ModelOperations.Embeddings));
         Assert.AreEqual("renamed", model.Id);
         Assert.AreEqual("Test Model : BF16", model.Name);
         Assert.AreEqual(ModelPublishers.Unknown, model.Publisher);
@@ -36,7 +35,7 @@ public sealed class EmbeddingDiscoveryTests
         Assert.AreEqual(384, model.Embedding!.DefaultDimensions!.Value);
         Assert.IsTrue(model.Embedding?.SupportsDimensionReduction);
         Assert.IsNull(model.MaxOutputTokens);
-        Assert.IsTrue(model.Capabilities.Functions == false);
+        Assert.IsFalse(model.Capabilities.Functions);
         Assert.AreEqual(Modalities.Text, model.InputModality);
         Assert.AreEqual(Modalities.Vector, model.OutputModality);
         Assert.AreEqual(architecture, model.Properties!["arch"]);
@@ -66,10 +65,10 @@ public sealed class EmbeddingDiscoveryTests
         using LLamaModelProvider first = files.Discover();
         using LLamaModelProvider second = files.Discover();
 
-        Assert.AreEqual(dimensions, (await first.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding!.DefaultDimensions!.Value);
-        Assert.AreEqual(expectedSupport, (await first.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding?.SupportsDimensionReduction);
-        Assert.AreEqual(dimensions, (await second.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding!.DefaultDimensions!.Value);
-        Assert.AreEqual(expectedSupport, (await second.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding?.SupportsDimensionReduction);
+        Assert.AreEqual(dimensions, (await first.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true).Embedding!.DefaultDimensions!.Value);
+        Assert.AreEqual(expectedSupport, (await first.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true).Embedding?.SupportsDimensionReduction);
+        Assert.AreEqual(dimensions, (await second.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true).Embedding!.DefaultDimensions!.Value);
+        Assert.AreEqual(expectedSupport, (await second.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true).Embedding?.SupportsDimensionReduction);
     }
 
     [TestMethod]
@@ -113,7 +112,7 @@ public sealed class EmbeddingDiscoveryTests
         Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         using LLamaModelProvider dimensionsOnly = files.Discover(new LLamaModelOptions { EmbeddingDimensions = 256 }, "missing-width.gguf");
         Assert.IsEmpty((await dimensionsOnly.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        Assert.AreEqual(256, (await dimensionsOnly.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding!.DefaultDimensions!.Value);
+        Assert.AreEqual(256, (await dimensionsOnly.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true).Embedding!.DefaultDimensions!.Value);
     }
 
     [TestMethod]
@@ -139,7 +138,8 @@ public sealed class EmbeddingDiscoveryTests
         {
             Operations = ModelOperations.Embeddings, EmbeddingDimensions = 256
         });
-        Assert.AreEqual(256, (await overridden.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding!.DefaultDimensions!.Value);
+
+        Assert.AreEqual(256, (await overridden.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true).Embedding!.DefaultDimensions!.Value);
     }
 
     [TestMethod]
@@ -195,16 +195,16 @@ public sealed class EmbeddingDiscoveryTests
         files.Model(architecture: architecture, additionalMetadata: entries.ToArray());
         using LLamaModelProvider automatic = files.Discover();
         Assert.IsEmpty((await automatic.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        ModelInfo model = (await automatic.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single();
+        ModelInfo model = (await automatic.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true);
         Assert.AreEqual(768, model.Embedding!.DefaultDimensions!.Value);
         if (causal is not null) Assert.AreEqual(causal.ToString(), model.Properties![$"{architecture}.attention.causal"]);
         else Assert.IsFalse(model.Properties!.ContainsKey($"{architecture}.attention.causal"));
         using LLamaModelProvider dimensionsOnly = files.Discover(new LLamaModelOptions { EmbeddingDimensions = 256 });
-        Assert.IsEmpty((await dimensionsOnly.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        Assert.AreEqual(256, (await dimensionsOnly.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding!.DefaultDimensions!.Value);
+        Assert.IsEmpty((await dimensionsOnly.GetModelsAsync()).Where(x => x.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.AreEqual(256, (await dimensionsOnly.GetModelsAsync()).Single(x => x.Supports(ModelOperations.Embeddings) == true).Embedding!.DefaultDimensions!.Value);
         using LLamaModelProvider explicitChat = files.Discover(new LLamaModelOptions { Operations = ModelOperations.Chat });
-        Assert.HasCount(1, (await explicitChat.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        Assert.IsEmpty((await explicitChat.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
+        Assert.HasCount(1, (await explicitChat.GetModelsAsync()).Where(x => x.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.IsEmpty((await explicitChat.GetModelsAsync()).Where(x => x.Supports(ModelOperations.Embeddings) == true).ToArray());
     }
 
     [TestMethod]
@@ -221,7 +221,7 @@ public sealed class EmbeddingDiscoveryTests
             additionalMetadata: [Int($"{architecture}.embedding_length", dimensions), Int($"{architecture}.pooling_type", pooling)]);
         using LLamaModelProvider provider = files.Discover();
         Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single();
+        ModelInfo model = (await provider.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true);
         Assert.AreEqual(dimensions, model.Embedding!.DefaultDimensions!.Value);
         Assert.AreEqual(dimensions, Options(model).EmbeddingDimensions);
         Assert.IsFalse(model.Properties!.ContainsKey($"{architecture}.embedding_length_out"));
@@ -237,7 +237,7 @@ public sealed class EmbeddingDiscoveryTests
         using GgufTestFiles files = new();
         files.Embedding("model.gguf", architecture: "qwen3", pooling: pooling, causal: causal);
         using LLamaModelProvider automatic = files.Discover();
-        Assert.IsTrue((await automatic.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Chat) == true).Supports(ModelOperations.Chat) == true);
+        Assert.IsTrue((await automatic.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Chat) == true).Supports(ModelOperations.Chat));
         Assert.IsEmpty((await automatic.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         using LLamaModelProvider dimensionsOnly = files.Discover(new LLamaModelOptions { EmbeddingDimensions = 256 });
         Assert.HasCount(1, (await dimensionsOnly.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
@@ -360,8 +360,8 @@ public sealed class EmbeddingDiscoveryTests
             Assert.HasCount(operation == ModelOperations.Embeddings ? 1 : 0, (await overridden.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
             File.WriteAllText(path + ".simulacrum.json", $$"""{"schemaVersion":1,"operations":"{{operation}}"}""");
             using LLamaModelProvider sidecar = files.Discover();
-            Assert.HasCount((await overridden.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Count(), (await sidecar.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-            Assert.HasCount((await overridden.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Count(), (await sidecar.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
+            Assert.HasCount((await overridden.GetModelsAsync()).Count(model => model.Supports(ModelOperations.Chat) == true), (await sidecar.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+            Assert.HasCount((await overridden.GetModelsAsync()).Count(model => model.Supports(ModelOperations.Embeddings) == true), (await sidecar.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         }
     }
 
@@ -417,21 +417,21 @@ public sealed class EmbeddingDiscoveryTests
         File.WriteAllText(path + ".simulacrum.json",
             """{"schemaVersion":1,"operations":"Embeddings","embeddingDimensions":128}""");
         using LLamaModelProvider inherited = files.Discover();
-        Assert.AreEqual(128, (await inherited.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding!.DefaultDimensions!.Value);
+        Assert.AreEqual(128, (await inherited.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true).Embedding!.DefaultDimensions!.Value);
 
         using LLamaModelProvider widthOverride = files.Discover(new LLamaModelOptions { EmbeddingDimensions = 256 }, "nested/./model.gguf");
-        Assert.AreEqual(ModelOperations.Embeddings, Options((await widthOverride.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single()).Operations);
-        Assert.AreEqual(256, (await widthOverride.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding!.DefaultDimensions!.Value);
+        Assert.AreEqual(ModelOperations.Embeddings, Options((await widthOverride.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true)).Operations);
+        Assert.AreEqual(256, (await widthOverride.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true).Embedding!.DefaultDimensions!.Value);
 
         using LLamaModelProvider operationOverride = files.Discover(new LLamaModelOptions { Operations = ModelOperations.Chat }, path);
         Assert.IsEmpty((await operationOverride.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
-        Assert.AreEqual(128, Options((await operationOverride.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single()).EmbeddingDimensions);
+        Assert.AreEqual(128, Options((await operationOverride.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Chat) == true)).EmbeddingDimensions);
 
         using LLamaModelProvider both = files.Discover(new LLamaModelOptions
         {
             Operations = ModelOperations.Embeddings, EmbeddingDimensions = 512
         }, path);
-        Assert.AreEqual(512, (await both.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding!.DefaultDimensions!.Value);
+        Assert.AreEqual(512, (await both.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true).Embedding!.DefaultDimensions!.Value);
         using LLamaModelProvider excluded = files.Discover(new LLamaModelOptions { Operations = ModelOperations.None }, path);
         Assert.IsEmpty((await excluded.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
         Assert.IsEmpty((await excluded.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
@@ -588,14 +588,14 @@ public sealed class EmbeddingDiscoveryTests
         }
 
         using LLamaModelProvider provider = files.Discover();
-        Assert.IsNull(Options((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single()).ProjectorPath);
+        Assert.IsNull(Options((await provider.GetModelsAsync()).Single(x => x.Supports(ModelOperations.Chat) == true)).ProjectorPath);
         Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single(model => (string)model.Properties!["path"] == embedding);
         Assert.AreEqual("unimplemented", Options(model).ToolProfile);
         Assert.AreEqual(projector, Options(model).ProjectorPath);
         Assert.IsTrue(Options(model).EnableVision);
-        Assert.IsTrue(model.Supports(ModelOperations.Embeddings) == true);
-        Assert.IsNull(Options((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single(model => (string)model.Properties!["path"] == secondEmbedding)).ProjectorPath);
+        Assert.IsTrue(model.Supports(ModelOperations.Embeddings));
+        Assert.IsNull(Options((await provider.GetModelsAsync()).Where(x => x.Supports(ModelOperations.Embeddings) == true).Single(model => (string)model.Properties!["path"] == secondEmbedding)).ProjectorPath);
     }
 
     [TestMethod]
@@ -614,8 +614,8 @@ public sealed class EmbeddingDiscoveryTests
         }
 
         using LLamaModelProvider provider = files.Discover();
-        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single();
-        Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        ModelInfo model = (await provider.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true);
+        Assert.IsEmpty((await provider.GetModelsAsync()).Where(x => x.Supports(ModelOperations.Chat) == true).ToArray());
         Assert.AreEqual(projector, Options(model).ProjectorPath);
         Assert.AreEqual(2048, model.Embedding!.DefaultDimensions!.Value);
         Assert.AreEqual(Modalities.Text, model.InputModality);
@@ -706,7 +706,7 @@ public sealed class EmbeddingDiscoveryTests
         File.WriteAllText(chat + ".simulacrum.json", """{"schemaVersion":1,"operations":"Embeddings","embeddingDimensions":256}""");
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         Assert.IsEmpty((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
-        ModelInfo current = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single();
+        ModelInfo current = (await provider.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true);
         Assert.AreEqual(chat, current.Properties!["path"]);
         Assert.AreEqual(256, current.Embedding!.DefaultDimensions!.Value);
         Assert.HasCount(1, chats);
@@ -723,9 +723,9 @@ public sealed class EmbeddingDiscoveryTests
         files.Embedding();
         using LLamaModelProvider first = files.Discover();
         using LLamaModelProvider second = files.Discover();
-        Assert.AreEqual((await first.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id, (await second.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
-        ModelInfo rediscovered = (await second.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single();
-        Assert.AreEqual((await first.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single().Embedding!.DefaultDimensions!.Value, rediscovered.Embedding!.DefaultDimensions!.Value);
+        Assert.AreEqual((await first.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Chat) == true).Id, (await second.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
+        ModelInfo rediscovered = (await second.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true);
+        Assert.AreEqual((await first.GetModelsAsync()).Single(model => model.Supports(ModelOperations.Embeddings) == true).Embedding!.DefaultDimensions!.Value, rediscovered.Embedding!.DefaultDimensions!.Value);
         Assert.AreEqual(ModelOperations.Embeddings, Options(rediscovered).Operations);
         Assert.ThrowsExactly<NotSupportedException>(() => ((IDictionary<string, object>)rediscovered.Properties!).Clear());
     }

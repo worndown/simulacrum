@@ -38,6 +38,7 @@ internal abstract class ModelProvider
         {
             return configured;
         }
+
         IReadOnlyList<ModelInfo>? snapshot = Volatile.Read(ref this.catalogSnapshot);
         if (!refresh && snapshot is not null)
         {

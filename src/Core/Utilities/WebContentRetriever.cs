@@ -89,7 +89,6 @@ internal class WebContentRetriever
         }
 
         using HttpRequestMessage request = new(HttpMethod.Get, uri);
-
         using HttpResponseMessage response = await this.httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStringAsync().ConfigureAwait(false);

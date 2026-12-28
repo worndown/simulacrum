@@ -22,17 +22,27 @@ internal static class GgufTensorDescriptorReader
     {
         ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanRead || !stream.CanSeek)
+        {
             throw new ArgumentException("GGUF descriptors require a readable, seekable stream.", nameof(stream));
+        }
+
         using BinaryReader reader = new(stream, Utf8, leaveOpen: true);
         long limit = stream.Position + Math.Min(stream.Length - stream.Position, MaxHeaderBytes);
+
         try
         {
             Ensure(24);
             if (reader.ReadUInt32() != 0x46554747 || reader.ReadUInt32() is not (2 or 3))
+            {
                 throw new InvalidDataException("Expected little-endian GGUF v2/v3.");
+            }
+
             ulong tensors = reader.ReadUInt64(), entries = reader.ReadUInt64();
             if (tensors > MaxEntries || entries > MaxEntries)
+            {
                 throw new InvalidDataException("GGUF header entry count exceeds the descriptor limit.");
+            }
+
             for (ulong i = 0; i < entries; i++)
             {
                 _ = ReadString(4096);
@@ -47,20 +57,29 @@ internal static class GgufTensorDescriptorReader
                 Ensure(4);
                 uint dimensions = reader.ReadUInt32();
                 if (dimensions is < 1 or > 4)
+                {
                     throw new InvalidDataException($"Invalid GGUF tensor dimensions for '{name}'.");
+                }
+
                 Ensure(dimensions * 8L + 12);
                 ulong[] shape = new ulong[dimensions];
                 for (int j = 0; j < shape.Length; j++)
                 {
                     shape[j] = reader.ReadUInt64();
                     if (shape[j] is 0 or > int.MaxValue)
+                    {
                         throw new InvalidDataException($"Invalid GGUF tensor shape for '{name}'.");
+                    }
                 }
+
                 _ = reader.ReadUInt32(); // Tensor type; no tensor values are required.
                 _ = reader.ReadUInt64(); // Offset into the tensor data section.
                 if (!result.TryAdd(name, Array.AsReadOnly(shape)))
+                {
                     throw new InvalidDataException($"Duplicate GGUF tensor '{name}'.");
+                }
             }
+
             return new ReadOnlyDictionary<string, IReadOnlyList<ulong>>(result);
         }
         catch (Exception ex) when (ex is EndOfStreamException or OverflowException or DecoderFallbackException)
@@ -71,29 +90,46 @@ internal static class GgufTensorDescriptorReader
         void Ensure(long bytes)
         {
             if (bytes < 0 || bytes > limit - stream.Position)
+            {
                 throw new InvalidDataException("Truncated GGUF header or descriptor read limit exceeded.");
+            }
         }
+
         void Skip(ulong bytes)
         {
-            if (bytes > long.MaxValue) throw new InvalidDataException("Invalid GGUF value length.");
+            if (bytes > long.MaxValue)
+            {
+                throw new InvalidDataException("Invalid GGUF value length.");
+            }
+
             Ensure((long)bytes);
             stream.Seek((long)bytes, SeekOrigin.Current);
         }
+
         ulong Length()
         {
             Ensure(8);
             return reader.ReadUInt64();
         }
+
         string ReadString(int maxBytes)
         {
             ulong length = Length();
-            if (length > (ulong)maxBytes) throw new InvalidDataException("GGUF name exceeds the descriptor limit.");
+            if (length > (ulong)maxBytes)
+            {
+                throw new InvalidDataException("GGUF name exceeds the descriptor limit.");
+            }
+
             Ensure((long)length);
             return Utf8.GetString(reader.ReadBytes((int)length));
         }
+
         void SkipValue(uint type)
         {
-            if (type == 8) Skip(Length());
+            if (type == 8)
+            {
+                Skip(Length());
+            }
             else if (type == 9)
             {
                 Ensure(12);
@@ -101,12 +137,25 @@ internal static class GgufTensorDescriptorReader
                 ulong count = reader.ReadUInt64();
                 if (elementType == 8)
                 {
-                    if (count > 1_048_576) throw new InvalidDataException("GGUF string array exceeds the descriptor limit.");
-                    for (ulong j = 0; j < count; j++) Skip(Length());
+                    if (count > 1_048_576)
+                    {
+                        throw new InvalidDataException("GGUF string array exceeds the descriptor limit.");
+                    }
+
+                    for (ulong j = 0; j < count; j++)
+                    {
+                        Skip(Length());
+                    }
                 }
-                else Skip(checked(count * (ulong)ScalarSize(elementType)));
+                else
+                {
+                    Skip(checked(count * (ulong)ScalarSize(elementType)));
+                }
             }
-            else Skip((ulong)ScalarSize(type));
+            else
+            {
+                Skip((ulong)ScalarSize(type));
+            }
         }
     }
 

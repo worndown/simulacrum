@@ -156,19 +156,25 @@ internal sealed class ToolExecutor : IToolExecutor
             OperationCanceledException => ToolObservation.Cancelled,
             _ => ToolObservation.Threw
         };
+
         activity?.SetTag("tool.outcome", observation switch
         {
             ToolObservation.Returned => "returned",
             ToolObservation.Cancelled => "cancelled",
             _ => "threw"
         });
+
         if (observation == ToolObservation.Threw)
         {
             activity?.SetStatus(ActivityStatusCode.Error);
         }
 
-        FunctionResultContent? result = observation == ToolObservation.Cancelled ? null
-            : executionError is null ? new FunctionResultContent(call.CallId, value) : ErrorResult(call, executionError);
+        FunctionResultContent? result = observation == ToolObservation.Cancelled
+            ? null
+            : executionError is null
+                ? new FunctionResultContent(call.CallId, value)
+                : ErrorResult(call, executionError);
+
         if (context is not null)
         {
             ToolInvocationOutcome outcome = new(checkpoint!.AttemptId, observation, null, startedAt, observedAt,

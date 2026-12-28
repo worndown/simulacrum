@@ -39,6 +39,7 @@ internal static class JournalCodec
                 PreserveContentReplay(message.Contents, copy.Contents);
                 return copy;
             }).ToArray();
+
             ChatResponseUpdate[] updates = source.PartialUpdates.Select(update =>
             {
                 ChatResponseUpdate copy = Clone(update);
@@ -46,6 +47,7 @@ internal static class JournalCodec
                 PreserveContentReplay(update.Contents, copy.Contents);
                 return copy;
             }).ToArray();
+            
             return new JournalCapture<TurnTranscriptSnapshot>(source with
             {
                 Messages = messages, PartialUpdates = updates,
@@ -67,7 +69,8 @@ internal static class JournalCodec
     /// <summary>
     /// Captures a tool result as detached JSON evidence.
     /// </summary>
-    public static JournalCapture<JsonElement> CaptureResult(object? result) => CaptureJson(result, "Result");
+    public static JournalCapture<JsonElement> CaptureResult(object? result)
+        => CaptureJson(result, "Result");
 
     /// <summary>
     /// Captures bounded exception type, message, and stack details without traversing the exception graph.

@@ -551,10 +551,7 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
         {
             throw new NotSupportedException("Chat Completions cannot encode TopK.");
         }
-        if (reasoning.Output is not null && this.HostingProvider != Provider.OpenRouter)
-        {
-            throw new NotSupportedException("This Chat Completions route cannot encode reasoning output selection.");
-        }
+
         ChatCompletionOptions result = new();
         if (options is null)
         {

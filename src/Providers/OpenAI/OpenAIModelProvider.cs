@@ -94,18 +94,22 @@ internal class OpenAIModelProvider : CloudModelProvider, IModelProvider
             {
                 properties["object"] = type;
             }
+
             if (model.Created is { } created)
             {
                 properties["created"] = created;
             }
+            
             if (model.OwnedBy is { } owner)
             {
                 properties["owned_by"] = owner;
             }
+            
             if (model.ShutdownDate is { } shutdown)
             {
                 properties["shutdown_date"] = shutdown;
             }
+            
             models.Add(new ModelInfo(model.Id)
             {
                 Publisher = string.IsNullOrWhiteSpace(model.OwnedBy) ? null : model.OwnedBy,

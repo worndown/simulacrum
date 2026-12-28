@@ -220,9 +220,9 @@ public sealed class GenericFunctionTests
         });
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         ModelInfo discovery = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
-        Assert.IsTrue(discovery.Capabilities.Functions == true);
+        Assert.IsTrue(discovery.Capabilities.Functions);
         ModelInfo effective = LLamaModelCapabilities.VerifyText(discovery, new LLamaLoadedModelChecks(new Dictionary<string, string>(), 4096, false, true, false, true));
-        Assert.IsTrue(effective.Capabilities.Functions == true);
+        Assert.IsTrue(effective.Capabilities.Functions);
         LLamaCapability capability = LLamaModelCapabilities.GetReport(effective).Functions;
         Assert.IsTrue(capability.IsSupported);
         Assert.AreEqual(LLamaSupportState.Unknown, capability.ModelSupport);

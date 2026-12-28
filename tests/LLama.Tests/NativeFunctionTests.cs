@@ -25,7 +25,7 @@ public sealed class NativeFunctionTests
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         ModelInfo inferred = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
-        Assert.IsTrue((inferred.Capabilities.Functions == true));
+        Assert.IsTrue(inferred.Capabilities.Functions);
         LLamaCapabilityReport report = LLamaModelCapabilities.GetReport(inferred);
         Assert.AreEqual(LLamaSupportState.Supported, report.Functions.ModelSupport);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Functions.Verification);
@@ -46,7 +46,7 @@ public sealed class NativeFunctionTests
         Assert.ThrowsExactly<InvalidOperationException>(() => LLamaToolProfile.Select(wrong, metadata));
         Dictionary<string, string> loadedAltered = new(metadata) { ["tokenizer.chat_template"] = "tools" };
         ModelInfo downgraded = LLamaModelCapabilities.VerifyText(inferred, new LLamaLoadedModelChecks(loadedAltered, 4096, false, true, false, true));
-        Assert.IsFalse((downgraded.Capabilities.Functions == true));
+        Assert.IsFalse(downgraded.Capabilities.Functions);
     }
 
     [TestMethod]

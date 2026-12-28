@@ -78,6 +78,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
             ModelOverrides = LLamaConfiguration.SnapshotOverrides(options, directory),
             Input = options.Input with { }
         };
+
         this.createClient = createClient ?? throw new ArgumentNullException(nameof(createClient));
         this.createEmbeddingGenerator = createEmbeddingGenerator ?? ((model, executionOptions) => new LLamaEmbeddingGenerator(model, executionOptions));
         this.createRerankingBackend = createRerankingBackend ?? ((model, execution, profile) => new LLamaNativeRerankingBackend(model, execution, profile));
@@ -208,6 +209,9 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
         return new LLamaRerankerClient(modelInfo, options, this.createRerankingBackend);
     }
 
+    /// <summary>
+    /// Preserves catalog operation details in the verified model information.
+    /// </summary>
     private static ModelInfo PreserveOperationDetails(ModelInfo catalog, ModelInfo verified)
     {
         bool otherOperations = catalog.Capabilities.Embeddings == true || catalog.Capabilities.Reranking == true;
@@ -247,6 +251,9 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
         };
     }
 
+    /// <summary>
+    /// Determines whether a model operation key identifies operation detail metadata.
+    /// </summary>
     private static bool IsOperationDetail(string key) =>
         key is "tokenizer.chat_template.rerank" or "llama.reranking_detection" ||
         key.EndsWith(".embedding_length", StringComparison.Ordinal) ||

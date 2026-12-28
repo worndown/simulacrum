@@ -41,7 +41,9 @@ public sealed class StreamingFunctionCallAccumulator
         foreach (AIContent content in update.Contents)
         {
             if (content is FunctionCallContent call)
+            {
                 this.calls.Add(call);
+            }
         }
     }
 }

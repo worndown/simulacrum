@@ -54,12 +54,16 @@ public static class StreamingResponseExtensions
             for (int i = 0; i < message.Contents.Count; i++)
             {
                 if (message.Contents[i] is PreservedReasoningContent preserved)
+                {
                     message.Contents[i] = preserved.Content;
+                }
             }
         }
 
-        if (response.Messages.Count == 1 && response.Messages[0].Role == ChatRole.Assistant &&
-            response.AdditionalProperties?.TryGetValue(LlamaRawResponseProperty, out object? raw) == true && raw is string text)
+        if (response.Messages.Count == 1 &&
+            response.Messages[0].Role == ChatRole.Assistant &&
+            response.AdditionalProperties?.TryGetValue(LlamaRawResponseProperty, out object? raw) == true &&
+            raw is string text)
         {
             ChatMessage message = response.Messages[0];
             message.RawRepresentation = text;
@@ -87,11 +91,18 @@ public static class StreamingResponseExtensions
             copy.Contents = update.Contents.Select(content =>
             {
                 if (content is TextReasoningContent reasoning && ShouldPreserveReasoning(content))
+                {
                     return (AIContent)new PreservedReasoningContent(reasoning);
+                }
+
                 if (TryGetTextPartKey(content, update.ResponseId, out TextPartKey key))
+                {
                     return new PreservedTextContent((TextContent)content, key);
+                }
+
                 return content;
             }).ToList();
+
             yield return copy;
         }
     }
@@ -107,6 +118,7 @@ public static class StreamingResponseExtensions
             key = new(TextProvider.Google, responseId, 0, 0, fragmentId);
             return true;
         }
+
         if (content is TextContent &&
             content.AdditionalProperties?.TryGetValue(OpenAIOutputIndexProperty, out object? output) == true && output is int outputIndex &&
             content.AdditionalProperties.TryGetValue(OpenAIContentIndexProperty, out object? part) && part is int contentIndex)
@@ -135,10 +147,17 @@ public static class StreamingResponseExtensions
         Dictionary<TextPartKey, TextBlockGroup> groups = [];
         for (int i = 0; i < message.Contents.Count; i++)
         {
-            if (message.Contents[i] is not PreservedTextContent preserved) continue;
+            if (message.Contents[i] is not PreservedTextContent preserved)
+            {
+                continue;
+            }
+
             TextPartKey key = preserved.Key;
             if (!groups.TryGetValue(key, out TextBlockGroup? group))
+            {
                 groups.Add(key, group = new TextBlockGroup(i));
+            }
+
             if (preserved.IsCompletion)
             {
                 if (key.Provider == TextProvider.Anthropic || group.Completion is null)
@@ -147,7 +166,10 @@ public static class StreamingResponseExtensions
                     group.CompletionPosition = i;
                 }
             }
-            else group.Text.Append(preserved.Content.Text);
+            else
+            {
+                group.Text.Append(preserved.Content.Text);
+            }
         }
 
         if (groups.Count == 0) return;
@@ -174,12 +196,14 @@ public static class StreamingResponseExtensions
                     TextProvider.Google => GetString(completion.AdditionalProperties![GoogleCompletedTextProperty])!,
                     _ => group.Text.ToString()
                 };
+
                 AdditionalPropertiesDictionary? properties = completion.AdditionalProperties?.Clone();
                 if (preserved.Key.Provider == TextProvider.Google)
                 {
                     properties?.Remove(GoogleAttributionOnlyProperty);
                     properties?.Remove(GoogleCompletedTextProperty);
                 }
+                
                 contents.Add(new TextContent(text)
                 {
                     Annotations = completion.Annotations,
@@ -188,6 +212,7 @@ public static class StreamingResponseExtensions
                 });
             }
         }
+
         message.Contents = contents;
     }
 

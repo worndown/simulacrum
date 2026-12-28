@@ -1,6 +1,5 @@
 ﻿using System.Text.Json;
 using Google.GenAI.Types;
-using Microsoft.Extensions.AI;
 using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Providers.Google;
@@ -66,6 +65,7 @@ internal class GoogleModelProvider : CloudModelProvider, IModelProvider
         {
             id = id[7..];
         }
+
         if (string.IsNullOrWhiteSpace(id) || source.InputTokenLimit is <= 0 || source.OutputTokenLimit is <= 0)
         {
             throw new JsonException("Google models must contain non-empty IDs and positive token limits when supplied.");
@@ -73,6 +73,7 @@ internal class GoogleModelProvider : CloudModelProvider, IModelProvider
 
         bool? chat = source.SupportedActions?.Contains("generateContent", StringComparer.Ordinal);
         bool? embeddings = source.SupportedActions?.Contains("embedContent", StringComparer.Ordinal);
+        
         return new ModelInfo(id)
         {
             Publisher = ModelPublishers.Google,
@@ -101,6 +102,7 @@ internal class GoogleModelProvider : CloudModelProvider, IModelProvider
             {
                 endpoint += "&pageToken=" + Uri.EscapeDataString(nextToken);
             }
+
             using HttpRequestMessage request = new(HttpMethod.Get, new Uri(this.Endpoint, endpoint));
             request.Headers.Add("x-goog-api-key", this.ApiKey);
             using HttpResponseMessage response = await this.discoveryClient.SendAsync(
@@ -109,10 +111,12 @@ internal class GoogleModelProvider : CloudModelProvider, IModelProvider
             await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             using JsonDocument page = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (page.RootElement.ValueKind != JsonValueKind.Object ||
-                !page.RootElement.TryGetProperty("models", out JsonElement entries) || entries.ValueKind != JsonValueKind.Array)
+                !page.RootElement.TryGetProperty("models", out JsonElement entries) ||
+                entries.ValueKind != JsonValueKind.Array)
             {
                 throw new JsonException("Google model pages must contain a models array.");
             }
+
             nextToken = null;
             if (page.RootElement.TryGetProperty("nextPageToken", out JsonElement token) && token.ValueKind != JsonValueKind.Null)
             {
@@ -120,8 +124,10 @@ internal class GoogleModelProvider : CloudModelProvider, IModelProvider
                 {
                     throw new JsonException("Google model page tokens must be strings.");
                 }
+
                 nextToken = token.GetString();
             }
+
             foreach (JsonElement entry in entries.EnumerateArray())
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -129,23 +135,29 @@ internal class GoogleModelProvider : CloudModelProvider, IModelProvider
                 {
                     throw new JsonException("Google model entries must be objects.");
                 }
+
                 Model source = entry.Deserialize<Model>(JsonSerializerOptions.Web)
                     ?? throw new JsonException("Google model entries must not be null.");
+                
                 if (entry.TryGetProperty("supportedGenerationMethods", out JsonElement actions))
                 {
                     source = source with { SupportedActions = actions.Deserialize<List<string>>() };
                 }
+
                 models.Add(ConvertModelInfo(source));
             }
+
             if (string.IsNullOrEmpty(nextToken))
             {
                 break;
             }
+
             if (string.IsNullOrWhiteSpace(nextToken) || !visitedTokens.Add(nextToken))
             {
                 throw new JsonException("Google returned an invalid or repeated model page token.");
             }
         } while (true);
+
         return models;
     }
 }

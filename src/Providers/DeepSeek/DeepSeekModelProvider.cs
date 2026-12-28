@@ -36,7 +36,11 @@ internal class DeepSeekModelProvider : CloudModelProvider, IModelProvider
     /// </summary>
     /// <remarks>The caller retains ownership of a supplied HTTP client.</remarks>
     internal DeepSeekModelProvider(string? apiKey, HttpClient? httpClient)
-        : this(new CloudProviderOptions { ApiKey = apiKey ?? throw new ArgumentException("Missing DeepSeek API key.") }, httpClient)
+        : this(
+            new CloudProviderOptions
+            {
+                ApiKey = apiKey ?? throw new ArgumentException("Missing DeepSeek API key.")
+            }, httpClient)
     {
     }
 
@@ -90,7 +94,8 @@ internal class DeepSeekModelProvider : CloudModelProvider, IModelProvider
                 Capabilities = new ModelCapabilities { Chat = true, Functions = true },
                 SupportedChatProtocols = [ChatProtocol.ChatCompletions],
                 Properties = source.ApiCapabilities is { ValueKind: not JsonValueKind.Null } capabilities
-                    ? new Dictionary<string, object> { ["api_capabilities"] = capabilities } : null
+                    ? new Dictionary<string, object> { ["api_capabilities"] = capabilities }
+                    : null
             });
         }
 

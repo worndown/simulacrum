@@ -24,7 +24,7 @@ public sealed class DiscoveryTests
         Assert.AreEqual(4096, model.MaxOutputTokens);
         Assert.AreEqual("qwen35", model.Properties!["arch"]);
         Assert.AreEqual(Path.GetFullPath(path), model.Properties["path"]);
-        Assert.IsTrue(model.Capabilities.Functions == false);
+        Assert.IsFalse(model.Capabilities.Functions);
         Assert.AreEqual(Modalities.Text | Modalities.Pdf, model.InputModality);
         Assert.AreEqual(Modalities.Text, model.OutputModality);
         LLamaCapabilityReport report = Report(model);
@@ -128,7 +128,7 @@ public sealed class DiscoveryTests
         Assert.IsTrue(report.Pdf.IsSupported);
         Assert.IsFalse(report.Functions.IsSupported);
         Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Pdf, model.InputModality);
-        Assert.IsTrue(model.Capabilities.Functions == false);
+        Assert.IsFalse(model.Capabilities.Functions);
     }
 
     [TestMethod]

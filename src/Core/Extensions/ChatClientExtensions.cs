@@ -23,12 +23,7 @@ public static class ChatClientExtensions
         /// <summary>
         /// Gets optional model metadata supplied by the client.
         /// </summary>
-        public ModelInfo? ModelInfo
-        {
-            get
-            {
-                return chatClient.GetService(typeof(ModelInfo)) as ModelInfo ?? (chatClient as ChatClientBase)?.ModelInfo;
-            }
-        }
+        public ModelInfo? ModelInfo =>
+            chatClient.GetService(typeof(ModelInfo)) as ModelInfo ?? (chatClient as ChatClientBase)?.ModelInfo;
     }
 }

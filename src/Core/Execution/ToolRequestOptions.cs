@@ -20,7 +20,9 @@ internal static class ToolRequestOptions
         ChatOptions copy = options.Clone();
         copy.Tools = options.Tools?.ToList();
         copy.StopSequences = options.StopSequences?.ToList();
-        copy.AdditionalProperties = options.AdditionalProperties is null ? null : new AdditionalPropertiesDictionary(options.AdditionalProperties);
+        copy.AdditionalProperties = options.AdditionalProperties is null
+            ? null
+            : new AdditionalPropertiesDictionary(options.AdditionalProperties);
         return copy;
     }
 }

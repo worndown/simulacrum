@@ -80,6 +80,7 @@ internal class AnthropicModelProvider : CloudModelProvider, IModelProvider
         {
             throw new JsonException("Anthropic models must contain string IDs.");
         }
+
         string id = identity.GetString()!;
         JsonElement capabilities = OptionalProperty(raw, "capabilities");
         Modalities input = Modalities.Text;
@@ -87,10 +88,12 @@ internal class AnthropicModelProvider : CloudModelProvider, IModelProvider
         {
             input |= Modalities.Pdf;
         }
+
         if (Supported(OptionalProperty(capabilities, "image_input")) == true)
         {
             input |= Modalities.Image;
         }
+
         JsonElement displayName = OptionalProperty(raw, "display_name");
         string? name = displayName.ValueKind == JsonValueKind.Undefined ? null : displayName.GetString();
         return new ModelInfo(id)
@@ -116,10 +119,12 @@ internal class AnthropicModelProvider : CloudModelProvider, IModelProvider
         {
             return default;
         }
+
         if (source.ValueKind != JsonValueKind.Object)
         {
             throw new JsonException("Anthropic metadata must contain objects.");
         }
+        
         return source.TryGetProperty(name, out JsonElement value) && value.ValueKind != JsonValueKind.Null ? value : default;
     }
 
@@ -183,6 +188,7 @@ internal class AnthropicModelProvider : CloudModelProvider, IModelProvider
                 efforts!.Add(ReasoningEffort.ExtraHigh);
             }
         }
+
         return new ReasoningCapabilities
         {
             IsSupported = supported,
@@ -213,6 +219,7 @@ internal class AnthropicModelProvider : CloudModelProvider, IModelProvider
             {
                 throw new JsonException("Anthropic model pages must contain a data array and a boolean has_more field.");
             }
+
             foreach (JsonElement entry in entries.EnumerateArray())
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -220,6 +227,7 @@ internal class AnthropicModelProvider : CloudModelProvider, IModelProvider
                 {
                     throw new JsonException("Anthropic model entries must be objects.");
                 }
+
                 AnthropicModelInfo source = entry.Deserialize<AnthropicModelInfo>()
                     ?? throw new JsonException("Anthropic model entries must not be null.");
                 ModelInfo model = ConvertModelInfo(source);
@@ -228,20 +236,25 @@ internal class AnthropicModelProvider : CloudModelProvider, IModelProvider
                 {
                     continue;
                 }
+
                 models.Add(model);
             }
+
             if (!more.GetBoolean())
             {
                 break;
             }
+
             JsonElement last = OptionalProperty(page.RootElement, "last_id");
             string? lastId = last.ValueKind == JsonValueKind.Undefined ? null : last.GetString();
             if (string.IsNullOrWhiteSpace(lastId) || !visitedIds.Add(lastId))
             {
                 throw new JsonException("Anthropic returned a missing or repeated model pagination ID.");
             }
+
             parameters = parameters with { AfterID = lastId };
         }
+
         return models;
     }
 }

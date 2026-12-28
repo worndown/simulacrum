@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Text.Json;
 using LLama.Native;
 using Simulacrum.AI.Clients.LLama;
-using Simulacrum.AI.Core;
 
 namespace Simulacrum.AI.Providers.LLama;
 

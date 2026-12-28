@@ -24,7 +24,7 @@ public sealed class ProjectorDiscoveryTests
         using LLamaModelProvider provider = new(files.DirectoryPath);
         await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         ModelInfo model = Models(provider).Single();
-        Assert.IsTrue(model.Supports(operation) == true);
+        Assert.IsTrue(model.Supports(operation));
         Assert.AreEqual(projector, Options(model).ProjectorPath);
         Assert.AreEqual(!disabled, Options(model).EnableVision);
     }

@@ -48,7 +48,7 @@ public sealed class RerankerNativeTests
     {
         ModelInfo model = Model();
         string architecture = NativeReference.GetProperty("architecture").GetString()!;
-        Assert.IsTrue(model.Supports(ModelOperations.Reranking) == true);
+        Assert.IsTrue(model.Supports(ModelOperations.Reranking));
         Assert.AreEqual(NativeReference.GetProperty("contextLength").GetInt32(), model.ContextLength!.Value);
         Assert.AreEqual(architecture, model.Properties!["arch"]);
         Assert.AreEqual("4", model.Properties[$"{architecture}.pooling_type"]);

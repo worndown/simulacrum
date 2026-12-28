@@ -36,6 +36,7 @@ internal abstract class CloudModelProvider : ModelProvider
             Provider.DeepSeek => ChatProtocol.ChatCompletions,
             _ => throw new ArgumentException($"Unknown cloud provider: {type}.")
         };
+
         bool supported = type switch
         {
             Provider.OpenAI => this.chatProtocol is ChatProtocol.Responses or ChatProtocol.ChatCompletions,
@@ -45,6 +46,7 @@ internal abstract class CloudModelProvider : ModelProvider
             Provider.DeepSeek => this.chatProtocol == ChatProtocol.ChatCompletions,
             _ => false
         };
+        
         if (!supported)
         {
             throw new NotSupportedException($"{type} does not support the {this.chatProtocol} chat protocol.");
@@ -134,8 +136,12 @@ internal abstract class CloudModelProvider : ModelProvider
     /// Creates an owned HTTP client without transferring ownership of a supplied transport.
     /// </summary>
     protected HttpClient CreateHttpClient() => this.httpClient is null
-        ? new HttpClient() : new HttpClient(new ForwardingHttpHandler(this.httpClient));
+        ? new HttpClient()
+        : new HttpClient(new ForwardingHttpHandler(this.httpClient));
 
+    /// <summary>
+    /// Gets the chat endpoint with provider-specific and protocol-specific path adjustments.
+    /// </summary>
     private Uri GetChatEndpoint()
     {
         if (this.Type == Provider.Azure)
@@ -154,6 +160,9 @@ internal abstract class CloudModelProvider : ModelProvider
         return this.Endpoint;
     }
 
+    /// <summary>
+    /// Creates a chat client for the specified model and chat protocol.
+    /// </summary>
     private IChatClient CreateChatClient(string modelId, ModelInfo? modelInfo)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
@@ -195,6 +204,9 @@ internal abstract class CloudModelProvider : ModelProvider
         };
     }
 
+    /// <summary>
+    /// Creates an embedding generator for the specified model.
+    /// </summary>
     private IEmbeddingGenerator<string, Embedding<float>> CreateEmbeddingGenerator(string modelId, ModelInfo? modelInfo)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
@@ -209,6 +221,9 @@ internal abstract class CloudModelProvider : ModelProvider
             modelId, modelInfo, this.Type, endpoint);
     }
 
+    /// <summary>
+    /// Creates an OpenAI client configured for the specified endpoint.
+    /// </summary>
     private OpenAIClient CreateOpenAIClient(Uri endpoint, bool embeddings = false) =>
         new(new ApiKeyCredential(this.ApiKey),
             new OpenAIClientOptions
@@ -219,6 +234,9 @@ internal abstract class CloudModelProvider : ModelProvider
                 Transport = this.httpClient is null ? null : new HttpClientPipelineTransport(this.httpClient)
             });
 
+    /// <summary>
+    /// Ensures embedding generation is supported by the current provider.
+    /// </summary>
     private void EnsureEmbeddingsSupported()
     {
         if (this.Type is not (Provider.OpenAI or Provider.Azure or Provider.Google))
@@ -227,6 +245,9 @@ internal abstract class CloudModelProvider : ModelProvider
         }
     }
 
+    /// <summary>
+    /// Forwards HTTP requests to the supplied HTTP client while preserving the original request content.
+    /// </summary>
     private sealed class ForwardingHttpHandler(HttpClient client) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(

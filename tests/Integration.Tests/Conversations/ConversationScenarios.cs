@@ -374,7 +374,7 @@ internal static class ConversationScenarios
             ConversationData stored = await h.LoadAsync(id);
             Assert.AreEqual(summary.Response, stored.Name);
             UsageRecord[] usage = (await h.UsageAsync(id)).ToArray();
-            Assert.AreEqual(h.Client.Responses.Count() + 1, usage.Length);
+            Assert.AreEqual(h.Client.Responses.Count(), usage.Length);
             UsageRecord title = usage.Single(u => u.MessageId is null);
             Assert.AreEqual(summary.ModelId, title.ModelId);
             Assert.AreEqual(summary.ModelInfo?.Name ?? summary.ModelId, title.ModelName);

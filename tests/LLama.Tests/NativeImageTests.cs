@@ -139,7 +139,8 @@ public sealed class NativeImageTests
             Capabilities = new ModelCapabilities { Chat = true, Functions = model.Capabilities.Functions },
             Reasoning = ReasoningCapabilities.None
         };
-        SimulacrumChatException exception = Assert.ThrowsExactly<SimulacrumChatException>(() => new LLamaChatClient(incompatible, 4096));
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaChatClient(incompatible, 4096));
+        Assert.IsNotNull(exception.InnerException);
         StringAssert.Contains(exception.Message, "matching model/projector pair");
         StringAssert.Contains(exception.Message, "mmproj-F16.gguf");
     }

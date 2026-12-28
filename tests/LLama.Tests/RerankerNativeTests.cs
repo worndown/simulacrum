@@ -198,8 +198,9 @@ public sealed class RerankerNativeTests
         {
             ModelsDirectoryPath = Path.GetDirectoryName((string)properties["path"])
         });
-        SimulacrumException error = Assert.ThrowsExactly<SimulacrumException>(() => provider.GetReranker(model,
+        FileNotFoundException error = Assert.ThrowsExactly<FileNotFoundException>(() => provider.GetReranker(model,
             new LLamaRerankingOptions { ContextSize = 256, GpuLayerCount = 0 }));
+        Assert.AreEqual((string)properties["path"] + ".missing", error.FileName);
         StringAssert.Contains(error.Message, "matching model/projector pair");
     }
 

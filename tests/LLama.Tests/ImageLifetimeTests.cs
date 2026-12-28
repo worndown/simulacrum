@@ -292,6 +292,7 @@ public sealed class ImageLifetimeTests
     [DataRow("required")]
     [DataRow("unsupported")]
     [DataRow("load-failure")]
+    [DataRow("success")]
     public void ProjectorLoadConfigurationAndFailures_AreActionable(string scenario)
     {
         using GgufTestFiles files = new();
@@ -315,6 +316,7 @@ public sealed class ImageLifetimeTests
             Reasoning = ReasoningCapabilities.None
         };
         ScriptedProjector projector = new() { SupportsVision = scenario != "unsupported" };
+        InvalidDataException loadFailure = new("incompatible");
         int loads = 0;
 
         ILLamaProjector? Load() => LLamaProjector.Load(model, _ =>
@@ -322,7 +324,7 @@ public sealed class ImageLifetimeTests
             loads++;
             if (scenario == "load-failure")
             {
-                throw new InvalidDataException("incompatible");
+                throw loadFailure;
             }
 
             return projector;
@@ -332,14 +334,26 @@ public sealed class ImageLifetimeTests
         {
             Assert.IsNull(Load());
         }
+        else if (scenario == "success")
+        {
+            using ILLamaProjector? loaded = Load();
+            Assert.AreSame(projector, loaded);
+            Assert.AreEqual(0, projector.DisposeCalls);
+        }
         else
         {
-            SimulacrumChatException exception = Assert.ThrowsExactly<SimulacrumChatException>(() => Load());
-            Assert.AreEqual(Provider.LLama, exception.Provider);
+            Exception exception = scenario switch
+            {
+                "required" => Assert.ThrowsExactly<ArgumentException>(() => Load()),
+                "missing" => Assert.ThrowsExactly<FileNotFoundException>(() => Load()),
+                "unsupported" => Assert.ThrowsExactly<NotSupportedException>(() => Load()),
+                _ => Assert.ThrowsExactly<InvalidOperationException>(() => Load())
+            };
+            if (scenario == "load-failure") Assert.AreSame(loadFailure, exception.InnerException);
             StringAssert.Contains(exception.Message, scenario == "required" ? "projectorPath" : "matching model/projector pair");
         }
 
-        Assert.AreEqual(scenario is "unsupported" or "load-failure" ? 1 : 0, loads);
-        Assert.AreEqual(scenario == "unsupported" ? 1 : 0, projector.DisposeCalls);
+        Assert.AreEqual(scenario is "unsupported" or "load-failure" or "success" ? 1 : 0, loads);
+        Assert.AreEqual(scenario is "unsupported" or "success" ? 1 : 0, projector.DisposeCalls);
     }
 }

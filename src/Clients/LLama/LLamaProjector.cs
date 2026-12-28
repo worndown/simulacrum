@@ -67,27 +67,31 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
             return null;
         }
 
-        ILLamaProjector? projector = null;
+        ILLamaProjector projector;
         try
         {
-            if (!File.Exists(path))
-            {
-                throw new FileNotFoundException("The configured projector GGUF is missing.", path);
-            }
-
             projector = load(path);
+        }
+        catch (Exception exception) when (exception is not FileNotFoundException and not NotSupportedException and not OperationCanceledException)
+        {
+            throw new InvalidOperationException(
+                $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair. {exception.Message}", exception);
+        }
+
+        try
+        {
             if (!projector.SupportsVision)
             {
-                throw new NotSupportedException("The loaded projector does not support vision.");
+                throw new NotSupportedException(
+                    $"Vision projector '{path}' for model '{model.Id}' does not support vision. Verify that projectorPath identifies the matching model/projector pair.");
             }
 
             return projector;
         }
-        catch (Exception exception)
+        catch
         {
-            projector?.Dispose();
-            throw ConfigurationError(model,
-                $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair. {exception.Message}", exception);
+            projector.Dispose();
+            throw;
         }
     }
 
@@ -106,25 +110,25 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
         {
             if (options?.EnableVision == true)
             {
-                throw ConfigurationError(model, "enableVision=true requires a configured projectorPath.");
+                throw new ArgumentException($"Model '{model.Id}' has enableVision=true, which requires a configured projectorPath.", nameof(model));
             }
 
             return null;
         }
 
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        if (string.IsNullOrWhiteSpace(path))
         {
-            throw ConfigurationError(model, $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair.",
-                new FileNotFoundException("The configured projector GGUF is missing.", path));
+            throw new ArgumentException($"Model '{model.Id}' has an empty or whitespace projectorPath.", nameof(model));
+        }
+
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException(
+                $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair.", path);
         }
 
         return path;
     }
-
-    private static SimulacrumException ConfigurationError(ModelInfo model, string message, Exception? cause = null) =>
-        model.Supports(ModelOperations.Embeddings) == true || model.Supports(ModelOperations.Reranking) == true
-            ? new SimulacrumException(Provider.LLama, message, cause)
-            : new SimulacrumChatException(model, message, cause, Provider.LLama);
 }
 
 /// <summary>

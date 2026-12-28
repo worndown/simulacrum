@@ -78,37 +78,90 @@ public sealed class ProjectorDiscoveryTests
     }
 
     [TestMethod]
-    [DataRow("missing")]
-    [DataRow("required")]
-    [DataRow("unsupported")]
-    public void RerankingProjectorLoadFailures_UseProviderExceptionsAndReleaseRejectedProjector(string scenario)
+    [DataRow(ModelOperations.Chat)]
+    [DataRow(ModelOperations.Embeddings)]
+    [DataRow(ModelOperations.Reranking)]
+    public void ProjectorLoadFailures_UseStandardExceptionsAndReleaseRejectedProjector(ModelOperations operation)
     {
         using GgufTestFiles files = new();
         string path = files.Projector();
-        ModelInfo model = new ModelInfo("reranker")
+        foreach (string scenario in new[] { "missing", "required", "empty", "whitespace", "unsupported", "load-failure" })
         {
-            Publisher = "Test",
-            Name = "Reranker",
-            ContextLength = 4096,
-            Properties = new Dictionary<string, object>
+            LLamaModelOptions options = new()
             {
-                ["llama.options"] = new LLamaModelOptions
+                ProjectorPath = scenario switch
                 {
-                    ProjectorPath = scenario == "required" ? null : scenario == "missing" ? path + ".missing" : path,
-                    EnableVision = true
-                }
-            },
-            Capabilities = new ModelCapabilities { Reranking = true, Functions = false },
-            InputModality = Modalities.Text,
-            OutputModality = Modalities.Scalar,
-            Reasoning = ReasoningCapabilities.None
-        };
-        ScriptedProjector projector = new() { SupportsVision = false };
-        SimulacrumException error = Assert.ThrowsExactly<SimulacrumException>(() => LLamaProjector.Load(model, _ => projector));
-        Assert.AreEqual(Provider.LLama, error.Provider);
-        Assert.Contains("projectorPath", error.Message);
-        Assert.AreEqual(scenario == "unsupported" ? 1 : 0, projector.DisposeCalls);
+                    "required" => null,
+                    "missing" => path + ".missing",
+                    "empty" => "",
+                    "whitespace" => " \t ",
+                    _ => path
+                },
+                EnableVision = true
+            };
+            ModelInfo model = ProjectorModel(operation, options);
+            ScriptedProjector projector = new() { SupportsVision = scenario != "unsupported" };
+            InvalidDataException loadFailure = new("incompatible projector");
+            int loads = 0;
+            Action load = () => LLamaProjector.Load(model, _ =>
+            {
+                loads++;
+                return scenario == "load-failure" ? throw loadFailure : projector;
+            });
+
+            Exception error = scenario switch
+            {
+                "missing" => Assert.ThrowsExactly<FileNotFoundException>(load),
+                "unsupported" => Assert.ThrowsExactly<NotSupportedException>(load),
+                "load-failure" => Assert.ThrowsExactly<InvalidOperationException>(load),
+                _ => Assert.ThrowsExactly<ArgumentException>(load)
+            };
+            Assert.Contains(model.Id, error.Message);
+            Assert.Contains("projectorPath", error.Message);
+            if (error is ArgumentException argument) Assert.AreEqual("model", argument.ParamName);
+            if (error is FileNotFoundException missing) Assert.AreEqual(options.ProjectorPath, missing.FileName);
+            if (scenario == "load-failure") Assert.AreSame(loadFailure, error.InnerException);
+            if (scenario is "missing" or "unsupported" or "load-failure")
+            {
+                Assert.Contains(options.ProjectorPath!, error.Message);
+                Assert.Contains("matching model/projector pair", error.Message);
+            }
+            Assert.AreEqual(scenario is "unsupported" or "load-failure" ? 1 : 0, loads);
+            Assert.AreEqual(scenario == "unsupported" ? 1 : 0, projector.DisposeCalls);
+        }
     }
+
+    [TestMethod]
+    [DataRow(ModelOperations.Chat)]
+    [DataRow(ModelOperations.Embeddings)]
+    [DataRow(ModelOperations.Reranking)]
+    public void ProjectorLoader_PropagatesFileSupportAndCancellationFailures(ModelOperations operation)
+    {
+        using GgufTestFiles files = new();
+        string path = files.Projector();
+        ModelInfo model = ProjectorModel(operation, new() { ProjectorPath = path });
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+        FileNotFoundException missing = new("Projector disappeared during loading.", path);
+        NotSupportedException unsupported = new("Unsupported native projector.");
+        OperationCanceledException canceled = new(cancellation.Token);
+
+        Assert.AreSame(missing, Assert.ThrowsExactly<FileNotFoundException>(() => LLamaProjector.Load(model, _ => throw missing)));
+        Assert.AreSame(unsupported, Assert.ThrowsExactly<NotSupportedException>(() => LLamaProjector.Load(model, _ => throw unsupported)));
+        Assert.AreSame(canceled, Assert.ThrowsExactly<OperationCanceledException>(() => LLamaProjector.Load(model, _ => throw canceled)));
+    }
+
+    private static ModelInfo ProjectorModel(ModelOperations operation, LLamaModelOptions options) => new(operation.ToString())
+    {
+        Properties = new Dictionary<string, object> { ["llama.options"] = options },
+        Capabilities = new ModelCapabilities
+        {
+            Chat = operation == ModelOperations.Chat,
+            Embeddings = operation == ModelOperations.Embeddings,
+            Reranking = operation == ModelOperations.Reranking
+        },
+        Reasoning = ReasoningCapabilities.None
+    };
 
     private static string WriteModel(GgufTestFiles files, ModelOperations operation, string path = "model.gguf") => operation switch
     {

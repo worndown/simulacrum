@@ -173,7 +173,8 @@ public sealed class LocalExecutionTests
         properties["path"] = files.Model();
         properties["llama.options"] = new LLamaModelOptions { ProjectorPath = Path.Combine(files.DirectoryPath, "missing-projector.gguf") };
         model = model with { Properties = properties };
-        Assert.Throws<SimulacrumException>(() => Create(provider, model, operation));
+        FileNotFoundException error = Assert.ThrowsExactly<FileNotFoundException>(() => Create(provider, model, operation));
+        Assert.AreEqual(((LLamaModelOptions)properties["llama.options"]).ProjectorPath, error.FileName);
         Assert.AreEqual(0, creations);
         Assert.AreEqual(0, RegressionHarnessTests.NativeInitializationAttempts);
     }

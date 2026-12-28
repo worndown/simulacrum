@@ -62,7 +62,7 @@ public sealed class AnthropicModelProviderTests
         }
         else
         {
-            Assert.ThrowsExactly<SimulacrumException>(() => ReasoningValidation.ResolveOptions(model,
+            Assert.ThrowsExactly<NotSupportedException>(() => ReasoningValidation.ResolveOptions(model,
                 new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.ExtraHigh } }));
         }
 
@@ -73,7 +73,7 @@ public sealed class AnthropicModelProviderTests
         }
         else
         {
-            Assert.ThrowsExactly<SimulacrumException>(() => ReasoningValidation.ResolveOptions(model,
+            Assert.ThrowsExactly<NotSupportedException>(() => ReasoningValidation.ResolveOptions(model,
                 new ChatOptions { MaxOutputTokens = 2048, ReasoningEffortOverride = "max" }));
         }
     }
@@ -115,7 +115,7 @@ public sealed class AnthropicModelProviderTests
         Assert.AreEqual(effortSupported && max, model.Reasoning.MaxReasoning);
         ReasoningValidation.ResolveOptions(model, new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } });
         ReasoningValidation.ResolveOptions(model, new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Output = ReasoningOutput.Summary } });
-        Assert.ThrowsExactly<SimulacrumException>(() => ReasoningValidation.ResolveOptions(model,
+        Assert.ThrowsExactly<NotSupportedException>(() => ReasoningValidation.ResolveOptions(model,
             new ChatOptions { MaxOutputTokens = 2048, Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low } }));
     }
 

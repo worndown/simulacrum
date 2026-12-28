@@ -9,6 +9,25 @@ namespace Simulacrum.AI.Core.Tests;
 public sealed class ModelConsumerTests
 {
     [TestMethod]
+    public void ChatException_PreservesDiagnosticsWithStandardBase()
+    {
+        const string id = "exact-deployment-id";
+        Uri endpoint = new("https://azure.invalid/");
+        ModelInfo model = new(id);
+        InvalidOperationException cause = new("provider failure");
+        SimulacrumChatException failure = Assert.ThrowsExactly<SimulacrumChatException>(() =>
+            throw new SimulacrumChatException(id, "chat failed", cause, Provider.Azure, endpoint, model));
+
+        Assert.AreEqual(typeof(Exception), failure.GetType().BaseType);
+        Assert.AreEqual(id, failure.ModelId);
+        Assert.AreSame(model, failure.Model);
+        Assert.AreEqual(Provider.Azure, failure.Provider);
+        Assert.AreEqual(endpoint, failure.ProviderUri);
+        Assert.AreEqual("chat failed", failure.Message);
+        Assert.AreSame(cause, failure.InnerException);
+    }
+
+    [TestMethod]
     public async Task DualOperationRecord_UsesBothFactoriesAndSendsExactDeploymentId()
     {
         const string id = "new-dual-deployment";

@@ -184,6 +184,28 @@ LLama rejects ID-only execution. Supply a complete local descriptor with confirm
 support, positive context capacity, an existing `Properties["path"]`, and embedding details
 where required. Keep local context and profile validation; manual cloud entry cannot bypass it.
 
+### Migrating exception handlers
+
+`SimulacrumException` has been removed. Recompile applications and dependent libraries,
+and replace `catch (SimulacrumException)` with handlers for the failures the application
+can handle. Custom exceptions derived from the removed type must also choose a new base.
+`SimulacrumChatException` now derives directly from `Exception` and retains its constructors,
+`Provider`, `ProviderUri`, `ModelId`, and optional `Model`. Catch it for provider-reported
+chat failures, premature stream termination, and invalid model-generated tool calls.
+
+Unsupported reasoning settings in model-aware validation and unsupported Chat Completions
+response formats now throw `NotSupportedException`. Cloud request validation continues
+to validate syntax independently of model capability metadata.
+
+Local projector setup uses the same standard exceptions for chat, embedding, and reranking
+factories. A required but absent path or a blank configured path throws `ArgumentException`.
+A missing projector file throws `FileNotFoundException`. A loaded projector without vision
+support throws `NotSupportedException`. Other native loading failures throw
+`InvalidOperationException` with the original error in `InnerException`. The loader's
+`FileNotFoundException`, `NotSupportedException`, and `OperationCanceledException` propagate
+unchanged. Chat projector setup failures therefore also require updated handlers if the
+application previously caught `SimulacrumChatException`. See [projector configuration](llama.md#model-configuration-and-capabilities).
+
 ### Chat console sample
 
 Configure a manual cloud ID without discovery:

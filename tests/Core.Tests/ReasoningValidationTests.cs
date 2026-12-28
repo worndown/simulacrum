@@ -200,7 +200,7 @@ public sealed class ReasoningValidationTests
     private static void AssertUnsupportedBoth(ModelInfo model, ChatOptions options)
     {
         new CloudProbe(model).Check(options);
-        SimulacrumException core = Assert.ThrowsExactly<SimulacrumException>(() => new CoreProbe(model).Check(options));
+        NotSupportedException core = Assert.ThrowsExactly<NotSupportedException>(() => new CoreProbe(model).Check(options));
         StringAssert.Contains(core.Message, model.Id);
     }
 

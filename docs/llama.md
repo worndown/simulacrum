@@ -342,6 +342,17 @@ projector path in ambiguous directories. `EnableVision = false` prevents project
 An explicit path must identify a readable vision projector. An incompatible pair
 fails during native loading.
 
+Projector setup uses standard exceptions for chat, embedding, and reranking factories.
+`EnableVision = true` without `ProjectorPath`, or an empty/whitespace configured path,
+throws `ArgumentException` with parameter `model`. A missing configured file throws
+`FileNotFoundException` with `FileName` set to the projector path. A loaded projector
+without vision support throws `NotSupportedException` and is disposed. Other native
+loading failures throw `InvalidOperationException` with the original error in
+`InnerException`. The loader's `FileNotFoundException`, `NotSupportedException`, and
+`OperationCanceledException` propagate unchanged. These setup failures also use standard
+exceptions when creating a chat client. Disabled or unconfigured optional vision skips
+projector loading.
+
 `Properties["llama.capabilities"]` contains an immutable `LLamaCapabilityReport` with
 provider availability, model support evidence, verification status, and evidence sources.
 Discovery reports inferred support. Chat client creation verifies the loaded model/projector

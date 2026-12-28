@@ -696,7 +696,7 @@ public class OpenAICompletionsChatClient : ChatClientBase, IChatClient
                 jsonSchemaIsStrict);
         }
 
-        throw new SimulacrumException(null, $"Cannot convert chat response format: {format.GetType().Name}.");
+        throw new NotSupportedException($"Cannot convert chat response format: {format.GetType().Name}.");
     }
 
     /// <summary>

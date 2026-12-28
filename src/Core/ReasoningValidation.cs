@@ -165,7 +165,7 @@ internal static class ReasoningValidation
                 string supportedValues = reasoning.SupportedEfforts is { } knownEfforts
                     ? $"Supported values are: {string.Join(", ", knownEfforts)}."
                     : "The provider did not advertise supported effort values; omit the effort to use its default.";
-                throw new SimulacrumException(null,
+                throw new NotSupportedException(
                     $"Model '{modelInfo.Id}' does not support reasoning effort '{requestedEffort}'.{Environment.NewLine}{supportedValues}");
             }
         }
@@ -176,8 +176,8 @@ internal static class ReasoningValidation
     /// <summary>
     /// Creates an exception describing a reasoning setting unsupported by the model.
     /// </summary>
-    public static SimulacrumException Unsupported(ModelInfo modelInfo, string setting)
-        => new(null, $"Model '{modelInfo.Id}' does not support {setting}.");
+    public static NotSupportedException Unsupported(ModelInfo modelInfo, string setting)
+        => new($"Model '{modelInfo.Id}' does not support {setting}.");
 
     /// <summary>
     /// Validates that a nullable number is finite and within the specified range.

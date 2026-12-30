@@ -8,8 +8,8 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
-  <!-- Build source compatibility separately. Tests load the frozen Phase 0 DLL,
-       which must never be replaced by a build against updated abstractions. -->
+  <!-- Compile the minimal source provider against the current abstractions.
+       Package qualification compiles the same source against the freshly packed package. -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\Abstractions\Abstractions.csproj" />
   </ItemGroup>

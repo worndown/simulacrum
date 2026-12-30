@@ -5,6 +5,7 @@ using System.Text.Json;
 using LLama.Common;
 using LLama.Sampling;
 using Microsoft.Extensions.AI;
+using Simulacrum.AI.Core.Extensions;
 
 namespace Simulacrum.AI.Clients.LLama;
 
@@ -32,7 +33,7 @@ internal static class LLamaConverter
     /// Assistant framing is retained for text/reasoning replay. Attachments always render
     /// from typed parts in their original order. Imported reasoning without framing is omitted.
     /// </remarks>
-    public static ChatHistory ToChatHistory(IModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options = null)
+    public static ChatHistory ToChatHistory(ModelInfo modelInfo, IEnumerable<ChatMessage> messages, ChatOptions? options = null)
         => ToChatHistory(LLamaRequest.Create(modelInfo, messages, options));
 
     /// <summary>
@@ -40,7 +41,7 @@ internal static class LLamaConverter
     /// </summary>
     /// <param name="modelInfo">The loaded model whose identifier must match any requested model identifier.</param>
     /// <param name="options">The request options to validate, or <see langword="null"/> to use defaults.</param>
-    public static void ValidateOptions(IModelInfo modelInfo, ChatOptions? options)
+    public static void ValidateOptions(ModelInfo modelInfo, ChatOptions? options)
     {
         ValidateSamplingOptions(options);
         if (options is null)
@@ -64,7 +65,7 @@ internal static class LLamaConverter
             throw new NotSupportedException("Structured output is not supported by LLaMA text chat.");
         }
 
-        if (options.Reasoning is not null)
+        if (options.Reasoning is not null || !string.IsNullOrEmpty(options.ReasoningEffortOverride))
         {
             throw new NotSupportedException("Per-request reasoning controls are not supported by LLaMA text chat.");
         }
@@ -91,7 +92,7 @@ internal static class LLamaConverter
     /// Qwen and Phi reasoning blocks and GPT-OSS analysis channels become reasoning content. Other architectures
     /// and unrecognized GPT-OSS channels remain plain text. Empty responses produce empty text without prompt framing.
     /// </remarks>
-    public static ChatMessage ResponseToChatMessage(string response, IModelInfo modelInfo, string assistantPrefix = "")
+    public static ChatMessage ResponseToChatMessage(string response, ModelInfo modelInfo, string assistantPrefix = "")
     {
         List<AIContent> contents = [];
         StringBuilder section = new();
@@ -138,7 +139,7 @@ internal static class LLamaConverter
     /// </summary>
     /// <param name="modelInfo">The model information to inspect.</param>
     /// <returns>The string value of the arch property, or an empty string if it is absent or not a string.</returns>
-    internal static string GetArchitecture(IModelInfo modelInfo) =>
+    internal static string GetArchitecture(ModelInfo modelInfo) =>
         modelInfo.Properties is not null && modelInfo.Properties.TryGetValue("arch", out object? value) && value is string architecture
             ? architecture
             : string.Empty;
@@ -301,7 +302,7 @@ internal static class LLamaConverter
     /// <param name="modelInfo">The model information whose architecture selects the framing rules.</param>
     /// <param name="assistantPrefix">The template's assistant prefix.</param>
     /// <returns>The restored raw text, or an empty string for empty generation.</returns>
-    internal static string NormalizeRawResponse(string response, IModelInfo modelInfo, string assistantPrefix = "")
+    internal static string NormalizeRawResponse(string response, ModelInfo modelInfo, string assistantPrefix = "")
     {
         if (response.Length == 0)
         {

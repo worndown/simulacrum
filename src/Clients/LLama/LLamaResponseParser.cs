@@ -26,7 +26,7 @@ internal sealed class LLamaResponseParser
     /// <summary>
     /// Initializes an incremental response parser using the model's architecture, assistant prefix, and content callbacks.
     /// </summary>
-    public LLamaResponseParser(IModelInfo modelInfo, string assistantPrefix, Action<AIContent> emit, Action<bool>? onSectionCompleted = null)
+    public LLamaResponseParser(ModelInfo modelInfo, string assistantPrefix, Action<AIContent> emit, Action<bool>? onSectionCompleted = null)
     {
         this.assistantPrefix = assistantPrefix;
         this.emit = emit;

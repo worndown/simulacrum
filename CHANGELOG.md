@@ -1,9 +1,21 @@
 # Changelog
 
-## [Unreleased]
+## [1.8.0] - 2026-1230
 
-- Discovering and loading of multimodal projectors for LLama reranker models.
-- Added support for dimension reduction to local LLama embedding models.
+- **Breaking API change.** Renamed `IAIProvider` to `IModelProvider`, `IAIProviderFactory` to `IModelProviderFactory`, and `AIProviderFactory` to `ModelProviderFactory`. Recompile consumers and custom providers.
+- **Breaking API change.** Replaced `IModelInfo`, `IEmbeddingModelInfo`, `IRerankingModelInfo`, and their implementations with immutable `ModelInfo` and nullable metadata. Use `MaxOutputTokens` instead of `MaxTokens` and `Capabilities.Functions` instead of `Features.Functions`. See [consumer migration](docs/packages.md#migrating-model-consumers).
+- **Breaking API change.** Replaced `SupportedModels`, `SupportedEmbeddingModels`, `SupportedRerankingModels`, and `RefreshModelsAsync` with lazy `GetModelsAsync()` discovery and `GetModelsAsync(refresh: true)` refreshes.
+- **Breaking API change.** Reasoning capability flags are nullable, and `ReasoningCapabilities.SupportedEfforts` is read-only. Replace `ChatClientBase.ValidateReasoningOptions` with `ValidateOptions`.
+- **Breaking API change.** Removed `SimulacrumException`; `SimulacrumChatException` now derives directly from `Exception`. Unsupported settings and local projector failures use standard .NET exceptions. See [exception migration](docs/packages.md#migrating-exception-handlers).
+- Cloud clients accept exact model or deployment IDs without discovery, with configurable protocols and catalogs. Azure defaults to Responses; select Messages or Chat Completions explicitly and configure a catalog to list models.
+- Cloud requests now send only caller-supplied inference settings and reject unsupported options. Anthropic and Azure Messages require explicit `ChatOptions.MaxOutputTokens`, including title generation through `CreateSummarizer(options)`.
+- Cloud discovery preserves unknown metadata, response order, duplicate IDs, and models supporting multiple operations without registry enrichment. Model metadata is optional on clients created from IDs.
+- Model catalogs now use immutable snapshots cached only in memory per provider. Concurrent initial discovery is shared; refreshes are serialized, and failed or cancelled refreshes preserve the previous snapshot.
+- Updated the Chat sample with manual cloud IDs, saved protocols and token budgets, optional discovery, and opt-in title generation via `--generate-title`.
+- Added multimodal projector discovery and loading for local LLama rerankers.
+- Added local LLama embedding dimension reduction and token usage accounting from native generation.
+- Added built-in definitions for Claude Sonnet 5.6, Claude Opus 5.6, and GPT-6.3 Astra.
+- Updated Anthropic to 13.25.0, Google.GenAI to 2.7.0, and LLamaSharp and its backends to 1.1.2.
 
 ## [1.7.2] - 2026-12-10
 

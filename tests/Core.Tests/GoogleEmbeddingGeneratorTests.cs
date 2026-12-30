@@ -23,8 +23,8 @@ public sealed class GoogleEmbeddingGeneratorTests
     public async Task Generation_ForwardsModelInputsAndDimensionsAndReturnsOrderedEmbeddings(
         int? dimensions, bool supplyOptions, bool includeUsage)
     {
-        IEmbeddingModelInfo model = ModelRegistry.Google.GeminiEmbedding001;
-        int width = dimensions ?? model.DefaultDimensions;
+        ModelInfo model = ModelRegistry.Google.GeminiEmbedding001;
+        int width = dimensions ?? model.Embedding!.DefaultDimensions!.Value;
         float[] first = new float[width];
         float[] second = new float[width];
         first[0] = 0.25f;

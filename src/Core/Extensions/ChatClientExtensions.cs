@@ -1,28 +1,29 @@
 ﻿using Microsoft.Extensions.AI;
+using Simulacrum.AI.Core.Services;
+using Simulacrum.AI.Services;
 
 namespace Simulacrum.AI.Core.Extensions;
 
 /// <summary>
-/// Provides extension members for retrieving chat client model metadata.
+/// Provides extension members for retrieving client metadata and creating summarizers.
 /// </summary>
 public static class ChatClientExtensions
 {
     extension(IChatClient chatClient)
     {
         /// <summary>
-        /// Gets the model metadata when the chat client derives from <see cref="ChatClientBase"/>; otherwise, <see langword="null"/>.
+        /// Creates a summarizer with application-supplied options, including any required token budget.
         /// </summary>
-        public IModelInfo? ModelInfo
-        {
-            get
-            {
-                if (chatClient is ChatClientBase baseClient)
-                {
-                    return baseClient.ModelInfo;
-                }
+        /// <remarks>
+        /// Use this method instead of assuming an ISummarizer service is available. Messages requests require
+        /// an explicit ChatOptions.MaxOutputTokens value, including for title generation.
+        /// </remarks>
+        public ISummarizer CreateSummarizer(ChatOptions? options = null) => new Summarizer(chatClient, options);
 
-                return null;
-            }
-        }
+        /// <summary>
+        /// Gets optional model metadata supplied by the client.
+        /// </summary>
+        public ModelInfo? ModelInfo =>
+            chatClient.GetService(typeof(ModelInfo)) as ModelInfo ?? (chatClient as ChatClientBase)?.ModelInfo;
     }
 }

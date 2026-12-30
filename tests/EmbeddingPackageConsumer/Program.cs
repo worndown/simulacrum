@@ -1,5 +1,3 @@
-using System.Runtime.Loader;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
@@ -9,32 +7,70 @@ using Simulacrum.AI.Core;
 using Simulacrum.AI.Core.Extensions;
 using Simulacrum.AI.EmbeddingCompatibilityFixture;
 
-// Only public package APIs are used. LegacyImplementations.cs is copied unchanged
-// from the pre-embedding source fixture and supplies no embedding/reranking/operation members.
-using IAIProvider legacy = new LegacyProvider();
-IModelInfo legacyModel = legacy.SupportedModels.Single();
-Check(legacyModel.Operations == ModelOperations.Chat, "Legacy model chat default");
-Check(legacy.SupportedEmbeddingModels.Count == 0, "Legacy provider empty embedding default");
-Check(legacy.SupportedRerankingModels.Count == 0, "Legacy provider empty reranking default");
-await legacy.RefreshModelsAsync();
-Check(((LegacyProvider)legacy).RefreshCount == 1, "Legacy provider original dispatch");
+// Only public package APIs are used. LegacyImplementations.cs is compiled against
+// this package and uses the shared ModelInfo record directly.
+using IModelProvider legacy = new LegacyModelProvider();
+IReadOnlyList<ModelInfo> legacyModels = await legacy.GetModelsAsync();
+ModelInfo legacyModel = legacyModels.Single();
+Check(ReferenceEquals(legacyModels, await legacy.GetModelsAsync()), "Custom provider cached retrieval");
+Check(legacyModel.Supports(ModelOperations.Chat) == true, "Legacy model chat default");
+Check(!legacyModels.Where(model => model.Supports(ModelOperations.Embeddings) == true).Any(), "Custom provider has no embeddings");
+Check(!legacyModels.Where(model => model.Supports(ModelOperations.Reranking) == true).Any(), "Custom provider has no rerankers");
+ExpectException<NotSupportedException>(() => legacy.GetChatClient("manual-id"));
+ExpectException<NotSupportedException>(() => legacy.GetEmbeddingGenerator("manual-id"));
+ExpectException<NotSupportedException>(() => legacy.GetReranker("manual-id"));
+await legacy.GetModelsAsync(refresh: true);
+Check(((LegacyModelProvider)legacy).RefreshCount == 2, "Custom provider explicit refresh dispatch");
+ExpectException<NotSupportedException>(() => legacy.GetChatClient(legacyModel));
+ExpectException<NotSupportedException>(() => legacy.GetChatClient(legacyModel, 1024));
+ExpectException<NotSupportedException>(() => legacy.GetChatClient(legacyModel, 1024, 0));
 
 Dictionary<string, object> properties = new() { ["source"] = "consumer" };
-EmbeddingModelInfo embedding = new("OpenAI", "text-embedding-3-small", "Consumer display name",
-    contextLength: 8192, defaultDimensions: 1536, supportsDimensionReduction: true, properties: properties);
+ModelInfo embedding = new ModelInfo("text-embedding-3-small")
+{
+    Publisher = "OpenAI",
+    Name = "Consumer display name",
+    ContextLength = 8192,
+    Properties = properties,
+    Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+    Embedding = new EmbeddingModelDetails { DefaultDimensions = 1536, SupportsDimensionReduction = true },
+    InputModality = Modalities.Text,
+    OutputModality = Modalities.Vector,
+    Reasoning = ReasoningCapabilities.None
+};
 properties["source"] = "changed";
-IEmbeddingModelInfo specialized = embedding;
-IModelInfo baseModel = specialized;
-Check(baseModel.Operations == ModelOperations.Embeddings, "Embedding operation through base interface");
-Check(specialized.DefaultDimensions == 1536 && specialized.SupportsDimensionReduction, "Embedding dimensions");
-Check(baseModel.MaxTokens == 0 && baseModel.Features == Features.None &&
+ModelInfo specialized = embedding;
+ModelInfo baseModel = specialized;
+Check(baseModel.Supports(ModelOperations.Embeddings) == true, "Embedding operation through shared descriptor");
+Check(specialized.Embedding?.DefaultDimensions == 1536 && specialized.Embedding?.SupportsDimensionReduction == true, "Embedding dimensions");
+Check(baseModel.MaxOutputTokens is null && baseModel.Capabilities.Functions == false &&
       baseModel.Reasoning == ReasoningCapabilities.None, "Embedding feature invariants");
 Check(baseModel.InputModality == Modalities.Text && baseModel.OutputModality == Modalities.Vector &&
       (int)Modalities.Vector == 64, "Embedding modalities");
 Check((string)embedding.Properties!["source"] == "consumer", "Copied properties");
 ExpectException<NotSupportedException>(() => ((IDictionary<string, object>)embedding.Properties).Clear());
-ExpectException<ArgumentOutOfRangeException>(() => new EmbeddingModelInfo("Publisher", "id", "Name", 0, 384));
-ExpectException<ArgumentOutOfRangeException>(() => new EmbeddingModelInfo("Publisher", "id", "Name", 512, 0));
+ExpectException<ArgumentOutOfRangeException>(() => new ModelInfo("id")
+{
+    Publisher = "Publisher",
+    Name = "Name",
+    ContextLength = 0,
+    Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+    Embedding = new EmbeddingModelDetails { DefaultDimensions = 384, SupportsDimensionReduction = false },
+    InputModality = Modalities.Text,
+    OutputModality = Modalities.Vector,
+    Reasoning = ReasoningCapabilities.None
+});
+ExpectException<ArgumentOutOfRangeException>(() => new ModelInfo("id")
+{
+    Publisher = "Publisher",
+    Name = "Name",
+    ContextLength = 512,
+    Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+    Embedding = new EmbeddingModelDetails { DefaultDimensions = 0, SupportsDimensionReduction = false },
+    InputModality = Modalities.Text,
+    OutputModality = Modalities.Vector,
+    Reasoning = ReasoningCapabilities.None
+});
 
 LLamaEmbeddingOptions defaults = new();
 Check(defaults.ContextSize is null && defaults.BatchSize is null && defaults.MicroBatchSize is null &&
@@ -53,16 +89,25 @@ Check((int)ModelOperations.None == 0 && (int)ModelOperations.Chat == 1 &&
 EmbeddingGenerationOptions requested = new() { Dimensions = 512 };
 Embedding<float> vector = new(new float[] { 1, 0 });
 Check(requested.Dimensions == 512 && vector.Vector.Length == 2, "Microsoft embedding metadata");
-Func<IEmbeddingModelInfo, IEmbeddingGenerator<string, Embedding<float>>> factory = legacy.GetEmbeddingGenerator;
+Func<ModelInfo, IEmbeddingGenerator<string, Embedding<float>>> factory = legacy.GetEmbeddingGenerator;
 ExpectException<NotSupportedException>(() => factory(specialized));
 ExpectException<NotSupportedException>(() => legacy.GetEmbeddingGenerator(specialized, execution));
 
-RerankingModelInfo reranking = new("Consumer", "Qwen3-Reranker-consumer", "Qwen3 Reranker consumer",
-    contextLength: 40960, properties: properties);
-IRerankingModelInfo specializedRank = reranking;
-IModelInfo baseRank = specializedRank;
-Check(baseRank.Operations == ModelOperations.Reranking && baseRank.MaxTokens == 0 &&
-      baseRank.Features == Features.None && baseRank.Reasoning == ReasoningCapabilities.None,
+ModelInfo reranking = new ModelInfo("Qwen3-Reranker-consumer")
+{
+    Publisher = "Consumer",
+    Name = "Qwen3 Reranker consumer",
+    ContextLength = 40960,
+    Properties = properties,
+    Capabilities = new ModelCapabilities { Reranking = true, Functions = false },
+    InputModality = Modalities.Text,
+    OutputModality = Modalities.Scalar,
+    Reasoning = ReasoningCapabilities.None
+};
+ModelInfo specializedRank = reranking;
+ModelInfo baseRank = specializedRank;
+Check(baseRank.Supports(ModelOperations.Reranking) == true && baseRank.MaxOutputTokens is null &&
+      baseRank.Capabilities.Functions == false && baseRank.Reasoning == ReasoningCapabilities.None,
     "Reranking operation and feature invariants");
 Check(baseRank.InputModality == Modalities.Text && baseRank.OutputModality == Modalities.Scalar &&
       (int)Modalities.Scalar == 128, "Reranking scalar modality");
@@ -72,8 +117,8 @@ ExpectException<NotSupportedException>(() => ((IDictionary<string, object>)reran
 LLamaRerankingOptions rankDefaults = new();
 Check(rankDefaults.ContextSize is null && rankDefaults.BatchSize is null && rankDefaults.MicroBatchSize is null &&
       rankDefaults.GpuLayerCount == -1, "Reranking execution defaults");
-Func<IRerankingModelInfo, IReranker> legacyRankFactory = legacy.GetReranker;
-Func<IRerankingModelInfo, LLamaRerankingOptions, IReranker> legacyRankOptionsFactory = legacy.GetReranker;
+Func<ModelInfo, IReranker> legacyRankFactory = legacy.GetReranker;
+Func<ModelInfo, LLamaRerankingOptions, IReranker> legacyRankOptionsFactory = legacy.GetReranker;
 ExpectException<NotSupportedException>(() => legacyRankFactory(specializedRank));
 ExpectException<NotSupportedException>(() => legacyRankOptionsFactory(specializedRank, rankDefaults));
 Check(typeof(IReranker).IsAssignableFrom(typeof(LLamaRerankerClient)), "Bundled local reranker client");
@@ -104,8 +149,7 @@ ExpectException<ArgumentOutOfRangeException>(() => new RerankResult(0, float.NaN
 using (IReranker services = new MetadataOnlyReranker(reranking))
 {
     Check(ReferenceEquals(services, services.GetRequiredService<IReranker>()) &&
-          ReferenceEquals(reranking, services.GetRequiredService<IModelInfo>()) &&
-          ReferenceEquals(reranking, services.GetRequiredService<IRerankingModelInfo>()), "Reranker service discovery");
+          ReferenceEquals(reranking, services.GetRequiredService<ModelInfo>()), "Reranker service discovery");
     RerankerMetadata hosting = services.GetRequiredService<RerankerMetadata>();
     Check(hosting.ProviderName == "LLama" && hosting.ProviderUri is null && hosting.DefaultModelId == reranking.Id,
         "Reranker hosting metadata");
@@ -117,39 +161,33 @@ using (IReranker services = new MetadataOnlyReranker(reranking))
 
 Check(ModelRegistry.OpenAI.AllEmbeddingModels.Select(model => model.Id).SequenceEqual(
     ["text-embedding-ada-002", "text-embedding-3-small", "text-embedding-3-large"]), "OpenAI embedding registry");
-Check(ModelRegistry.OpenAI.TextEmbedding3Small.Equals(embedding), "Publisher/ID identity ignores display metadata");
-Check(ModelRegistry.OpenAI.TextEmbedding3Large.DefaultDimensions == 3072 &&
-      !ModelRegistry.OpenAI.TextEmbeddingAda002.SupportsDimensionReduction, "OpenAI registry metadata");
+Check(!ModelRegistry.OpenAI.TextEmbedding3Small.Equals(embedding), "Record equality includes display metadata");
+Check(ModelInfoEqualityComparer.Instance.Equals(ModelRegistry.OpenAI.TextEmbedding3Small, embedding), "Publisher/ID identity ignores display metadata");
+Check(ModelRegistry.OpenAI.TextEmbedding3Large.Embedding?.DefaultDimensions == 3072 &&
+      ModelRegistry.OpenAI.TextEmbeddingAda002.Embedding?.SupportsDimensionReduction == false, "OpenAI registry metadata");
 Check(ModelRegistry.Google.AllEmbeddingModels.Single().Equals(ModelRegistry.Google.GeminiEmbedding001) &&
-      ModelRegistry.Google.GeminiEmbedding001.DefaultDimensions == 3072, "Google embedding registry");
+      ModelRegistry.Google.GeminiEmbedding001.Embedding?.DefaultDimensions == 3072, "Google embedding registry");
 Check(ModelRegistry.OpenAI.AllModels.Concat(ModelRegistry.Google.AllModels)
-    .All(model => model.Operations == ModelOperations.Chat), "Chat registries remain separate");
+    .All(model => model.Supports(ModelOperations.Chat) == true), "Chat registries remain separate");
+
+ModelInfo dual = new("dual-operation-deployment") { Capabilities = new() { Chat = true, Embeddings = true } };
+using (IModelProvider cloud = ModelProviderFactory.Default.CreateProvider(Provider.Azure, new CloudProviderOptions
+       {
+           ApiKey = "test-key", Endpoint = new Uri("https://azure.invalid/"), Models = [dual]
+       }))
+{
+    ModelInfo selected = (await cloud.GetModelsAsync())[0];
+    using IChatClient chat = cloud.GetChatClient(selected);
+    using IEmbeddingGenerator<string, Embedding<float>> generator = cloud.GetEmbeddingGenerator(selected);
+    Check(ReferenceEquals(selected, chat.GetService(typeof(ModelInfo))) &&
+          ReferenceEquals(selected, generator.GetService(typeof(ModelInfo))), "One record for both operation factories");
+    Check(selected.Embedding is null && selected.ContextLength is null, "Unknown metadata stays nullable");
+    using IChatClient manual = cloud.GetChatClient("arbitrary-deployment");
+    Check(manual.GetService(typeof(ModelInfo)) is null, "ID-only metadata is optional");
+}
 
 string fixtures = Path.GetFullPath(args.Single());
 Directory.CreateDirectory(fixtures);
-// The recorded DLL must resolve dependencies from the fresh package, never frozen abstractions.
-string compatibilityDirectory = Path.Combine(fixtures, "legacy-compatibility");
-string compatibilityPath = Path.Combine(compatibilityDirectory, "Simulacrum.AI.EmbeddingCompatibilityFixture.dll");
-using (JsonDocument baseline = JsonDocument.Parse(File.ReadAllText(Path.Combine(compatibilityDirectory, "baseline.json"))))
-{
-    Check(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(compatibilityPath))) ==
-          baseline.RootElement.GetProperty("fixtureSha256").GetString(), "Frozen legacy binary hash");
-}
-var compatibilityAssembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(compatibilityPath);
-Type providerType = compatibilityAssembly.GetType("Simulacrum.AI.EmbeddingCompatibilityFixture.LegacyProvider", throwOnError: true)!;
-using (IAIProvider frozen = (IAIProvider)Activator.CreateInstance(providerType)!)
-{
-    Check(providerType.GetInterfaces().Single(type => type.Name == nameof(IAIProvider)) == typeof(IAIProvider) &&
-          providerType.GetProperty("SupportedRerankingModels") is null &&
-          !providerType.GetMethods().Any(method => method.Name == "GetReranker"), "Frozen provider uses packaged abstractions and defaults");
-    Check(frozen.SupportedModels.Single().Operations == ModelOperations.Chat &&
-          frozen.SupportedEmbeddingModels.Count == 0 && frozen.SupportedRerankingModels.Count == 0,
-        "Frozen provider legacy catalogs");
-    ExpectException<NotSupportedException>(() => frozen.GetReranker(reranking));
-    ExpectException<NotSupportedException>(() => frozen.GetReranker(reranking, rankDefaults));
-    await frozen.RefreshModelsAsync();
-    Check((int)providerType.GetProperty("RefreshCount")!.GetValue(frozen)! == 1, "Frozen provider original dispatch");
-}
 // These files contain only GGUF metadata, no vocabulary, tensors, or native-loadable weights.
 string chatPath = WriteGguf("chat.gguf", "llama", 4096);
 string encoderPath = WriteGguf("encoder.gguf", "bert", 512, hiddenWidth: 768, outputWidth: 384, pooling: 1);
@@ -170,13 +208,16 @@ LLamaProviderOptions discovery = new()
         ["decoder.gguf"] = new() { EmbeddingDimensions = 128 }
     }
 };
-using IAIProvider cold = AIProviderFactory.Default.CreateLLamaProvider(discovery);
-Check(cold.SupportedModels.Single().Id == "chat", "Packaged chat discovery");
-Check(cold.SupportedEmbeddingModels.Count == 3, "Packaged embedding discovery");
-Check(cold.SupportedRerankingModels.Count == 3, "Packaged Qwen reranking discovery");
-foreach (IRerankingModelInfo rank in cold.SupportedRerankingModels)
+using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(discovery);
+IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+Check(ReferenceEquals(models, await provider.GetModelsAsync()), "Packaged cached retrieval");
+ExpectException<NotSupportedException>(() => ((IList<ModelInfo>)models).Clear());
+Check(models.Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id == "chat", "Packaged chat discovery");
+Check(models.Where(model => model.Supports(ModelOperations.Embeddings) == true).Count() == 3, "Packaged embedding discovery");
+Check(models.Where(model => model.Supports(ModelOperations.Reranking) == true).Count() == 3, "Packaged Qwen reranking discovery");
+foreach (ModelInfo rank in models.Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray())
 {
-    Check(rank.Operations == ModelOperations.Reranking && rank.ContextLength == 40960 &&
+    Check(rank.Supports(ModelOperations.Reranking) == true && rank.ContextLength == 40960 &&
           rankPaths.Contains((string)rank.Properties!["path"]) && (string)rank.Properties["arch"] == "qwen3" &&
           (string)rank.Properties["llama.reranking_detection"] == "rank-pooling" &&
           (string)rank.Properties["tokenizer.chat_template.rerank"] == rerankTemplate &&
@@ -184,16 +225,16 @@ foreach (IRerankingModelInfo rank in cold.SupportedRerankingModels)
           ((LLamaModelOptions)rank.Properties["llama.options"]).Operations == ModelOperations.Reranking,
         "Automatic Qwen metadata without embedding width or overrides");
 }
-IEmbeddingModelInfo encoder = cold.SupportedEmbeddingModels.Single(model => model.Id == "encoder");
-IEmbeddingModelInfo decoder = cold.SupportedEmbeddingModels.Single(model => model.Id == "decoder");
-IEmbeddingModelInfo automaticDecoder = cold.SupportedEmbeddingModels.Single(model => model.Id == "pooled-decoder");
-Check(encoder.DefaultDimensions == 384 && encoder.ContextLength == 512 &&
-      encoder.SupportsDimensionReduction && (string)encoder.Properties!["path"] == encoderPath,
+ModelInfo encoder = models.Where(model => model.Supports(ModelOperations.Embeddings) == true).Single(model => model.Id == "encoder");
+ModelInfo decoder = models.Where(model => model.Supports(ModelOperations.Embeddings) == true).Single(model => model.Id == "decoder");
+ModelInfo automaticDecoder = models.Where(model => model.Supports(ModelOperations.Embeddings) == true).Single(model => model.Id == "pooled-decoder");
+Check(encoder.Embedding?.DefaultDimensions == 384 && encoder.ContextLength == 512 &&
+      encoder.Embedding?.SupportsDimensionReduction == true && (string)encoder.Properties!["path"] == encoderPath,
     "Automatic encoder/output width discovery");
-Check(decoder.DefaultDimensions == 128 && decoder.SupportsDimensionReduction &&
+Check(decoder.Embedding?.DefaultDimensions == 128 && decoder.Embedding?.SupportsDimensionReduction == true &&
       ((LLamaModelOptions)decoder.Properties!["llama.options"]).Operations == ModelOperations.Embeddings,
     "Sidecar/programmatic precedence");
-Check(automaticDecoder.DefaultDimensions == 1024 && automaticDecoder.SupportsDimensionReduction && automaticDecoder.ContextLength == 32768 &&
+Check(automaticDecoder.Embedding?.DefaultDimensions == 1024 && automaticDecoder.Embedding?.SupportsDimensionReduction == true && automaticDecoder.ContextLength == 32768 &&
       (string)automaticDecoder.Properties!["qwen3.pooling_type"] == "3" &&
       !automaticDecoder.Properties.ContainsKey("qwen3.embedding_length_out") &&
       ((LLamaModelOptions)automaticDecoder.Properties["llama.options"]).Operations == ModelOperations.Embeddings,
@@ -201,24 +242,50 @@ Check(automaticDecoder.DefaultDimensions == 1024 && automaticDecoder.SupportsDim
 Check((string)encoder.Properties!["bert.embedding_length"] == "768" &&
       (string)encoder.Properties["bert.attention.causal"] == "False", "Retained GGUF metadata");
 // Bind both public metadata signatures and exercise validation before native initialization.
-Func<IEmbeddingModelInfo, IEmbeddingGenerator<string, Embedding<float>>> localFactory = cold.GetEmbeddingGenerator;
-Func<IEmbeddingModelInfo, LLamaEmbeddingOptions, IEmbeddingGenerator<string, Embedding<float>>> localOptionsFactory =
-    cold.GetEmbeddingGenerator;
-EmbeddingModelInfo withoutPath = new(encoder.Publisher, encoder.Id, encoder.Name,
-    encoder.ContextLength, encoder.DefaultDimensions);
+Func<ModelInfo, IEmbeddingGenerator<string, Embedding<float>>> localFactory = provider.GetEmbeddingGenerator;
+Func<ModelInfo, LLamaEmbeddingOptions, IEmbeddingGenerator<string, Embedding<float>>> localOptionsFactory =
+    provider.GetEmbeddingGenerator;
+ModelInfo withoutPath = new ModelInfo(encoder.Id)
+{
+    Publisher = encoder.Publisher,
+    Name = encoder.Name,
+    ContextLength = encoder.ContextLength,
+    Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+    Embedding = new EmbeddingModelDetails { DefaultDimensions = encoder.Embedding?.DefaultDimensions, SupportsDimensionReduction = false },
+    InputModality = Modalities.Text,
+    OutputModality = Modalities.Vector,
+    Reasoning = ReasoningCapabilities.None
+};
 ExpectException<InvalidOperationException>(() => localFactory(withoutPath));
 ExpectException<ArgumentOutOfRangeException>(() => localOptionsFactory(encoder, execution with { ContextSize = 0 }));
 ExpectException<NotSupportedException>(() => localOptionsFactory(encoder, execution with { MicroBatchSize = 128 }));
 
-Func<IRerankingModelInfo, IReranker> localRankFactory = cold.GetReranker;
-Func<IRerankingModelInfo, LLamaRerankingOptions, IReranker> localRankOptionsFactory = cold.GetReranker;
-IRerankingModelInfo discoveredRank = cold.SupportedRerankingModels.Single(model => model.Id == "Qwen3-Reranker-0.6B-BF16");
-RerankingModelInfo rankWithoutPath = new(discoveredRank.Publisher, discoveredRank.Id, discoveredRank.Name,
-    discoveredRank.ContextLength);
+Func<ModelInfo, IReranker> localRankFactory = provider.GetReranker;
+Func<ModelInfo, LLamaRerankingOptions, IReranker> localRankOptionsFactory = provider.GetReranker;
+ModelInfo discoveredRank = models.Where(model => model.Supports(ModelOperations.Reranking) == true).Single(model => model.Id == "Qwen3-Reranker-0.6B-BF16");
+ModelInfo rankWithoutPath = new ModelInfo(discoveredRank.Id)
+{
+    Publisher = discoveredRank.Publisher,
+    Name = discoveredRank.Name,
+    ContextLength = discoveredRank.ContextLength,
+    Capabilities = new ModelCapabilities { Reranking = true, Functions = false },
+    InputModality = Modalities.Text,
+    OutputModality = Modalities.Scalar,
+    Reasoning = ReasoningCapabilities.None
+};
 ExpectException<ArgumentException>(() => localRankFactory(rankWithoutPath));
 ExpectException<ArgumentException>(() => localRankOptionsFactory(rankWithoutPath, rankDefaults));
-RerankingModelInfo missingRank = new(discoveredRank.Publisher, discoveredRank.Id, discoveredRank.Name,
-    discoveredRank.ContextLength, new Dictionary<string, object> { ["path"] = Path.Combine(fixtures, "missing.gguf") });
+ModelInfo missingRank = new ModelInfo(discoveredRank.Id)
+{
+    Publisher = discoveredRank.Publisher,
+    Name = discoveredRank.Name,
+    ContextLength = discoveredRank.ContextLength,
+    Properties = new Dictionary<string, object> { ["path"] = Path.Combine(fixtures, "missing.gguf") },
+    Capabilities = new ModelCapabilities { Reranking = true, Functions = false },
+    InputModality = Modalities.Text,
+    OutputModality = Modalities.Scalar,
+    Reasoning = ReasoningCapabilities.None
+};
 ExpectException<FileNotFoundException>(() => localRankFactory(missingRank));
 foreach (LLamaRerankingOptions invalid in new LLamaRerankingOptions[]
 {
@@ -233,36 +300,35 @@ Check(ExpectException<NotSupportedException>(() => localRankFactory(discoveredRa
           new() { ContextSize = 2048, GpuLayerCount = 0, BatchSize = 64, MicroBatchSize = 16 }))
           .Message.Contains("cls.output.weight"), "Both reranking factories validate the required head before native loading");
 
-// On Windows, denying all input reads makes rediscovery fail: success proves warm cache restoration.
-List<FileStream> locks = [];
-try
+using IModelProvider other = ModelProviderFactory.Default.CreateLLamaProvider(discovery);
+IReadOnlyList<ModelInfo> otherModels = await other.GetModelsAsync();
+Check(!ReferenceEquals(models, otherModels), "Provider instances have independent snapshots");
+Check(otherModels.Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id == "chat", "Independent chat discovery");
+Check(otherModels.Where(model => model.Supports(ModelOperations.Embeddings) == true).Select(model => (model.Id, model.ContextLength, model.Embedding?.DefaultDimensions, model.Embedding?.SupportsDimensionReduction == true))
+    .SequenceEqual(models.Where(model => model.Supports(ModelOperations.Embeddings) == true).Select(model => (model.Id, model.ContextLength, model.Embedding?.DefaultDimensions, model.Embedding?.SupportsDimensionReduction == true))),
+    "Independent embedding equivalence");
+Check(otherModels.Where(model => model.Supports(ModelOperations.Reranking) == true).Select(model => (model.Id, model.ContextLength))
+    .SequenceEqual(models.Where(model => model.Supports(ModelOperations.Reranking) == true).Select(model => (model.Id, model.ContextLength))),
+    "Independent reranking equivalence");
+foreach (ModelInfo rank in otherModels.Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray())
 {
-    foreach (string path in new[] { chatPath, encoderPath, decoderPath, automaticDecoderPath, sidecarPath }.Concat(rankPaths))
-        locks.Add(new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None));
-    using IAIProvider warm = AIProviderFactory.Default.CreateLLamaProvider(discovery);
-    Check(warm.SupportedModels.Single().Id == "chat", "Warm chat restoration");
-    Check(warm.SupportedEmbeddingModels.Select(model => (model.Id, model.ContextLength, model.DefaultDimensions, model.SupportsDimensionReduction))
-        .SequenceEqual(cold.SupportedEmbeddingModels.Select(model => (model.Id, model.ContextLength, model.DefaultDimensions, model.SupportsDimensionReduction))),
-        "Cold/warm embedding equivalence");
-    Check(warm.SupportedRerankingModels.Select(model => (model.Id, model.ContextLength))
-        .SequenceEqual(cold.SupportedRerankingModels.Select(model => (model.Id, model.ContextLength))),
-        "Cold/warm reranking equivalence");
-    foreach (IRerankingModelInfo rank in warm.SupportedRerankingModels)
-    {
-        Check((string)rank.Properties!["tokenizer.chat_template.rerank"] == rerankTemplate &&
-              ((IEnumerable<string>)rank.Properties["qwen3.classifier.output_labels"]).SequenceEqual(["yes", "no"]) &&
-              (string)rank.Properties["llama.reranking_detection"] == "rank-pooling" &&
-              rankPaths.Contains((string)rank.Properties["path"]) &&
-              ((LLamaModelOptions)rank.Properties["llama.options"]).Operations == ModelOperations.Reranking,
-            "Warm reranking template, labels, path, and detection restoration");
-    }
-}
-finally
-{
-    foreach (FileStream stream in locks) stream.Dispose();
+    Check((string)rank.Properties!["tokenizer.chat_template.rerank"] == rerankTemplate &&
+          ((IEnumerable<string>)rank.Properties["qwen3.classifier.output_labels"]).SequenceEqual(["yes", "no"]) &&
+          (string)rank.Properties["llama.reranking_detection"] == "rank-pooling" &&
+          rankPaths.Contains((string)rank.Properties["path"]) &&
+          ((LLamaModelOptions)rank.Properties["llama.options"]).Operations == ModelOperations.Reranking,
+        "Rediscovered reranking template, labels, path, and detection");
 }
 
-Console.WriteLine("Fresh embedding and reranking package consumer passed: public APIs, services, both metadata factory overloads, execution/head validation, source and frozen-binary legacy defaults, registries, and three cold/warm GGUF catalogs. No native weights were loaded.");
+WriteGguf("additional.gguf", "llama", 4096);
+IReadOnlyList<ModelInfo> originalModels = models;
+models = await provider.GetModelsAsync(refresh: true);
+Check(originalModels.Count == 7 && ReferenceEquals(otherModels, await other.GetModelsAsync()), "Old snapshots and other providers survive refresh");
+Check(models.Where(model => model.Supports(ModelOperations.Chat) == true).Count() == 2 && otherModels.Where(model => model.Supports(ModelOperations.Chat) == true).Count() == 1, "Explicit rediscovery is isolated");
+
+legacy.Dispose();
+Check(((LegacyModelProvider)legacy).IsDisposed, "Source provider disposal");
+Console.WriteLine("Fresh embedding and reranking package consumer passed: public APIs, services, both metadata factory overloads, execution/head validation, source provider defaults, registries, and one immutable in-memory GGUF snapshot. No native weights were loaded.");
 
 string WriteGguf(string filename, string architecture, int context, int? hiddenWidth = null, int? outputWidth = null,
     int? pooling = null, string? name = null, string? template = null, string[]? labels = null, bool causal = false)
@@ -324,7 +390,7 @@ static T ExpectException<T>(Action action) where T : Exception
 }
 
 // Exercises public metadata/service composition only; scoring acceptance belongs to the native suite.
-sealed class MetadataOnlyReranker(IRerankingModelInfo model) : RerankerBase(model, Provider.LLama)
+sealed class MetadataOnlyReranker(ModelInfo model) : RerankerBase(model, Provider.LLama)
 {
     public override Task<RerankResponse> RerankAsync(string query, IEnumerable<string> documents,
         RerankOptions? options = null, CancellationToken cancellationToken = default) =>

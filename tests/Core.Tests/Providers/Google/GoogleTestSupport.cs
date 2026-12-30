@@ -4,15 +4,12 @@ using Google.GenAI;
 using Google.GenAI.Types;
 using Simulacrum.AI.Clients.Google.Interactions;
 using Simulacrum.AI.Core.Tests.Utilities;
-using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Core.Tests.Providers.Google;
 
 internal static class GoogleTestSupport
 {
     internal const string Error = """{"error":{"code":503,"message":"unavailable","status":"UNAVAILABLE"}}""";
-
-    internal static Client OfflineFactory() => throw new AssertFailedException("A usable cache must not create an SDK client.");
 
     internal static GoogleInteractionsChatClient ChatClient(ScriptedHttpHandler handler)
         => new(Factory(handler)(), ModelRegistry.Google.Gemini4Hydrogen);
@@ -61,7 +58,7 @@ internal static class GoogleTestSupport
         JsonArray entries = [];
         foreach (Model model in models)
         {
-            JsonObject entry = (JsonObject)JsonSerializer.SerializeToNode(model, ModelCatalogCache.JsonOptions)!;
+            JsonObject entry = (JsonObject)JsonSerializer.SerializeToNode(model, JsonSerializerOptions.Web)!;
 
             // The SDK maps the API's supportedGenerationMethods to Model.SupportedActions.
             entry["supportedGenerationMethods"] = entry["supportedActions"]?.DeepClone();
@@ -71,9 +68,6 @@ internal static class GoogleTestSupport
 
         return new JsonObject { ["models"] = entries, ["nextPageToken"] = nextPageToken }.ToJsonString();
     }
-
-    internal static void Seed(ModelCatalogCache cache, params Model[] models)
-        => cache.Store(JsonSerializer.SerializeToElement(models, ModelCatalogCache.JsonOptions));
 
     internal sealed class TrackingHttpClient(ScriptedHttpHandler handler) : HttpClient(handler, disposeHandler: false)
     {

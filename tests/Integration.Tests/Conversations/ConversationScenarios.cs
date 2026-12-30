@@ -374,11 +374,11 @@ internal static class ConversationScenarios
             ConversationData stored = await h.LoadAsync(id);
             Assert.AreEqual(summary.Response, stored.Name);
             UsageRecord[] usage = (await h.UsageAsync(id)).ToArray();
-            Assert.AreEqual(h.Client.Responses.Count() + 1, usage.Length);
+            Assert.AreEqual(h.Client.Responses.Count(), usage.Length);
             UsageRecord title = usage.Single(u => u.MessageId is null);
-            Assert.AreEqual(summary.ModelInfo.Id, title.ModelId);
-            Assert.AreEqual(summary.ModelInfo.Name, title.ModelName);
-            Assert.AreEqual(summary.ModelInfo.Publisher, title.Publisher);
+            Assert.AreEqual(summary.ModelId, title.ModelId);
+            Assert.AreEqual(summary.ModelInfo?.Name ?? summary.ModelId, title.ModelName);
+            Assert.AreEqual(summary.ModelInfo?.Publisher ?? ModelPublishers.Unknown, title.Publisher);
             Assert.AreEqual(summary.ClientMetadata!.ProviderName, title.Provider);
             Assert.AreEqual(summary.UsageDetails.InputTokenCount, (long?)title.InputTokens);
             Assert.AreEqual(summary.UsageDetails.OutputTokenCount, (long?)title.OutputTokens);
@@ -390,7 +390,7 @@ internal static class ConversationScenarios
 
     private static async Task RunAsync(Provider provider, string model, bool journaling, Func<ConversationHarness, Task> run, bool naming = false)
     {
-        await using ConversationHarness harness = new(provider, model, journaling, naming);
+        await using ConversationHarness harness = new(provider, model, await ConversationModels.CreateAsync(provider, model), journaling, naming);
         try
         {
             await run(harness);

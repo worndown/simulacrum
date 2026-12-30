@@ -83,7 +83,7 @@ internal sealed record LLamaToolProfile(string Id, string TemplateHash)
     /// <summary>
     /// Selects the model's tool profile from its stored options, architecture, and chat template.
     /// </summary>
-    internal static LLamaToolProfile? Get(IModelInfo model)
+    internal static LLamaToolProfile? Get(ModelInfo model)
     {
         string selection = (model.Properties?.GetValueOrDefault("llama.options") as LLamaModelOptions)?.ToolProfile ?? "auto";
         return Select(selection, new Dictionary<string, string>

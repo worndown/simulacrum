@@ -59,8 +59,7 @@ public sealed class SummarizerTests
 
         Assert.IsNotNull(client.LastOptions);
         Assert.AreEqual(ExpectedSystemPrompt, client.LastOptions.Instructions);
-        Assert.IsNotNull(client.LastOptions.Reasoning);
-        Assert.AreEqual(ReasoningEffort.Low, client.LastOptions.Reasoning.Effort);
+        Assert.IsNull(client.LastOptions.Reasoning);
 
         Assert.AreEqual("Weekend trip planning", response.Response);
         Assert.AreEqual(11, response.UsageDetails.InputTokenCount);
@@ -124,7 +123,7 @@ public sealed class SummarizerTests
     public void ChatClientGetService_ReturnsSummarizer_ForEachProvider(Provider providerType)
     {
         // Arrange
-        IModelInfo model = GetModelInfo(providerType);
+        ModelInfo model = GetModelInfo(providerType);
         using IChatClient client = providerType switch
         {
             Provider.OpenAI => new Clients.OpenAI.Responses.OpenAIResponsesChatClient("test-key", model),
@@ -143,7 +142,7 @@ public sealed class SummarizerTests
         Assert.IsInstanceOfType<ISummarizer>(service);
     }
 
-    private static IModelInfo GetModelInfo(Provider providerType) =>
+    private static ModelInfo GetModelInfo(Provider providerType) =>
         providerType switch
         {
             Provider.OpenAI => ModelRegistry.OpenAI.Gpt54Mini,
@@ -155,22 +154,24 @@ public sealed class SummarizerTests
         };
 
     private static ModelInfo CreateModelInfo(string publisher, string id) =>
-        new(
-            publisher,
-            id,
-            id,
-            4096,
-            8192,
-            Features.None,
-            Modalities.Text,
-            Modalities.Text);
+        new ModelInfo(id)
+        {
+            Publisher = publisher,
+            Name = id,
+            MaxOutputTokens = 4096,
+            ContextLength = 8192,
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Text,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = false },
+            Reasoning = ReasoningCapabilities.None
+        };
 
     private sealed class RecordingChatClient : ChatClientBase, IChatClient
     {
         private readonly Func<IReadOnlyList<ChatMessage>, ChatOptions?, CancellationToken, Task<ChatResponse>> onGetResponseAsync;
 
         public RecordingChatClient(
-            IModelInfo modelInfo,
+            ModelInfo modelInfo,
             Func<IReadOnlyList<ChatMessage>, ChatOptions?, CancellationToken, Task<ChatResponse>> onGetResponseAsync)
             : base(modelInfo)
         {
@@ -197,7 +198,7 @@ public sealed class SummarizerTests
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+        public object? GetService(Type serviceType, object? serviceKey = null) => serviceType == typeof(ModelInfo) ? this.ModelInfo : null;
 
         public void Dispose()
         {

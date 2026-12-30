@@ -297,12 +297,12 @@ public sealed class PdfInputTests
     [DataRow(true)]
     public void CapabilityEvidence_DistinguishesTextOnlyFromTextAndImages(bool vision)
     {
-        IModelInfo model = PdfTestSupport.Model(vision);
+        ModelInfo model = PdfTestSupport.Model(vision);
         LLamaCapabilityReport report = LLamaModelCapabilities.GetReport(model);
         Assert.IsTrue(report.Pdf.IsSupported);
         Assert.AreEqual(LLamaVerificationStatus.Verified, report.Pdf.Verification);
         Assert.AreEqual(LLamaEvidenceSource.Provider, report.Pdf.Evidence.Single().Source);
         StringAssert.Contains(report.Pdf.Evidence.Single().Description, vision ? "TextAndImages" : "TextOnly");
-        Assert.IsTrue(model.InputModality.HasFlag(Modalities.Pdf));
+        Assert.IsTrue((model.InputModality ?? Modalities.Undefined).HasFlag(Modalities.Pdf));
     }
 }

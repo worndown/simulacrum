@@ -356,7 +356,17 @@ public sealed class ConversationServiceEndToEndTests : SqliteStoreTestBase
             this.Started.TrySetResult();
             await this.Release.Task.WaitAsync(TimeSpan.FromSeconds(10));
             return new SummaryResponse<string>("Generated title", new UsageDetails { InputTokenCount = 7, OutputTokenCount = 4 },
-                new ModelInfo("openai", "naming-model", "Naming model", 100, 1000, Features.None, Modalities.Text, Modalities.Text),
+                new ModelInfo("naming-model")
+                {
+                    Publisher = "openai",
+                    Name = "Naming model",
+                    MaxOutputTokens = 100,
+                    ContextLength = 1000,
+                    InputModality = Modalities.Text,
+                    OutputModality = Modalities.Text,
+                    Capabilities = new ModelCapabilities { Chat = true, Functions = false },
+                    Reasoning = ReasoningCapabilities.None
+                },
                 new ChatClientMetadata("NamingProvider"));
         }
     }

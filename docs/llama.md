@@ -20,7 +20,7 @@ dependency. Image/PDF processing includes native assets for Windows, Linux, and 
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 
-using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new()
+using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new()
 {
     ModelsDirectoryPath = Environment.GetEnvironmentVariable("LLAMA_MODELS_PATH"),
     ModelOverrides = new Dictionary<string, LLamaModelOptions>
@@ -29,11 +29,14 @@ using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new()
     },
     Input = new() { PdfMode = PdfMode.Auto }
 });
-IModelInfo model = provider.SupportedModels.Single(m => m.Id == "model");
+IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+ModelInfo model = models.Single(m => m.Supports(ModelOperations.Chat) == true && m.Id == "model");
 using IChatClient client = provider.GetChatClient(model, contextSize: 8192, gpuLayerCount: -1);
 ChatResponse response = await client.GetResponseAsync([new(ChatRole.User, "Hello.")]);
 Console.WriteLine(response.Text);
 ```
+
+Local execution requires a complete `ModelInfo` descriptor with confirmed operation support, positive context capacity, and an existing `Properties["path"]`. ID-only calls are rejected before native loading. Select by file path when IDs repeat. See [consumer migration](packages.md#migrating-model-consumers).
 
 A null `ModelsDirectoryPath` uses `LLAMA_MODELS_PATH`.
 `CreateProvider(Provider.LLama)` and `CreateProvider(Provider.LLama, modelsDirectoryPath)` are also supported.
@@ -75,21 +78,42 @@ The sample uses text prompts, supports streamed follow-ups, and skips vision pro
 loading. Sidecar configuration is still validated. `/new` starts a fresh conversation
 with the loaded client, `/history` prints the transcript, and `/exit` ends the session.
 
-## Model discovery and caching
+## Model discovery
 
-`SupportedModels`, `SupportedEmbeddingModels`, and `SupportedRerankingModels` are initialized during provider creation from a valid disk snapshot
-or a recursive scan of the configured directory. Discovery reads GGUF metadata without
-loading native libraries or weights. Classification excludes projectors and incomplete
-candidates, puts identified embedding models only in `SupportedEmbeddingModels`, and
-puts identified rerankers only in `SupportedRerankingModels`.
+Provider creation validates the configured directory and input options. The first
+`await provider.GetModelsAsync()` call scans the directory recursively; later calls
+reuse the cached snapshot, including successful empty results. Discovery reads GGUF
+metadata without loading native libraries or weights. Classification excludes
+projectors and incomplete candidates and returns chat, embedding, and reranking
+descriptors together. Filter by `ModelOperations.Chat` for chat models,
+`model.Supports(ModelOperations.Embeddings) == true` for embeddings, and `model.Supports(ModelOperations.Reranking) == true`
+for rerankers.
 IDs are filenames without `.gguf`; names and quantization labels come from metadata.
 Publisher comes from `general.organization`, then `general.base_model.0.organization`,
 otherwise `ModelPublishers.Unknown`.
 Malformed or unsupported files are skipped. Use `Properties["path"]` to distinguish
-models with duplicate IDs. The configured directory must exist even when using a cache;
-a scan with no GGUF files throws.
+models with duplicate IDs. IDs preserve filename casing.
 
-Snapshots use the [shared catalog cache](packages.md#catalog-caching), scoped to the model directory, overrides, and input options. File presence, casing, size, or timestamp changes in models, sidecars, and configured projectors trigger rediscovery at provider creation. IDs preserve filename casing. The cache contains metadata, not weights or runtime-verified capabilities, and does not watch files during use. Call `await provider.RefreshModelsAsync()` to rescan; client creation separately loads weights and verifies capabilities.
+`GetModelsAsync(refresh: true)` rereads GGUF metadata, sidecars, and configured projectors. An empty
+directory yields empty catalogs. Overrides must still identify readable models.
+The provider keeps its [snapshot in memory](packages.md#refreshing-catalogs) until
+the next successful refresh. It does not watch files. Creating a client loads
+weights and verifies capabilities separately.
+
+Local factories accept a discovered `ModelInfo` or a complete hand-written descriptor.
+The selected operation must be confirmed in `Capabilities`. Supply a known positive
+`ContextLength`, an existing GGUF in `Properties["path"]`, and nonblank architecture
+metadata in `Properties["arch"]`. Embeddings also require a known positive
+`Embedding.DefaultDimensions`; reranking requires metadata matching an implemented
+scoring profile. Optional `llama.options` and `llama.input_options` properties must
+contain valid `LLamaModelOptions` and `LLamaInputOptions`, respectively. Missing
+required metadata, invalid settings, and missing configured projectors fail before
+native initialization.
+
+Chat verification updates the cached entry by its full file path, preserving other
+files with the same ID and embedding and reranking details. Earlier snapshots remain
+unchanged. Creating a client from an explicit descriptor before discovery leaves
+the catalog uninitialized; the first discovery call still scans the directory.
 
 ## Embedding models
 
@@ -134,7 +158,7 @@ The equivalent programmatic override and catalog usage are:
 ```csharp
 using Simulacrum.AI;
 
-using IAIProvider embeddings = AIProviderFactory.Default.CreateLLamaProvider(new()
+using IModelProvider embeddings = ModelProviderFactory.Default.CreateLLamaProvider(new()
 {
     ModelsDirectoryPath = Environment.GetEnvironmentVariable("LLAMA_MODELS_PATH"),
     ModelOverrides = new Dictionary<string, LLamaModelOptions>
@@ -146,9 +170,10 @@ using IAIProvider embeddings = AIProviderFactory.Default.CreateLLamaProvider(new
         }
     }
 });
-foreach (IEmbeddingModelInfo model in embeddings.SupportedEmbeddingModels)
+IReadOnlyList<ModelInfo> models = await embeddings.GetModelsAsync();
+foreach (ModelInfo model in models.Where(model => model.Supports(ModelOperations.Embeddings) == true))
 {
-    Console.WriteLine($"{model.Properties!["path"]}: {model.DefaultDimensions} dimensions");
+    Console.WriteLine($"{model.Properties!["path"]}: {model.Embedding?.DefaultDimensions} dimensions");
 }
 ```
 
@@ -182,14 +207,6 @@ and execution details. When a vision
 projector is selected, `Properties["llama.capabilities"]` reports inferred vision
 support through `Image.ModelSupport`. The string-based generator reports
 `InputModality = Text`.
-
-The local metadata snapshot is version 7 inside the version-1 cache envelope.
-Older snapshots trigger rediscovery even when files are unchanged so the provider
-can resolve reranking projectors and apply consistent pairing across all three catalogs.
-A valid snapshot restores all three catalogs
-without reading GGUF or sidecar contents. Operation and dimension overrides
-participate in cache scope identity. Failed refreshes preserve the previous cache
-and all three catalogs.
 
 ## Reranker discovery
 
@@ -232,7 +249,7 @@ attention and width metadata, the exact rerank template, and bounded classifier
 string arrays (`<arch>.classifier.output_labels`) as read-only label lists. Invalid
 template/label types are retained as empty-string markers for execution validation.
 `llama.reranking_detection` records `rank-pooling`, `template-and-name`, or
-`explicit-override` and survives warm-cache restoration.
+`explicit-override`.
 
 The observed Qwen3 Reranker 0.6B, 4B, and 8B metadata profiles meet the rank-pooling
 rule without overrides. Discovery reads only GGUF metadata and does not render
@@ -277,13 +294,14 @@ validation provenance, and package checks.
 
 ## Local embedding execution
 
-LLaMA embedding generators require discovered metadata, including the model path.
+LLaMA embedding generators require complete local metadata, including the model path,
+architecture, context capacity, and vector width.
 Both metadata overloads load
 weights and produce one normalized sequence vector per input. `LLamaEmbeddingOptions`
 configures context, GPU layers, and batch sizes. Invalid options and unequal resolved
 batch sizes fail before native initialization.
 Both factories also load a selected vision projector when vision is enabled.
-After native loading, `GetService(typeof(IEmbeddingModelInfo))` exposes the generator's
+After native loading, `GetService(typeof(ModelInfo))` exposes the generator's
 model snapshot with verified projector support in `Properties["llama.capabilities"]`.
 Null context uses the model context length; null batch sizes independently retain
 the SDK defaults, currently 512 each. Pooling and attention use model/native defaults,
@@ -291,6 +309,8 @@ with both `ModelParams` settings left unset. Native initialization resolves effe
 pooling, including when its metadata is missing; the application supplies no fallback.
 A temporary live context requires effective pooling to be Mean, CLS, or Last;
 per-token, rank, unspecified, and unknown results throw `NotSupportedException`.
+When pooling metadata is supplied, invalid declarations are rejected before loading
+weights. Absent declarations retain native defaults and still require native verification.
 LLamaSharp unconditionally L2-normalizes full output; the generator only adds a
 normalization pass when reducing the requested width.
 Every input, including special tokens, must fit within both the configured context
@@ -322,10 +342,21 @@ projector path in ambiguous directories. `EnableVision = false` prevents project
 An explicit path must identify a readable vision projector. An incompatible pair
 fails during native loading.
 
+Projector setup uses standard exceptions for chat, embedding, and reranking factories.
+`EnableVision = true` without `ProjectorPath`, or an empty/whitespace configured path,
+throws `ArgumentException` with parameter `model`. A missing configured file throws
+`FileNotFoundException` with `FileName` set to the projector path. A loaded projector
+without vision support throws `NotSupportedException` and is disposed. Other native
+loading failures throw `InvalidOperationException` with the original error in
+`InnerException`. The loader's `FileNotFoundException`, `NotSupportedException`, and
+`OperationCanceledException` propagate unchanged. These setup failures also use standard
+exceptions when creating a chat client. Disabled or unconfigured optional vision skips
+projector loading.
+
 `Properties["llama.capabilities"]` contains an immutable `LLamaCapabilityReport` with
 provider availability, model support evidence, verification status, and evidence sources.
 Discovery reports inferred support. Chat client creation verifies the loaded model/projector
-and exposes effective snapshots through `GetService(typeof(IModelInfo))` and
+and exposes effective snapshots through `GetService(typeof(ModelInfo))` and
 `GetService(typeof(LLamaCapabilityReport))`, then refreshes the provider catalog entry.
 Previously returned descriptors remain unchanged. PDF support describes provider
 preprocessing; verified function support establishes protocol compatibility, not model

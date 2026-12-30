@@ -249,6 +249,7 @@ public sealed class LocalChatTests
 
     [TestMethod]
     [DataRow("missing-directory")]
+    [DataRow("empty-directory")]
     [DataRow("projectors-only")]
     [DataRow("sidecar")]
     public async Task Config_InvalidCatalog_DoesNotSaveOrLoad(string scenario)
@@ -294,7 +295,7 @@ public sealed class LocalChatTests
     }
 
     [TestMethod]
-    public async Task ProviderSwitch_ClearsSettingsAndKeepsReasoning()
+    public async Task ProviderSwitch_ClearsSettingsAndOmitsCloudDefaults()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -304,7 +305,7 @@ public sealed class LocalChatTests
         await store.SaveAsync(new ChatSettings { Provider = Provider.Azure, ModelId = "gpt-5.4-mini", ApiKey = "old-secret", Endpoint = "https://example.test" });
         Assert.AreEqual(0, await Run(Config(files), store, factory));
         Assert.AreEqual(string.Empty, (await store.LoadAsync())!.ApiKey);
-        Assert.AreEqual(0, await Run(["config", "--provider", "google", "--model", ChatModelCatalog.GetSuggestedModelId(Provider.Google), "--api-key", "new-secret"], store, factory));
+        Assert.AreEqual(0, await Run(["config", "--provider", "google", "--model", "future-google-model", "--api-key", "new-secret"], store, factory));
         ChatSettings cloud = (await store.LoadAsync())!;
         Assert.IsNull(cloud.ModelsDirectoryPath);
         Assert.IsNull(cloud.ModelPath);
@@ -312,7 +313,7 @@ public sealed class LocalChatTests
         Assert.IsNull(cloud.GpuLayerCount);
         Assert.IsFalse(File.ReadAllText(store.SettingsPath).Contains("modelPath", StringComparison.Ordinal));
         Assert.AreEqual(0, await Run(["run", "--stream"], store, factory, "hello", "/exit"));
-        Assert.IsNotNull(factory.Client.Requests.Single().Options!.Reasoning);
+        Assert.IsNull(factory.Client.Requests.Single().Options);
         Assert.AreEqual("new-secret", factory.CloudOptions.Single().ApiKey);
         Assert.IsNull(factory.ContextSize);
     }

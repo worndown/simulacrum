@@ -47,7 +47,7 @@ public sealed class ConverterTests
     [TestMethod]
     public void InvalidHistoryAndNonTextContent_AreRejected()
     {
-        IModelInfo model = LlamaTestSupport.Model();
+        ModelInfo model = LlamaTestSupport.Model();
         Assert.ThrowsExactly<ArgumentNullException>(() => LLamaConverter.ToChatHistory(model, null!));
         Assert.ThrowsExactly<ArgumentException>(() => LLamaConverter.ToChatHistory(model, []));
         Assert.ThrowsExactly<ArgumentException>(() => LLamaConverter.ToChatHistory(model, [new ChatMessage(ChatRole.Assistant, "answer")]));
@@ -155,7 +155,7 @@ public sealed class ConverterTests
     [TestMethod]
     public void Qwen_ParsesPromptPrefixAndTruncatedReasoning()
     {
-        IModelInfo model = LlamaTestSupport.Model("qwen35");
+        ModelInfo model = LlamaTestSupport.Model("qwen35");
         ChatMessage complete = LLamaConverter.ResponseToChatMessage("reason\n</think>\nanswer", model, "<|im_start|>assistant\n<think>\n");
         Assert.AreEqual("reason", complete.ReasoningText);
         Assert.AreEqual("answer", complete.Text);
@@ -179,7 +179,7 @@ public sealed class ConverterTests
     [TestMethod]
     public void Gpt_ParsesTruncatedAnalysisAndDirectFinalChannels()
     {
-        IModelInfo model = LlamaTestSupport.Model("gpt-oss");
+        ModelInfo model = LlamaTestSupport.Model("gpt-oss");
         ChatMessage analysis = LLamaConverter.ResponseToChatMessage("<|channel|>analysis<|message|>thinking", model);
         Assert.AreEqual("thinking", analysis.ReasoningText);
         Assert.AreEqual(string.Empty, analysis.Text);

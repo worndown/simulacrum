@@ -7,7 +7,7 @@ namespace Simulacrum.AI.Core.Tests;
 /// gitignored <c>.env</c> file into process-scoped environment variables.
 ///
 /// This lets the integration tests keep using the parameterless
-/// <see cref="AIProviderFactory.CreateProvider(Provider)"/> overload, which reads
+/// <see cref="ModelProviderFactory.CreateProvider(Provider)"/> overload, which reads
 /// credentials from environment variables, without storing any secret in Git.
 ///
 /// Each file entry overwrites the current process value, including empty values.

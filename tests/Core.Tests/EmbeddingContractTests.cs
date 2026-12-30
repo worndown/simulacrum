@@ -7,27 +7,37 @@ namespace Simulacrum.AI.Core.Tests;
 public sealed class EmbeddingContractTests
 {
     [TestMethod]
-    public void LegacySourceProvider_DefaultsToEmptyCatalogAndUnsupportedFactories()
+    public async Task LegacySourceProvider_DefaultsToEmptyCatalogAndUnsupportedFactories()
     {
-        using IAIProvider provider = new LegacyProvider();
-        IEmbeddingModelInfo model = new EmbeddingModelInfo("Publisher", "embedding", "Model", 1, 1);
+        using IModelProvider provider = new LegacyModelProvider();
+        ModelInfo model = new ModelInfo("embedding")
+        {
+            Publisher = "Publisher",
+            Name = "Model",
+            ContextLength = 1,
+            Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+            Embedding = new EmbeddingModelDetails { DefaultDimensions = 1, SupportsDimensionReduction = false },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Vector,
+            Reasoning = ReasoningCapabilities.None
+        };
 
-        Assert.HasCount(0, provider.SupportedEmbeddingModels);
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(model));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(model, new LLamaEmbeddingOptions()));
-        Assert.HasCount(0, provider.SupportedModels);
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
     }
 
     [TestMethod]
     public void DefaultFactories_ThrowImmediatelyWithoutValidatingArgumentsOrRuntimeOptions()
     {
-        using IAIProvider provider = new LegacyProvider();
+        using IModelProvider provider = new LegacyModelProvider();
         LLamaEmbeddingOptions options = new()
         {
             ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0
         };
 
-        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator((IEmbeddingModelInfo)null!));
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator((ModelInfo)null!));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(null!, options));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetEmbeddingGenerator(null!, null!));
     }
@@ -62,12 +72,22 @@ public sealed class EmbeddingContractTests
     [TestMethod]
     public void RequestedDimensions_UseMicrosoftEmbeddingGenerationOptions()
     {
-        IEmbeddingModelInfo model = new EmbeddingModelInfo("Publisher", "embedding", "Model", 8192, 1536, true);
+        ModelInfo model = new ModelInfo("embedding")
+        {
+            Publisher = "Publisher",
+            Name = "Model",
+            ContextLength = 8192,
+            Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+            Embedding = new EmbeddingModelDetails { DefaultDimensions = 1536, SupportsDimensionReduction = true },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Vector,
+            Reasoning = ReasoningCapabilities.None
+        };
         EmbeddingGenerationOptions options = new() { Dimensions = 512 };
 
-        Assert.IsTrue(model.SupportsDimensionReduction);
+        Assert.IsTrue(model.Embedding?.SupportsDimensionReduction);
         Assert.AreEqual(512, options.Dimensions);
-        Assert.AreEqual(1536, model.DefaultDimensions);
+        Assert.AreEqual(1536, model.Embedding?.DefaultDimensions);
     }
 
     [TestMethod]
@@ -95,22 +115,25 @@ public sealed class EmbeddingContractTests
     }
 
     [TestMethod]
-    public void VectorModality_PreservesExistingEnumValuesAndFlags()
+    public async Task VectorModality_PreservesExistingEnumValuesAndFlags()
     {
         Modalities legacy = Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf | Modalities.File;
         Assert.AreEqual(63, (int)legacy);
         Assert.IsFalse(legacy.HasFlag(Modalities.Vector));
         Assert.IsTrue((Modalities.Text | Modalities.Vector).HasFlag(Modalities.Vector));
-        CollectionAssert.AreEqual(new[] { 0, 1 }, Enum.GetValues<Features>().Select(feature => (int)feature).ToArray());
+        CollectionAssert.AreEqual(new[] { 0, 1, 2, 4 }, Enum.GetValues<ModelOperations>().Select(operation => (int)operation).ToArray());
     }
 
     // Implements only the original required provider members, checking source compatibility.
-    private sealed class LegacyProvider : IAIProvider
+    private sealed class LegacyModelProvider : IModelProvider
     {
         public Provider Type => Provider.OpenAI;
-        public IReadOnlyList<IModelInfo> SupportedModels => Array.Empty<IModelInfo>();
-        public Task RefreshModelsAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public IChatClient GetChatClient(IModelInfo modelInfo) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<ModelInfo>>(Array.AsReadOnly<ModelInfo>([]));
+        }
+        public IChatClient GetChatClient(ModelInfo modelInfo) => throw new NotSupportedException();
         public void Dispose() { }
     }
 }

@@ -209,19 +209,20 @@ public sealed class GenericFunctionTests
     }
 
     [TestMethod]
-    public void OptIn_AdvertisesSupportWithoutClaimingTrainingVerification()
+    public async Task OptIn_AdvertisesSupportWithoutClaimingTrainingVerification()
     {
         using GgufTestFiles files = new();
         files.Model();
-        using LLamaProvider provider = new(new LLamaProviderOptions
+        using LLamaModelProvider provider = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ToolProfile = "generic-json" } }
-        }, cacheDirectory: files.CacheDirectory);
-        IModelInfo discovery = provider.SupportedModels.Single();
-        Assert.AreEqual(Features.Functions, discovery.Features);
-        IModelInfo effective = LLamaModelCapabilities.VerifyText(discovery, new LLamaLoadedModelChecks(new Dictionary<string, string>(), 4096, false, true, false, true));
-        Assert.AreEqual(Features.Functions, effective.Features);
+        });
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo discovery = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
+        Assert.IsTrue(discovery.Capabilities.Functions);
+        ModelInfo effective = LLamaModelCapabilities.VerifyText(discovery, new LLamaLoadedModelChecks(new Dictionary<string, string>(), 4096, false, true, false, true));
+        Assert.IsTrue(effective.Capabilities.Functions);
         LLamaCapability capability = LLamaModelCapabilities.GetReport(effective).Functions;
         Assert.IsTrue(capability.IsSupported);
         Assert.AreEqual(LLamaSupportState.Unknown, capability.ModelSupport);
@@ -243,13 +244,23 @@ public sealed class GenericFunctionTests
         Assert.AreEqual(value, ((LLamaFunctionCallPart)replay.Messages[0].Parts[0]).Arguments.GetProperty("count").GetInt64());
     }
 
-    internal static IModelInfo Model(IModelInfo? basic = null)
+    internal static ModelInfo Model(ModelInfo? basic = null)
     {
         basic ??= LlamaTestSupport.Model();
         Dictionary<string, object> properties = basic.Properties?.ToDictionary() ?? [];
         properties["llama.options"] = new LLamaModelOptions { ToolProfile = "generic-json" };
-        return new ModelInfo(basic.Publisher, basic.Id, basic.Name, basic.ContextLength, basic.MaxTokens,
-            Features.Functions, basic.InputModality, basic.OutputModality, properties);
+        return new ModelInfo(basic.Id)
+        {
+            Publisher = basic.Publisher,
+            Name = basic.Name,
+            MaxOutputTokens = basic.ContextLength!.Value,
+            ContextLength = basic.MaxOutputTokens,
+            InputModality = basic.InputModality,
+            OutputModality = basic.OutputModality,
+            Properties = properties,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = true },
+            Reasoning = ReasoningCapabilities.None
+        };
     }
 
     internal static AIFunctionDeclaration Function(string schema = CitySchema, string name = "weather")

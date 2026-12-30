@@ -17,8 +17,9 @@ public sealed class NativeToolRoundTripTests
     public async Task MatchingModel_CompletesNativeToolRoundTrip(string profile, string modelId)
     {
         Util.ConfigureLogging();
-        using IAIProvider catalog = AIProviderFactory.Default.CreateProvider(Provider.LLama);
-        IModelInfo descriptor = catalog.SupportedModels.Single(m => m.Id == modelId);
+        using IModelProvider catalog = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
+        await catalog.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo descriptor = (await catalog.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => m.Id == modelId);
         string path = (string)descriptor.Properties!["path"];
         string manifestPath = NativeFunctionTests.Fixture("models.json");
         using JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
@@ -29,12 +30,13 @@ public sealed class NativeToolRoundTripTests
             Assert.AreEqual(fixture.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)), "Native tool fixture revision differs from the pinned manifest.");
         }
 
-        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
+        using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = Path.GetDirectoryName(path),
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { [path] = new() { ToolProfile = profile, EnableVision = false } }
         });
-        using IChatClient client = provider.GetChatClient(provider.SupportedModels.Single(m => m.Id == modelId), 8192, -1);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        using IChatClient client = provider.GetChatClient((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => m.Id == modelId), 8192, -1);
         LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;
         Assert.IsTrue(report.Functions.IsSupported);
         Assert.AreEqual(LLamaVerificationStatus.Verified, report.Functions.Verification);

@@ -4,9 +4,8 @@ using Simulacrum.AI.Execution;
 namespace Simulacrum.AI.Chat;
 
 /// <summary>
-/// One explicitly journaled manual exchange. Generation never invokes tools. A stream's calls
-/// become eligible only after successful exhaustion, disposal and assembly. All operations use
-/// the begin client; null options use request defaults (invocation uses originating registrations).
+/// One explicitly journaled manual exchange. Generation never invokes tools.
+/// A stream's calls become eligible only after successful exhaustion, disposal and assembly.
 /// Abort/disposal retains evidence and appends no ordinary messages. Interrupted scopes cannot resume.
 /// </summary>
 public interface IConversationTurn : IAsyncDisposable

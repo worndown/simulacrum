@@ -1,6 +1,4 @@
 using System.Text.Json;
-using Simulacrum.AI.Core;
-using Simulacrum.AI.Core.Tests.Utilities;
 using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Integration.Tests.Providers;
@@ -18,32 +16,42 @@ internal static class DiscoveryTestSupport
         return apiKey;
     }
 
-    internal static JsonElement ReadCachePayload(ModelCacheTestDirectory directory)
+    internal static void AssertValidCatalog(IReadOnlyList<ModelInfo> models)
     {
-        string file = Directory.GetFiles(directory.Path, "*.models.json").Single();
-        using JsonDocument envelope = JsonDocument.Parse(File.ReadAllText(file));
-        return envelope.RootElement.GetProperty("payload").Clone();
-    }
-
-    internal static void AssertValidCatalog(IAIProvider provider)
-    {
-        Assert.IsNotEmpty(provider.SupportedModels);
-        foreach (IModelInfo model in provider.SupportedModels)
+        Assert.IsNotEmpty(models);
+        foreach (ModelInfo model in models)
         {
-            Assert.IsFalse(string.IsNullOrWhiteSpace(model.Publisher));
+            if (model.Publisher is not null) Assert.IsFalse(string.IsNullOrWhiteSpace(model.Publisher));
             Assert.IsFalse(string.IsNullOrWhiteSpace(model.Id));
             Assert.IsFalse(string.IsNullOrWhiteSpace(model.Name));
-            Assert.IsTrue(model.ContextLength > 0);
-            Assert.IsTrue(model.MaxTokens > 0);
-            ReasoningValidation.ValidateModel(model);
+            Assert.IsTrue(model.ContextLength is null or > 0);
+            Assert.IsTrue(model.MaxOutputTokens is null or > 0);
         }
     }
 
-    internal static void AssertRestoredCatalog(IAIProvider original, IAIProvider restored)
+    // Compare converted metadata with the exact pages returned during this refresh.
+    internal sealed class DiscoveryHandler() : DelegatingHandler(new HttpClientHandler())
     {
-        // Model equality compares identity only; also check restored metadata and reasoning.
-        Assert.AreEqual(
-            JsonSerializer.Serialize(original.SupportedModels, ModelCatalogCache.JsonOptions),
-            JsonSerializer.Serialize(restored.SupportedModels, ModelCatalogCache.JsonOptions));
+        internal List<JsonElement> Pages { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            HttpResponseMessage response = await base.SendAsync(request, cancellationToken);
+            try
+            {
+                if (response.IsSuccessStatusCode)
+                {
+                    byte[] content = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+                    this.Pages.Add(JsonSerializer.Deserialize<JsonElement>(content));
+                }
+
+                return response;
+            }
+            catch
+            {
+                response.Dispose();
+                throw;
+            }
+        }
     }
 }

@@ -167,7 +167,7 @@ public sealed class FunctionReplayTests
     [TestMethod]
     public void Results_ShareLimitsAndRejectUnsupportedNestedContent()
     {
-        IModelInfo model = GenericFunctionTests.Model(PdfTestSupport.Model(input: new LLamaInputOptions { MaxAttachmentBytes = 3 }));
+        ModelInfo model = GenericFunctionTests.Model(PdfTestSupport.Model(input: new LLamaInputOptions { MaxAttachmentBytes = 3 }));
         Assert.ThrowsExactly<SimulacrumChatException>(() => LLamaRequest.Create(model,
             [new ChatMessage(ChatRole.User, [new DataContent(new byte[] { 1, 2 }, "text/plain")]), Call(), Result(new DataContent(new byte[] { 3, 4 }, "text/plain"))]));
         Assert.ThrowsExactly<NotSupportedException>(() => LLamaRequest.Create(GenericFunctionTests.Model(), [Call(), Result(new TextReasoningContent("nested"))]));

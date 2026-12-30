@@ -13,6 +13,11 @@ namespace Simulacrum.AI.Clients.LLama;
 /// </summary>
 public sealed class LLamaChatClient : ChatClientBase, IChatClient
 {
+    /// <summary>
+    /// The complete local execution descriptor, including verified capabilities.
+    /// </summary>
+    public new ModelInfo ModelInfo => base.ModelInfo!;
+
     private readonly int contextSize;
     private readonly Func<ChatOptions?, ILLamaGenerationBackend> createBackend;
     private readonly SemaphoreSlim generationGate = new(1, 1);
@@ -23,7 +28,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     /// <summary>
     /// Loads and verifies a model and optional vision projector using the requested context size and GPU layer count.
     /// </summary>
-    public LLamaChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount = -1)
+    public LLamaChatClient(ModelInfo modelInfo, int contextSize, int gpuLayerCount = -1)
         : this(LoadModel(modelInfo, contextSize, gpuLayerCount), contextSize)
     {
     }
@@ -48,8 +53,8 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     /// <summary>
     /// Initializes a chat client with a backend factory and an optional model resource owned by the client.
     /// </summary>
-    internal LLamaChatClient(IModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILLamaGenerationBackend> createBackend, IDisposable? modelResource = null)
-        : base(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo)), Provider.LLama)
+    internal LLamaChatClient(ModelInfo modelInfo, int contextSize, Func<ChatOptions?, ILLamaGenerationBackend> createBackend, IDisposable? modelResource = null)
+        : base(ReasoningValidation.ValidateModel(modelInfo), Provider.LLama)
     {
         ValidateContextSize(modelInfo, contextSize);
         this.contextSize = contextSize;
@@ -175,7 +180,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
             return this.ClientMetadata;
         }
 
-        if (serviceType == typeof(IModelInfo))
+        if (serviceType == typeof(ModelInfo))
         {
             return this.ModelInfo;
         }
@@ -191,21 +196,9 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     /// <summary>
     /// Loads model resources, verifies text and vision capabilities, and releases partial resources on failure.
     /// </summary>
-    private static LoadedModel LoadModel(IModelInfo modelInfo, int contextSize, int gpuLayerCount)
+    private static LoadedModel LoadModel(ModelInfo modelInfo, int contextSize, int gpuLayerCount)
     {
-        ArgumentNullException.ThrowIfNull(modelInfo);
-
-        ValidateContextSize(modelInfo, contextSize);
-        ArgumentOutOfRangeException.ThrowIfLessThan(gpuLayerCount, -1);
-
-        if (modelInfo.Properties is null ||
-            !modelInfo.Properties.TryGetValue("path", out object? path) ||
-            path is not string modelPath ||
-            string.IsNullOrWhiteSpace(modelPath))
-        {
-            throw new InvalidOperationException("Model path metadata is missing or blank.");
-        }
-
+        string modelPath = ValidateOptions(modelInfo, contextSize, gpuLayerCount);
         LLamaNativeLogging.EnsureInitialized();
         ModelParams modelParams = new(modelPath)
         {
@@ -232,7 +225,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
             template.Add("user", "Hello");
             _ = template.Apply();
 
-            IModelInfo effective = LLamaModelCapabilities.VerifyText(
+            ModelInfo effective = LLamaModelCapabilities.VerifyText(
                 modelInfo,
                 new LLamaLoadedModelChecks(
                     weights.Metadata,
@@ -256,12 +249,37 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     }
 
     /// <summary>
+    /// Validates the local descriptor and execution settings before native initialization.
+    /// </summary>
+    internal static string ValidateOptions(ModelInfo modelInfo, int contextSize, int gpuLayerCount)
+    {
+        LLamaExecutionValidation.ValidateOperation(modelInfo, ModelOperations.Chat);
+        ValidateContextSize(modelInfo, contextSize);
+        ArgumentOutOfRangeException.ThrowIfLessThan(gpuLayerCount, -1);
+        if (modelInfo.Properties?.GetValueOrDefault("path") is not string path || string.IsNullOrWhiteSpace(path))
+        {
+            throw new InvalidOperationException("Model path metadata is missing or blank.");
+        }
+
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException("Chat GGUF model path does not exist.", path);
+        }
+
+        LLamaExecutionValidation.ValidateMetadata(modelInfo, ModelOperations.Chat);
+        ReasoningValidation.ValidateModel(modelInfo);
+        return path;
+    }
+
+    /// <summary>
     /// Ensures the requested context size is positive and within the model's context capacity.
     /// </summary>
-    private static void ValidateContextSize(IModelInfo modelInfo, int contextSize)
+    private static void ValidateContextSize(ModelInfo modelInfo, int contextSize)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextSize);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(contextSize, modelInfo.ContextLength);
+        int contextLength = modelInfo.ContextLength
+            ?? throw new ArgumentException("Local chat requires a known context length.", nameof(modelInfo));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(contextSize, contextLength);
     }
 
     /// <summary>
@@ -424,7 +442,7 @@ public sealed class LLamaChatClient : ChatClientBase, IChatClient
     /// <param name="Parameters">The settings used to create native generation contexts.</param>
     /// <param name="Projector">The optional loaded vision projector owned by the chat client.</param>
     private sealed record LoadedModel(
-        IModelInfo ModelInfo,
+        ModelInfo ModelInfo,
         LLamaWeights Weights,
         ModelParams Parameters,
         LLamaProjector? Projector);

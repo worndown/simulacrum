@@ -162,7 +162,7 @@ public sealed class ConversationServiceUsageTests
         harness.Time.Advance(TimeSpan.FromMinutes(1));
 
         SimulacrumChatException failure = await Assert.ThrowsExactlyAsync<SimulacrumChatException>(() => Collect(
-            harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("interrupted question")), partial));
+            harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("interrupted question"), Budget()), partial));
 
         AssertPrematureEof(failure, client.ModelInfo);
         AssertPartialUpdates(partial, stage >= 3 ? "partial" : "");
@@ -174,7 +174,7 @@ public sealed class ConversationServiceUsageTests
         Assert.HasCount(1, handler.Requests);
 
         harness.Time.Advance(TimeSpan.FromMinutes(1));
-        await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("recovery question"))) { }
+        await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("recovery question"), Budget())) { }
 
         ConversationData recovered = (await harness.Store.GetConversationAsync(id))!;
         Assert.HasCount(4, recovered.Messages, "The successful user and assistant messages must each persist once.");
@@ -218,11 +218,11 @@ public sealed class ConversationServiceUsageTests
 
         if (streaming)
         {
-            await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("hi"))) { }
+            await foreach (ChatResponseUpdate _ in harness.Service.CompleteStreamingAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("hi"), Budget())) { }
         }
         else
         {
-            await harness.Service.CompleteAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("hi"));
+            await harness.Service.CompleteAsync(id, client, global::Simulacrum.AI.Tests.Chat.Chat.User("hi"), Budget());
         }
 
         Assert.HasCount(1, harness.Store.UsageRecords);

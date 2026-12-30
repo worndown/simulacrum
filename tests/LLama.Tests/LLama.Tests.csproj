@@ -11,10 +11,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\Core.Tests\Utilities\ModelCacheTestDirectory.cs" Link="ModelCacheTestDirectory.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="LLamaSharp.Backend.Cpu" />
   </ItemGroup>
 

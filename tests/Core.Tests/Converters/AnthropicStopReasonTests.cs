@@ -39,12 +39,12 @@ public sealed class AnthropicStopReasonTests
 
         if (streaming)
         {
-            AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")])),
+            AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget())),
                 nativeReason, finishReason, before);
         }
         else
         {
-            AssertResponse(await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")]), nativeReason, finishReason, before);
+            AssertResponse(await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget()), nativeReason, finishReason, before);
         }
 
         Assert.HasCount(1, handler.Requests, "Completion reasons must not trigger retries or continuation.");
@@ -66,12 +66,12 @@ public sealed class AnthropicStopReasonTests
 
         if (streaming)
         {
-            AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")])),
+            AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget())),
                 null, null, before);
         }
         else
         {
-            AssertResponse(await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")]), null, null, before);
+            AssertResponse(await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget()), null, null, before);
         }
 
         Assert.HasCount(1, handler.Requests);
@@ -84,7 +84,7 @@ public sealed class AnthropicStopReasonTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         DateTimeOffset before = DateTimeOffset.UtcNow;
 
-        AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")])),
+        AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget())),
             null, null, before, outputTokens: 11);
 
         Assert.HasCount(1, handler.Requests);
@@ -104,12 +104,12 @@ public sealed class AnthropicStopReasonTests
 
         if (streaming)
         {
-            AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")])),
+            AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget())),
                 nativeReason, "stop", before);
         }
         else
         {
-            AssertResponse(await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")]), nativeReason, "stop", before);
+            AssertResponse(await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget()), nativeReason, "stop", before);
         }
 
         Assert.HasCount(1, handler.Requests);
@@ -129,7 +129,7 @@ public sealed class AnthropicStopReasonTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         DateTimeOffset before = DateTimeOffset.UtcNow;
 
-        AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")])),
+        AssertStreamingResponse(await Collect(client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget())),
             nativeReason, finishReason, before);
 
         Assert.HasCount(1, handler.Requests);
@@ -147,7 +147,7 @@ public sealed class AnthropicStopReasonTests
         ]);
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(SseResponse(streams.Dequeue())));
         using AnthropicMessagesChatClient client = ChatClient(handler);
-        IAsyncEnumerable<ChatResponseUpdate> enumerable = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]);
+        IAsyncEnumerable<ChatResponseUpdate> enumerable = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget());
         DateTimeOffset before = DateTimeOffset.UtcNow;
 
         AssertStreamingResponse(await Collect(enumerable), firstReason, firstFinish, before);

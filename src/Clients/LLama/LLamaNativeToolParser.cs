@@ -13,7 +13,7 @@ internal static partial class LLamaNativeToolParser
     /// <summary>
     /// Parses native assistant framing and validates all function calls before returning response content.
     /// </summary>
-    internal static ChatMessage Parse(LLamaToolProtocol tools, string raw, IModelInfo model, string responseId, string prefix)
+    internal static ChatMessage Parse(LLamaToolProtocol tools, string raw, ModelInfo model, string responseId, string prefix)
     {
         LLamaNativeTextParser framing = new(tools.Profile, prefix, _ => { });
         framing.Append(raw);

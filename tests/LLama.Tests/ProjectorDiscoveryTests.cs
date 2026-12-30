@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Core;
 using Simulacrum.AI.Providers.LLama;
@@ -16,23 +15,18 @@ public sealed class ProjectorDiscoveryTests
     [DataRow(ModelOperations.Embeddings, true)]
     [DataRow(ModelOperations.Reranking, false)]
     [DataRow(ModelOperations.Reranking, true)]
-    public void UniquePair_ResolvesProjectorOnColdAndWarmDiscovery(ModelOperations operation, bool disabled)
+    public async Task UniquePair_ResolvesProjectorOnDiscovery(ModelOperations operation, bool disabled)
     {
         using GgufTestFiles files = new();
         string path = WriteModel(files, operation);
         string projector = files.Projector();
         File.WriteAllText(path + ".simulacrum.json", $$"""{"schemaVersion":1,"enableVision":{{(!disabled).ToString().ToLowerInvariant()}}}""");
-        using LLamaProvider cold = new(files.DirectoryPath, files.CacheDirectory);
-        Assert.AreEqual(projector, Options(Models(cold).Single()).ProjectorPath);
-
-        using FileStream modelLock = new(path, FileMode.Open, FileAccess.Read, FileShare.None);
-        using FileStream projectorLock = new(projector, FileMode.Open, FileAccess.Read, FileShare.None);
-        using FileStream sidecarLock = new(path + ".simulacrum.json", FileMode.Open, FileAccess.Read, FileShare.None);
-        using LLamaProvider warm = new(files.DirectoryPath, files.CacheDirectory);
-        IModelInfo restored = Models(warm).Single();
-        Assert.AreEqual(operation, restored.Operations);
-        Assert.AreEqual(projector, Options(restored).ProjectorPath);
-        Assert.AreEqual(!disabled, Options(restored).EnableVision);
+        using LLamaModelProvider provider = new(files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo model = Models(provider).Single();
+        Assert.IsTrue(model.Supports(operation));
+        Assert.AreEqual(projector, Options(model).ProjectorPath);
+        Assert.AreEqual(!disabled, Options(model).EnableVision);
     }
 
     [TestMethod]
@@ -45,42 +39,22 @@ public sealed class ProjectorDiscoveryTests
         string one = WriteModel(files, first, "one.gguf");
         string two = WriteModel(files, second, "two.gguf");
         string projector = files.Projector();
-        using LLamaProvider provider = new(files.DirectoryPath, files.CacheDirectory);
+        using LLamaModelProvider provider = new(files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         Assert.HasCount(2, Models(provider).ToArray());
-        foreach (IModelInfo model in Models(provider)) Assert.IsNull(Options(model).ProjectorPath);
+        foreach (ModelInfo model in Models(provider)) Assert.IsNull(Options(model).ProjectorPath);
 
         foreach (string path in new[] { one, two })
             File.WriteAllText(path + ".simulacrum.json", """{"schemaVersion":1,"projectorPath":"projector.gguf"}""");
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        foreach (IModelInfo model in Models(provider)) Assert.AreEqual(projector, Options(model).ProjectorPath);
-    }
-
-    [TestMethod]
-    public void Version6Snapshot_RediscoversOmittedRerankingProjector()
-    {
-        using GgufTestFiles files = new();
-        WriteModel(files, ModelOperations.Reranking);
-        string projector = files.Projector();
-        using LLamaProvider cold = new(files.DirectoryPath, files.CacheDirectory);
-        string cachePath = Directory.GetFiles(files.CacheDirectory, "*.models.json").Single();
-        JsonNode envelope = JsonNode.Parse(File.ReadAllText(cachePath))!;
-        envelope["payload"]!["version"] = 6;
-        JsonObject configuration = envelope["payload"]!["models"]!.AsArray().Single()!["configuration"]!.AsObject();
-        configuration.Remove("projector");
-        configuration.Remove("projectorSource");
-        configuration["options"]!.AsObject().Remove("projectorPath");
-        File.WriteAllText(cachePath, envelope.ToJsonString());
-
-        using LLamaProvider restored = new(files.DirectoryPath, files.CacheDirectory);
-        Assert.AreEqual(projector, Options(restored.SupportedRerankingModels.Single()).ProjectorPath);
-        Assert.AreEqual(7, JsonNode.Parse(File.ReadAllText(cachePath))!["payload"]!["version"]!.GetValue<int>());
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        foreach (ModelInfo model in Models(provider)) Assert.AreEqual(projector, Options(model).ProjectorPath);
     }
 
     [TestMethod]
     [DataRow(ModelOperations.Chat)]
     [DataRow(ModelOperations.Embeddings)]
     [DataRow(ModelOperations.Reranking)]
-    public async Task ExternalProjectorChange_InvalidatesCacheAndPreservesFailedRefresh(ModelOperations operation)
+    public async Task ExternalProjectorChange_FailedRefreshPreservesSnapshot(ModelOperations operation)
     {
         using GgufTestFiles files = new();
         using GgufTestFiles external = new();
@@ -91,43 +65,103 @@ public sealed class ProjectorDiscoveryTests
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { [path] = new() { ProjectorPath = projector } }
         };
-        using LLamaProvider provider = new(options, files.CacheDirectory);
-        IModelInfo previous = Models(provider).Single();
-        string cachePath = Directory.GetFiles(files.CacheDirectory, "*.models.json").Single();
-        string cache = File.ReadAllText(cachePath);
+        using LLamaModelProvider provider = new(options);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo previous = Models(provider).Single();
         external.Projector(vision: false);
         File.SetLastWriteTimeUtc(projector, DateTime.UtcNow.AddSeconds(10));
 
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => provider.RefreshModelsAsync(CancellationToken.None));
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
         Assert.AreSame(previous, Models(provider).Single());
-        Assert.AreEqual(cache, File.ReadAllText(cachePath));
-        InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaProvider(options, files.CacheDirectory));
         Assert.Contains(projector, error.Message);
     }
 
     [TestMethod]
-    [DataRow("missing")]
-    [DataRow("required")]
-    [DataRow("unsupported")]
-    public void RerankingProjectorLoadFailures_UseProviderExceptionsAndReleaseRejectedProjector(string scenario)
+    [DataRow(ModelOperations.Chat)]
+    [DataRow(ModelOperations.Embeddings)]
+    [DataRow(ModelOperations.Reranking)]
+    public void ProjectorLoadFailures_UseStandardExceptionsAndReleaseRejectedProjector(ModelOperations operation)
     {
         using GgufTestFiles files = new();
         string path = files.Projector();
-        IModelInfo model = new RerankingModelInfo("Test", "reranker", "Reranker", 4096,
-            new Dictionary<string, object>
+        foreach (string scenario in new[] { "missing", "required", "empty", "whitespace", "unsupported", "load-failure" })
+        {
+            LLamaModelOptions options = new()
             {
-                ["llama.options"] = new LLamaModelOptions
+                ProjectorPath = scenario switch
                 {
-                    ProjectorPath = scenario == "required" ? null : scenario == "missing" ? path + ".missing" : path,
-                    EnableVision = true
-                }
+                    "required" => null,
+                    "missing" => path + ".missing",
+                    "empty" => "",
+                    "whitespace" => " \t ",
+                    _ => path
+                },
+                EnableVision = true
+            };
+            ModelInfo model = ProjectorModel(operation, options);
+            ScriptedProjector projector = new() { SupportsVision = scenario != "unsupported" };
+            InvalidDataException loadFailure = new("incompatible projector");
+            int loads = 0;
+            Action load = () => LLamaProjector.Load(model, _ =>
+            {
+                loads++;
+                return scenario == "load-failure" ? throw loadFailure : projector;
             });
-        ScriptedProjector projector = new() { SupportsVision = false };
-        SimulacrumException error = Assert.ThrowsExactly<SimulacrumException>(() => LLamaProjector.Load(model, _ => projector));
-        Assert.AreEqual(Provider.LLama, error.Provider);
-        Assert.Contains("projectorPath", error.Message);
-        Assert.AreEqual(scenario == "unsupported" ? 1 : 0, projector.DisposeCalls);
+
+            Exception error = scenario switch
+            {
+                "missing" => Assert.ThrowsExactly<FileNotFoundException>(load),
+                "unsupported" => Assert.ThrowsExactly<NotSupportedException>(load),
+                "load-failure" => Assert.ThrowsExactly<InvalidOperationException>(load),
+                _ => Assert.ThrowsExactly<ArgumentException>(load)
+            };
+            Assert.Contains(model.Id, error.Message);
+            Assert.Contains("projectorPath", error.Message);
+            if (error is ArgumentException argument) Assert.AreEqual("model", argument.ParamName);
+            if (error is FileNotFoundException missing) Assert.AreEqual(options.ProjectorPath, missing.FileName);
+            if (scenario == "load-failure") Assert.AreSame(loadFailure, error.InnerException);
+            if (scenario is "missing" or "unsupported" or "load-failure")
+            {
+                Assert.Contains(options.ProjectorPath!, error.Message);
+                Assert.Contains("matching model/projector pair", error.Message);
+            }
+            Assert.AreEqual(scenario is "unsupported" or "load-failure" ? 1 : 0, loads);
+            Assert.AreEqual(scenario == "unsupported" ? 1 : 0, projector.DisposeCalls);
+        }
     }
+
+    [TestMethod]
+    [DataRow(ModelOperations.Chat)]
+    [DataRow(ModelOperations.Embeddings)]
+    [DataRow(ModelOperations.Reranking)]
+    public void ProjectorLoader_PropagatesFileSupportAndCancellationFailures(ModelOperations operation)
+    {
+        using GgufTestFiles files = new();
+        string path = files.Projector();
+        ModelInfo model = ProjectorModel(operation, new() { ProjectorPath = path });
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+        FileNotFoundException missing = new("Projector disappeared during loading.", path);
+        NotSupportedException unsupported = new("Unsupported native projector.");
+        OperationCanceledException canceled = new(cancellation.Token);
+
+        Assert.AreSame(missing, Assert.ThrowsExactly<FileNotFoundException>(() => LLamaProjector.Load(model, _ => throw missing)));
+        Assert.AreSame(unsupported, Assert.ThrowsExactly<NotSupportedException>(() => LLamaProjector.Load(model, _ => throw unsupported)));
+        Assert.AreSame(canceled, Assert.ThrowsExactly<OperationCanceledException>(() => LLamaProjector.Load(model, _ => throw canceled)));
+    }
+
+    private static ModelInfo ProjectorModel(ModelOperations operation, LLamaModelOptions options) => new(operation.ToString())
+    {
+        Properties = new Dictionary<string, object> { ["llama.options"] = options },
+        Capabilities = new ModelCapabilities
+        {
+            Chat = operation == ModelOperations.Chat,
+            Embeddings = operation == ModelOperations.Embeddings,
+            Reranking = operation == ModelOperations.Reranking
+        },
+        Reasoning = ReasoningCapabilities.None
+    };
 
     private static string WriteModel(GgufTestFiles files, ModelOperations operation, string path = "model.gguf") => operation switch
     {
@@ -137,8 +171,8 @@ public sealed class ProjectorDiscoveryTests
         _ => throw new ArgumentOutOfRangeException(nameof(operation))
     };
 
-    private static IEnumerable<IModelInfo> Models(LLamaProvider provider) =>
-        provider.SupportedModels.Concat(provider.SupportedEmbeddingModels).Concat(provider.SupportedRerankingModels);
+    private static IEnumerable<ModelInfo> Models(LLamaModelProvider provider) =>
+        provider.GetModelsAsync().GetAwaiter().GetResult();
 
-    private static LLamaModelOptions Options(IModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
+    private static LLamaModelOptions Options(ModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
 }

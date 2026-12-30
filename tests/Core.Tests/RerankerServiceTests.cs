@@ -8,7 +8,16 @@ namespace Simulacrum.AI.Core.Tests;
 [TestCategory("Unit")]
 public sealed class RerankerServiceTests
 {
-    private static readonly IRerankingModelInfo Model = new RerankingModelInfo("Qwen", "reranker", "Reranker", 40960);
+    private static readonly ModelInfo Model = new ModelInfo("reranker")
+    {
+        Publisher = "Qwen",
+        Name = "Reranker",
+        ContextLength = 40960,
+        Capabilities = new ModelCapabilities { Reranking = true, Functions = false },
+        InputModality = Modalities.Text,
+        OutputModality = Modalities.Scalar,
+        Reasoning = ReasoningCapabilities.None
+    };
 
     [TestMethod]
     public void ServiceDiscovery_ReturnsClientModelAndLocalHostingMetadata()
@@ -22,8 +31,8 @@ public sealed class RerankerServiceTests
         }
 
         Assert.AreSame(Model, client.ModelInfo);
-        Assert.AreSame(Model, reranker.GetService(typeof(IRerankingModelInfo)));
-        Assert.AreSame(Model, reranker.GetService(typeof(IModelInfo)));
+        Assert.AreSame(Model, reranker.GetService(typeof(ModelInfo)));
+        Assert.AreSame(Model, reranker.GetService(typeof(ModelInfo)));
         RerankerMetadata metadata = (RerankerMetadata)reranker.GetService(typeof(RerankerMetadata))!;
         Assert.AreSame(metadata, reranker.GetService(typeof(RerankerMetadata)));
         Assert.AreEqual("LLama", metadata.ProviderName);
@@ -82,10 +91,10 @@ public sealed class RerankerServiceTests
     public void ServiceDiscovery_ReturnsNullForUnknownTypesAndNonNullKeys()
     {
         using TestReranker reranker = new(Model);
-        Assert.IsNull(reranker.GetService(typeof(IEmbeddingModelInfo)));
+        Assert.AreSame(Model, reranker.GetService(typeof(ModelInfo)));
         Assert.IsNull(reranker.GetService(typeof(IChatClient)));
         Assert.IsNull(reranker.GetService(typeof(string)));
-        foreach (Type type in new[] { typeof(TestReranker), typeof(IReranker), typeof(IRerankingModelInfo), typeof(IModelInfo), typeof(RerankerMetadata) })
+        foreach (Type type in new[] { typeof(TestReranker), typeof(IReranker), typeof(ModelInfo), typeof(RerankerMetadata) })
         {
             Assert.IsNull(reranker.GetService(type, "key"));
             Assert.IsNull(reranker.GetService(type, new object()));
@@ -99,8 +108,8 @@ public sealed class RerankerServiceTests
         IReranker reranker = client;
         Assert.AreSame(client, reranker.GetService<IReranker>());
         Assert.AreSame(client, reranker.GetRequiredService<TestReranker>());
-        Assert.AreSame(Model, reranker.GetService<IModelInfo>());
-        Assert.AreSame(Model, reranker.GetRequiredService<IRerankingModelInfo>());
+        Assert.AreSame(Model, reranker.GetService<ModelInfo>());
+        Assert.AreSame(Model, reranker.GetRequiredService<ModelInfo>());
         Assert.AreEqual("LLama", reranker.GetRequiredService<RerankerMetadata>().ProviderName);
         Assert.IsNull(reranker.GetService<string>());
         Assert.IsNull(reranker.GetService<IReranker>("key"));
@@ -113,8 +122,8 @@ public sealed class RerankerServiceTests
     public void GenericExtensions_RejectNullReranker()
     {
         IReranker reranker = null!;
-        ArgumentNullException optional = Assert.ThrowsExactly<ArgumentNullException>(() => reranker.GetService<IModelInfo>());
-        ArgumentNullException required = Assert.ThrowsExactly<ArgumentNullException>(() => reranker.GetRequiredService<IModelInfo>());
+        ArgumentNullException optional = Assert.ThrowsExactly<ArgumentNullException>(() => reranker.GetService<ModelInfo>());
+        ArgumentNullException required = Assert.ThrowsExactly<ArgumentNullException>(() => reranker.GetRequiredService<ModelInfo>());
         Assert.AreEqual("reranker", optional.ParamName);
         Assert.AreEqual("reranker", required.ParamName);
     }
@@ -124,10 +133,10 @@ public sealed class RerankerServiceTests
     {
         object key = new();
         Mock<IReranker> wrapper = new(MockBehavior.Strict);
-        wrapper.Setup(reranker => reranker.GetService(typeof(IModelInfo), key)).Returns(Model);
-        Assert.AreSame(Model, wrapper.Object.GetService<IModelInfo>(key));
-        Assert.AreSame(Model, wrapper.Object.GetRequiredService<IModelInfo>(key));
-        wrapper.Verify(reranker => reranker.GetService(typeof(IModelInfo), key), Times.Exactly(2));
+        wrapper.Setup(reranker => reranker.GetService(typeof(ModelInfo), key)).Returns(Model);
+        Assert.AreSame(Model, wrapper.Object.GetService<ModelInfo>(key));
+        Assert.AreSame(Model, wrapper.Object.GetRequiredService<ModelInfo>(key));
+        wrapper.Verify(reranker => reranker.GetService(typeof(ModelInfo), key), Times.Exactly(2));
     }
 
     [TestMethod]
@@ -137,10 +146,10 @@ public sealed class RerankerServiceTests
         IReranker reranker = client;
         Assert.AreSame(client.Service, reranker.GetRequiredService<AdditionalService>());
         Assert.IsNull(reranker.GetService<AdditionalService>("key"));
-        Assert.AreSame(Model, reranker.GetRequiredService<IModelInfo>());
+        Assert.AreSame(Model, reranker.GetRequiredService<ModelInfo>());
     }
 
-    private class TestReranker(IRerankingModelInfo modelInfo, Provider? provider = null, Uri? providerUri = null)
+    private class TestReranker(ModelInfo modelInfo, Provider? provider = null, Uri? providerUri = null)
         : RerankerBase(modelInfo, provider, providerUri)
     {
         internal Provider? Provider => this.HostingProvider;
@@ -151,7 +160,7 @@ public sealed class RerankerServiceTests
 
     private sealed class AdditionalService;
 
-    private sealed class ExtendedReranker(IRerankingModelInfo modelInfo) : TestReranker(modelInfo)
+    private sealed class ExtendedReranker(ModelInfo modelInfo) : TestReranker(modelInfo)
     {
         internal AdditionalService Service { get; } = new();
         public override object? GetService(Type serviceType, object? serviceKey = null)

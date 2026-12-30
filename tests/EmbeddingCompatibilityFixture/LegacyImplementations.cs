@@ -2,57 +2,44 @@ using Microsoft.Extensions.AI;
 
 namespace Simulacrum.AI.EmbeddingCompatibilityFixture;
 
-// Implement only the original required members. In particular, neither class
-// supplies operation metadata, embedding members, or optional chat overloads.
-public sealed class LegacyProvider : IAIProvider
+// Recompiled source provider: implement required members using the shared descriptor.
+// Optional ID, embedding, and reranking factories retain throwing interface defaults.
+public sealed class LegacyModelProvider : IModelProvider
 {
     public Provider Type => Provider.OpenAI;
 
-    public IReadOnlyList<IModelInfo> SupportedModels { get; } =
-        Array.AsReadOnly<IModelInfo>([new LegacyModelInfo()]);
+    private readonly IReadOnlyList<ModelInfo> models =
+        Array.AsReadOnly<ModelInfo>([new ModelInfo("legacy-chat")
+        {
+            Publisher = "Compatibility",
+            Name = "Legacy model",
+            MaxOutputTokens = 4096,
+            ContextLength = 8192,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = false },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Text,
+            Reasoning = ReasoningCapabilities.None
+        }]);
+
+    private bool discovered;
 
     public int RefreshCount { get; private set; }
 
     public bool IsDisposed { get; private set; }
 
-    public Task RefreshModelsAsync(CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<ModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        this.RefreshCount++;
-        return Task.CompletedTask;
+        if (!this.discovered || refresh)
+        {
+            this.RefreshCount++;
+            this.discovered = true;
+        }
+        return Task.FromResult(this.models);
     }
 
-    public IChatClient GetChatClient(IModelInfo modelInfo) =>
+    public IChatClient GetChatClient(ModelInfo modelInfo) =>
         throw new NotSupportedException("The compatibility fixture does not generate chat responses.");
 
     public void Dispose() => this.IsDisposed = true;
-}
-
-public sealed class LegacyModelInfo : IModelInfo
-{
-    public string Publisher => "Compatibility";
-
-    public string Id => "legacy-chat";
-
-    public string Name => "Legacy model";
-
-    public int MaxTokens => 4096;
-
-    public int ContextLength => 8192;
-
-    public Features Features => Features.None;
-
-    public Modalities InputModality => Modalities.Text;
-
-    public Modalities OutputModality => Modalities.Text;
-
-    public IReadOnlyDictionary<string, object>? Properties => null;
-
-    public ReasoningCapabilities Reasoning => ReasoningCapabilities.None;
-
-    public bool Equals(IModelInfo? other) => ModelInfoEqualityComparer.Instance.Equals(this, other);
-
-    public override bool Equals(object? obj) => this.Equals(obj as IModelInfo);
-
-    public override int GetHashCode() => ModelInfoEqualityComparer.Instance.GetHashCode(this);
 }

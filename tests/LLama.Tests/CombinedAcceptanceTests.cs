@@ -43,8 +43,8 @@ public sealed class CombinedAcceptanceTests
                 return document;
             }
         };
-        IModelInfo basic = ToolStreamingTests.Model(profile);
-        IModelInfo model = LLamaModelCapabilities.VerifyImages(basic, new ScriptedProjector());
+        ModelInfo basic = ToolStreamingTests.Model(profile);
+        ModelInfo model = LLamaModelCapabilities.VerifyImages(basic, new ScriptedProjector());
         using LLamaChatClient client = new(model, 4096, _ =>
         {
             ScriptedMediaBackend embeddings = new();

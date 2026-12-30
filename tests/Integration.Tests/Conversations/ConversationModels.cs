@@ -29,22 +29,23 @@ public static class ConversationModels
     public static IEnumerable<object[]> CloudStreams => WithFlags([[Provider.OpenAI, "gpt-6.1-terra"]], 1);
     public static IEnumerable<object[]> NativeStreams => WithFlags(Native, 1);
 
-    internal static IChatClient Create(Provider provider, string modelId)
+    internal static async Task<IChatClient> CreateAsync(Provider provider, string modelId)
     {
         string guidance = provider == Provider.LLama
             ? "Set LLAMA_MODELS_PATH to the directory containing the pinned GGUF files; see tests/Integration.Tests/README.md."
             : "Configure the provider credentials in the repository .env (or SIMULACRUM_TEST_ENV_FILE), and enable the selected model; see tests/Integration.Tests/README.md.";
         try
         {
-            using IAIProvider catalog = AIProviderFactory.Default.CreateProvider(provider);
-            IModelInfo? descriptor = catalog.SupportedModels.SingleOrDefault(m => string.Equals(m.Id, modelId,
-                provider == Provider.LLama ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-            Assert.IsNotNull(descriptor, $"Missing {provider}/{modelId}. {guidance}");
+            using IModelProvider catalog = ModelProviderFactory.Default.CreateProvider(provider);
             if (provider != Provider.LLama)
             {
-                return catalog.GetChatClient(descriptor);
+                return catalog.GetChatClient(modelId);
             }
 
+            IReadOnlyList<ModelInfo> catalogModels = await catalog.GetModelsAsync();
+            ModelInfo? descriptor = catalogModels.Where(model => model.Supports(ModelOperations.Chat) == true).SingleOrDefault(m => string.Equals(m.Id, modelId,
+                provider == Provider.LLama ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+            Assert.IsNotNull(descriptor, $"Missing {provider}/{modelId}. {guidance}");
             string profile = modelId == "Llama-3.2-3B-Instruct-bf16" ? "llama3-json" : "qwen-xml";
             string path = (string)descriptor.Properties!["path"];
             using JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "tool-profiles", "models.json")));
@@ -55,12 +56,13 @@ public static class ConversationModels
                 Assert.AreEqual(fixture.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)), $"Pinned fixture SHA-256 mismatch. {guidance}");
             }
 
-            using IAIProvider native = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
+            using IModelProvider native = ModelProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
             {
                 ModelsDirectoryPath = Path.GetDirectoryName(path),
                 ModelOverrides = new Dictionary<string, LLamaModelOptions> { [path] = new() { ToolProfile = profile, EnableVision = false } }
             });
-            IModelInfo selected = native.SupportedModels.Single(m => m.Properties?.GetValueOrDefault("path") is string modelPath
+            IReadOnlyList<ModelInfo> nativeModels = await native.GetModelsAsync();
+            ModelInfo selected = nativeModels.Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => m.Properties?.GetValueOrDefault("path") is string modelPath
                                                                      && Path.GetFullPath(modelPath).Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
             IChatClient client = native.GetChatClient(selected, 8192, -1);
             try

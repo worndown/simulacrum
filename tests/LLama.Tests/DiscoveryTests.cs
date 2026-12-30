@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Providers.LLama;
@@ -11,20 +10,21 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class DiscoveryTests
 {
     [TestMethod]
-    public void MetadataOnlyFixtures_AreDiscoveredWithoutTensors()
+    public async Task MetadataOnlyFixtures_AreDiscoveredWithoutTensors()
     {
         using GgufTestFiles files = new();
         string path = files.Model("renamed.GGUF", architecture: "qwen35");
-        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath });
-        IModelInfo model = provider.SupportedModels.Single();
+        using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath });
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual("renamed", model.Id);
         Assert.AreEqual(ModelPublishers.Unknown, model.Publisher);
         Assert.AreEqual("Test Model : BF16", model.Name);
-        Assert.AreEqual(4096, model.ContextLength);
-        Assert.AreEqual(4096, model.MaxTokens);
+        Assert.AreEqual(4096, model.ContextLength!.Value);
+        Assert.AreEqual(4096, model.MaxOutputTokens);
         Assert.AreEqual("qwen35", model.Properties!["arch"]);
         Assert.AreEqual(Path.GetFullPath(path), model.Properties["path"]);
-        Assert.AreEqual(Features.None, model.Features);
+        Assert.IsFalse(model.Capabilities.Functions);
         Assert.AreEqual(Modalities.Text | Modalities.Pdf, model.InputModality);
         Assert.AreEqual(Modalities.Text, model.OutputModality);
         LLamaCapabilityReport report = Report(model);
@@ -33,44 +33,20 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void OrganizationMetadata_IsPreservedByCacheAndRuntimeCapabilitySnapshots()
+    public async Task OrganizationMetadata_IsPreservedByDiscoveryAndRuntimeCapabilitySnapshots()
     {
         using GgufTestFiles files = new();
         files.Write("authored.gguf", String("general.architecture", "llama"), Int("llama.context_length", 4096),
             String("general.organization", "Example Developer"), String("tokenizer.chat_template", "{{ messages }}"));
-        using (LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory))
-        {
-            Assert.AreEqual("Example Developer", provider.SupportedModels.Single().Publisher);
-        }
-
-        using LLamaProvider restored = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
-        IModelInfo model = restored.SupportedModels.Single();
-        IModelInfo effective = LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(
+        using LLamaModelProvider provider = new(files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
+        Assert.AreEqual("Example Developer", model.Publisher);
+        ModelInfo effective = LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(
             new Dictionary<string, string> { ["general.architecture"] = "llama" }, 2048, false, true, false, true));
         Assert.AreEqual(model.Publisher, effective.Publisher);
-        Assert.IsTrue(model.Equals(effective));
-    }
-
-    [TestMethod]
-    public void OlderSnapshots_RediscoverPreviouslyDiscardedAuthorMetadata()
-    {
-        using GgufTestFiles files = new();
-        files.Write("authored.gguf", String("general.architecture", "llama"), Int("llama.context_length", 4096),
-            String("general.organization", "Example Developer"));
-        using (LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory))
-        {
-            Assert.AreEqual("Example Developer", provider.SupportedModels.Single().Publisher);
-        }
-
-        string cacheFile = Directory.GetFiles(files.CacheDirectory, "*.models.json").Single();
-        JsonNode envelope = JsonNode.Parse(File.ReadAllText(cacheFile))!;
-        JsonNode payload = envelope["payload"]!;
-        payload.AsObject().Remove("version");
-        payload["models"]![0]!["model"]!["metadata"]!.AsObject().Remove("general.author");
-        File.WriteAllText(cacheFile, envelope.ToJsonString());
-
-        using LLamaProvider restored = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
-        Assert.AreEqual("Example Developer", restored.SupportedModels.Single().Publisher);
+        Assert.AreNotEqual(model, effective);
+        Assert.IsTrue(ModelInfoEqualityComparer.Instance.Equals(model, effective));
     }
 
     [TestMethod]
@@ -81,28 +57,30 @@ public sealed class DiscoveryTests
     [DataRow(32u, "BF16")]
     [DataRow(38u, "MXFP4_MOE")]
     [DataRow(1024u, "GUESSED")]
-    public void WeightFormat_PreservesDisplay(uint fileType, string label)
+    public async Task WeightFormat_PreservesDisplay(uint fileType, string label)
     {
         using GgufTestFiles files = new();
         files.Model(fileType: fileType);
-        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
-        Assert.AreEqual("Test Model : " + label, provider.SupportedModels.Single().Name);
+        using LLamaModelProvider provider = new(files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.AreEqual("Test Model : " + label, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Name);
     }
 
     [TestMethod]
-    public void MissingMetadata_UsesFilenameAndGuessedWeightFormat()
+    public async Task MissingMetadata_UsesFilenameAndGuessedWeightFormat()
     {
         using GgufTestFiles files = new();
         files.Model("no-options.gguf", name: null, fileType: null, template: null);
-        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
-        IModelInfo model = provider.SupportedModels.Single();
+        using LLamaModelProvider provider = new(files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual("no-options : GUESSED", model.Name);
         Assert.AreEqual(LLamaSupportState.Unknown, Report(model).Text.ModelSupport);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, Report(model).Text.Verification);
     }
 
     [TestMethod]
-    public void Projectors_AreExcludedDespiteChatMetadata()
+    public async Task Projectors_AreExcludedDespiteChatMetadata()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -112,31 +90,34 @@ public sealed class DiscoveryTests
             String("general.type", "projector"));
         files.Write("projector-flags.gguf", String("general.architecture", "llama"), Int("llama.context_length", 4096),
             Bool("clip.has_vision_encoder", false));
-        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
-        Assert.HasCount(1, provider.SupportedModels);
-        Assert.AreEqual("model", provider.SupportedModels[0].Id);
+        using LLamaModelProvider provider = new(files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.HasCount(1, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.AreEqual("model", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray()[0].Id);
     }
 
     [TestMethod]
-    public void InvalidFiles_AreSkippedWithoutHidingKnownModels()
+    public async Task InvalidFiles_AreSkippedWithoutHidingKnownModels()
     {
         using GgufTestFiles files = new();
         files.Model();
         files.Model("zero-context.gguf", contextLength: 0);
         files.Write("no-arch.gguf", Int("llama.context_length", 4096));
         File.WriteAllBytes(Path.Combine(files.DirectoryPath, "truncated.gguf"), [0x47, 0x47]);
-        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
-        Assert.AreEqual("model", provider.SupportedModels.Single().Id);
+        using LLamaModelProvider provider = new(files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.AreEqual("model", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
     }
 
     [TestMethod]
-    public void UniqueSiblingPair_InfersVisionAndKeepsUnsupportedPathsDisabled()
+    public async Task UniqueSiblingPair_InfersVisionAndKeepsUnsupportedPathsDisabled()
     {
         using GgufTestFiles files = new();
         files.Model();
         string projector = files.Projector(audio: true);
-        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
-        IModelInfo model = provider.SupportedModels.Single();
+        using LLamaModelProvider provider = new(files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual(projector, Options(model).ProjectorPath);
         LLamaCapabilityReport report = Report(model);
         Assert.AreEqual(LLamaSupportState.Supported, report.Image.ModelSupport);
@@ -147,13 +128,13 @@ public sealed class DiscoveryTests
         Assert.IsTrue(report.Pdf.IsSupported);
         Assert.IsFalse(report.Functions.IsSupported);
         Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Pdf, model.InputModality);
-        Assert.AreEqual(Features.None, model.Features);
+        Assert.IsFalse(model.Capabilities.Functions);
     }
 
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
-    public void AmbiguousDirectories_DoNotPairAutomatically(bool multipleModels)
+    public async Task AmbiguousDirectories_DoNotPairAutomatically(bool multipleModels)
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -167,8 +148,9 @@ public sealed class DiscoveryTests
             files.Projector("another-projector.gguf");
         }
 
-        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
-        foreach (IModelInfo model in provider.SupportedModels)
+        using LLamaModelProvider provider = new(files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        foreach (ModelInfo model in (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray())
         {
             Assert.IsNull(Options(model).ProjectorPath);
             Assert.AreEqual(LLamaSupportState.Unknown, Report(model).Image.ModelSupport);
@@ -176,21 +158,22 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void Pairing_RemainsLocalToEachDirectory()
+    public async Task Pairing_RemainsLocalToEachDirectory()
     {
         using GgufTestFiles files = new();
         files.Model("one/model.gguf");
         string projector = files.Projector("two/projector.gguf");
         files.Model("two/model.gguf");
-        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
-        IModelInfo one = Find(provider, Path.Combine(files.DirectoryPath, "one/model.gguf"));
-        IModelInfo two = Find(provider, Path.Combine(files.DirectoryPath, "two/model.gguf"));
+        using LLamaModelProvider provider = new(files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo one = Find(provider, Path.Combine(files.DirectoryPath, "one/model.gguf"));
+        ModelInfo two = Find(provider, Path.Combine(files.DirectoryPath, "two/model.gguf"));
         Assert.IsNull(Options(one).ProjectorPath);
         Assert.AreEqual(projector, Options(two).ProjectorPath);
     }
 
     [TestMethod]
-    public void OverridePaths_ResolveFromSourceAndUseFieldwisePrecedence()
+    public async Task OverridePaths_ResolveFromSourceAndUseFieldwisePrecedence()
     {
         using GgufTestFiles files = new();
         string modelPath = files.Model("nested/model.gguf");
@@ -198,23 +181,25 @@ public sealed class DiscoveryTests
         string overrideProjector = files.Projector("override.gguf");
         File.WriteAllText(modelPath + ".simulacrum.json",
             "{\"schemaVersion\":1,\"projectorPath\":\"projector.gguf\",\"toolProfile\":\"generic-json\",\"enableVision\":true}");
-        using LLamaProvider inherited = new(new LLamaProviderOptions
+        using LLamaModelProvider inherited = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["nested/./model.gguf"] = new() { ToolProfile = "none" } }
-        }, cacheDirectory: files.CacheDirectory);
-        LLamaModelOptions inheritedOptions = Options(inherited.SupportedModels.Single());
+        });
+        await inherited.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        LLamaModelOptions inheritedOptions = Options((await inherited.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single());
         Assert.AreEqual(sidecarProjector, inheritedOptions.ProjectorPath);
         Assert.IsTrue(inheritedOptions.EnableVision!.Value);
         Assert.AreEqual("none", inheritedOptions.ToolProfile);
 
-        using LLamaProvider overridden = new(new LLamaProviderOptions
+        using LLamaModelProvider overridden = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions>
                 { [modelPath] = new() { ProjectorPath = "override.gguf", EnableVision = false } }
-        }, cacheDirectory: files.CacheDirectory);
-        IModelInfo model = overridden.SupportedModels.Single();
+        });
+        await overridden.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo model = (await overridden.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual(overrideProjector, Options(model).ProjectorPath);
         Assert.IsFalse(Options(model).EnableVision!.Value);
         Assert.AreEqual("generic-json", Options(model).ToolProfile);
@@ -224,35 +209,37 @@ public sealed class DiscoveryTests
     }
 
     [TestMethod]
-    public void ExplicitProjector_CanBeOutsideDiscoveryDirectory()
+    public async Task ExplicitProjector_CanBeOutsideDiscoveryDirectory()
     {
         using GgufTestFiles models = new();
         using GgufTestFiles projectors = new();
         models.Model();
         string projector = projectors.Projector();
-        using LLamaProvider provider = new(new LLamaProviderOptions
+        using LLamaModelProvider provider = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = models.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ProjectorPath = projector } }
-        }, cacheDirectory: models.CacheDirectory);
-        Assert.AreEqual(projector, Options(provider.SupportedModels.Single()).ProjectorPath);
-        Assert.AreEqual(LLamaSupportState.Supported, Report(provider.SupportedModels.Single()).Image.ModelSupport);
+        });
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.AreEqual(projector, Options((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single()).ProjectorPath);
+        Assert.AreEqual(LLamaSupportState.Supported, Report((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single()).Image.ModelSupport);
     }
 
     [TestMethod]
-    public void IdenticalBasenames_HaveIndependentCanonicalOverrides()
+    public async Task IdenticalBasenames_HaveIndependentCanonicalOverrides()
     {
         using GgufTestFiles files = new();
         files.Model("one/same.gguf");
         files.Model("two/same.gguf");
-        using LLamaProvider provider = new(new LLamaProviderOptions
+        using LLamaModelProvider provider = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions>
                 { ["one/same.gguf"] = new() { ToolProfile = "none" }, ["two/same.gguf"] = new() { ToolProfile = "generic-json" } }
-        }, cacheDirectory: files.CacheDirectory);
-        Assert.HasCount(2, provider.SupportedModels);
-        Assert.IsTrue(provider.SupportedModels.All(m => m.Id == "same"));
+        });
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.HasCount(2, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.IsTrue((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).All(m => m.Id == "same"));
         Assert.AreEqual("none", Options(Find(provider, Path.Combine(files.DirectoryPath, "one/same.gguf"))).ToolProfile);
         Assert.AreEqual("generic-json", Options(Find(provider, Path.Combine(files.DirectoryPath, "two/same.gguf"))).ToolProfile);
     }
@@ -264,12 +251,13 @@ public sealed class DiscoveryTests
     [DataRow("{\"schemaVersion\":1,\"enableVision\":\"true\"}")]
     [DataRow("{\"schemaVersion\":1,\"typo\":true}")]
     [DataRow("{")]
-    public void InvalidSidecars_ReportActionableErrors(string json)
+    public async Task InvalidSidecars_ReportActionableErrors(string json)
     {
         using GgufTestFiles files = new();
         string sidecar = files.Model() + ".simulacrum.json";
         File.WriteAllText(sidecar, json);
-        InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaProvider(files.DirectoryPath, cacheDirectory: files.CacheDirectory));
+        using LLamaModelProvider invalid = new(files.DirectoryPath);
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => invalid.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
         Assert.Contains(sidecar, error.Message);
     }
 
@@ -280,33 +268,35 @@ public sealed class DiscoveryTests
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
     [DataRow("")]
-    public void UnsupportedNativeProfiles_FailWithoutClaimingCompatibility(string profile)
+    public async Task UnsupportedNativeProfiles_FailWithoutClaimingCompatibility(string profile)
     {
         using GgufTestFiles files = new();
         files.Model(template: "tools <tool_call> architecture alone is insufficient");
-        InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaProvider(new LLamaProviderOptions
+        using LLamaModelProvider invalid = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new() { ToolProfile = profile } }
-        }, cacheDirectory: files.CacheDirectory));
+        });
+        InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => invalid.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
         Assert.Contains("toolProfile", error.Message);
         Assert.Contains("implemented", error.Message);
     }
 
     [TestMethod]
-    public void TemplateKeywords_DoNotInferFunctionSupport()
+    public async Task TemplateKeywords_DoNotInferFunctionSupport()
     {
         using GgufTestFiles files = new();
         files.Model(template: "tools <tool_call>", architecture: "qwen35");
-        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
-        LLamaCapabilityReport report = Report(provider.SupportedModels.Single());
+        using LLamaModelProvider provider = new(files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        LLamaCapabilityReport report = Report((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single());
         Assert.AreEqual(LLamaSupportState.Unknown, report.Functions.ModelSupport);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Functions.Verification);
         Assert.IsFalse(report.Functions.IsSupported);
     }
 
     [TestMethod]
-    public void InvalidVisionConfiguration_FailsClearly()
+    public async Task InvalidVisionConfiguration_FailsClearly()
     {
         using GgufTestFiles files = new();
         files.Model();
@@ -317,76 +307,81 @@ public sealed class DiscoveryTests
                      new() { ProjectorPath = "model.gguf" }, new() { ProjectorPath = "projector.gguf" }, new() { ProjectorPath = " " }
                  })
         {
-            InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaProvider(new LLamaProviderOptions
+            using LLamaModelProvider invalid = new(new LLamaProviderOptions
             {
                 ModelsDirectoryPath = files.DirectoryPath,
                 ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = options }
-            }, cacheDirectory: files.CacheDirectory));
+            });
+            InvalidOperationException error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => invalid.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
             Assert.Contains("model.gguf", error.Message);
             Assert.IsTrue(error.Message.Contains("projectorPath") || error.Message.Contains("enableVision"));
         }
     }
 
     [TestMethod]
-    public void DuplicateKeysAndUnknownOverrideTargets_Fail()
+    public async Task DuplicateKeysAndUnknownOverrideTargets_Fail()
     {
         using GgufTestFiles files = new();
         string modelPath = files.Model();
-        Assert.ThrowsExactly<ArgumentException>(() => new LLamaProvider(new LLamaProviderOptions
+        Assert.ThrowsExactly<ArgumentException>(() => new LLamaModelProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["model.gguf"] = new(), [modelPath] = new() }
-        }, cacheDirectory: files.CacheDirectory));
-        Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaProvider(new LLamaProviderOptions
+        }));
+        using LLamaModelProvider invalid = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = files.DirectoryPath,
             ModelOverrides = new Dictionary<string, LLamaModelOptions> { ["missing.gguf"] = new() }
-        }, cacheDirectory: files.CacheDirectory));
+        });
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => invalid.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
     }
 
     [TestMethod]
-    public void DiscoveryAndConfiguration_AreImmutableSnapshots()
+    public async Task DiscoveryAndConfiguration_AreImmutableSnapshots()
     {
         using GgufTestFiles files = new();
         files.Model();
         Dictionary<string, LLamaModelOptions> overrides = new() { ["model.gguf"] = new LLamaModelOptions { ToolProfile = "generic-json" } };
-        using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath, ModelOverrides = overrides }, cacheDirectory: files.CacheDirectory);
-        IModelInfo model = provider.SupportedModels.Single();
+        using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath, ModelOverrides = overrides });
         overrides["model.gguf"] = new LLamaModelOptions { ToolProfile = "none" };
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
         Assert.AreEqual("generic-json", Options(model).ToolProfile);
         Assert.ThrowsExactly<NotSupportedException>(() => ((IDictionary<string, object>)model.Properties!).Add("new", 1));
-        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<IModelInfo>)provider.SupportedModels).Clear());
+        Assert.ThrowsExactly<NotSupportedException>(() => ((IList<ModelInfo>)provider.GetModelsAsync().GetAwaiter().GetResult()).Clear());
         Assert.ThrowsExactly<NotSupportedException>(() => ((IList<LLamaCapabilityEvidence>)Report(model).Text.Evidence).Clear());
     }
 
     [TestMethod]
-    public void ClientAndCatalog_UseEffectiveSnapshotsAndCanonicalPaths()
+    public async Task ClientAndCatalog_UseEffectiveSnapshotsAndCanonicalPaths()
     {
         using GgufTestFiles files = new();
         files.Model("one/same.gguf");
         files.Model("two/same.gguf");
-        using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
+        using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = files.DirectoryPath },
             (model, context, layers) => new LLamaChatClient(
                 LLamaModelCapabilities.VerifyText(model, new LLamaLoadedModelChecks(new Dictionary<string, string> { ["general.architecture"] = "llama" },
-                    8192, false, true, false, true)), context, _ => new ScriptedBackend()), cacheDirectory: files.CacheDirectory);
-        IReadOnlyList<IModelInfo> oldCatalog = provider.SupportedModels;
-        IModelInfo original = Find(provider, Path.Combine(files.DirectoryPath, "one/same.gguf"));
-        IModelInfo other = Find(provider, Path.Combine(files.DirectoryPath, "two/same.gguf"));
+                    8192, false, true, false, true)), context, _ => new ScriptedBackend()));
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IReadOnlyList<ModelInfo> oldCatalogSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> oldCatalog = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray();
+        ModelInfo original = Find(provider, Path.Combine(files.DirectoryPath, "one/same.gguf"));
+        ModelInfo other = Find(provider, Path.Combine(files.DirectoryPath, "two/same.gguf"));
         using IChatClient client = provider.GetChatClient(original, 2048);
-        IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
+        ModelInfo effective = (ModelInfo)client.GetService(typeof(ModelInfo))!;
         LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;
         Assert.AreSame(report, Report(effective));
-        Assert.AreEqual(8192, effective.ContextLength);
+        Assert.AreEqual(8192, effective.ContextLength!.Value);
         Assert.AreEqual(LLamaVerificationStatus.Verified, report.Text.Verification);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Image.Verification);
         Assert.IsTrue(report.Text.Evidence.Any(e => e.Source == LLamaEvidenceSource.Runtime));
         Assert.AreSame(effective, Find(provider, (string)original.Properties!["path"]));
         Assert.AreSame(other, Find(provider, (string)other.Properties!["path"]));
-        Assert.AreNotSame(oldCatalog, provider.SupportedModels);
+        Assert.AreNotSame(oldCatalogSnapshot, (await provider.GetModelsAsync()));
         Assert.AreSame(original, oldCatalog[0]);
-        Assert.AreEqual(4096, original.ContextLength);
+        Assert.AreEqual(4096, original.ContextLength!.Value);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, Report(original).Text.Verification);
-        Assert.IsNull(client.GetService(typeof(IModelInfo), "key"));
+        Assert.IsNull(client.GetService(typeof(ModelInfo), "key"));
         Assert.IsNull(client.GetService(typeof(LLamaCapabilityReport), "key"));
         Assert.AreSame(client, client.GetService(typeof(IChatClient)));
     }
@@ -398,45 +393,47 @@ public sealed class DiscoveryTests
     [DataRow(false, true, false, false)]
     public void FailedRuntimeChecks_DoNotPublishVerifiedCapabilities(bool encoder, bool decoder, bool diffusion, bool template)
     {
-        IModelInfo original = LlamaTestSupport.Model();
+        ModelInfo original = LlamaTestSupport.Model();
         Assert.ThrowsExactly<NotSupportedException>(() => LLamaModelCapabilities.VerifyText(original,
             new LLamaLoadedModelChecks(new Dictionary<string, string>(), 4096, encoder, decoder, diffusion, template)));
         Assert.AreEqual(LLamaVerificationStatus.Unverified, LLamaModelCapabilities.GetReport(original).Text.Verification);
     }
 
     [TestMethod]
-    public void LegacyProviderOverloads_PreserveDirectoryBehavior()
+    public async Task LegacyProviderOverloads_PreserveDirectoryBehavior()
     {
         using GgufTestFiles files = new();
         files.Model();
-        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama, files.DirectoryPath);
-        Assert.AreEqual("model", provider.SupportedModels.Single().Id);
-        IAIProviderFactory custom = new UnsupportedFactory();
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama, files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.AreEqual("model", (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single().Id);
+        IModelProviderFactory custom = new UnsupportedFactory();
         Assert.ThrowsExactly<NotSupportedException>(() => custom.CreateLLamaProvider(new LLamaProviderOptions()));
-        Assert.ThrowsExactly<ArgumentException>(() => new LLamaProvider((string)null!));
-        Assert.ThrowsExactly<ArgumentException>(() => new LLamaProvider(" "));
+        Assert.ThrowsExactly<ArgumentException>(() => new LLamaModelProvider((string)null!));
+        Assert.ThrowsExactly<ArgumentException>(() => new LLamaModelProvider(" "));
     }
 
     [TestMethod]
-    public void OversizedSidecarsAndInvalidInputLimits_Fail()
+    public async Task OversizedSidecarsAndInvalidInputLimits_Fail()
     {
         using GgufTestFiles files = new();
         string modelPath = files.Model();
-        Assert.ThrowsExactly<ArgumentException>(() => new LLamaProvider(new LLamaProviderOptions
-            { ModelsDirectoryPath = files.DirectoryPath, Input = new LLamaInputOptions { MaxAttachmentBytes = 0 } }, cacheDirectory: files.CacheDirectory));
+        Assert.ThrowsExactly<ArgumentException>(() => new LLamaModelProvider(new LLamaProviderOptions
+            { ModelsDirectoryPath = files.DirectoryPath, Input = new LLamaInputOptions { MaxAttachmentBytes = 0 } }));
         File.WriteAllText(modelPath + ".simulacrum.json", new string(' ', 65_537));
-        Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaProvider(files.DirectoryPath, cacheDirectory: files.CacheDirectory));
+        using LLamaModelProvider invalid = new(files.DirectoryPath);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => invalid.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
     }
 
-    private static IModelInfo Find(IAIProvider provider, string path) =>
-        provider.SupportedModels.Single(m => LLamaConfiguration.PathComparer.Equals((string)m.Properties!["path"], Path.GetFullPath(path)));
+    private static ModelInfo Find(IModelProvider provider, string path) =>
+        provider.GetModelsAsync().GetAwaiter().GetResult().Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => LLamaConfiguration.PathComparer.Equals((string)m.Properties!["path"], Path.GetFullPath(path)));
 
-    private static LLamaCapabilityReport Report(IModelInfo model) => (LLamaCapabilityReport)model.Properties!["llama.capabilities"];
-    private static LLamaModelOptions Options(IModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
+    private static LLamaCapabilityReport Report(ModelInfo model) => (LLamaCapabilityReport)model.Properties!["llama.capabilities"];
+    private static LLamaModelOptions Options(ModelInfo model) => (LLamaModelOptions)model.Properties!["llama.options"];
 
-    private sealed class UnsupportedFactory : IAIProviderFactory
+    private sealed class UnsupportedFactory : IModelProviderFactory
     {
-        public IAIProvider CreateProvider(Provider provider) => throw new NotSupportedException();
-        public IAIProvider CreateProvider(Provider provider, string apiKey, Uri? endpoint = null) => throw new NotSupportedException();
+        public IModelProvider CreateProvider(Provider provider) => throw new NotSupportedException();
+        public IModelProvider CreateProvider(Provider provider, string apiKey, Uri? endpoint = null) => throw new NotSupportedException();
     }
 }

@@ -7,31 +7,31 @@ namespace Simulacrum.AI.Core.Tests;
 public sealed class RerankingContractTests
 {
     [TestMethod]
-    public void LegacySourceProvider_DefaultsToEmptyCatalogAndUnsupportedFactories()
+    public async Task LegacySourceProvider_DefaultsToEmptyCatalogAndUnsupportedFactories()
     {
-        using IAIProvider provider = new LegacyProvider();
-        IRerankingModelInfo model = new RerankingModelInfoTests.ExternalRerankingModelInfo();
+        using IModelProvider provider = new LegacyModelProvider();
+        ModelInfo model = RerankingModelInfoTests.Model;
 
-        Assert.HasCount(0, provider.SupportedRerankingModels);
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray());
         NotSupportedException defaultException = Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(model));
         Assert.AreEqual("Reranking is not supported by this provider.", defaultException.Message);
         NotSupportedException optionsException = Assert.ThrowsExactly<NotSupportedException>(
             () => provider.GetReranker(model, new LLamaRerankingOptions()));
         Assert.AreEqual("Local reranking execution options are not supported by this provider.", optionsException.Message);
-        Assert.HasCount(0, provider.SupportedModels);
-        Assert.HasCount(0, provider.SupportedEmbeddingModels);
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).ToArray());
+        Assert.HasCount(0, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).ToArray());
     }
 
     [TestMethod]
     public void DefaultFactories_ThrowImmediatelyWithoutValidatingArgumentsOrRuntimeOptions()
     {
-        using IAIProvider provider = new LegacyProvider();
+        using IModelProvider provider = new LegacyModelProvider();
         LLamaRerankingOptions options = new()
         {
             ContextSize = 0, GpuLayerCount = -2, BatchSize = -1, MicroBatchSize = 0
         };
 
-        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(null!));
+        Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker((ModelInfo)null!));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(null!, options));
         Assert.ThrowsExactly<NotSupportedException>(() => provider.GetReranker(null!, null!));
     }
@@ -309,7 +309,7 @@ public sealed class RerankingContractTests
     }
 
     [TestMethod]
-    public void ScalarModality_IsAdditiveAndPreservesExistingNumericValues()
+    public async Task ScalarModality_IsAdditiveAndPreservesExistingNumericValues()
     {
         CollectionAssert.AreEqual(new[] { 0, 1, 2, 4, 8, 16, 32, 64, 128 },
             Enum.GetValues<Modalities>().Select(modality => (int)modality).ToArray());
@@ -322,12 +322,15 @@ public sealed class RerankingContractTests
     }
 
     // Implements only the original required provider members, checking source compatibility.
-    private sealed class LegacyProvider : IAIProvider
+    private sealed class LegacyModelProvider : IModelProvider
     {
         public Provider Type => Provider.OpenAI;
-        public IReadOnlyList<IModelInfo> SupportedModels => Array.Empty<IModelInfo>();
-        public Task RefreshModelsAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public IChatClient GetChatClient(IModelInfo modelInfo) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<ModelInfo>>(Array.AsReadOnly<ModelInfo>([]));
+        }
+        public IChatClient GetChatClient(ModelInfo modelInfo) => throw new NotSupportedException();
         public void Dispose() { }
     }
 }

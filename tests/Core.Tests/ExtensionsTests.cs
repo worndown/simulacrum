@@ -18,8 +18,8 @@ public sealed class ExtensionsTests
         IChatClient plainClient = new PlainChatClient();
 
         // Act
-        IModelInfo? baseDerivedResult = baseDerivedClient.ModelInfo;
-        IModelInfo? plainResult = plainClient.ModelInfo;
+        ModelInfo? baseDerivedResult = baseDerivedClient.ModelInfo;
+        ModelInfo? plainResult = plainClient.ModelInfo;
 
         // Assert
         Assert.AreSame(modelInfo, baseDerivedResult);
@@ -27,19 +27,21 @@ public sealed class ExtensionsTests
     }
 
     private static ModelInfo CreateModelInfo() =>
-        new(
-            ModelPublishers.OpenAI,
-            "gpt-5",
-            "GPT-5",
-            4096,
-            8192,
-            Features.None,
-            Modalities.Text,
-            Modalities.Text);
+        new ModelInfo("gpt-5")
+        {
+            Publisher = ModelPublishers.OpenAI,
+            Name = "GPT-5",
+            MaxOutputTokens = 4096,
+            ContextLength = 8192,
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Text,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = false },
+            Reasoning = ReasoningCapabilities.None
+        };
 
     private sealed class TestChatClient : ChatClientBase, IChatClient
     {
-        public TestChatClient(IModelInfo modelInfo)
+        public TestChatClient(ModelInfo modelInfo)
             : base(modelInfo)
         {
         }

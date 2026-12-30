@@ -13,51 +13,53 @@ public sealed class OpenRouterRefreshModelsTests
     private const string OriginalPage = """{"data":[{"id":"original/model","context_length":8192}]}""";
 
     [TestMethod]
-    public void FullFixture_ConvertsMetadataAndExcludesAliases()
+    public async Task FullFixture_ConvertsMetadataAndPreservesVariantsAndUnsupportedEndpoints()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OpenRouterFixture.Read(), """{"data":[]}""");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterModelProvider provider = new("test-key", httpClient);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
 
-        Assert.HasCount(71, provider.SupportedModels);
+        Assert.HasCount(100, (await provider.GetModelsAsync()).ToArray());
         Assert.HasCount(2, handler.Requests);
-        Assert.IsTrue(provider.SupportedModels.All(model => model is ModelInfo && !string.IsNullOrWhiteSpace(model.Publisher)));
-        Assert.IsTrue(provider.SupportedModels.All(model => !model.Id.EndsWith(":batch", StringComparison.Ordinal)));
-        Assert.IsTrue(provider.SupportedModels.All(model => !model.Id.EndsWith(":free", StringComparison.Ordinal)));
-        Assert.IsTrue(provider.SupportedModels.All(model => !model.Id.StartsWith("~", StringComparison.Ordinal)));
-        Assert.IsTrue(provider.SupportedModels.All(model => model.Properties is null));
+        IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+        Assert.AreEqual(82, models.Count(model => model.Capabilities.Chat == true));
+        Assert.IsTrue(models.Any(model => model.Id.EndsWith(":batch", StringComparison.Ordinal)));
+        Assert.IsTrue(models.Any(model => model.Id.EndsWith(":free", StringComparison.Ordinal)));
+        Assert.IsTrue(models.Any(model => model.Id.StartsWith("~", StringComparison.Ordinal)));
+        ModelInfo unsupported = models.First(model => model.Capabilities.Chat == false);
+        Assert.IsEmpty(unsupported.SupportedChatProtocols!);
 
-        IModelInfo first = provider.SupportedModels[0];
+        ModelInfo first = (await provider.GetModelsAsync()).ToArray()[0];
         Assert.AreEqual("particle-ai/particle-1", first.Id);
         Assert.AreEqual("Particle AI: Particle-1", first.Name);
         Assert.AreEqual(1048576, first.ContextLength);
-        Assert.AreEqual(131072, first.MaxTokens);
+        Assert.AreEqual(131072, first.MaxOutputTokens);
         Assert.AreEqual(Modalities.Text | Modalities.Image, first.InputModality);
         Assert.AreEqual(Modalities.Text, first.OutputModality);
-        Assert.AreEqual(Features.Functions, first.Features);
+        Assert.IsTrue(first.Capabilities.Functions == true);
         Assert.IsTrue(first.Reasoning.CanDisable);
         Assert.IsTrue(first.Reasoning.MaxReasoning);
         Assert.IsTrue(first.Reasoning.MinimalReasoning);
 
-        IModelInfo differingContext = provider.SupportedModels.Single(model => model.Id == "nvidia/nemotron-3.5-super-vl");
+        ModelInfo differingContext = (await provider.GetModelsAsync()).Single(model => model.Id == "nvidia/nemotron-3.5-super-vl");
         Assert.AreEqual(1048576, differingContext.ContextLength);
-        Assert.AreEqual(235929, differingContext.MaxTokens);
+        Assert.AreEqual(235929, differingContext.MaxOutputTokens);
 
-        IModelInfo priced = provider.SupportedModels.Single(model => model.Id == "openai/gpt-6.1-terra-pro");
+        ModelInfo priced = (await provider.GetModelsAsync()).Single(model => model.Id == "openai/gpt-6.1-terra-pro");
         Assert.IsFalse(priced.Reasoning.CanDisable);
     }
 
     [TestMethod]
-    public void FullFixtureModels_CreateClientsIncludingUnknownEfforts()
+    public async Task FullFixtureModels_CreateClientsIncludingUnknownEfforts()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OpenRouterFixture.Read(), """{"data":[]}""");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterModelProvider provider = new("test-key", httpClient);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
 
-        Assert.AreEqual(14, provider.SupportedModels.Count(model => model.Reasoning.IsSupported && model.Reasoning.SupportedEfforts is null));
-        foreach (IModelInfo model in provider.SupportedModels)
+        Assert.AreEqual(17, (await provider.GetModelsAsync()).ToArray().Count(model => model.Reasoning.IsSupported == true && model.Reasoning.SupportedEfforts is null));
+        foreach (ModelInfo model in (await provider.GetModelsAsync()).ToArray())
         {
             using IChatClient client = provider.GetChatClient(model);
             Assert.IsNotNull(client);
@@ -70,7 +72,7 @@ public sealed class OpenRouterRefreshModelsTests
     [TestMethod]
     public async Task ModalitiesAndFeatures_IgnoreUnknownMetadata()
     {
-        IModelInfo model = await ReadModelAsync("""
+        ModelInfo model = await ReadModelAsync("""
                                                 {"data":[{
                                                   "id":"provider/model", "name":"Model", "context_length":8192,
                                                   "canonical_slug":"ignored", "description":"ignored", "created":123,
@@ -87,23 +89,27 @@ public sealed class OpenRouterRefreshModelsTests
         Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf | Modalities.File,
             model.InputModality);
         Assert.AreEqual(Modalities.Audio | Modalities.Image, model.OutputModality);
-        Assert.AreEqual(Features.Functions, model.Features);
+        Assert.IsTrue(model.Capabilities.Functions == true);
         Assert.IsNull(model.Properties);
     }
 
     [TestMethod]
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_length\":8192}]}")]
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_length\":8192,\"top_provider\":{\"max_completion_tokens\":null},\"supported_parameters\":[\"tool_choice\"]}]}")]
-    public async Task MissingMetadata_UsesAgreedDefaults(string json)
+    [DataRow("{\"data\":[{\"id\":\"openai/gpt-6.1-terra-pro\"}]}")]
+    public async Task MissingMetadata_LeavesLimitsAndCapabilitiesUnknown(string json)
     {
-        IModelInfo model = await ReadModelAsync(json);
+        ModelInfo model = await ReadModelAsync(json);
 
-        Assert.AreEqual(8192, model.MaxTokens);
-        Assert.AreEqual(8192, model.ContextLength);
-        Assert.AreEqual((Modalities)0, model.InputModality);
-        Assert.AreEqual((Modalities)0, model.OutputModality);
-        Assert.AreEqual(Features.None, model.Features);
-        Assert.AreSame(ReasoningCapabilities.None, model.Reasoning);
+        Assert.IsNull(model.MaxOutputTokens);
+        Assert.AreEqual(json.Contains("context_length", StringComparison.Ordinal) ? 8192 : (int?)null, model.ContextLength);
+        Assert.IsNull(model.InputModality);
+        Assert.IsNull(model.OutputModality);
+        Assert.IsNull(model.Capabilities.Chat);
+        Assert.IsNull(model.Capabilities.Embeddings);
+        Assert.IsNull(model.SupportedChatProtocols);
+        Assert.AreEqual(json.Contains("supported_parameters", StringComparison.Ordinal) ? false : (bool?)null, model.Capabilities.Functions);
+        Assert.AreEqual(json.Contains("supported_parameters", StringComparison.Ordinal) ? false : (bool?)null, model.Reasoning.IsSupported);
     }
 
     [TestMethod]
@@ -124,7 +130,7 @@ public sealed class OpenRouterRefreshModelsTests
                 }
             }
         });
-        IModelInfo model = await ReadModelAsync(json);
+        ModelInfo model = await ReadModelAsync(json);
 
         Assert.IsTrue(model.Reasoning.IsSupported);
         Assert.IsTrue(model.Reasoning.CanDisable);
@@ -133,7 +139,7 @@ public sealed class OpenRouterRefreshModelsTests
         CollectionAssert.AreEqual(new[]
         {
             ReasoningEffort.ExtraHigh, ReasoningEffort.High, ReasoningEffort.Medium, ReasoningEffort.Low, ReasoningEffort.None
-        }, model.Reasoning.SupportedEfforts);
+        }, model.Reasoning.SupportedEfforts?.ToArray());
     }
 
     [TestMethod]
@@ -143,13 +149,24 @@ public sealed class OpenRouterRefreshModelsTests
     [DataRow("{\"data\":[{\"id\":\"model\",\"context_length\":8192,\"supported_parameters\":[\"reasoning_effort\"]}]}")]
     public async Task ReasoningWithoutEfforts_UsesEffortLevelStrategy(string json)
     {
-        IModelInfo model = await ReadModelAsync(json);
+        ModelInfo model = await ReadModelAsync(json);
 
         Assert.IsTrue(model.Reasoning.IsSupported);
-        Assert.IsFalse(model.Reasoning.CanDisable);
-        Assert.IsNull(model.Reasoning.SupportedEfforts);
-        Assert.IsFalse(model.Reasoning.MaxReasoning);
-        Assert.IsFalse(model.Reasoning.MinimalReasoning);
+        Assert.AreEqual(json.Contains("mandatory", StringComparison.Ordinal) ? false : (bool?)null, model.Reasoning.CanDisable);
+        Assert.IsNull(model.Reasoning.SupportedEfforts?.ToArray());
+        Assert.IsNull(model.Reasoning.MaxReasoning);
+        Assert.IsNull(model.Reasoning.MinimalReasoning);
+    }
+
+    [TestMethod]
+    public async Task OverrideOnlyReasoning_DoesNotAdvertiseStandardEfforts()
+    {
+        ModelInfo model = await ReadModelAsync("""
+                                               {"data":[{"id":"model","reasoning":{"supported_efforts":["minimal","max"]}}]}
+                                               """);
+        Assert.IsTrue(model.Reasoning.MinimalReasoning);
+        Assert.IsTrue(model.Reasoning.MaxReasoning);
+        Assert.IsEmpty(model.Reasoning.SupportedEfforts!);
     }
 
     [TestMethod]
@@ -167,21 +184,21 @@ public sealed class OpenRouterRefreshModelsTests
             """,
             OriginalPage, """{"data":[]}""");
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
+        using OpenRouterModelProvider provider = new("test-key", httpClient);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
 
-        IReadOnlyList<IModelInfo> firstCatalog = provider.SupportedModels;
+        IReadOnlyList<ModelInfo> firstCatalog = (await provider.GetModelsAsync()).ToArray();
         CollectionAssert.AreEqual(
-            new[] { "first/model", "first/model" },
+            new[] { "first/model", "first/model:batch", "~provider/latest", "provider/model:free", "first/model" },
             firstCatalog.Select(model => model.Id).ToArray());
 
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        Assert.HasCount(1, provider.SupportedModels);
-        Assert.AreEqual("original/model", provider.SupportedModels[0].Id);
-        Assert.HasCount(2, firstCatalog);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.HasCount(1, (await provider.GetModelsAsync()).ToArray());
+        Assert.AreEqual("original/model", (await provider.GetModelsAsync()).ToArray()[0].Id);
+        Assert.HasCount(5, firstCatalog);
 
-        await provider.RefreshModelsAsync(CancellationToken.None);
-        Assert.IsEmpty(provider.SupportedModels);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.IsEmpty((await provider.GetModelsAsync()).ToArray());
     }
 
     [TestMethod]
@@ -195,13 +212,14 @@ public sealed class OpenRouterRefreshModelsTests
             _ => ScriptedHttpHandler.JsonResponse("error", HttpStatusCode.ServiceUnavailable)
         }));
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
-        IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
+        using OpenRouterModelProvider provider = new("test-key", httpClient);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IReadOnlyList<ModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previous = (await provider.GetModelsAsync()).ToArray();
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => provider.RefreshModelsAsync(CancellationToken.None));
+        await Assert.ThrowsAsync<HttpRequestException>(() => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
 
-        Assert.AreSame(previous, provider.SupportedModels);
+        Assert.AreSame(previousSnapshot, (await provider.GetModelsAsync()));
         Assert.HasCount(3, handler.Requests);
     }
 
@@ -222,13 +240,14 @@ public sealed class OpenRouterRefreshModelsTests
         });
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(OriginalPage, json);
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
-        IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
+        using OpenRouterModelProvider provider = new("test-key", httpClient);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IReadOnlyList<ModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previous = (await provider.GetModelsAsync()).ToArray();
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => provider.RefreshModelsAsync(CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None));
 
-        Assert.AreSame(previous, provider.SupportedModels);
+        Assert.AreSame(previousSnapshot, (await provider.GetModelsAsync()));
     }
 
     [TestMethod]
@@ -253,17 +272,18 @@ public sealed class OpenRouterRefreshModelsTests
             return ScriptedHttpHandler.JsonResponse("""{"data":[]}""");
         });
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
-        IReadOnlyList<IModelInfo> previous = provider.SupportedModels;
+        using OpenRouterModelProvider provider = new("test-key", httpClient);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        IReadOnlyList<ModelInfo> previousSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> previous = (await provider.GetModelsAsync()).ToArray();
         using CancellationTokenSource cancellation = new();
-        Task pending = provider.RefreshModelsAsync(cancellation.Token);
+        Task pending = provider.GetModelsAsync(refresh: true, cancellationToken: cancellation.Token);
         try
         {
             await laterPageStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             cancellation.Cancel();
             await Assert.ThrowsAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
-            Assert.AreSame(previous, provider.SupportedModels);
+            Assert.AreSame(previousSnapshot, (await provider.GetModelsAsync()));
             Assert.HasCount(3, handler.Requests);
         }
         finally
@@ -272,13 +292,65 @@ public sealed class OpenRouterRefreshModelsTests
         }
     }
 
-    private static Task<IModelInfo> ReadModelAsync(string json)
+    [TestMethod]
+    public async Task Endpoints_MapIndependentOperationsAndAdvertisedProtocols()
+    {
+        using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson("""
+                                                                        {"data":[{"id":"image","endpoints":["/api/v1/images"]},
+                                                                          {"id":"dual","endpoints":["/api/v1/responses","/api/v1/embeddings","/api/v1/messages","/api/v1/chat/completions"]},
+                                                                          {"id":"rerank","endpoints":["/api/v1/rerank"]},
+                                                                          {"id":"future","endpoints":["/api/alpha/extractions"]},{"id":"unknown"}]}
+                                                                        """);
+        using HttpClient http = new(handler);
+        using OpenRouterModelProvider provider = new("test-key", http);
+        IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+        Assert.HasCount(5, models);
+        Assert.IsFalse(models[0].Capabilities.Chat);
+        Assert.IsEmpty(models[0].SupportedChatProtocols!);
+        Assert.IsTrue(models[1].Capabilities.Chat);
+        Assert.IsTrue(models[1].Capabilities.Embeddings);
+        CollectionAssert.AreEqual(new[] { ChatProtocol.Responses, ChatProtocol.Messages, ChatProtocol.ChatCompletions }, models[1].SupportedChatProtocols!.ToArray());
+        Assert.IsTrue(models[2].Capabilities.Reranking);
+        Assert.IsFalse(models[2].Capabilities.Chat);
+        Assert.IsFalse(models[3].Capabilities.Chat);
+        Assert.IsNull(models[4].Capabilities.Chat);
+        Assert.IsNull(models[4].ContextLength);
+        Assert.IsNull(models[4].MaxOutputTokens);
+    }
+
+    [TestMethod]
+    [DataRow("{}")]
+    [DataRow("{\"data\":null}")]
+    [DataRow("{\"data\":[{\"id\":\" \"}]}")]
+    [DataRow("{\"data\":[],\"links\":[]}")]
+    [DataRow("{\"data\":[],\"links\":{\"next\":17}}")]
+    public async Task MalformedLaterPage_PreservesSnapshotAndAllowsRetry(string json)
+    {
+        foreach (bool initialized in new[] { false, true })
+        {
+            List<string> pages = [];
+            if (initialized) pages.Add(OriginalPage);
+            pages.Add("""{"data":[{"id":"partial"}],"links":{"next":"models?offset=1"}}""");
+            pages.Add(json);
+            pages.Add("""{"data":[{"id":"recovered"}]}""");
+            using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(pages.ToArray());
+            using HttpClient http = new(handler);
+            using OpenRouterModelProvider provider = new("test-key", http);
+            IReadOnlyList<ModelInfo>? previous = initialized ? await provider.GetModelsAsync() : null;
+            await Assert.ThrowsAsync<JsonException>(() => provider.GetModelsAsync(refresh: initialized));
+            if (initialized) Assert.AreSame(previous, await provider.GetModelsAsync());
+            Assert.AreEqual("recovered", (await provider.GetModelsAsync(refresh: initialized)).Single().Id);
+            if (initialized) Assert.AreEqual("original/model", previous!.Single().Id);
+        }
+    }
+
+    private static async Task<ModelInfo> ReadModelAsync(string json)
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(json);
         using HttpClient httpClient = new(handler);
-        using ModelCacheTestDirectory cache = new();
-        using OpenRouterProvider provider = new("test-key", httpClient, cache.Path);
-        Assert.HasCount(1, provider.SupportedModels);
-        return Task.FromResult(provider.SupportedModels[0]);
+        using OpenRouterModelProvider provider = new("test-key", httpClient);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        Assert.HasCount(1, (await provider.GetModelsAsync()).ToArray());
+        return (await provider.GetModelsAsync()).ToArray()[0];
     }
 }

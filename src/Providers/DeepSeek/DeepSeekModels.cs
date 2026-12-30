@@ -22,7 +22,7 @@ internal sealed class DeepSeekModelsResponse
 }
 
 /// <summary>
-/// DeepSeek model metadata before conversion to IModelInfo.
+/// DeepSeek model metadata before conversion to ModelInfo.
 /// </summary>
 internal sealed class DeepSeekModel
 {

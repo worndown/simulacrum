@@ -24,7 +24,7 @@ public static class AcceptanceScenario
             }
         }
 
-        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
+        using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = modelsDirectory,
             ModelOverrides = new Dictionary<string, LLamaModelOptions>
@@ -33,7 +33,8 @@ public static class AcceptanceScenario
             },
             Input = new LLamaInputOptions { PdfMode = PdfMode.Auto }
         });
-        IModelInfo discovered = provider.SupportedModels.Single(model => model.Id == modelId);
+        IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+        ModelInfo discovered = models.Single(model => model.Supports(ModelOperations.Chat) == true && model.Id == modelId);
         using IChatClient client = provider.GetChatClient(discovered, 8192, -1);
         LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;
         foreach (LLamaCapability capability in new[] { report.Image, report.Pdf, report.Functions })
@@ -41,8 +42,8 @@ public static class AcceptanceScenario
             Require(capability.IsSupported && capability.Verification == LLamaVerificationStatus.Verified, "Expected verified image, PDF, and function paths.");
         }
 
-        IModelInfo effective = (IModelInfo)client.GetService(typeof(IModelInfo))!;
-        Require(effective.InputModality.HasFlag(Modalities.Image | Modalities.Pdf) && effective.Features.HasFlag(Features.Functions), "Effective flags missing.");
+        ModelInfo effective = (ModelInfo)client.GetService(typeof(ModelInfo))!;
+        Require((effective.InputModality ?? Modalities.Undefined).HasFlag(Modalities.Image | Modalities.Pdf) && (effective.Capabilities.Functions == true), "Effective flags missing.");
         int invocations = 0;
         AIFunction function = AIFunctionFactory.Create((string color, string shape, string access_code) =>
         {

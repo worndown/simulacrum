@@ -23,17 +23,14 @@ public sealed class ReasoningResponseTests
                                       """;
 
     [TestMethod]
-    [DataRow(ReasoningOutput.None)]
-    [DataRow(ReasoningOutput.Summary)]
-    [DataRow(ReasoningOutput.Full)]
-    public async Task Completions_PreserveReasoningAndReplay(ReasoningOutput output)
+    public async Task Completions_PreserveReasoningAndReplay()
     {
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(Completion);
         using HttpClient http = new(handler);
-        IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
+        ModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
         using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
         ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")],
-            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low, Output = output } });
+            new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.Low } });
         Assert.AreEqual("answer", response.Messages[0].Text);
         Assert.AreEqual("secret", response.Messages[0].ReasoningText);
         AssertReplay(response.Messages[0]);
@@ -43,10 +40,7 @@ public sealed class ReasoningResponseTests
     }
 
     [TestMethod]
-    [DataRow(ReasoningOutput.None)]
-    [DataRow(ReasoningOutput.Summary)]
-    [DataRow(ReasoningOutput.Full)]
-    public async Task StreamingCompletions_PreserveReasoningDeltasAndReplay(ReasoningOutput output)
+    public async Task StreamingCompletions_PreserveReasoningDeltasAndReplay()
     {
         const string sse = """
                            data: {"id":"chat1","object":"chat.completion.chunk","created":1700000000,"model":"test-model","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"sec"},"finish_reason":null}]}
@@ -64,11 +58,11 @@ public sealed class ReasoningResponseTests
             Content = new StringContent(sse, Encoding.UTF8, "text/event-stream")
         }));
         using HttpClient http = new(handler);
-        IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
+        ModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.OptionalMax, ModelPublishers.DeepSeek);
         using OpenAICompletionsChatClient client = new(Sdk(http).GetChatClient(model.Id), model);
         List<ChatResponseUpdate> updates = [];
         await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "question")],
-                           new ChatOptions { Reasoning = new ReasoningOptions { Output = output } }))
+                           new ChatOptions()))
         {
             updates.Add(update);
         }
@@ -98,7 +92,7 @@ public sealed class ReasoningResponseTests
                             """;
         using ScriptedHttpHandler handler = ScriptedHttpHandler.ForJson(json);
         using HttpClient http = new(handler);
-        IModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.MandatoryMax);
+        ModelInfo model = ReasoningTestSupport.Model(ReasoningCapabilities.MandatoryMax);
         using OpenAIResponsesChatClient client = new(Sdk(http).GetResponsesClient(), model);
         ChatResponse response = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "question")],
             new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.High, Output = output } });

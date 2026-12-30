@@ -62,18 +62,6 @@ internal sealed class RestClient : IDisposable
         object? body = null,
         CancellationToken cancellationToken = default)
     {
-        return (await this.SendWithJsonAsync<TResponse>(method, endpoint, body, cancellationToken).ConfigureAwait(false)).Value;
-    }
-
-    /// <summary>
-    /// Sends an authenticated request and returns both the deserialized response and its original JSON text.
-    /// </summary>
-    internal async Task<JsonResponse<TResponse>> SendWithJsonAsync<TResponse>(
-        HttpMethod method,
-        string endpoint,
-        object? body = null,
-        CancellationToken cancellationToken = default)
-    {
         ObjectDisposedException.ThrowIf(this.disposed, this);
         ArgumentNullException.ThrowIfNull(method);
         cancellationToken.ThrowIfCancellationRequested();
@@ -97,10 +85,7 @@ internal sealed class RestClient : IDisposable
         response.EnsureSuccessStatusCode();
 
         await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using MemoryStream buffer = new();
-        await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
-        buffer.Position = 0;
-        TResponse? result = await JsonSerializer.DeserializeAsync<TResponse>(buffer, JsonOptions, cancellationToken).ConfigureAwait(false);
+        TResponse? result = await JsonSerializer.DeserializeAsync<TResponse>(stream, JsonOptions, cancellationToken).ConfigureAwait(false);
         if (result is null ||
             result is JsonElement { ValueKind: JsonValueKind.Null } ||
             result is JsonDocument { RootElement.ValueKind: JsonValueKind.Null })
@@ -113,12 +98,7 @@ internal sealed class RestClient : IDisposable
             throw new JsonException("The server returned a JSON-null response.");
         }
 
-        return new JsonResponse<TResponse>(
-            result,
-            System.Text.Encoding.UTF8.GetString(
-                buffer.GetBuffer(),
-                0,
-                checked((int)buffer.Length)));
+        return result;
     }
 
     /// <summary>
@@ -139,10 +119,3 @@ internal sealed class RestClient : IDisposable
         return uri;
     }
 }
-
-/// <summary>
-/// Contains a deserialized response value and the original response JSON.
-/// </summary>
-/// <param name="Value">The deserialized response value.</param>
-/// <param name="Json">The original response JSON text.</param>
-internal sealed record JsonResponse<TResponse>(TResponse Value, string Json);

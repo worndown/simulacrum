@@ -10,7 +10,7 @@ namespace Simulacrum.AI.Clients.LLama;
 internal sealed class LLamaToolResponseParser
 {
     private readonly Action<AIContent> emit;
-    private readonly IModelInfo model;
+    private readonly ModelInfo model;
     private readonly string prefix;
     private readonly StringBuilder reasoning = new();
     private readonly string responseId;
@@ -21,7 +21,7 @@ internal sealed class LLamaToolResponseParser
     /// <summary>
     /// Initializes streaming tool response parsing with the selected protocol and a content callback.
     /// </summary>
-    internal LLamaToolResponseParser(LLamaToolProtocol tools, IModelInfo model, string responseId, string prefix, Action<AIContent> emit)
+    internal LLamaToolResponseParser(LLamaToolProtocol tools, ModelInfo model, string responseId, string prefix, Action<AIContent> emit)
     {
         (this.tools, this.model, this.responseId, this.prefix, this.emit) = (tools, model, responseId, prefix, emit);
         if (tools.Profile.IsNative)

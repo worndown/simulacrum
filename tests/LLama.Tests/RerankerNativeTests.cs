@@ -16,9 +16,9 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class RerankerNativeTests
 {
     private static readonly JsonElement NativeReference = ReadFixture("qwen3-native-reference.json");
-    private static readonly Lazy<IRerankingModelInfo> AcceptanceModel = new(LoadModel);
+    private static readonly Lazy<ModelInfo> AcceptanceModel = new(LoadModel);
     private static float Tolerance => NativeReference.GetProperty("reference").GetProperty("absoluteTolerance").GetSingle();
-    private static IRerankingModelInfo Model() => AcceptanceModel.Value;
+    private static ModelInfo Model() => AcceptanceModel.Value;
 
     private static JsonElement ReadFixture(string name)
     {
@@ -26,7 +26,7 @@ public sealed class RerankerNativeTests
         return fixture.RootElement.Clone();
     }
 
-    private static IRerankingModelInfo LoadModel()
+    private static ModelInfo LoadModel()
     {
         string? path = Environment.GetEnvironmentVariable("LLAMA_RERANKING_MODEL_PATH");
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
@@ -38,17 +38,18 @@ public sealed class RerankerNativeTests
         using (FileStream stream = File.OpenRead(path))
             Assert.AreEqual(NativeReference.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)),
                 "Native acceptance export differs from qwen3-native-reference.json.");
-        using LLamaProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(path) });
-        return provider.SupportedRerankingModels.Single(model => string.Equals((string)model.Properties!["path"], path, StringComparison.OrdinalIgnoreCase));
+        using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(path) });
+        provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None).GetAwaiter().GetResult();
+        return provider.GetModelsAsync().GetAwaiter().GetResult().Where(model => model.Supports(ModelOperations.Reranking) == true).Single(model => string.Equals((string)model.Properties!["path"], path, StringComparison.OrdinalIgnoreCase));
     }
 
     [TestMethod]
     public void QwenDiscovery_MatchesThePinnedExportWithoutOverrides()
     {
-        IRerankingModelInfo model = Model();
+        ModelInfo model = Model();
         string architecture = NativeReference.GetProperty("architecture").GetString()!;
-        Assert.AreEqual(ModelOperations.Reranking, model.Operations);
-        Assert.AreEqual(NativeReference.GetProperty("contextLength").GetInt32(), model.ContextLength);
+        Assert.IsTrue(model.Supports(ModelOperations.Reranking));
+        Assert.AreEqual(NativeReference.GetProperty("contextLength").GetInt32(), model.ContextLength!.Value);
         Assert.AreEqual(architecture, model.Properties!["arch"]);
         Assert.AreEqual("4", model.Properties[$"{architecture}.pooling_type"]);
         Assert.AreEqual("rank-pooling", model.Properties["llama.reranking_detection"]);
@@ -68,15 +69,26 @@ public sealed class RerankerNativeTests
     [DataRow(true)]
     public async Task ProviderFactories_CreateCallerOwnedRerankersOutsideTheCatalog(bool explicitOptions)
     {
-        IRerankingModelInfo discovered = Model();
+        ModelInfo discovered = Model();
         // Keep the default factory's context bounded while exercising independently supplied metadata.
-        IRerankingModelInfo model = new RerankingModelInfo("External publisher", discovered.Id + "-external",
-            discovered.Name, 512, discovered.Properties);
-        using IAIProvider provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
+        ModelInfo model = new ModelInfo(discovered.Id + "-external")
+        {
+            Publisher = "External publisher",
+            Name = discovered.Name,
+            ContextLength = 512,
+            Properties = discovered.Properties,
+            Capabilities = new ModelCapabilities { Reranking = true, Functions = false },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Scalar,
+            Reasoning = ReasoningCapabilities.None
+        };
+        using IModelProvider provider = ModelProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = Path.GetDirectoryName((string)model.Properties!["path"])
         });
-        IReadOnlyList<IRerankingModelInfo> catalog = provider.SupportedRerankingModels;
+        await provider.GetModelsAsync(refresh: true);
+        IReadOnlyList<ModelInfo> catalogSnapshot = (await provider.GetModelsAsync());
+        IReadOnlyList<ModelInfo> catalog = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Reranking) == true).ToArray();
         Assert.IsFalse(catalog.Any(candidate => candidate.Id == model.Id));
         using IReranker reranker = explicitOptions
             ? provider.GetReranker(model, new LLamaRerankingOptions
@@ -84,13 +96,13 @@ public sealed class RerankerNativeTests
             : provider.GetReranker(model);
 
         Assert.IsInstanceOfType<LLamaRerankerClient>(reranker);
-        Assert.AreSame(model, reranker.GetRequiredService<IRerankingModelInfo>());
-        Assert.AreSame(model, reranker.GetRequiredService<IModelInfo>());
+        Assert.AreSame(model, reranker.GetRequiredService<ModelInfo>());
+        Assert.AreSame(model, reranker.GetRequiredService<ModelInfo>());
         RerankerMetadata metadata = reranker.GetRequiredService<RerankerMetadata>();
         Assert.AreEqual("LLama", metadata.ProviderName);
         Assert.AreEqual(model.Id, metadata.DefaultModelId);
         Assert.IsNull(metadata.ProviderUri);
-        Assert.AreSame(catalog, provider.SupportedRerankingModels);
+        Assert.AreSame(catalogSnapshot, (await provider.GetModelsAsync()));
 
         provider.Dispose();
         RerankResponse response = await reranker.RerankAsync("What is a panda?",
@@ -109,7 +121,7 @@ public sealed class RerankerNativeTests
     [TestMethod]
     public void QwenPreparation_MatchesPinnedModelAuthorTokenizerFixtures()
     {
-        IRerankingModelInfo model = Model();
+        ModelInfo model = Model();
         string path = (string)model.Properties!["path"];
         Qwen3RerankingProfile profile = new(model, path);
         using LLamaWeights weights = LLamaWeights.LoadFromFile(new ModelParams(path) { GpuLayerCount = 0, VocabOnly = true });
@@ -131,14 +143,23 @@ public sealed class RerankerNativeTests
     [DataRow(true)]
     public async Task QwenProjector_LoadsWithTheModelAndHonorsVisionDisable(bool disabled)
     {
-        IRerankingModelInfo discovered = Model();
+        ModelInfo discovered = Model();
         LLamaModelOptions options = (LLamaModelOptions)discovered.Properties!["llama.options"];
         if (options.ProjectorPath is null)
             Assert.Inconclusive("Place the matching vision projector alongside the pinned Qwen3-VL reranker GGUF.");
         Dictionary<string, object> properties = discovered.Properties.ToDictionary();
         properties["llama.options"] = options with { EnableVision = !disabled };
-        IRerankingModelInfo model = new RerankingModelInfo(discovered.Publisher, discovered.Id, discovered.Name,
-            discovered.ContextLength, properties);
+        ModelInfo model = new ModelInfo(discovered.Id)
+        {
+            Publisher = discovered.Publisher,
+            Name = discovered.Name,
+            ContextLength = discovered.ContextLength!.Value,
+            Properties = properties,
+            Capabilities = new ModelCapabilities { Reranking = true, Functions = false },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Scalar,
+            Reasoning = ReasoningCapabilities.None
+        };
         Qwen3RerankingProfile profile = new(model, (string)properties["path"]);
         LLamaRerankerClient.ExecutionParameters execution = LLamaRerankerClient.ValidateOptions(model,
             new() { ContextSize = 256, GpuLayerCount = 0, BatchSize = 32, MicroBatchSize = 16 });
@@ -159,24 +180,34 @@ public sealed class RerankerNativeTests
     [TestMethod]
     public void QwenFactory_RejectsMissingProjectorDuringClientCreation()
     {
-        IRerankingModelInfo discovered = Model();
+        ModelInfo discovered = Model();
         Dictionary<string, object> properties = discovered.Properties!.ToDictionary();
         properties["llama.options"] = new LLamaModelOptions { ProjectorPath = (string)properties["path"] + ".missing" };
-        IRerankingModelInfo model = new RerankingModelInfo(discovered.Publisher, discovered.Id, discovered.Name,
-            discovered.ContextLength, properties);
-        using LLamaProvider provider = new(new LLamaProviderOptions
+        ModelInfo model = new ModelInfo(discovered.Id)
+        {
+            Publisher = discovered.Publisher,
+            Name = discovered.Name,
+            ContextLength = discovered.ContextLength!.Value,
+            Properties = properties,
+            Capabilities = new ModelCapabilities { Reranking = true, Functions = false },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Scalar,
+            Reasoning = ReasoningCapabilities.None
+        };
+        using LLamaModelProvider provider = new(new LLamaProviderOptions
         {
             ModelsDirectoryPath = Path.GetDirectoryName((string)properties["path"])
         });
-        SimulacrumException error = Assert.ThrowsExactly<SimulacrumException>(() => provider.GetReranker(model,
+        FileNotFoundException error = Assert.ThrowsExactly<FileNotFoundException>(() => provider.GetReranker(model,
             new LLamaRerankingOptions { ContextSize = 256, GpuLayerCount = 0 }));
+        Assert.AreEqual((string)properties["path"] + ".missing", error.FileName);
         StringAssert.Contains(error.Message, "matching model/projector pair");
     }
 
     [TestMethod]
     public async Task QwenExactContextAndCancellation_RejectBeforeScoringAndRecover()
     {
-        IRerankingModelInfo model = Model();
+        ModelInfo model = Model();
         string path = (string)model.Properties!["path"];
         Qwen3RerankingProfile profile = new(model, path);
         LLamaRerankerClient.ExecutionParameters settings = LLamaRerankerClient.ValidateOptions(model,
@@ -227,7 +258,7 @@ public sealed class RerankerNativeTests
     [TestMethod]
     public async Task QwenRankHead_MatchesIndependentFullPromptReferenceAndCausalChunks()
     {
-        IRerankingModelInfo model = Model();
+        ModelInfo model = Model();
         string path = (string)model.Properties!["path"];
         Assert.AreEqual(LLamaRerankTemplate.Reference, model.Properties["tokenizer.chat_template.rerank"]);
         string architecture = NativeReference.GetProperty("architecture").GetString()!;

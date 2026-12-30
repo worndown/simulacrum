@@ -140,8 +140,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
         body.Append(Sse(MessageStart, BlockStart(0, block)));
         using ScriptedHttpHandler handler = StreamHandler(body);
         using AnthropicMessagesChatClient client = ChatClient(handler);
-        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync(
-            [new ChatMessage(ChatRole.User, "Search.")], SearchOptions()).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Search.")], Budget(SearchOptions())).GetAsyncEnumerator();
         Task<bool> firstUpdate = stream.MoveNextAsync().AsTask();
 
         await body.ReadPending.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -210,7 +209,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
         ContentBlockParam raw = (ContentBlockParam)contents[1].RawRepresentation!;
         Assert.IsTrue(JsonElement.DeepEquals(JsonElement.Parse(resultContent), raw.Json.GetProperty("content")));
 
-        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Search."), response.Messages.Single(), new ChatMessage(ChatRole.User, "Continue.")]);
+        await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Search."), response.Messages.Single(), new ChatMessage(ChatRole.User, "Continue.")], Budget());
         Assert.HasCount(2, handler.Requests);
         JsonElement replayed = ReplayedBlocks(handler)[1];
         Assert.AreEqual("srvtoolu_success", replayed.GetProperty("tool_use_id").GetString());
@@ -286,8 +285,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
         using ScriptedHttpHandler handler = StreamHandler(body);
         using AnthropicMessagesChatClient client = ChatClient(handler);
         using CancellationTokenSource cancellation = new();
-        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync(
-            [new ChatMessage(ChatRole.User, "Search.")], SearchOptions(), cancellation.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ChatResponseUpdate> stream = client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Search.")], Budget(SearchOptions()), cancellation.Token).GetAsyncEnumerator();
 
         Assert.IsTrue(await stream.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
         AssertError(stream.Current.Contents.Single(), block);
@@ -306,11 +304,10 @@ public sealed class AnthropicHostedWebSearchErrorTests
     {
         if (!streaming)
         {
-            return await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Search.")], SearchOptions(), cancellationToken);
+            return await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Search.")], Budget(SearchOptions()), cancellationToken);
         }
 
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync(
-                           [new ChatMessage(ChatRole.User, "Search.")], SearchOptions(), cancellationToken))
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "Search.")], Budget(SearchOptions()), cancellationToken))
         {
             updates.Add(update);
         }
@@ -371,8 +368,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
         ChatResponse response, string[] originalBlocks)
     {
         Assert.HasCount(1, handler.Requests, "Search failures must not cause additional requests.");
-        ChatResponse replay = await client.GetResponseAsync(
-            [new ChatMessage(ChatRole.User, "Search."), response.Messages.Single(), new ChatMessage(ChatRole.User, "Continue.")], SearchOptions());
+        ChatResponse replay = await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Search."), response.Messages.Single(), new ChatMessage(ChatRole.User, "Continue.")], Budget(SearchOptions()));
         Assert.AreEqual("ok", replay.Text);
         Assert.HasCount(2, handler.Requests);
         JsonElement[] replayed = ReplayedBlocks(handler);
@@ -401,7 +397,7 @@ public sealed class AnthropicHostedWebSearchErrorTests
         JsonElement request = JsonElement.Parse(handler.Requests[0].Body!);
         JsonElement tool = request.GetProperty("tools").EnumerateArray().Single();
         Assert.AreEqual("web_search_20250305", tool.GetProperty("type").GetString());
-        Assert.AreEqual(3, tool.GetProperty("max_uses").GetInt32());
+        Assert.IsFalse(tool.TryGetProperty("max_uses", out _));
     }
 
     private static ScriptedHttpHandler ResponseHandler(bool streaming, string[] blocks, string stopReason = "end_turn")

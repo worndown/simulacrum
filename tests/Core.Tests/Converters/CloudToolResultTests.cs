@@ -1,3 +1,4 @@
+using static Simulacrum.AI.Core.Tests.Providers.Anthropic.AnthropicTestSupport;
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using System.Collections;
@@ -325,11 +326,11 @@ public sealed class CloudToolResultTests
     {
         if (!streaming)
         {
-            await client.GetResponseAsync(messages);
+            await client.GetResponseAsync(messages, RequestOptions(client));
             return;
         }
 
-        await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(messages))
+        await foreach (ChatResponseUpdate _ in client.GetStreamingResponseAsync(messages, RequestOptions(client)))
         {
         }
     }

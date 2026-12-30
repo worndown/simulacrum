@@ -16,21 +16,22 @@ public sealed class NativeFunctionTests
     [DataRow("qwen-xml")]
     [DataRow("llama3-json")]
     [DataRow("gpt-oss-harmony")]
-    public void ReviewedTemplates_AreDetectedAndExplicitProfilesChecked(string profile)
+    public async Task ReviewedTemplates_AreDetectedAndExplicitProfilesChecked(string profile)
     {
-        IModelInfo model = Model(profile);
+        ModelInfo model = Model(profile);
         Assert.AreEqual(profile, LLamaToolProfile.Get(model)!.Id);
         using GgufTestFiles files = new();
         files.Model(template: File.ReadAllText(Fixture(profile + ".jinja")), architecture: LLamaConverter.GetArchitecture(model));
-        using LLamaProvider provider = new(files.DirectoryPath, cacheDirectory: files.CacheDirectory);
-        IModelInfo inferred = provider.SupportedModels.Single();
-        Assert.IsTrue(inferred.Features.HasFlag(Features.Functions));
+        using LLamaModelProvider provider = new(files.DirectoryPath);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo inferred = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single();
+        Assert.IsTrue(inferred.Capabilities.Functions);
         LLamaCapabilityReport report = LLamaModelCapabilities.GetReport(inferred);
         Assert.AreEqual(LLamaSupportState.Supported, report.Functions.ModelSupport);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Functions.Verification);
         Assert.AreEqual(profile, inferred.Properties![LLamaToolProfile.ProfileKey]);
         IReadOnlyDictionary<string, string> metadata = new Dictionary<string, string> { ["general.architecture"] = LLamaConverter.GetArchitecture(model), ["tokenizer.chat_template"] = File.ReadAllText(Fixture(profile + ".jinja")) };
-        IModelInfo verified = LLamaModelCapabilities.VerifyText(inferred, new LLamaLoadedModelChecks(metadata, 4096, false, true, false, true));
+        ModelInfo verified = LLamaModelCapabilities.VerifyText(inferred, new LLamaLoadedModelChecks(metadata, 4096, false, true, false, true));
         Assert.AreEqual(LLamaVerificationStatus.Verified, LLamaModelCapabilities.GetReport(verified).Functions.Verification);
         Assert.AreEqual(LLamaVerificationStatus.Unverified, report.Functions.Verification);
         Dictionary<string, string> altered = new(metadata) { ["tokenizer.chat_template"] = metadata["tokenizer.chat_template"] + " changed branch" };
@@ -44,8 +45,8 @@ public sealed class NativeFunctionTests
         string wrong = profile == "qwen-json" ? "qwen-xml" : "qwen-json";
         Assert.ThrowsExactly<InvalidOperationException>(() => LLamaToolProfile.Select(wrong, metadata));
         Dictionary<string, string> loadedAltered = new(metadata) { ["tokenizer.chat_template"] = "tools" };
-        IModelInfo downgraded = LLamaModelCapabilities.VerifyText(inferred, new LLamaLoadedModelChecks(loadedAltered, 4096, false, true, false, true));
-        Assert.IsFalse(downgraded.Features.HasFlag(Features.Functions));
+        ModelInfo downgraded = LLamaModelCapabilities.VerifyText(inferred, new LLamaLoadedModelChecks(loadedAltered, 4096, false, true, false, true));
+        Assert.IsFalse(downgraded.Capabilities.Functions);
     }
 
     [TestMethod]
@@ -341,15 +342,25 @@ public sealed class NativeFunctionTests
 
     internal static string Fixture(string file) => Path.Combine(AppContext.BaseDirectory, "Fixtures", "tool-profiles", file);
 
-    internal static IModelInfo Model(string profile, string? fixture = null)
+    internal static ModelInfo Model(string profile, string? fixture = null)
     {
         string architecture = profile.StartsWith("qwen", StringComparison.Ordinal) ? "qwen35" : profile == "llama3-json" ? "llama" : "gpt-oss";
-        return new ModelInfo(ModelPublishers.Unknown, "renamed-model", "Renamed Model", 4096, 4096, Features.Functions,
-            Modalities.Text, Modalities.Text, new Dictionary<string, object>
+        return new ModelInfo("renamed-model")
+        {
+            Publisher = ModelPublishers.Unknown,
+            Name = "Renamed Model",
+            MaxOutputTokens = 4096,
+            ContextLength = 4096,
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Text,
+            Properties = new Dictionary<string, object>
             {
                 ["arch"] = architecture, [LLamaToolProfile.TemplateKey] = File.ReadAllText(Fixture((fixture ?? profile) + ".jinja")),
                 ["llama.options"] = new LLamaModelOptions { ToolProfile = profile }
-            });
+            },
+            Capabilities = new ModelCapabilities { Chat = true, Functions = true },
+            Reasoning = ReasoningCapabilities.None
+        };
     }
 
     internal static string Call(string profile, string arguments = "{\"city\":\"Seattle\"}", string name = "weather") => profile switch

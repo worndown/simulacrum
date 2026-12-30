@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Core.Extensions;
 using Simulacrum.AI.Core.Utilities;
+using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Integration.Tests.Tools;
 
 namespace Simulacrum.AI.Integration.Tests;
@@ -68,13 +69,22 @@ public abstract class IntegrationTestsBase
     /// <param name="provider">Requested provider.</param>
     /// <param name="modelId">Requested model id.</param>
     /// <returns>IChatClient instance.</returns>
-    protected IChatClient CreateChatClient(Provider provider, string modelId)
+    protected Task<IChatClient> CreateChatClientAsync(Provider provider, string modelId)
     {
-        using IAIProvider aiProvider = AIProviderFactory.Default.CreateProvider(provider);
-        IModelInfo? modelInfo = aiProvider.SupportedModels.FirstOrDefault(model => model.Id == modelId);
-        Assert.IsNotNull(modelInfo);
-        IChatClient client = aiProvider.GetChatClient(modelInfo);
-        Assert.IsNotNull(client.ModelInfo);
-        return client;
+        using IModelProvider aiProvider = ModelProviderFactory.Default.CreateProvider(provider);
+        return Task.FromResult(aiProvider.GetChatClient(modelId));
+    }
+
+    // The integration scenarios choose a budget explicitly for their Messages requests.
+    protected static ChatOptions? RequestOptions(IChatClient client, ChatOptions? options)
+    {
+        if (client is not AnthropicMessagesChatClient)
+        {
+            return options;
+        }
+
+        ChatOptions request = options?.Clone() ?? new();
+        request.MaxOutputTokens ??= 4096;
+        return request;
     }
 }

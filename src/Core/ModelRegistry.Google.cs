@@ -13,63 +13,82 @@ public partial class ModelRegistry
         /// <summary>
         /// The built-in definition of gemini-embedding-001.
         /// </summary>
-        public static readonly IEmbeddingModelInfo GeminiEmbedding001 = new EmbeddingModelInfo(
-            ModelPublishers.Google,
-            "gemini-embedding-001", "Gemini Embedding 001",
-            2048, 3072, supportsDimensionReduction: true);
+        public static readonly ModelInfo GeminiEmbedding001 = new ModelInfo("gemini-embedding-001")
+        {
+            Publisher = ModelPublishers.Google,
+            Name = "Gemini Embedding 001",
+            ContextLength = 2048,
+            Capabilities = new ModelCapabilities { Embeddings = true, Functions = false },
+            Embedding = new EmbeddingModelDetails { DefaultDimensions = 3072, SupportsDimensionReduction = true },
+            InputModality = Modalities.Text,
+            OutputModality = Modalities.Vector,
+            Reasoning = ReasoningCapabilities.None
+        };
 
         /// <summary>
         /// The built-in definition of Gemini 3.8 Flash.
         /// </summary>
-        public static readonly IModelInfo Gemini38Flash = new ModelInfo(
-            ModelPublishers.Google,
-            "gemini-3.8-flash", "Gemini 3.8 Flash",
-            65536, 1048576,
-            Features.Functions,
-            Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
-            Modalities.Text,
-            reasoning: ReasoningCapabilities.Gemini4);
+        public static readonly ModelInfo Gemini38Flash = new ModelInfo("gemini-3.8-flash")
+        {
+            Publisher = ModelPublishers.Google,
+            Name = "Gemini 3.8 Flash",
+            MaxOutputTokens = 65536,
+            ContextLength = 1048576,
+            InputModality = Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
+            OutputModality = Modalities.Text,
+            Reasoning = ReasoningCapabilities.Gemini4,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = true }
+        };
 
         /// <summary>
         /// The built-in definition of Gemini 4 Hydrogen.
         /// </summary>
-        public static readonly IModelInfo Gemini4Hydrogen = new ModelInfo(
-            ModelPublishers.Google,
-            "gemini-4-hydrogen", "Gemini 4 Hydrogen",
-            65536, 1048576,
-            Features.Functions,
-            Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
-            Modalities.Text,
-            reasoning: ReasoningCapabilities.Gemini4);
+        public static readonly ModelInfo Gemini4Hydrogen = new ModelInfo("gemini-4-hydrogen")
+        {
+            Publisher = ModelPublishers.Google,
+            Name = "Gemini 4 Hydrogen",
+            MaxOutputTokens = 65536,
+            ContextLength = 1048576,
+            InputModality = Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
+            OutputModality = Modalities.Text,
+            Reasoning = ReasoningCapabilities.Gemini4,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = true }
+        };
 
         /// <summary>
         /// The built-in definition of Gemini 4 Neon.
         /// </summary>
-        public static readonly IModelInfo Gemini4Neon = new ModelInfo(
-            ModelPublishers.Google,
-            "gemini-4-neon", "Gemini 4 Neon",
-            65536, 1048576,
-            Features.Functions,
-            Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
-            Modalities.Text,
-            reasoning: ReasoningCapabilities.Gemini4);
+        public static readonly ModelInfo Gemini4Neon = new ModelInfo("gemini-4-neon")
+        {
+            Publisher = ModelPublishers.Google,
+            Name = "Gemini 4 Neon",
+            MaxOutputTokens = 65536,
+            ContextLength = 1048576,
+            InputModality = Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
+            OutputModality = Modalities.Text,
+            Reasoning = ReasoningCapabilities.Gemini4,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = true }
+        };
 
         /// <summary>
         /// The built-in definition of Gemini 4 Carbon.
         /// </summary>
-        public static readonly IModelInfo Gemini4Carbon = new ModelInfo(
-            ModelPublishers.Google,
-            "gemini-4-carbon", "Gemini 4 Carbon",
-            65536, 1048576,
-            Features.Functions,
-            Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
-            Modalities.Text,
-            reasoning: ReasoningCapabilities.Gemini4);
+        public static readonly ModelInfo Gemini4Carbon = new ModelInfo("gemini-4-carbon")
+        {
+            Publisher = ModelPublishers.Google,
+            Name = "Gemini 4 Carbon",
+            MaxOutputTokens = 65536,
+            ContextLength = 1048576,
+            InputModality = Modalities.Text | Modalities.Image | Modalities.Audio | Modalities.Video | Modalities.Pdf,
+            OutputModality = Modalities.Text,
+            Reasoning = ReasoningCapabilities.Gemini4,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = true }
+        };
 
         /// <summary>
         /// Gets all built-in Google embedding model definitions.
         /// </summary>
-        public static IReadOnlyList<IEmbeddingModelInfo> AllEmbeddingModels =>
+        public static IReadOnlyList<ModelInfo> AllEmbeddingModels =>
         [
             GeminiEmbedding001
         ];
@@ -77,7 +96,7 @@ public partial class ModelRegistry
         /// <summary>
         /// Gets all built-in Google chat model definitions.
         /// </summary>
-        public static IReadOnlyList<IModelInfo> AllModels =>
+        public static IReadOnlyList<ModelInfo> AllModels =>
         [
             Gemini38Flash,
             Gemini4Hydrogen,

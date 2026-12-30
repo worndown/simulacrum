@@ -61,44 +61,71 @@ internal sealed class CapturedConsole : IDisposable
     }
 }
 
-internal sealed class SampleProviderFactory : IAIProviderFactory
+internal sealed class SampleProviderFactory : IModelProviderFactory
 {
     public List<LLamaProviderOptions> LocalOptions { get; } = [];
     public List<SampleProvider> Providers { get; } = [];
     public List<(Provider Provider, string ApiKey, Uri? Endpoint)> CloudOptions { get; } = [];
     public SampleClient Client { get; } = new();
     public Exception? LoadFailure { get; set; }
+    public Exception? DiscoveryFailure { get; set; }
+    public IReadOnlyList<ModelInfo> CloudModels { get; set; } = [];
+    public int DiscoveryCalls { get; private set; }
+    public List<CloudProviderOptions> ConnectionOptions { get; } = [];
+    public List<string> ManualIds { get; } = [];
     public int? ContextSize { get; private set; }
     public int? GpuLayers { get; private set; }
     public int ClientCreations { get; private set; }
 
-    public IAIProvider CreateLLamaProvider(LLamaProviderOptions options)
+    public IModelProvider CreateLLamaProvider(LLamaProviderOptions options)
     {
         this.LocalOptions.Add(options);
-        IAIProvider metadata = AIProviderFactory.Default.CreateLLamaProvider(options);
-        SampleProvider provider = new(this, Provider.LLama, metadata.SupportedModels, metadata);
+        IModelProvider metadata = ModelProviderFactory.Default.CreateLLamaProvider(options);
+        SampleProvider provider = new(this, Provider.LLama, [], metadata);
         this.Providers.Add(provider);
         return provider;
     }
 
-    public IAIProvider CreateProvider(Provider provider) => throw new NotSupportedException();
+    public IModelProvider CreateProvider(Provider provider) => throw new NotSupportedException();
 
-    public IAIProvider CreateProvider(Provider provider, string apiKey, Uri? endpoint = null)
+    public IModelProvider CreateProvider(Provider provider, string apiKey, Uri? endpoint = null)
     {
         this.CloudOptions.Add((provider, apiKey, endpoint));
-        SampleProvider result = new(this, provider, ChatModelCatalog.GetModels(provider));
+        SampleProvider result = new(this, provider, this.CloudModels);
         this.Providers.Add(result);
         return result;
     }
 
-    internal sealed class SampleProvider(SampleProviderFactory owner, Provider type, IReadOnlyList<IModelInfo> models, IAIProvider? metadata = null) : IAIProvider
+    public IModelProvider CreateProvider(Provider provider, CloudProviderOptions options)
     {
+        this.ConnectionOptions.Add(options);
+        return this.CreateProvider(provider, options.ApiKey!, options.Endpoint);
+    }
+
+    internal sealed class SampleProvider(SampleProviderFactory owner, Provider type, IReadOnlyList<ModelInfo> models, IModelProvider? metadata = null) : IModelProvider
+    {
+        private readonly IReadOnlyList<ModelInfo> modelSnapshot = Array.AsReadOnly(models.ToArray());
+
         public int DisposeCalls { get; private set; }
         public Provider Type => type;
-        public IReadOnlyList<IModelInfo> SupportedModels => models;
-        public Task RefreshModelsAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-        public IChatClient GetChatClient(IModelInfo modelInfo) => this.Create(modelInfo, null, null);
-        public IChatClient GetChatClient(IModelInfo modelInfo, int contextSize, int gpuLayerCount) => this.Create(modelInfo, contextSize, gpuLayerCount);
+        public Task<IReadOnlyList<ModelInfo>> GetModelsAsync(bool refresh = false, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            owner.DiscoveryCalls++;
+            if (metadata is null && owner.DiscoveryFailure is { } failure)
+            {
+                throw failure;
+            }
+
+            return metadata?.GetModelsAsync(refresh, cancellationToken) ?? Task.FromResult(this.modelSnapshot);
+        }
+        public IChatClient GetChatClient(string modelId)
+        {
+            owner.ManualIds.Add(modelId);
+            return this.Create(new ModelInfo(modelId), null, null);
+        }
+        public IChatClient GetChatClient(ModelInfo modelInfo) => this.Create(modelInfo, null, null);
+        public IChatClient GetChatClient(ModelInfo modelInfo, int contextSize, int gpuLayerCount) => this.Create(modelInfo, contextSize, gpuLayerCount);
 
         public void Dispose()
         {
@@ -106,7 +133,7 @@ internal sealed class SampleProviderFactory : IAIProviderFactory
             metadata?.Dispose();
         }
 
-        private IChatClient Create(IModelInfo model, int? context, int? layers)
+        private IChatClient Create(ModelInfo model, int? context, int? layers)
         {
             owner.ClientCreations++;
             owner.ContextSize = context;
@@ -125,7 +152,7 @@ internal sealed class SampleProviderFactory : IAIProviderFactory
 
 internal sealed class SampleClient : IChatClient
 {
-    public IModelInfo? Model { get; set; }
+    public ModelInfo? Model { get; set; }
     public Provider Provider { get; set; }
     public List<(ChatMessage[] Messages, ChatOptions? Options)> Requests { get; } = [];
     public Func<int, Exception?>? Failure { get; set; }
@@ -151,7 +178,7 @@ internal sealed class SampleClient : IChatClient
         };
     }
 
-    public object? GetService(Type serviceType, object? serviceKey = null) => serviceType == typeof(IModelInfo) ? this.Model : null;
+    public object? GetService(Type serviceType, object? serviceKey = null) => serviceType == typeof(ModelInfo) ? this.Model : null;
     public void Dispose() => this.DisposeCalls++;
 
     private ChatResponse Respond(IEnumerable<ChatMessage> messages, ChatOptions? options)

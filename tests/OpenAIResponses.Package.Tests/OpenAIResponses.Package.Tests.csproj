@@ -22,6 +22,7 @@
     <PackageReference Include="Simulacrum.AI" Version="$(SimulacrumPackageVersion)" />
     <Compile Include="$(ToolResultTestSources)/Converters/OpenAIResponsesToolResultTests.cs" Link="OpenAIResponsesToolResultTests.cs" />
     <Compile Include="$(ToolResultTestSources)/Converters/CloudToolResultTests.cs" Link="CloudToolResultTests.cs" />
+    <Compile Include="$(ToolResultTestSources)/Providers/Anthropic/AnthropicTestSupport.cs" Link="AnthropicTestSupport.cs" />
     <Compile Include="$(ToolResultTestSources)/Utilities/HttpTestSupport.cs" Link="HttpTestSupport.cs" />
     <Compile Include="$(ToolResultTestSources)/MSTestSettings.cs" Link="MSTestSettings.cs" />
   </ItemGroup>

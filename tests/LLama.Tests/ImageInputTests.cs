@@ -203,7 +203,7 @@ public sealed class ImageInputTests
     [DataRow(true, "vision")]
     public async Task RequestLimitsAndMissingProjector_FailBeforeBackendCreation(bool streaming, string limit)
     {
-        IModelInfo model = limit == "vision" ? LlamaTestSupport.Model() : ImageTestSupport.Model(new LLamaInputOptions { MaxImages = 1, MaxAttachmentBytes = limit == "bytes" ? 1 : 10 });
+        ModelInfo model = limit == "vision" ? LlamaTestSupport.Model() : ImageTestSupport.Model(new LLamaInputOptions { MaxImages = 1, MaxAttachmentBytes = limit == "bytes" ? 1 : 10 });
         using LLamaChatClient client = new(model, 4096, _ => throw new AssertFailedException("Backend must not be created."));
         ChatMessage[] messages = [ImageTestSupport.Message(ImageTestSupport.Image()), new(ChatRole.Assistant, "answer"), ImageTestSupport.Message(ImageTestSupport.Image())];
         if (limit == "vision")

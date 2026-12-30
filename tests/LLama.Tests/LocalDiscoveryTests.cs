@@ -7,11 +7,12 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class LocalDiscoveryTests
 {
     [TestMethod]
-    public void KnownModels_AreDiscoveredWithoutNativeInitialization()
+    public async Task KnownModels_AreDiscoveredWithoutNativeInitialization()
     {
         bool llamaWasLoaded = NativeLibraryConfig.LLama.LibraryHasLoaded;
         bool mtmdWasLoaded = NativeLibraryConfig.Mtmd.LibraryHasLoaded;
-        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
+        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
         foreach ((string id, string label, bool functions) in new[]
                  {
                      ("Llama-3.1-8B-Instruct-BF16", "BF16", true),
@@ -21,25 +22,25 @@ public sealed class LocalDiscoveryTests
                      ("Qwen3.8-27B-BF16", "BF16", true)
                  })
         {
-            IModelInfo model = provider.SupportedModels.Single(m => m.Id == id);
+            ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => m.Id == id);
             Assert.EndsWith(" : " + label, model.Name);
 
             if (id.StartsWith("Qwen3.8-27B"))
             {
                 // The qwen model has projector
-                Assert.IsTrue(model.InputModality.HasFlag(Modalities.Text | Modalities.Pdf | Modalities.Image));
+                Assert.IsTrue((model.InputModality ?? Modalities.Undefined).HasFlag(Modalities.Text | Modalities.Pdf | Modalities.Image));
             }
             else
             {
-                Assert.IsTrue(model.InputModality.HasFlag(Modalities.Text | Modalities.Pdf));
+                Assert.IsTrue((model.InputModality ?? Modalities.Undefined).HasFlag(Modalities.Text | Modalities.Pdf));
             }
 
-            Assert.AreEqual(functions ? Features.Functions : Features.None, model.Features);
+            Assert.AreEqual(functions, model.Capabilities.Functions);
             Assert.AreEqual(LLamaVerificationStatus.Unverified, ((LLamaCapabilityReport)model.Properties!["llama.capabilities"]).Functions.Verification);
-            Console.WriteLine($"{model.Id} | {model.Name} | context={model.ContextLength} | {model.Properties!["path"]}");
+            Console.WriteLine($"{model.Id} | {model.Name} | context={model.ContextLength!.Value} | {model.Properties!["path"]}");
         }
 
-        Assert.IsTrue(provider.SupportedModels.All(m => (string)m.Properties!["arch"] != "clip"));
+        Assert.IsTrue((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).All(m => (string)m.Properties!["arch"] != "clip"));
         Assert.AreEqual(llamaWasLoaded, NativeLibraryConfig.LLama.LibraryHasLoaded);
         Assert.AreEqual(mtmdWasLoaded, NativeLibraryConfig.Mtmd.LibraryHasLoaded);
         Console.WriteLine($"Native initialized before/after discovery: llama.cpp={llamaWasLoaded}, MTMD={mtmdWasLoaded} (unchanged).");

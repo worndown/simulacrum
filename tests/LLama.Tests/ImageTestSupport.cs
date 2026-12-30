@@ -83,12 +83,21 @@ internal static class ImageTestSupport
 {
     internal static LLamaPrompt Format(ChatHistory history) => new(string.Join("\n", history.Messages.Select(m => m.Content)), "assistant");
 
-    internal static IModelInfo Model(LLamaInputOptions? input = null)
+    internal static ModelInfo Model(LLamaInputOptions? input = null)
     {
-        IModelInfo model = LlamaTestSupport.Model();
-        model = new ModelInfo(model.Publisher, model.Id, model.Name, model.MaxTokens, model.ContextLength,
-            model.Features, model.InputModality, model.OutputModality,
-            new Dictionary<string, object> { ["llama.input_options"] = input ?? new LLamaInputOptions() });
+        ModelInfo model = LlamaTestSupport.Model();
+        model = new ModelInfo(model.Id)
+        {
+            Publisher = model.Publisher,
+            Name = model.Name,
+            MaxOutputTokens = model.MaxOutputTokens,
+            ContextLength = model.ContextLength!.Value,
+            InputModality = model.InputModality,
+            OutputModality = model.OutputModality,
+            Properties = new Dictionary<string, object> { ["llama.input_options"] = input ?? new LLamaInputOptions() },
+            Capabilities = new ModelCapabilities { Chat = true, Functions = model.Capabilities.Functions },
+            Reasoning = ReasoningCapabilities.None
+        };
         return LLamaModelCapabilities.VerifyImages(model, new ScriptedProjector());
     }
 

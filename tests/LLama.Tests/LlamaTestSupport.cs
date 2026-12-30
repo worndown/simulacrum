@@ -8,10 +8,18 @@ namespace Simulacrum.AI.LLama.Tests;
 
 internal static class LlamaTestSupport
 {
-    public static IModelInfo Model(string? architecture = null) => new ModelInfo(
-        ModelPublishers.Unknown, "test-model", "Test Model", 4096, 4096,
-        Features.None, Modalities.Text, Modalities.Text,
-        architecture is null ? null : new Dictionary<string, object> { ["arch"] = architecture });
+    public static ModelInfo Model(string? architecture = null) => new ModelInfo("test-model")
+    {
+        Publisher = ModelPublishers.Unknown,
+        Name = "Test Model",
+        MaxOutputTokens = 4096,
+        ContextLength = 4096,
+        InputModality = Modalities.Text,
+        OutputModality = Modalities.Text,
+        Properties = architecture is null ? null : new Dictionary<string, object> { ["arch"] = architecture },
+        Capabilities = new ModelCapabilities { Chat = true, Functions = false },
+        Reasoning = ReasoningCapabilities.None
+    };
 
     public static LLamaRequest Request() => LLamaRequest.Create(Model(), [new ChatMessage(ChatRole.User, "Hello")]);
 

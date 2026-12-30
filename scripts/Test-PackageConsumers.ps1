@@ -184,7 +184,8 @@ if ($AiPackagePath) {
         Invoke-Dotnet @((Join-Path $published 'LLamaAcceptance.dll'), $ModelsDirectory, (Join-Path $repo 'tests/LLama.Tests/Fixtures'))
     }
 
-    Copy-ConsumerFiles 'cloud' @('tests/OpenAIResponses.Package.Tests/OpenAIResponses.Package.Tests.csproj')
+    Copy-ConsumerFiles 'cloud' @('tests/OpenAIResponses.Package.Tests/OpenAIResponses.Package.Tests.csproj',
+        'tests/OpenAIResponses.Package.Tests/ModelConsumerTests.cs')
     $cloud = Join-Path $work 'cloud/OpenAIResponses.Package.Tests.csproj'
     $cloudProperties = $aiProperties + "/p:ToolResultTestSources=$(Join-Path $repo 'tests/Core.Tests')"
     Restore-Consumer $cloud $cloudProperties
@@ -204,8 +205,6 @@ if ($AiPackagePath) {
 
     Copy-ConsumerFiles 'embedding' @('tests/EmbeddingPackageConsumer/EmbeddingPackageConsumer.csproj',
         'tests/EmbeddingPackageConsumer/Program.cs', 'tests/EmbeddingCompatibilityFixture/LegacyImplementations.cs')
-    $legacy = 'tests/Core.Tests/Fixtures/EmbeddingCompatibility'
-    Copy-ConsumerFiles 'fixtures/legacy-compatibility' @("$legacy/Simulacrum.AI.EmbeddingCompatibilityFixture.dll", "$legacy/baseline.json")
     $embeddingDirectory = Join-Path $work 'embedding'
     Add-GuideExample $AiPackagePath 'README.md' QuickStartExample $embeddingDirectory
     Add-GuideExample $AiPackagePath 'docs/packages.md' DirectClientExample $embeddingDirectory
@@ -214,6 +213,10 @@ if ($AiPackagePath) {
     Add-GuideExample $AiPackagePath 'docs/packages.md' MessageBuilderExample $embeddingDirectory -Block 3
     Add-GuideExample $AiPackagePath 'docs/llama.md' LocalChatExample $embeddingDirectory
     Add-GuideExample $AiPackagePath 'docs/embeddings.md' EmbeddingCatalogExample $embeddingDirectory
+    Add-GuideExample $AiPackagePath 'docs/embeddings.md' EmbeddingMetadataExample $embeddingDirectory -Block 1
+    Add-GuideExample $AiPackagePath 'docs/embeddings.md' EmbeddingDefinitionExample $embeddingDirectory -Block 2 -Parameters 'IModelProvider provider'
+    Add-GuideExample $AiPackagePath 'docs/embeddings.md' EmbeddingIdExample $embeddingDirectory -Block 3
+    Add-GuideExample $AiPackagePath 'docs/embeddings.md' DualOperationExample $embeddingDirectory -Block 4 -Parameters 'IModelProvider provider'
     Add-GuideExample $AiPackagePath 'docs/reranking.md' RerankingExample $embeddingDirectory
     Add-GuideExample $AiPackagePath 'docs/conversations.md' InMemoryConversationExample $embeddingDirectory -Parameters 'IChatClient client'
     $embedding = Join-Path $embeddingDirectory 'EmbeddingPackageConsumer.csproj'

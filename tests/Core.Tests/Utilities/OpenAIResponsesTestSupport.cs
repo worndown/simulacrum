@@ -214,7 +214,7 @@ internal static class OpenAIResponsesTestSupport
         Assert.IsTrue(updates.All(update => update.AdditionalProperties is null));
     }
 
-    internal static void AssertPrematureEof(SimulacrumChatException failure, IModelInfo model, Provider? provider = Provider.OpenAI)
+    internal static void AssertPrematureEof(SimulacrumChatException failure, ModelInfo? model, Provider? provider = Provider.OpenAI)
     {
         Assert.AreEqual(PrematureEofMessage, failure.Message);
         Assert.AreSame(model, failure.Model);
@@ -245,7 +245,7 @@ internal static class OpenAIResponsesTestSupport
         }
     }
 
-    internal static void AssertFailure(SimulacrumChatException failure, IModelInfo model, string? code = "server_error", string? message = "Generation failed.")
+    internal static void AssertFailure(SimulacrumChatException failure, ModelInfo? model, string? code = "server_error", string? message = "Generation failed.")
     {
         Assert.AreSame(model, failure.Model);
         Assert.AreEqual(Provider.OpenAI, failure.Provider);

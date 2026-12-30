@@ -141,7 +141,7 @@ public sealed class AnthropicUsageAccountingTests
         using AnthropicMessagesChatClient client = ChatClient(handler);
         UsageDetails result = streaming
             ? await CollectStreamingUsageAsync(client)
-            : (await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")])).Usage!;
+            : (await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget())).Usage!;
         Assert.HasCount(1, handler.Requests);
         Assert.AreEqual(new Uri(Endpoint + "v1/messages"), handler.Requests[0].Uri);
         return result;
@@ -153,7 +153,7 @@ public sealed class AnthropicUsageAccountingTests
     private static async Task<UsageDetails> CollectStreamingUsageAsync(AnthropicMessagesChatClient client)
     {
         List<ChatResponseUpdate> updates = [];
-        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]))
+        await foreach (ChatResponseUpdate update in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")], Budget()))
         {
             updates.Add(update);
         }

@@ -1,6 +1,4 @@
 using System.Text.Json;
-using Simulacrum.AI.Core.Tests.Utilities;
-using Simulacrum.AI.Core.Utilities;
 using Simulacrum.AI.Providers.OpenRouter;
 using static Simulacrum.AI.Integration.Tests.Providers.DiscoveryTestSupport;
 
@@ -12,35 +10,26 @@ namespace Simulacrum.AI.Integration.Tests.Providers.OpenRouter;
 public sealed class OpenRouterDiscoveryTests
 {
     [TestMethod]
-    public async Task Models_RefreshCloudMetadataWithoutAliasesAndRestoreOffline()
+    public async Task Models_RefreshEveryVariantAndAdvertisedMetadata()
     {
-        string apiKey = RequireApiKey(OpenRouterProvider.ApiKeyEnvVar);
-        using ModelCacheTestDirectory directory = new();
-        using HttpClient http = new() { Timeout = TimeSpan.FromSeconds(30) };
-        using OpenRouterProvider provider = new(apiKey, http, directory.Path);
+        string apiKey = RequireApiKey(OpenRouterModelProvider.ApiKeyEnvVar);
+        using DiscoveryHandler handler = new();
+        using HttpClient http = new(handler) { Timeout = TimeSpan.FromSeconds(30) };
+        using OpenRouterModelProvider provider = new(apiKey, http);
         using CancellationTokenSource cancellation = new(TimeSpan.FromSeconds(30));
-        await provider.RefreshModelsAsync(cancellation.Token);
-        AssertValidCatalog(provider);
+        IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync(cancellationToken: cancellation.Token);
+        AssertValidCatalog(models);
 
-        OpenRouterModel[] sources = ReadCachePayload(directory).GetProperty("responses").EnumerateArray()
-            .SelectMany(response => JsonSerializer.Deserialize<OpenRouterModelsResponse>(
-                response.GetString()!, ModelCatalogCache.JsonOptions)!.Data!).ToArray();
-        string[] expectedIds = sources.Select(model => model.Id)
-            .Where(id => !id.EndsWith(":batch", StringComparison.Ordinal) &&
-                         !id.EndsWith(":free", StringComparison.Ordinal) && !id.StartsWith("~", StringComparison.Ordinal)).ToArray();
-        CollectionAssert.AreEqual(expectedIds, provider.SupportedModels.Select(model => model.Id).ToArray());
-        foreach (IModelInfo model in provider.SupportedModels)
+        OpenRouterModel[] sources = handler.Pages
+            .SelectMany(page => page.Deserialize<OpenRouterModelsResponse>(JsonSerializerOptions.Web)!.Data!).ToArray();
+        CollectionAssert.AreEqual(sources.Select(model => model.Id).ToArray(), models.Select(model => model.Id).ToArray());
+        for (int i = 0; i < sources.Length; i++)
         {
-            OpenRouterModel source = sources.Single(entry => entry.Id == model.Id);
-            Assert.AreEqual(source.Name, model.Name);
+            OpenRouterModel source = sources[i];
+            ModelInfo model = models[i];
+            Assert.AreEqual(string.IsNullOrWhiteSpace(source.Name) ? source.Id : source.Name, model.Name);
             Assert.AreEqual(source.ContextLength, model.ContextLength);
-            Assert.AreEqual(source.TopProvider?.MaxCompletionTokens ?? source.ContextLength, model.MaxTokens);
+            Assert.AreEqual(source.TopProvider?.MaxCompletionTokens, model.MaxOutputTokens);
         }
-
-        using ScriptedHttpHandler offline = ScriptedHttpHandler.ForJson();
-        using HttpClient offlineHttp = new(offline);
-        using OpenRouterProvider restored = new(apiKey, offlineHttp, directory.Path);
-        AssertRestoredCatalog(provider, restored);
-        Assert.IsEmpty(offline.Requests);
     }
 }

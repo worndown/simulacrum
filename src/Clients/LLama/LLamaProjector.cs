@@ -47,7 +47,7 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
     /// <summary>
     /// Loads a configured projector against the native model weights.
     /// </summary>
-    internal static ILLamaProjector? Load(IModelInfo model, LLamaWeights weights, int gpuLayerCount) =>
+    internal static ILLamaProjector? Load(ModelInfo model, LLamaWeights weights, int gpuLayerCount) =>
         Load(model, path =>
         {
             MtmdContextParams parameters = MtmdContextParams.Default();
@@ -59,7 +59,46 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
     /// <summary>
     /// Loads and verifies a configured vision projector, returning null when vision is disabled or unconfigured.
     /// </summary>
-    internal static ILLamaProjector? Load(IModelInfo model, Func<string, ILLamaProjector> load)
+    internal static ILLamaProjector? Load(ModelInfo model, Func<string, ILLamaProjector> load)
+    {
+        string? path = ValidateOptions(model);
+        if (path is null)
+        {
+            return null;
+        }
+
+        ILLamaProjector projector;
+        try
+        {
+            projector = load(path);
+        }
+        catch (Exception exception) when (exception is not FileNotFoundException and not NotSupportedException and not OperationCanceledException)
+        {
+            throw new InvalidOperationException(
+                $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair. {exception.Message}", exception);
+        }
+
+        try
+        {
+            if (!projector.SupportsVision)
+            {
+                throw new NotSupportedException(
+                    $"Vision projector '{path}' for model '{model.Id}' does not support vision. Verify that projectorPath identifies the matching model/projector pair.");
+            }
+
+            return projector;
+        }
+        catch
+        {
+            projector.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Checks projector configuration before loading model weights or native libraries.
+    /// </summary>
+    internal static string? ValidateOptions(ModelInfo model)
     {
         LLamaModelOptions? options = model.Properties?.GetValueOrDefault("llama.options") as LLamaModelOptions;
         if (options?.EnableVision == false)
@@ -71,40 +110,25 @@ internal sealed class LLamaProjector(MtmdWeights weights) : ILLamaProjector
         {
             if (options?.EnableVision == true)
             {
-                throw ConfigurationError(model, "enableVision=true requires a configured projectorPath.");
+                throw new ArgumentException($"Model '{model.Id}' has enableVision=true, which requires a configured projectorPath.", nameof(model));
             }
 
             return null;
         }
 
-        ILLamaProjector? projector = null;
-        try
+        if (string.IsNullOrWhiteSpace(path))
         {
-            if (!File.Exists(path))
-            {
-                throw new FileNotFoundException("The configured projector GGUF is missing.", path);
-            }
-
-            projector = load(path);
-            if (!projector.SupportsVision)
-            {
-                throw new NotSupportedException("The loaded projector does not support vision.");
-            }
-
-            return projector;
+            throw new ArgumentException($"Model '{model.Id}' has an empty or whitespace projectorPath.", nameof(model));
         }
-        catch (Exception exception)
+
+        if (!File.Exists(path))
         {
-            projector?.Dispose();
-            throw ConfigurationError(model,
-                $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair. {exception.Message}", exception);
+            throw new FileNotFoundException(
+                $"Cannot load vision projector '{path}' for model '{model.Id}'. Verify that projectorPath identifies the matching model/projector pair.", path);
         }
+
+        return path;
     }
-
-    private static SimulacrumException ConfigurationError(IModelInfo model, string message, Exception? cause = null) =>
-        model is IEmbeddingModelInfo or IRerankingModelInfo
-            ? new SimulacrumException(Provider.LLama, message, cause)
-            : new SimulacrumChatException(model, message, cause, Provider.LLama);
 }
 
 /// <summary>

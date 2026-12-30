@@ -15,11 +15,19 @@ public class GoogleEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
     /// <summary>
     /// Initializes the Google adapter with an SDK client owned by the adapter and model information.
     /// </summary>
-    internal GoogleEmbeddingGenerator(Client client, IEmbeddingModelInfo modelInfo)
-        : base(modelInfo, Provider.Google)
+    internal GoogleEmbeddingGenerator(Client client, ModelInfo modelInfo)
+        : this(client, modelInfo.Id, modelInfo)
+    {
+    }
+
+    /// <summary>
+    /// Initializes the adapter with an exact request ID and optional diagnostics.
+    /// </summary>
+    internal GoogleEmbeddingGenerator(Client client, string modelId, ModelInfo? modelInfo = null, Uri? endpoint = null)
+        : base(modelId, Provider.Google, endpoint ?? new Uri("https://generativelanguage.googleapis.com/"), modelInfo)
     {
         this.client = client ?? throw new ArgumentNullException(nameof(client));
-        this.generator = this.client.AsIEmbeddingGenerator(this.ModelInfo.Id);
+        this.generator = this.client.AsIEmbeddingGenerator(this.ModelId);
     }
 
     /// <summary>
@@ -27,8 +35,8 @@ public class GoogleEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
     /// </summary>
     /// <param name="apiKey">Gemini API key.</param>
     /// <param name="modelInfo">Embedding model info.</param>
-    public GoogleEmbeddingGenerator(string apiKey, IEmbeddingModelInfo modelInfo)
-        : base(modelInfo, Provider.Google)
+    public GoogleEmbeddingGenerator(string apiKey, ModelInfo modelInfo)
+        : base(modelInfo.Id, Provider.Google, new Uri("https://generativelanguage.googleapis.com/"), modelInfo)
     {
         if (string.IsNullOrEmpty(apiKey))
         {
@@ -36,7 +44,18 @@ public class GoogleEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
         }
 
         this.client = new Client(vertexAI: false, apiKey: apiKey);
-        this.generator = this.client.AsIEmbeddingGenerator(this.ModelInfo.Id);
+        this.generator = this.client.AsIEmbeddingGenerator(this.ModelId);
+    }
+
+    /// <summary>
+    /// Creates a Google embedding generator without requiring dimension metadata.
+    /// </summary>
+    public GoogleEmbeddingGenerator(string apiKey, string modelId)
+        : base(modelId, Provider.Google, new Uri("https://generativelanguage.googleapis.com/"))
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
+        this.client = new Client(vertexAI: false, apiKey: apiKey);
+        this.generator = this.client.AsIEmbeddingGenerator(modelId);
     }
 
     /// <summary>
@@ -54,6 +73,10 @@ public class GoogleEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenera
     /// <returns>The generated embeddings.</returns>
     public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = new CancellationToken())
     {
+        if (options?.Dimensions is { } dimensions)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(dimensions, nameof(options.Dimensions));
+        }
         return this.generator.GenerateAsync(values, options, cancellationToken);
     }
 }

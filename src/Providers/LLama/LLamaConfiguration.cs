@@ -68,16 +68,7 @@ internal static class LLamaConfiguration
         ArgumentNullException.ThrowIfNull(options.Input);
         LLamaInputOptions input = options.Input;
 
-        if (!Enum.IsDefined(input.PdfMode) ||
-            input.MaxAttachmentBytes <= 0 ||
-            input.MaxImages <= 0 ||
-            input.MaxPdfPages <= 0 ||
-            input.MaxImagePixels <= 0 ||
-            input.PdfRenderDpi <= 0 ||
-            input.PdfMaxEdgePixels <= 0)
-        {
-            throw new ArgumentException("LLaMA input limits must be positive and PdfMode must be a defined value.", nameof(options));
-        }
+        LLamaExecutionValidation.ValidateInputOptions(input);
 
         Dictionary<string, LLamaModelOptions> result = new(PathComparer);
         foreach ((string key, LLamaModelOptions value) in options.ModelOverrides)

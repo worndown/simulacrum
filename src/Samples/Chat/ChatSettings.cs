@@ -15,6 +15,15 @@ internal sealed record ChatSettings
     public string? Endpoint { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChatProtocol? ChatProtocol { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MaxOutputTokens { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ModelInfo? Model { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ModelsDirectoryPath { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -99,6 +108,11 @@ internal static class ChatSettingsValidator
             errors.Add("Model id is required.");
         }
 
+        if (settings.MaxOutputTokens is <= 0)
+        {
+            errors.Add("Max output tokens must be positive.");
+        }
+
         if (settings.Provider == Provider.LLama)
         {
             if (string.IsNullOrWhiteSpace(settings.ModelsDirectoryPath) || !Directory.Exists(settings.ModelsDirectoryPath))
@@ -134,9 +148,16 @@ internal static class ChatSettingsValidator
             errors.Add("Endpoint is required for Azure.");
         }
 
-        if (!ChatModelCatalog.TryGetModel(settings.Provider, settings.ModelId, out _))
+        if (settings.ChatProtocol is { } protocol && !Enum.IsDefined(protocol))
         {
-            errors.Add($"Model '{settings.ModelId}' is not valid for provider '{settings.Provider}'.");
+            errors.Add("Unknown chat protocol. Use --chat-protocol responses, chat-completions, messages, or generate-content.");
+        }
+
+        if ((settings.ChatProtocol == ChatProtocol.Messages ||
+             (settings.ChatProtocol is null && settings.Provider is Provider.Anthropic or Provider.OpenRouter)) &&
+            settings.MaxOutputTokens is null)
+        {
+            errors.Add("Messages requires an output budget. Run `Chat config --max-output-tokens <positive-tokens>`; the budget also applies to enabled title generation.");
         }
 
         if (!string.IsNullOrWhiteSpace(settings.Endpoint))
@@ -164,6 +185,7 @@ internal static class ChatSettingsValidator
             return settings with
             {
                 ModelId = settings.ModelId?.Trim() ?? string.Empty, ApiKey = string.Empty, Endpoint = null,
+                ChatProtocol = null, Model = null,
                 ModelsDirectoryPath = directory,
                 ModelPath = string.IsNullOrWhiteSpace(settings.ModelPath) ? null : Path.GetFullPath(settings.ModelPath.Trim(), directory ?? Environment.CurrentDirectory)
             };
@@ -180,7 +202,8 @@ internal static class ChatSettingsValidator
 
         return settings with
         {
-            ModelId = settings.ModelId?.Trim() ?? string.Empty,
+            ModelId = settings.ModelId ?? string.Empty,
+            Model = settings.Model?.Id == settings.ModelId ? settings.Model : null,
             ApiKey = settings.ApiKey?.Trim() ?? string.Empty,
             Endpoint = endpoint,
             ModelsDirectoryPath = null, ModelPath = null, ContextSize = null, GpuLayerCount = null

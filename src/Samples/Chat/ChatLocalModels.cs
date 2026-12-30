@@ -7,17 +7,18 @@ internal static class ChatLocalModels
 {
     internal static StringComparer PathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    internal static string ModelPath(IModelInfo model) => model.Properties?.GetValueOrDefault("path") as string
+    internal static string ModelPath(ModelInfo model) => model.Properties?.GetValueOrDefault("path") as string
                                                           ?? throw new InvalidOperationException($"Local model '{model.Id}' has no file path.");
 
-    internal static IModelInfo[] Catalog(IAIProvider provider, string directory) => provider.SupportedModels
+    internal static ModelInfo[] Catalog(IReadOnlyList<ModelInfo> models, string directory) => models
+        .Where(model => model.Supports(ModelOperations.Chat) == true)
         .OrderBy(model => Path.GetRelativePath(directory, ModelPath(model)), PathComparer).ToArray();
 
-    internal static IModelInfo? FindByPath(IReadOnlyList<IModelInfo> models, string? path) => path is null
+    internal static ModelInfo? FindByPath(IReadOnlyList<ModelInfo> models, string? path) => path is null
         ? null
-        : models.SingleOrDefault(model => PathComparer.Equals(ModelPath(model), path));
+        : models.SingleOrDefault(model => model.Supports(ModelOperations.Chat) == true && PathComparer.Equals(ModelPath(model), path));
 
-    internal static IModelInfo Select(IReadOnlyList<IModelInfo> models, string directory, string value, bool allowNumber)
+    internal static ModelInfo Select(IReadOnlyList<ModelInfo> models, string directory, string value, bool allowNumber)
     {
         value = value.Trim();
         if (value.Length == 0)
@@ -31,7 +32,7 @@ internal static class ChatLocalModels
         }
 
         // Paths preserve identity even when files in different directories have the same ID.
-        IModelInfo? file = null;
+        ModelInfo? file = null;
         try
         {
             file = FindByPath(models, Path.GetFullPath(value, directory));
@@ -45,7 +46,7 @@ internal static class ChatLocalModels
             return file;
         }
 
-        IModelInfo[] matches = models.Where(model => model.Id.Equals(value, StringComparison.OrdinalIgnoreCase)).ToArray();
+        ModelInfo[] matches = models.Where(model => model.Id.Equals(value, StringComparison.OrdinalIgnoreCase)).ToArray();
         if (matches.Length == 1)
         {
             return matches[0];
@@ -59,9 +60,11 @@ internal static class ChatLocalModels
         throw new InvalidOperationException($"Model '{value}' is not in the models directory. Select a listed ID or GGUF path.");
     }
 
-    internal static void ValidateContext(IModelInfo model, int contextSize)
+    internal static void ValidateContext(ModelInfo model, int contextSize)
     {
-        if (contextSize <= 0 || contextSize > model.ContextLength)
+        int contextLength = model.ContextLength
+            ?? throw new InvalidOperationException($"Local model '{model.Id}' has no known context length.");
+        if (contextSize <= 0 || contextSize > contextLength)
         {
             throw new InvalidOperationException($"Context size must be between 1 and {model.ContextLength} for model '{model.Id}'.");
         }

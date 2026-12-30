@@ -10,8 +10,9 @@ internal static class Util
     public static IChatClient LoadModel(string modelId, int contextSize)
     {
         ConfigureLogging();
-        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
-        IModelInfo? modelInfo = provider.SupportedModels.FirstOrDefault(x => string.Equals(x.Id, modelId, StringComparison.Ordinal));
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
+        provider.GetModelsAsync(refresh: true).GetAwaiter().GetResult();
+        ModelInfo? modelInfo = provider.GetModelsAsync().GetAwaiter().GetResult().Where(model => model.Supports(ModelOperations.Chat) == true).FirstOrDefault(x => string.Equals(x.Id, modelId, StringComparison.Ordinal));
         if (modelInfo is null)
         {
             throw new InvalidOperationException($"Could not find GGUF for model '{modelId}'.");
@@ -23,8 +24,9 @@ internal static class Util
     public static LLamaWeights LoadVocabulary(string modelId)
     {
         ConfigureLogging();
-        using IAIProvider provider = AIProviderFactory.Default.CreateProvider(Provider.LLama);
-        IModelInfo model = provider.SupportedModels.First(x => x.Id == modelId);
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
+        provider.GetModelsAsync(refresh: true).GetAwaiter().GetResult();
+        ModelInfo model = provider.GetModelsAsync().GetAwaiter().GetResult().Where(model => model.Supports(ModelOperations.Chat) == true).First(x => x.Id == modelId);
         return LLamaWeights.LoadFromFile(new ModelParams((string)model.Properties!["path"])
         {
             VocabOnly = true,

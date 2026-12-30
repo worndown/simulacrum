@@ -1,4 +1,6 @@
-﻿namespace Simulacrum.AI.Core;
+﻿using Microsoft.Extensions.AI;
+
+namespace Simulacrum.AI.Core;
 
 /// <summary>
 /// Embedding generator base class.
@@ -15,16 +17,38 @@ public abstract class EmbeddingGeneratorBase
     /// </summary>
     /// <param name="modelInfo">Embedding model info.</param>
     /// <param name="provider"></param>
-    protected EmbeddingGeneratorBase(IEmbeddingModelInfo modelInfo, Provider? provider)
+    protected EmbeddingGeneratorBase(ModelInfo modelInfo, Provider? provider)
+        : this(modelInfo?.Id ?? throw new ArgumentNullException(nameof(modelInfo)), provider, modelInfo: modelInfo)
     {
-        this.ModelInfo = modelInfo;
-        this.HostingProvider = provider;
     }
 
     /// <summary>
-    /// Model information.
+    /// Initializes an embedding generator with an exact ID and optional descriptor.
     /// </summary>
-    public IEmbeddingModelInfo ModelInfo { get; protected init; }
+    protected EmbeddingGeneratorBase(string modelId, Provider? provider, Uri? providerUri = null, ModelInfo? modelInfo = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
+        this.ModelId = modelId;
+        this.ModelInfo = modelInfo;
+        this.HostingProvider = provider;
+        this.ClientMetadata = new EmbeddingGeneratorMetadata(
+            provider?.ToString() ?? providerUri?.Host ?? "Unknown", providerUri, modelId);
+    }
+
+    /// <summary>
+    /// Optional model information supplied by the caller.
+    /// </summary>
+    public ModelInfo? ModelInfo { get; protected init; }
+
+    /// <summary>
+    /// The exact model or deployment ID used in requests.
+    /// </summary>
+    public string ModelId { get; }
+
+    /// <summary>
+    /// Hosting metadata independent of the optional descriptor.
+    /// </summary>
+    protected EmbeddingGeneratorMetadata ClientMetadata { get; }
 
     /// <summary>
     /// The hosting service, when known, independently of the model's publisher.
@@ -64,9 +88,14 @@ public abstract class EmbeddingGeneratorBase
             return this;
         }
 
-        if (serviceType == typeof(IEmbeddingModelInfo))
+        if (serviceType == typeof(ModelInfo))
         {
             return this.ModelInfo;
+        }
+
+        if (serviceType == typeof(EmbeddingGeneratorMetadata))
+        {
+            return this.ClientMetadata;
         }
 
         return null;

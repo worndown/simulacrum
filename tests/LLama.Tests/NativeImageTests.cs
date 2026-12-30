@@ -17,12 +17,12 @@ namespace Simulacrum.AI.LLama.Tests;
 public sealed class NativeImageTests
 {
     private const string FixtureModelId = "Qwen3.5-4B-Q4_K_M";
-    private static IAIProvider provider = null!;
+    private static IModelProvider provider = null!;
     private static IChatClient client = null!;
     private static string FixtureDirectory = null!;
 
     [ClassInitialize]
-    public static void Initialize(TestContext _)
+    public static async Task Initialize(TestContext _)
     {
         Util.ConfigureLogging();
         FixtureDirectory = FindFixtureDirectory();
@@ -36,7 +36,7 @@ public sealed class NativeImageTests
             Assert.AreEqual(file.GetProperty("sha256").GetString(), Convert.ToHexStringLower(SHA256.HashData(stream)));
         }
 
-        provider = AIProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
+        provider = ModelProviderFactory.Default.CreateLLamaProvider(new LLamaProviderOptions
         {
             ModelsDirectoryPath = FixtureDirectory,
             ModelOverrides = new Dictionary<string, LLamaModelOptions>
@@ -46,7 +46,8 @@ public sealed class NativeImageTests
         });
         try
         {
-            client = provider.GetChatClient(provider.SupportedModels.Single(model => model.Id == FixtureModelId), 8192, -1);
+            await provider.GetModelsAsync(refresh: true);
+            client = provider.GetChatClient((await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single(model => model.Id == FixtureModelId), 8192, -1);
         }
         catch
         {
@@ -88,7 +89,7 @@ public sealed class NativeImageTests
         LLamaCapabilityReport report = (LLamaCapabilityReport)client.GetService(typeof(LLamaCapabilityReport))!;
         Assert.IsTrue(report.Image.IsSupported);
         Assert.AreEqual(LLamaVerificationStatus.Verified, report.Image.Verification);
-        Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Pdf, provider.SupportedModels.Single(model => model.Id == FixtureModelId).InputModality);
+        Assert.AreEqual(Modalities.Text | Modalities.Image | Modalities.Pdf, (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single(model => model.Id == FixtureModelId).InputModality);
     }
 
     [TestMethod]
@@ -119,15 +120,27 @@ public sealed class NativeImageTests
     }
 
     [TestMethod]
-    public void IncompatibleProjector_FailsClearlyDuringClientCreation()
+    public async Task IncompatibleProjector_FailsClearlyDuringClientCreation()
     {
-        using IAIProvider text = AIProviderFactory.Default.CreateProvider(Provider.LLama);
-        IModelInfo model = text.SupportedModels.Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
+        using IModelProvider text = ModelProviderFactory.Default.CreateProvider(Provider.LLama);
+        await text.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+        ModelInfo model = (await text.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Chat) == true).Single(m => m.Id == "Llama-3.2-3B-Instruct-BF16");
         Dictionary<string, object> properties = model.Properties!.ToDictionary();
         properties["llama.options"] = new LLamaModelOptions { ProjectorPath = Path.Combine(FixtureDirectory, "mmproj-F16.gguf") };
-        IModelInfo incompatible = new ModelInfo(model.Publisher, model.Id, model.Name, model.MaxTokens, model.ContextLength,
-            model.Features, model.InputModality, model.OutputModality, properties);
-        SimulacrumChatException exception = Assert.ThrowsExactly<SimulacrumChatException>(() => new LLamaChatClient(incompatible, 4096));
+        ModelInfo incompatible = new ModelInfo(model.Id)
+        {
+            Publisher = model.Publisher,
+            Name = model.Name,
+            MaxOutputTokens = model.MaxOutputTokens,
+            ContextLength = model.ContextLength!.Value,
+            InputModality = model.InputModality,
+            OutputModality = model.OutputModality,
+            Properties = properties,
+            Capabilities = new ModelCapabilities { Chat = true, Functions = model.Capabilities.Functions },
+            Reasoning = ReasoningCapabilities.None
+        };
+        InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => new LLamaChatClient(incompatible, 4096));
+        Assert.IsNotNull(exception.InnerException);
         StringAssert.Contains(exception.Message, "matching model/projector pair");
         StringAssert.Contains(exception.Message, "mmproj-F16.gguf");
     }
@@ -195,7 +208,7 @@ public sealed class NativeImageTests
     private static string FindFixtureDirectory()
     {
         string? root = SystemUtil.GetEnvironmentVariableValue("LLAMA_VISION_FIXTURE_PATH")
-                       ?? SystemUtil.GetEnvironmentVariableValue(LLamaProvider.ModelsPathEnvVar);
+                       ?? SystemUtil.GetEnvironmentVariableValue(LLamaModelProvider.ModelsPathEnvVar);
         Assert.IsFalse(string.IsNullOrWhiteSpace(root), "Set LLAMA_MODELS_PATH to your models directory, or LLAMA_VISION_FIXTURE_PATH to the pinned vision fixture directory.");
         Assert.IsTrue(Directory.Exists(root), $"Native fixture search directory does not exist: {root}");
         string[] models = Directory.EnumerateFiles(root!, FixtureModelId + ".gguf", new EnumerationOptions

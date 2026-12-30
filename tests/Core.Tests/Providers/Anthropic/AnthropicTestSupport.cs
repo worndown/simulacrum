@@ -5,7 +5,6 @@ using System.Text.Json.Nodes;
 using Anthropic;
 using Simulacrum.AI.Clients.Anthropic.Messages;
 using Simulacrum.AI.Core.Tests.Utilities;
-using Simulacrum.AI.Core.Utilities;
 
 namespace Simulacrum.AI.Core.Tests.Providers.Anthropic;
 
@@ -35,6 +34,16 @@ internal static class AnthropicTestSupport
 
     internal static AnthropicMessagesChatClient ChatClient(ScriptedHttpHandler handler)
         => new(Client(handler), ModelRegistry.Anthropic.ClaudeHaiku55);
+
+    internal static Microsoft.Extensions.AI.ChatOptions Budget(Microsoft.Extensions.AI.ChatOptions? options = null)
+    {
+        Microsoft.Extensions.AI.ChatOptions request = options?.Clone() ?? new();
+        request.MaxOutputTokens ??= 2048;
+        return request;
+    }
+
+    internal static Microsoft.Extensions.AI.ChatOptions? RequestOptions(Microsoft.Extensions.AI.IChatClient client,
+        Microsoft.Extensions.AI.ChatOptions? options = null) => client is AnthropicMessagesChatClient ? Budget(options) : options;
 
     internal static string MessageResponse(string usage) => $$"""
                                                               {"id":"msg1","type":"message","role":"assistant","model":"test-model",
@@ -85,9 +94,6 @@ internal static class AnthropicTestSupport
     }
 
     internal static JsonArray Models(JsonObject[] models) => new(models.Select(model => model.DeepClone()).ToArray());
-
-    internal static void Seed(ModelCatalogCache cache, params JsonObject[] models)
-        => cache.Store(JsonSerializer.SerializeToElement(Models(models)));
 
     internal static string Page(params JsonObject[] models) => Page(false, models);
 

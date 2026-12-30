@@ -178,7 +178,7 @@ public abstract class GetStreamingResponseTests
             await Assert.ThrowsExactlyAsync<NotSupportedException>(() => CollectAsync(this.Client, [new ChatMessage(ChatRole.User, "Hello")], options));
         }
 
-        if (this.Client.ModelInfo!.Features.HasFlag(Features.Functions))
+        if (this.Client.ModelInfo!.Capabilities.Functions == true)
         {
             await Assert.ThrowsExactlyAsync<ArgumentException>(() => CollectAsync(this.Client, [new ChatMessage(ChatRole.User, "Hello")], new ChatOptions { ToolMode = ChatToolMode.RequireAny }));
         }

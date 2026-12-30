@@ -17,14 +17,15 @@ public sealed class LLamaRerankerClient : RerankerBase
     private readonly ILLamaRerankingBackend backend;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly ILLamaRerankingProfile profile;
-    private int disposed;
     private Exception? resetFailure;
+    private int disposed;
 
     /// <summary>
     /// Creates a reranker with model-default context and independently resolved batch defaults.
     /// </summary>
     /// <param name="modelInfo">A reranking descriptor with an existing GGUF path and supported profile metadata.</param>
-    public LLamaRerankerClient(IRerankingModelInfo modelInfo) : this(modelInfo, null)
+    public LLamaRerankerClient(ModelInfo modelInfo)
+        : this(modelInfo, null)
     {
     }
 
@@ -33,7 +34,16 @@ public sealed class LLamaRerankerClient : RerankerBase
     /// </summary>
     /// <param name="modelInfo">A reranking descriptor with an existing GGUF path and supported profile metadata.</param>
     /// <param name="options">Execution settings, or null for defaults.</param>
-    public LLamaRerankerClient(IRerankingModelInfo modelInfo, LLamaRerankingOptions? options)
+    public LLamaRerankerClient(ModelInfo modelInfo, LLamaRerankingOptions? options)
+        : this(modelInfo, options, (model, execution, profile) => new LLamaNativeRerankingBackend(model, execution, profile))
+    {
+    }
+
+    /// <summary>
+    /// Creates the selected backend only after managed execution and profile validation.
+    /// </summary>
+    internal LLamaRerankerClient(ModelInfo modelInfo, LLamaRerankingOptions? options,
+        Func<ModelInfo, ExecutionParameters, Qwen3RerankingProfile, ILLamaRerankingBackend> createBackend)
         : base(modelInfo, Provider.LLama)
     {
         ExecutionParameters execution = ValidateOptions(modelInfo, options);
@@ -43,13 +53,13 @@ public sealed class LLamaRerankerClient : RerankerBase
         // reference acceptance first; Qwen's format and yes/no outputs are model-specific.
         Qwen3RerankingProfile selected = new(modelInfo, execution.ModelPath);
         this.profile = selected;
-        this.backend = new LLamaNativeRerankingBackend(modelInfo, execution, selected);
+        this.backend = createBackend(modelInfo, execution, selected);
     }
 
     /// <summary>
     /// Transfers ownership of a scripted backend for model-free execution and lifetime tests.
     /// </summary>
-    internal LLamaRerankerClient(IRerankingModelInfo modelInfo, ILLamaRerankingBackend backend, ILLamaRerankingProfile profile)
+    internal LLamaRerankerClient(ModelInfo modelInfo, ILLamaRerankingBackend backend, ILLamaRerankingProfile profile)
         : base(modelInfo, Provider.LLama)
     {
         ArgumentNullException.ThrowIfNull(backend);
@@ -258,21 +268,21 @@ public sealed class LLamaRerankerClient : RerankerBase
         // Keep the semaphore alive for queued callers, who will observe the disposed flag.
     }
 
-    internal static ExecutionParameters ValidateOptions(IRerankingModelInfo model, LLamaRerankingOptions? options)
+    internal static ExecutionParameters ValidateOptions(ModelInfo model, LLamaRerankingOptions? options)
     {
         ArgumentNullException.ThrowIfNull(model);
-        if (!model.Operations.HasFlag(ModelOperations.Reranking))
+        if (model.Supports(ModelOperations.Reranking) != true)
         {
             throw new ArgumentException("The model descriptor must advertise the reranking operation.", nameof(model));
         }
 
-        if (model.ContextLength <= 0)
+        if (model.ContextLength is null)
         {
             throw new ArgumentException("The model context length must be positive.", nameof(model));
         }
 
         options ??= new LLamaRerankingOptions();
-        int context = options.ContextSize ?? model.ContextLength;
+        int context = options.ContextSize ?? model.ContextLength.Value;
         int batch = options.BatchSize ?? 512, microBatch = options.MicroBatchSize ?? 512;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(context, nameof(LLamaRerankingOptions.ContextSize));
         if (context > model.ContextLength)
@@ -298,6 +308,7 @@ public sealed class LLamaRerankerClient : RerankerBase
             throw new FileNotFoundException("Reranking GGUF model path does not exist.", path);
         }
 
+        LLamaExecutionValidation.ValidateMetadata(model, ModelOperations.Reranking);
         return new ExecutionParameters(path, context, options.GpuLayerCount, batch, microBatch);
     }
 

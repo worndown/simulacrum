@@ -423,7 +423,7 @@ public sealed class GoogleInteractionsStreamTerminationTests
         Assert.HasCount(1, handler.Requests);
     }
 
-    internal static void AssertPrematureEof(SimulacrumChatException failure, IModelInfo model)
+    internal static void AssertPrematureEof(SimulacrumChatException failure, ModelInfo? model)
     {
         Assert.AreEqual(PrematureEofMessage, failure.Message);
         Assert.AreSame(model, failure.Model);

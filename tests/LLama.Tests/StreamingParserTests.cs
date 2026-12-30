@@ -144,7 +144,7 @@ public sealed class StreamingParserTests
     public void CompletedResponses_PreserveContentEntriesAndRawFraming(
         string architecture, string prefix, string generated, string expectedRaw, AIContent[] expectedContents)
     {
-        IModelInfo model = LlamaTestSupport.Model(architecture);
+        ModelInfo model = LlamaTestSupport.Model(architecture);
         ChatMessage message = LLamaConverter.ResponseToChatMessage(generated, model, prefix);
         Assert.AreEqual(expectedRaw, message.RawRepresentation);
         Assert.AreEqual(expectedRaw, LLamaConverter.NormalizeRawResponse(generated, model, prefix));
@@ -211,7 +211,7 @@ public sealed class StreamingParserTests
     [DataRow("gpt-oss", "<|start|>assistant", "", "", "")]
     public void Content_IsIndependentOfChunkBoundaries(string architecture, string prefix, string raw, string expectedReasoning, string expectedText)
     {
-        IModelInfo model = LlamaTestSupport.Model(architecture);
+        ModelInfo model = LlamaTestSupport.Model(architecture);
         ChatMessage nonStreaming = LLamaConverter.ResponseToChatMessage(raw, model, prefix);
         Assert.AreEqual(expectedReasoning, nonStreaming.ReasoningText);
         Assert.AreEqual(expectedText, nonStreaming.Text);

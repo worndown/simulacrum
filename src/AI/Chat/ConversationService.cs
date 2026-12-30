@@ -441,7 +441,7 @@ public sealed partial class ConversationService : IConversationService, IDisposa
     private UsageRecord[] PrepareTurnUsage(Guid conversationId, Guid turnId, IReadOnlyList<ChatResponse> responses, IChatClient client)
     {
         (string provider, string? defaultModel) = GetClientInfo(client);
-        string publisher = (client.GetService(typeof(IModelInfo)) as IModelInfo)?.Publisher ?? ModelPublishers.Unknown;
+        string publisher = (client.GetService(typeof(ModelInfo)) as ModelInfo)?.Publisher ?? ModelPublishers.Unknown;
         return responses.Select(response =>
         {
             string model = response.ModelId ?? defaultModel ?? string.Empty;
@@ -535,7 +535,7 @@ public sealed partial class ConversationService : IConversationService, IDisposa
 
             await store.UpdateNameAsync(conversationId, summary.Response, metadata.UpdatedAt, cancellationToken).ConfigureAwait(false);
 
-            IModelInfo model = summary.ModelInfo;
+            ModelInfo? model = summary.ModelInfo;
             await store.RecordUsageAsync(
                 new UsageRecord
                 {
@@ -544,9 +544,9 @@ public sealed partial class ConversationService : IConversationService, IDisposa
                     TurnId = Guid.NewGuid(), // title generation is tracked on its own turn
                     MessageId = null,
                     Provider = summary.ClientMetadata?.ProviderName ?? "Unknown",
-                    Publisher = model.Publisher,
-                    ModelId = model.Id,
-                    ModelName = model.Name,
+                    Publisher = model?.Publisher ?? ModelPublishers.Unknown,
+                    ModelId = summary.ModelId ?? string.Empty,
+                    ModelName = model?.Name ?? summary.ModelId ?? string.Empty,
                     Timestamp = this.timeProvider.GetUtcNow(),
                     InputTokens = (int?)summary.UsageDetails.InputTokenCount,
                     OutputTokens = (int?)summary.UsageDetails.OutputTokenCount,

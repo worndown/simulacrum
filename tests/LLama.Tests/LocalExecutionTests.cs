@@ -54,41 +54,6 @@ public sealed class LocalExecutionTests
     [DataRow(false, true)]
     [DataRow(true, false)]
     [DataRow(true, true)]
-    public async Task EmbeddingFactories_ForwardValidatedLocalSettingsAndPreserveDimensionChecks(bool explicitDescriptor, bool explicitOptions)
-    {
-        using GgufTestFiles files = new();
-        string path = files.Embedding(dimensions: 128, pooling: 2);
-        int creations = 0;
-        using LLamaModelProvider provider = new(new() { ModelsDirectoryPath = files.DirectoryPath },
-            (_, _, _) => throw new AssertFailedException("Embeddings must not create a chat client."),
-            (model, options) =>
-            {
-                creations++;
-                LLamaEmbeddingGenerator.ExecutionParameters execution = LLamaEmbeddingGenerator.ValidateExecution(model, options);
-                Assert.AreEqual(path, execution.ModelPath);
-                Assert.AreEqual(explicitOptions ? 128u : explicitDescriptor ? 4096u : 512u, execution.ContextSize);
-                Assert.AreEqual(explicitOptions ? 3 : -1, execution.GpuLayerCount);
-                Assert.AreEqual(explicitOptions ? 64u : 512u, execution.ResolvedBatchSize);
-                Assert.AreEqual(execution.ResolvedBatchSize, execution.ResolvedUBatchSize);
-                Assert.AreEqual("2", model.Properties!["bert.pooling_type"]);
-                return new LLamaEmbeddingGenerator((_, _) => Task.FromResult<IReadOnlyList<float[]>>([new float[128]]),
-                    model, _ => 2, execution.ContextSize, execution.ResolvedBatchSize);
-            });
-        ModelInfo model = explicitDescriptor ? Descriptor(path, ModelOperations.Embeddings) : (await provider.GetModelsAsync()).Single();
-        using IEmbeddingGenerator<string, Embedding<float>> client = explicitOptions
-            ? provider.GetEmbeddingGenerator(model, new() { ContextSize = 128, GpuLayerCount = 3, BatchSize = 64, MicroBatchSize = 64 })
-            : provider.GetEmbeddingGenerator(model);
-        Assert.AreEqual(128, (await client.GenerateAsync(["hello"]))[0].Vector.Length);
-        Assert.AreEqual(64, (await client.GenerateAsync(["hello"], new() { Dimensions = 64 }))[0].Vector.Length);
-        await Assert.ThrowsExactlyAsync<ArgumentException>(() => client.GenerateAsync(["hello"], new() { Dimensions = 129 }));
-        Assert.AreEqual(1, creations);
-    }
-
-    [TestMethod]
-    [DataRow(false, false)]
-    [DataRow(false, true)]
-    [DataRow(true, false)]
-    [DataRow(true, true)]
     public async Task RerankingFactories_SelectTheProfileAndReportRuntimeScoreKind(bool explicitDescriptor, bool explicitOptions)
     {
         using GgufTestFiles files = new();

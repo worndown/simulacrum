@@ -11,24 +11,11 @@ namespace Simulacrum.AI.Clients.LLama;
 /// </summary>
 public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerator<string, Embedding<float>>
 {
-    /// <summary>
-    /// The complete local embedding descriptor.
-    /// </summary>
-    public new ModelInfo ModelInfo
-    {
-        get => base.ModelInfo!;
-        protected init => base.ModelInfo = value;
-    }
-
     internal const int MinimumDimensions = 64;
 
     private readonly SemaphoreSlim generationGate = new(1, 1);
     private readonly LLamaModelResources? modelResources;
-    private readonly LLamaEmbedder? embedder;
-    private readonly Func<string, CancellationToken, Task<IReadOnlyList<float[]>>> getEmbeddings;
-    private readonly Func<string, int> countTokens;
-    private readonly uint contextSize;
-    private readonly uint batchSize;
+    private readonly LLamaEmbedder embedder;
 
     /// <summary>
     /// Initializes an embedding generator with the model's default execution settings.
@@ -48,8 +35,6 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
         : base(LLamaModelCapabilities.WithEmbeddingDimensionReduction(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo))), Provider.LLama)
     {
         ExecutionParameters execution = ValidateExecution(modelInfo, options);
-        this.contextSize = execution.ContextSize;
-        this.batchSize = execution.ResolvedBatchSize;
         LLamaNativeLogging.EnsureInitialized();
         ModelParams parameters = new(execution.ModelPath)
         {
@@ -72,8 +57,6 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
         ILLamaProjector? projector = null;
         try
         {
-            this.countTokens = value => weights.Tokenize(value, true, true, parameters.Encoding).Length;
-
             // LLamaEmbedder disposes its initial context before returning from its constructor.
             // Inspect the effective native pooling while this temporary context is still alive.
             using (LLamaContext context = weights.CreateContext(parameters))
@@ -89,7 +72,6 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
 
             this.modelResources = new LLamaModelResources(weights, projector);
             this.embedder = new LLamaEmbedder(weights, parameters);
-            this.getEmbeddings = this.embedder.GetEmbeddings;
         }
         catch
         {
@@ -99,22 +81,12 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     }
 
     /// <summary>
-    /// Initializes an embedding generator with an embedding operation without loading native weights.
+    /// The complete local embedding descriptor.
     /// </summary>
-    internal LLamaEmbeddingGenerator(
-        Func<string, CancellationToken, Task<IReadOnlyList<float[]>>> getEmbeddings,
-        ModelInfo modelInfo,
-        Func<string, int> countTokens,
-        uint contextSize,
-        uint batchSize)
-        : base(LLamaModelCapabilities.WithEmbeddingDimensionReduction(modelInfo ?? throw new ArgumentNullException(nameof(modelInfo))), Provider.LLama)
+    public new ModelInfo ModelInfo
     {
-        this.getEmbeddings = getEmbeddings ?? throw new ArgumentNullException(nameof(getEmbeddings));
-        this.countTokens = countTokens ?? throw new ArgumentNullException(nameof(countTokens));
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(contextSize);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-        this.contextSize = contextSize;
-        this.batchSize = batchSize;
+        get => base.ModelInfo!;
+        protected init => base.ModelInfo = value;
     }
 
     /// <summary>
@@ -124,7 +96,7 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     {
         try
         {
-            this.embedder?.Dispose();
+            this.embedder.Dispose();
         }
         finally
         {
@@ -160,35 +132,23 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
 
         try
         {
-            int inputIndex = 0;
             foreach (string value in values)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                int tokenCount = this.countTokens(value);
-                if (tokenCount > this.contextSize)
+                (IReadOnlyList<float[]> Embeddings, int Tokens) result =
+                    await this.embedder.GetEmbeddingsWithTokenCount(value, cancellationToken).ConfigureAwait(false);
+                if (result.Embeddings.Count != 1)
                 {
-                    throw new ArgumentException($"Input at index {inputIndex} has {tokenCount} tokens, longer than the context window of {this.contextSize} tokens.", nameof(values));
+                    throw new InvalidOperationException($"Model {this.ModelInfo.Id} returned {result.Embeddings.Count} embedding vectors for one input; exactly one sequence vector is required.");
                 }
 
-                if (tokenCount > this.batchSize)
+                if (result.Embeddings[0] is not { } vector || vector.Length != this.ModelInfo.Embedding?.DefaultDimensions)
                 {
-                    throw new ArgumentException($"Input at index {inputIndex} has {tokenCount} tokens, exceeding the batch limit of {this.batchSize} tokens. Increase BatchSize and MicroBatchSize together, subject to the configured context limit of {this.contextSize} tokens.", nameof(values));
-                }
-
-                inputTokens += tokenCount;
-                IReadOnlyList<float[]> embedding = await this.getEmbeddings(value, cancellationToken).ConfigureAwait(false);
-                if (embedding.Count != 1)
-                {
-                    throw new InvalidOperationException($"Model {this.ModelInfo.Id} returned {embedding.Count} embedding vectors for one input; exactly one sequence vector is required.");
-                }
-
-                if (embedding[0] is not { } vector || vector.Length != this.ModelInfo.Embedding?.DefaultDimensions)
-                {
-                    throw new InvalidOperationException($"Model {this.ModelInfo.Id} returned an embedding with {embedding[0]?.Length ?? 0} dimensions; expected {this.ModelInfo.Embedding?.DefaultDimensions}.");
+                    throw new InvalidOperationException($"Model {this.ModelInfo.Id} returned an embedding with {result.Embeddings[0]?.Length ?? 0} dimensions; expected {this.ModelInfo.Embedding?.DefaultDimensions}.");
                 }
 
                 embeddings.Add(new Embedding<float>(dimensions < vector.Length ? ReduceDimensions(vector, dimensions) : vector));
-                inputIndex++;
+                inputTokens += result.Tokens;
             }
         }
         finally

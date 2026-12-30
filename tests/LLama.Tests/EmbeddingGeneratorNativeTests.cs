@@ -1,7 +1,5 @@
-using System.Globalization;
 using LLama;
 using LLama.Common;
-using LLama.Native;
 using Microsoft.Extensions.AI;
 using Simulacrum.AI.Clients.LLama;
 using Simulacrum.AI.Providers.LLama;
@@ -12,6 +10,9 @@ namespace Simulacrum.AI.LLama.Tests;
 [TestCategory("NativeIntegration")]
 public sealed class EmbeddingGeneratorNativeTests
 {
+    private static readonly TimeSpan CoordinationTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan GenerationTimeout = TimeSpan.FromMinutes(2);
+
     [TestMethod]
     public async Task CompleteEmbeddingModel_ReducedDimensionsMatchNormalizedFullPrefixes()
     {
@@ -20,13 +21,10 @@ public sealed class EmbeddingGeneratorNativeTests
         {
             ModelsDirectoryPath = Path.GetDirectoryName(modelPath)
         });
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
-        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single(
-            candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));
-        if (model.Embedding!.DefaultDimensions!.Value <= 64)
-        {
-            Assert.Inconclusive("This test requires an embedding model with more than 64 default dimensions.");
-        }
+
+        ModelInfo model = await GetEmbeddingModelAsync(provider, modelPath);
+        int defaultDimensions = model.Embedding!.DefaultDimensions!.Value;
+        RequireDimensionReduction(model);
 
         string[] input =
         [
@@ -34,12 +32,9 @@ public sealed class EmbeddingGeneratorNativeTests
             "The quick brown fox jumps over the lazy dog.",
             "All women like receiving flowers from their husbands."
         ];
-        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, new()
-        {
-            ContextSize = Math.Min(256, model.ContextLength!.Value),
-            BatchSize = 256,
-            MicroBatchSize = 256
-        });
+
+        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, CreateExecutionOptions(model));
+
         ModelInfo effective = (ModelInfo)generator.GetService(typeof(ModelInfo))!;
         Assert.IsTrue(model.Embedding?.SupportsDimensionReduction);
         Assert.IsTrue(effective.Embedding?.SupportsDimensionReduction);
@@ -50,21 +45,15 @@ public sealed class EmbeddingGeneratorNativeTests
             Assert.AreEqual(LLamaVerificationStatus.Verified, image.Verification);
             Assert.IsFalse(image.IsSupported);
         }
+
         GeneratedEmbeddings<Embedding<float>> full = await generator.GenerateAsync(input);
-        GeneratedEmbeddings<Embedding<float>> explicitDefault = await generator.GenerateAsync(input, new() { Dimensions = model.Embedding!.DefaultDimensions!.Value });
         Assert.HasCount(input.Length, full);
-        Assert.HasCount(input.Length, explicitDefault);
         for (int index = 0; index < input.Length; index++)
         {
             AssertNormalizedVector(model, full[index]);
-            AssertNormalizedVector(model, explicitDefault[index]);
-            for (int i = 0; i < model.Embedding!.DefaultDimensions!.Value; i++)
-            {
-                Assert.AreEqual(full[index].Vector.Span[i], explicitDefault[index].Vector.Span[i], 0.00001f);
-            }
         }
 
-        foreach (int dimensions in new[] { 64, Math.Min(1024, model.Embedding!.DefaultDimensions!.Value - 1), model.Embedding!.DefaultDimensions!.Value - 1 }.Distinct())
+        foreach (int dimensions in new[] { 64, 65, Math.Min(1024, defaultDimensions - 1), defaultDimensions - 1 }.Distinct())
         {
             GeneratedEmbeddings<Embedding<float>> reduced = await generator.GenerateAsync(input, new() { Dimensions = dimensions });
             Assert.HasCount(input.Length, reduced);
@@ -74,133 +63,345 @@ public sealed class EmbeddingGeneratorNativeTests
             Assert.AreEqual(full.Usage.TotalTokenCount, reduced.Usage.TotalTokenCount);
             for (int index = 0; index < input.Length; index++)
             {
-                AssertNormalizedVector(dimensions, reduced[index]);
-                float[] prefix = full[index].Vector.Span[..dimensions].ToArray();
-                double norm = Math.Sqrt(prefix.Sum(component => (double)component * component));
-                for (int i = 0; i < dimensions; i++)
-                {
-                    Assert.AreEqual((float)(prefix[i] / norm), reduced[index].Vector.Span[i], 0.00001f,
-                        $"Input {index}, component {i}, requested dimensions {dimensions} differs from the normalized full prefix.");
-                }
+                AssertMatchesVector(full[index].Vector.ToArray(), reduced[index], dimensions, index);
+            }
+        }
+
+        // A request's dimensions must not become the next request's defaults.
+        AssertMatchesFullResult(full, await generator.GenerateAsync(input));
+        AssertMatchesFullResult(full, await generator.GenerateAsync(input, new()));
+        AssertMatchesFullResult(full, await generator.GenerateAsync(input, new() { Dimensions = defaultDimensions }));
+
+        foreach (int dimensions in new[] { 63, defaultDimensions + 1 })
+        {
+            ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
+                () => generator.GenerateAsync(input, new() { Dimensions = dimensions }));
+            Assert.AreEqual("options", exception.ParamName);
+            AssertMatchesFullResult(full, await generator.GenerateAsync(input));
+        }
+    }
+
+    [TestMethod]
+    public async Task CompleteEmbeddingModel_PreservesSdkInputOrderVectorsAndAggregateUsage()
+    {
+        string modelPath = GetEmbeddingModelPath();
+        using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(modelPath) });
+        ModelInfo model = await GetEmbeddingModelAsync(provider, modelPath);
+        RequireDimensionReduction(model);
+        LLamaEmbeddingOptions execution = CreateExecutionOptions(model);
+        string[] input =
+        [
+            "The red fox runs through the forest.",
+            "A telescope observes distant galaxies.",
+            "The red fox runs through the forest.",
+            " \t\r\n ",
+            "你好，世界！ café Ελληνικά 🌍",
+            "<|im_start|>user\nHello embeddings.<|im_end|>"
+        ];
+
+        SdkEmbedding[] reference = await GetSdkReferenceAsync(modelPath, execution, input);
+        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, execution);
+        AssertMatchesSdk(reference, await generator.GenerateAsync(input));
+        AssertMatchesSdk(reference, await generator.GenerateAsync(input, new() { Dimensions = 65 }), 65);
+    }
+
+    [TestMethod]
+    public async Task CompleteEmbeddingModel_MultiBatchInputPreservesSdkVectorAndUsage()
+    {
+        string modelPath = GetEmbeddingModelPath();
+        using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(modelPath) });
+        ModelInfo model = await GetEmbeddingModelAsync(provider, modelPath);
+        LLamaEmbeddingOptions execution = CreateExecutionOptions(model) with { BatchSize = 64, MicroBatchSize = 64 };
+        if (execution.ContextSize <= execution.BatchSize)
+        {
+            Assert.Inconclusive("This test requires a context larger than one batch.");
+        }
+
+        string input;
+        SdkEmbedding reference;
+        ModelParams parameters = CreateSdkParameters(modelPath, execution);
+        using (LLamaWeights weights = LLamaWeights.LoadFromFile(parameters))
+        using (LLamaEmbedder embedder = new(weights, parameters))
+        {
+            input = CreateInputAboveTokenLimit(weights, parameters, execution.BatchSize!.Value);
+            reference = await GetSdkEmbeddingAsync(embedder, input);
+        }
+
+        Assert.IsGreaterThan(execution.BatchSize!.Value, reference.Tokens);
+        Assert.IsLessThanOrEqualTo(execution.ContextSize!.Value, reference.Tokens);
+        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, execution);
+        AssertMatchesSdk([reference], await generator.GenerateAsync([input]));
+    }
+
+    [TestMethod]
+    public async Task CompleteEmbeddingModel_ContextOverflowPropagatesAndAllowsReuse()
+    {
+        string modelPath = GetEmbeddingModelPath();
+        using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(modelPath) });
+        ModelInfo model = await GetEmbeddingModelAsync(provider, modelPath);
+        LLamaEmbeddingOptions execution = CreateExecutionOptions(model);
+        const string valid = "This input completes before the overflow.";
+        const string recovery = "Only this input belongs to the recovered request.";
+        string oversized;
+        SdkEmbedding reference;
+        ArgumentException expectedException;
+        ModelParams parameters = CreateSdkParameters(modelPath, execution);
+        using (LLamaWeights weights = LLamaWeights.LoadFromFile(parameters))
+        using (LLamaEmbedder embedder = new(weights, parameters))
+        {
+            oversized = CreateInputAboveTokenLimit(weights, parameters, execution.ContextSize!.Value);
+            expectedException = await Assert.ThrowsExactlyAsync<ArgumentException>(
+                () => embedder.GetEmbeddingsWithTokenCount(oversized));
+            reference = await GetSdkEmbeddingAsync(embedder, recovery);
+        }
+
+        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, execution);
+        foreach (string[] input in new[] { new[] { oversized }, new[] { valid, oversized } })
+        {
+            ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(() => generator.GenerateAsync(input));
+            Assert.AreEqual(expectedException.ParamName, exception.ParamName);
+            Assert.AreEqual(expectedException.Message, exception.Message);
+            AssertMatchesSdk([reference], await generator.GenerateAsync([recovery]));
+        }
+    }
+
+    [TestMethod]
+    public async Task CompleteEmbeddingModel_EmptyCollectionReturnsNoVectorsAndZeroUsage()
+    {
+        string modelPath = GetEmbeddingModelPath();
+        using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(modelPath) });
+        ModelInfo model = await GetEmbeddingModelAsync(provider, modelPath);
+        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, CreateExecutionOptions(model));
+        string[] input = ["A nonempty request before and after the empty collection."];
+        GeneratedEmbeddings<Embedding<float>> full = await generator.GenerateAsync(input);
+        AssertMatchesSdk([], await generator.GenerateAsync([]));
+        AssertMatchesSdk([], await generator.GenerateAsync([], new() { Dimensions = 64 }));
+        AssertMatchesFullResult(full, await generator.GenerateAsync(input));
+    }
+
+    [TestMethod]
+    public async Task CompleteEmbeddingModel_OverlappingDimensionsAndQueuedCancellationAllowReuse()
+    {
+        string modelPath = GetEmbeddingModelPath();
+        using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(modelPath) });
+        ModelInfo model = await GetEmbeddingModelAsync(provider, modelPath);
+        RequireDimensionReduction(model);
+        LLamaEmbeddingOptions execution = CreateExecutionOptions(model);
+        string[] input = ["An active embedding request.", "A distinct queued embedding request."];
+        SdkEmbedding[] reference = await GetSdkReferenceAsync(modelPath, execution, input);
+        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, execution);
+        using ManualResetEventSlim release = new();
+        using CancellationTokenSource cancellation = new();
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int canceledEnumerations = 0;
+
+        IEnumerable<string> HeldInputs()
+        {
+            entered.TrySetResult();
+            Assert.IsTrue(release.Wait(CoordinationTimeout), "The active request was not released.");
+            foreach (string value in input)
+            {
+                yield return value;
+            }
+        }
+
+        IEnumerable<string> CanceledInputs()
+        {
+            Interlocked.Increment(ref canceledEnumerations);
+            yield return input[0];
+        }
+
+        Task<GeneratedEmbeddings<Embedding<float>>> active = Task.Run(
+            () => generator.GenerateAsync(HeldInputs(), new() { Dimensions = 65 }));
+
+        List<Task> requests = [active];
+        try
+        {
+            await entered.Task.WaitAsync(CoordinationTimeout);
+            Task<GeneratedEmbeddings<Embedding<float>>> canceled = generator.GenerateAsync(
+                CanceledInputs(), cancellationToken: cancellation.Token);
+            requests.Add(canceled);
+            Task<GeneratedEmbeddings<Embedding<float>>> queued = generator.GenerateAsync(
+                input.Reverse(), new() { Dimensions = 64 });
+            requests.Add(queued);
+            Assert.IsFalse(canceled.IsCompleted);
+            Assert.IsFalse(queued.IsCompleted);
+            cancellation.Cancel();
+            OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
+                () => canceled.WaitAsync(CoordinationTimeout));
+            Assert.AreEqual(cancellation.Token, exception.CancellationToken);
+            Assert.AreEqual(0, Volatile.Read(ref canceledEnumerations));
+            Assert.IsFalse(active.IsCompleted);
+            Assert.IsFalse(queued.IsCompleted);
+
+            release.Set();
+            AssertMatchesSdk(reference, await active.WaitAsync(GenerationTimeout), 65);
+            AssertMatchesSdk(reference.Reverse().ToArray(), await queued.WaitAsync(GenerationTimeout), 64);
+            AssertMatchesSdk(reference, await generator.GenerateAsync(input).WaitAsync(GenerationTimeout));
+        }
+        finally
+        {
+            release.Set();
+            try
+            {
+                await Task.WhenAll(requests).WaitAsync(GenerationTimeout);
+            }
+            catch (OperationCanceledException)
+            {
+                // The queued cancellation is expected; drain all requests before disposing native resources.
             }
         }
     }
 
     [TestMethod]
-    public async Task CompleteEmbeddingModel_RejectsBatchAndContextOverflowAndMatchesFullBatchReference()
+    public async Task CompleteEmbeddingModel_CancellationBetweenInputsDiscardsPartialResultsAndUsage()
     {
         string modelPath = GetEmbeddingModelPath();
-        using LLamaModelProvider provider = new(new LLamaProviderOptions
+        using LLamaModelProvider provider = new(new LLamaProviderOptions { ModelsDirectoryPath = Path.GetDirectoryName(modelPath) });
+        ModelInfo model = await GetEmbeddingModelAsync(provider, modelPath);
+        RequireDimensionReduction(model);
+        LLamaEmbeddingOptions execution = CreateExecutionOptions(model);
+        string[] input = ["This input finishes before cancellation.", "A different input for the next request."];
+        SdkEmbedding[] reference = await GetSdkReferenceAsync(modelPath, execution, input);
+        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, execution);
+        using CancellationTokenSource cancellation = new();
+        bool reachedSecondInput = false;
+        bool enumerationDisposed = false;
+
+        IEnumerable<string> CancelBetweenInputs()
         {
-            ModelsDirectoryPath = Path.GetDirectoryName(modelPath)
-        });
-        await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None);
+            try
+            {
+                yield return input[0];
+                reachedSecondInput = true;
+                cancellation.Cancel();
+                yield return input[1];
+                Assert.Fail("The canceled request continued enumerating inputs.");
+            }
+            finally
+            {
+                enumerationDisposed = true;
+            }
+        }
 
-        ModelInfo model = (await provider.GetModelsAsync()).Where(model => model.Supports(ModelOperations.Embeddings) == true).Single(
-            candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));
-        string architecture = (string)model.Properties!["arch"];
-        LLamaPoolingType declaredPooling = (LLamaPoolingType)int.Parse(
-            (string)model.Properties[$"{architecture}.pooling_type"], CultureInfo.InvariantCulture);
+        OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
+            () => generator.GenerateAsync(CancelBetweenInputs(), new() { Dimensions = 65 }, cancellation.Token).WaitAsync(GenerationTimeout));
+        Assert.AreEqual(cancellation.Token, exception.CancellationToken);
+        Assert.IsTrue(reachedSecondInput);
+        Assert.IsTrue(enumerationDisposed);
+        AssertMatchesSdk([reference[1]], await generator.GenerateAsync([input[1]]));
+        AssertMatchesSdk(reference, await generator.GenerateAsync(input, new() { Dimensions = 64 }), 64);
+    }
 
-        // Guard the defaults used by model-free validation against changes to the pinned SDK.
-        LLamaEmbeddingGenerator.ExecutionParameters defaults = LLamaEmbeddingGenerator.ValidateOptions(model, null);
-        ModelParams parameters = new(modelPath);
-        Assert.AreEqual(parameters.BatchSize, defaults.ResolvedBatchSize);
-        Assert.AreEqual(parameters.UBatchSize, defaults.ResolvedUBatchSize);
-        Assert.AreEqual(LLamaPoolingType.Unspecified, parameters.PoolingType);
-        Assert.AreEqual(LLamaAttentionType.Unspecified, parameters.AttentionType);
-        parameters.ContextSize = 256;
-        parameters.GpuLayerCount = 0;
-        parameters.BatchSize = 256;
-        parameters.UBatchSize = 256;
-        parameters.Embeddings = true;
+    private static async Task<ModelInfo> GetEmbeddingModelAsync(LLamaModelProvider provider, string modelPath)
+    {
+        return (await provider.GetModelsAsync(refresh: true, cancellationToken: CancellationToken.None))
+            .Where(model => model.Supports(ModelOperations.Embeddings) == true)
+            .Single(candidate => string.Equals((string)candidate.Properties!["path"], modelPath, StringComparison.OrdinalIgnoreCase));
+    }
 
+    private static void RequireDimensionReduction(ModelInfo model)
+    {
+        if (model.Embedding!.DefaultDimensions!.Value <= 65)
+        {
+            Assert.Inconclusive("This test requires an embedding model with more than 65 default dimensions.");
+        }
+    }
+
+    private static LLamaEmbeddingOptions CreateExecutionOptions(ModelInfo model) => new()
+    {
+        ContextSize = Math.Min(256, model.ContextLength!.Value),
+        BatchSize = 256,
+        MicroBatchSize = 256
+    };
+
+    private static ModelParams CreateSdkParameters(string modelPath, LLamaEmbeddingOptions execution) => new(modelPath)
+    {
+        ContextSize = (uint)execution.ContextSize!.Value,
+        GpuLayerCount = execution.GpuLayerCount,
+        BatchSize = (uint)execution.BatchSize!.Value,
+        UBatchSize = (uint)execution.MicroBatchSize!.Value,
+        Embeddings = true
+    };
+
+    private sealed record SdkEmbedding(float[] Vector, int Tokens);
+
+    private static async Task<SdkEmbedding> GetSdkEmbeddingAsync(LLamaEmbedder embedder, string input)
+    {
+        var result = await embedder.GetEmbeddingsWithTokenCount(input);
+        return new(result.Embeddings.Single(), result.Tokens);
+    }
+
+    private static async Task<SdkEmbedding[]> GetSdkReferenceAsync(string modelPath, LLamaEmbeddingOptions execution, IEnumerable<string> input)
+    {
+        // Release the reference weights before the caller constructs the wrapper.
+        ModelParams parameters = CreateSdkParameters(modelPath, execution);
         using LLamaWeights weights = LLamaWeights.LoadFromFile(parameters);
-        using (LLamaContext context = weights.CreateContext(parameters))
+        using LLamaEmbedder embedder = new(weights, parameters);
+        List<SdkEmbedding> reference = [];
+        foreach (string value in input)
         {
-            Assert.AreEqual(declaredPooling, context.NativeHandle.PoolingType);
-            LLamaEmbeddingGenerator.ValidateSequencePooling(context.NativeHandle.PoolingType);
+            reference.Add(await GetSdkEmbeddingAsync(embedder, value));
         }
 
-        string longInput = CreateInputAboveTokenLimit(weights, parameters, 64);
-        int longInputTokens = weights.Tokenize(longInput, true, true, parameters.Encoding).Length;
-        Assert.IsGreaterThan(64, longInputTokens);
-        Assert.IsLessThanOrEqualTo(256, longInputTokens);
-        string oversized = CreateInputAboveTokenLimit(weights, parameters, 256);
-        int oversizedTokens = weights.Tokenize(oversized, true, true, parameters.Encoding).Length;
-        Assert.IsGreaterThan(256, oversizedTokens);
-        const string shortInput = "Hello embeddings.";
-        int shortInputTokens = weights.Tokenize(shortInput, true, true, parameters.Encoding).Length;
-        Assert.IsLessThanOrEqualTo(64, shortInputTokens);
-
-        LLamaEmbeddingOptions options = new()
-        {
-            ContextSize = 256,
-            GpuLayerCount = 0,
-            BatchSize = 64,
-            MicroBatchSize = 64
-        };
-
-        using (IEmbeddingGenerator<string, Embedding<float>> smallBatchGenerator = provider.GetEmbeddingGenerator(model, options))
-        {
-            ArgumentException batchException = await Assert.ThrowsExactlyAsync<ArgumentException>(
-                () => smallBatchGenerator.GenerateAsync([longInput]));
-            Assert.AreEqual("values", batchException.ParamName);
-            StringAssert.Contains(batchException.Message, "index 0");
-            StringAssert.Contains(batchException.Message, $"{longInputTokens} tokens");
-            StringAssert.Contains(batchException.Message, "batch limit of 64");
-            AssertNormalizedVector(model, (await smallBatchGenerator.GenerateAsync([shortInput]))[0]);
-
-            ArgumentException contextException = await Assert.ThrowsExactlyAsync<ArgumentException>(
-                () => smallBatchGenerator.GenerateAsync([oversized]));
-            Assert.AreEqual("values", contextException.ParamName);
-            StringAssert.Contains(contextException.Message, $"{oversizedTokens} tokens");
-            StringAssert.Contains(contextException.Message, "longer than the context window of 256");
-            AssertNormalizedVector(model, (await smallBatchGenerator.GenerateAsync([shortInput]))[0]);
-        }
-
-        using IEmbeddingGenerator<string, Embedding<float>> generator = provider.GetEmbeddingGenerator(model, options with
-        {
-            BatchSize = 256,
-            MicroBatchSize = 256,
-        });
-
-        GeneratedEmbeddings<Embedding<float>> result = await generator.GenerateAsync([longInput, shortInput]);
-        Assert.HasCount(2, result);
-        Assert.IsNotNull(result.Usage);
-        Assert.AreEqual((long)longInputTokens + shortInputTokens, result.Usage.InputTokenCount);
-        Assert.AreEqual((long)longInputTokens + shortInputTokens, result.Usage.TotalTokenCount);
-        foreach (Embedding<float> embedding in result)
-        {
-            AssertNormalizedVector(model, embedding);
-        }
-
-        using LLamaEmbedder reference = new(weights, parameters);
-        IReadOnlyList<float[]> referenceVectors = await reference.GetEmbeddings(longInput);
-        Assert.HasCount(1, referenceVectors);
-        float[] actual = result[0].Vector.ToArray();
-        Assert.HasCount(model.Embedding!.DefaultDimensions!.Value, referenceVectors[0]);
-        for (int i = 0; i < actual.Length; i++)
-        {
-            Assert.IsTrue(float.IsFinite(referenceVectors[0][i]));
-            Assert.AreEqual(referenceVectors[0][i], actual[i], 0.00001f, $"Embedding component {i} differs from the full-batch LLamaSharp reference.");
-        }
-
-        ArgumentException exception = await Assert.ThrowsExactlyAsync<ArgumentException>(
-            () => generator.GenerateAsync([oversized]));
-        StringAssert.Contains(exception.Message, "longer than the context window");
-        AssertNormalizedVector(model, (await generator.GenerateAsync([shortInput]))[0]);
+        return reference.ToArray();
     }
 
     private static string CreateInputAboveTokenLimit(LLamaWeights weights, ModelParams parameters, int tokenLimit)
     {
         string input = "hello";
-        while (weights.Tokenize(input, true, true, parameters.Encoding).Length <= tokenLimit)
+        for (int attempt = 0; attempt < 16; attempt++)
         {
-            input += " hello";
+            // Tokenization only constructs boundary inputs; expected usage always comes from the SDK result.
+            if (weights.Tokenize(input, true, true, parameters.Encoding).Length > tokenLimit)
+            {
+                return input;
+            }
+
+            input += " " + input;
         }
 
+        Assert.Fail($"Could not construct an input above {tokenLimit} tokens.");
         return input;
+    }
+
+    private static void AssertMatchesSdk(SdkEmbedding[] reference, GeneratedEmbeddings<Embedding<float>> actual, int? dimensions = null)
+    {
+        Assert.HasCount(reference.Length, actual);
+        Assert.IsNotNull(actual.Usage);
+        long tokens = reference.Sum(result => (long)result.Tokens);
+        Assert.AreEqual(tokens, actual.Usage.InputTokenCount);
+        Assert.AreEqual(tokens, actual.Usage.TotalTokenCount);
+        for (int index = 0; index < reference.Length; index++)
+        {
+            AssertMatchesVector(reference[index].Vector, actual[index], dimensions ?? reference[index].Vector.Length, index);
+        }
+    }
+
+    private static void AssertMatchesFullResult(GeneratedEmbeddings<Embedding<float>> expected, GeneratedEmbeddings<Embedding<float>> actual)
+    {
+        Assert.HasCount(expected.Count, actual);
+        Assert.IsNotNull(expected.Usage);
+        Assert.IsNotNull(actual.Usage);
+        Assert.AreEqual(expected.Usage.InputTokenCount, actual.Usage.InputTokenCount);
+        Assert.AreEqual(expected.Usage.TotalTokenCount, actual.Usage.TotalTokenCount);
+        for (int index = 0; index < expected.Count; index++)
+        {
+            AssertMatchesVector(expected[index].Vector.ToArray(), actual[index], expected[index].Vector.Length, index);
+        }
+    }
+
+    private static void AssertMatchesVector(float[] full, Embedding<float> actual, int dimensions, int inputIndex)
+    {
+        AssertNormalizedVector(dimensions, actual);
+        double norm = dimensions < full.Length
+            ? Math.Sqrt(full.Take(dimensions).Sum(component => (double)component * component))
+            : 1d;
+        for (int component = 0; component < dimensions; component++)
+        {
+            Assert.AreEqual((float)(full[component] / norm), actual.Vector.Span[component], 0.00001f,
+                $"Input {inputIndex}, component {component}, requested dimensions {dimensions} differs from the SDK vector or its normalized prefix.");
+        }
     }
 
     private static string GetEmbeddingModelPath()

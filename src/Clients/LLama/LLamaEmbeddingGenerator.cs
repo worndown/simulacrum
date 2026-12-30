@@ -144,9 +144,11 @@ public class LLamaEmbeddingGenerator : EmbeddingGeneratorBase, IEmbeddingGenerat
     public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         int? requestedDimensions = options?.Dimensions;
-        int dimensions = requestedDimensions ?? this.ModelInfo.Embedding?.DefaultDimensions
-            ?? throw new ArgumentException("Local embeddings require a known vector width.");
-        if (requestedDimensions is not null && (dimensions < MinimumDimensions || dimensions > this.ModelInfo.Embedding?.DefaultDimensions))
+        int dimensions = requestedDimensions 
+                         ?? this.ModelInfo.Embedding?.DefaultDimensions
+                         ?? throw new ArgumentException("Local embeddings require a known vector width.");
+        if (requestedDimensions is not null &&
+            (dimensions < MinimumDimensions || dimensions > this.ModelInfo.Embedding?.DefaultDimensions))
         {
             throw new ArgumentException($"Invalid number of dimensions. Model {this.ModelInfo.Id} accepts requested dimensions from {MinimumDimensions} to {this.ModelInfo.Embedding?.DefaultDimensions}.", nameof(options));
         }

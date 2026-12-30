@@ -3,9 +3,9 @@ using Microsoft.Extensions.AI;
 namespace Simulacrum.AI.Chat;
 
 /// <summary>
-/// Application service that orchestrates domain completion and persistence: load → complete →
-/// save messages → record per-call usage → trigger auto-naming. The caller passes the
-/// <c>IChatClient</c> per request — the service never picks one implicitly.
+/// Application service that orchestrates domain completion and persistence:
+/// load -> complete -> save messages -> record per-call usage -> trigger auto-naming.
+/// The caller passes the <c>IChatClient</c> per request — the service never picks one implicitly.
 /// </summary>
 public interface IConversationService
 {

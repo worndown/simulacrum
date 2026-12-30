@@ -8,9 +8,9 @@ namespace Simulacrum.AI.Storage.Sqlite;
 
 /// <summary>
 /// EF Core context for the SQLite conversation store. Defines the normalized
-/// Folders → Conversations → Messages → ContentParts schema plus the append-only UsageRecords table. The FTS5
-/// full-text index (<see cref="FtsTableName"/>) and its sync triggers are created via raw SQL in the
-/// initial migration and are intentionally absent from this model.
+/// Folders -> Conversations -> Messages => ContentParts schema plus the append-only UsageRecords table.
+/// The FTS5 full-text index (<see cref="FtsTableName"/>) and its sync triggers are created via raw
+/// SQL in the initial migration and are intentionally absent from this model.
 /// </summary>
 internal sealed class ConversationDbContext : DbContext
 {
@@ -87,8 +87,7 @@ internal sealed class ConversationDbContext : DbContext
             entity.Property(f => f.Path).UseCollation("BINARY").ValueGeneratedNever();
             entity.Property(f => f.ParentPath).UseCollation("BINARY");
             entity.HasIndex(f => f.ParentPath);
-            entity.HasOne<FolderEntity>().WithMany().HasForeignKey(f => f.ParentPath)
-                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<FolderEntity>().WithMany().HasForeignKey(f => f.ParentPath).OnDelete(DeleteBehavior.Restrict);
             entity.HasData(new FolderEntity { Path = ConversationPath.Root });
         });
 
@@ -98,8 +97,7 @@ internal sealed class ConversationDbContext : DbContext
             entity.HasKey(c => c.Id);
             entity.Property(c => c.Id).ValueGeneratedNever();
             entity.Property(c => c.Path).IsRequired().UseCollation("BINARY").HasDefaultValue(ConversationPath.Root);
-            entity.HasOne<FolderEntity>().WithMany().HasForeignKey(c => c.Path)
-                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<FolderEntity>().WithMany().HasForeignKey(c => c.Path).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(c => new { c.Path, c.UpdatedAt });
 
             // Sort fields for ConversationQuery (CreatedAt / UpdatedAt / Name).

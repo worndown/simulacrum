@@ -42,7 +42,7 @@ public sealed class StripReasoningProcessor : IContextProcessor
             // else: the message was purely reasoning — drop it.
         }
 
-        // No reasoning found anywhere → return the original list unchanged (no allocation).
+        // No reasoning found anywhere -> return the original list unchanged (no allocation).
         return new ValueTask<IReadOnlyList<ChatMessage>>(filtered ?? messages);
     }
 

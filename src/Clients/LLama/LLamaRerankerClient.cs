@@ -17,14 +17,15 @@ public sealed class LLamaRerankerClient : RerankerBase
     private readonly ILLamaRerankingBackend backend;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly ILLamaRerankingProfile profile;
-    private int disposed;
     private Exception? resetFailure;
+    private int disposed;
 
     /// <summary>
     /// Creates a reranker with model-default context and independently resolved batch defaults.
     /// </summary>
     /// <param name="modelInfo">A reranking descriptor with an existing GGUF path and supported profile metadata.</param>
-    public LLamaRerankerClient(ModelInfo modelInfo) : this(modelInfo, null)
+    public LLamaRerankerClient(ModelInfo modelInfo)
+        : this(modelInfo, null)
     {
     }
 

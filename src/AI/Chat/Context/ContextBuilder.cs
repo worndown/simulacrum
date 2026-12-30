@@ -6,7 +6,7 @@ namespace Simulacrum.AI.Chat.Context;
 /// Default <see cref="IChatContextBuilder"/>: applies an ordered list of
 /// <see cref="IContextProcessor"/> steps, threading each step's output into the next. An empty
 /// pipeline is an identity transform. Compose behavior by supplying processors in the desired order
-/// (e.g. strip reasoning → collapse tool calls → compact when over budget).
+/// (e.g. strip reasoning -> collapse tool calls -> compact when over budget).
 /// </summary>
 public sealed class ContextBuilder : IChatContextBuilder
 {

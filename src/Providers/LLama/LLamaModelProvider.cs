@@ -318,6 +318,7 @@ internal class LLamaModelProvider : ModelProvider, IModelProvider
         GgufModelFile[] projectorModels = classified
             .Where(m => m.Configuration.Options.Operations is ModelOperations.Chat or ModelOperations.Embeddings or ModelOperations.Reranking)
             .Select(m => m.Model).ToArray();
+
         List<ModelInfo> catalog = [];
         foreach ((GgufModelFile model, LLamaModelConfiguration configuration) in classified)
         {

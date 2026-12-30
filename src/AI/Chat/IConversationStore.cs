@@ -17,11 +17,12 @@ namespace Simulacrum.AI.Chat;
 /// </para>
 /// <para>
 /// The token. For the metadata mutations (<see cref="UpdateNameAsync"/>,
-/// <see cref="UpdateFlagsAsync"/>, <see cref="UpdatePathAsync"/>, <see cref="DeleteAsync"/>) the version is the conversation's
-/// <c>UpdatedAt</c> timestamp: read it first (<see cref="GetConversationMetadataAsync"/> or
-/// <see cref="GetConversationAsync"/>) and pass it back as <c>expectedUpdatedAt</c>. Every successful
-/// write advances <c>UpdatedAt</c> to a strictly greater value, so a token is valid for exactly one
-/// mutation. <see cref="AppendMessagesAsync"/> uses a different token — the next message order index —
+/// <see cref="UpdateFlagsAsync"/>, <see cref="UpdatePathAsync"/>, <see cref="DeleteAsync"/>)
+/// the version is the conversation's <c>UpdatedAt</c> timestamp: read it first
+/// (<see cref="GetConversationMetadataAsync"/> or <see cref="GetConversationAsync"/>)
+/// and pass it back as <c>expectedUpdatedAt</c>. Every successful write advances <c>UpdatedAt</c>
+/// to a strictly greater value, so a token is valid for exactly one mutation.
+/// <see cref="AppendMessagesAsync"/> uses a different token — the next message order index —
 /// documented on that method.
 /// </para>
 /// <para>

@@ -985,7 +985,7 @@ internal sealed class ChatApplication
         ModelInfo[] models = [];
         try
         {
-            using IModelProvider discovery = this.CreateProvider(settings);
+            using IModelProvider discovery = this.CreateProvider(settings, discover: true);
             models = ChatModelCatalog.GetCandidates(await discovery.GetModelsAsync(cancellationToken: cancellationToken).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1104,7 +1104,7 @@ internal sealed class ChatApplication
         }
     }
 
-    private IModelProvider CreateProvider(ChatSettings settings)
+    private IModelProvider CreateProvider(ChatSettings settings, bool discover = false)
     {
         if (settings.Provider == Provider.LLama)
         {
@@ -1121,7 +1121,10 @@ internal sealed class ChatApplication
         Uri? endpoint = settings.Endpoint is null ? null : new Uri(settings.Endpoint);
         return this.providerFactory.CreateProvider(settings.Provider, new CloudProviderOptions
         {
-            ApiKey = settings.ApiKey, Endpoint = endpoint, ChatProtocol = settings.ChatProtocol
+            ApiKey = settings.ApiKey, Endpoint = endpoint, ChatProtocol = settings.ChatProtocol,
+            FoundryProjectEndpoint = discover && settings.Provider == Provider.Azure &&
+                SystemUtil.GetEnvironmentVariableValue("FOUNDRY_PROJECT_ENDPOINT") is { Length: > 0 } projectEndpoint
+                    ? new Uri(projectEndpoint, UriKind.Absolute) : null
         });
     }
 

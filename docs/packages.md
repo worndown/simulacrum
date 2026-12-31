@@ -68,7 +68,7 @@ Direct construction does not discover models. Compatibility, including tools and
 | Provider enum | Environment variables | Chat API |
 | --- | --- | --- |
 | `Provider.OpenAI` | `OPENAI_API_KEY` | Responses at `https://api.openai.com/v1/` |
-| `Provider.Azure` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT` | Responses by default; explicit Messages or Chat Completions |
+| `Provider.Azure` | `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_ENDPOINT`; optional `FOUNDRY_PROJECT_ENDPOINT` for discovery | Responses by default; explicit Messages or Chat Completions |
 | `Provider.Anthropic` | `ANTHROPIC_API_KEY` | Messages at `https://api.anthropic.com/` |
 | `Provider.Google` | `GEMINI_API_KEY` | Gemini `generateContent` |
 | `Provider.DeepSeek` | `DEEPSEEK_API_KEY` | Chat Completions at `https://api.deepseek.com/` |
@@ -111,7 +111,7 @@ and rejects ID-only calls before native initialization.
 A supplied `Models` collection is copied when the provider is created. It replaces remote
 enumeration on initial load and refresh, including an explicitly empty collection. Changes
 to the original list have no effect. Omit `Models` to use the provider's remote discovery;
-Azure requires a configured catalog only when listing models.
+Azure additionally requires a Foundry project endpoint to list remote deployments.
 
 ### Model discovery
 
@@ -143,7 +143,7 @@ using IChatClient client = provider.GetChatClient(selected);
 | Google | Lists all pages and removes `models/`; maps `generateContent` and `embedContent` independently, preserving dual-operation records and previews. Missing actions or limits stay unknown; dimensions are not inferred from the registry |
 | DeepSeek | Calls `/models`; uses API metadata with no registry fallback. Missing IDs or invalid supplied token limits fail discovery; absent limits remain unknown |
 | OpenRouter | Calls `/api/v1/models` with pagination; maps API metadata and excludes `:batch`, `:free`, and IDs starting with `~` |
-| Azure | Uses the supplied `CloudProviderOptions.Models` snapshot; absent catalogs make only `GetModelsAsync` throw `NotSupportedException` |
+| Azure | Uses the supplied `CloudProviderOptions.Models` snapshot, otherwise lists all Foundry deployment pages when a project endpoint is configured; without either, only `GetModelsAsync` throws `NotSupportedException` |
 | Local LLama | Recursively reads GGUF metadata without loading weights or native libraries; see [local discovery](llama.md#model-discovery) |
 
 `GetChatClient` accepts exact IDs or discovered, registry, or hand-written definitions regardless of cloud catalog membership. Connection settings select the transport, and the ID identifies the target. LLama requires file metadata. Catalog entries describe capabilities, not guaranteed model access or deployment availability.
@@ -228,6 +228,12 @@ candidates; use `manual:<id>` for a numeric ID. Saved IDs, explicit protocols, a
 metadata reopen without discovery. Enter `list` at the saved model prompt to refresh the
 selection. Local selection and validation are described in the [LLama guide](llama.md).
 
+For interactive Azure listing, set `FOUNDRY_PROJECT_ENDPOINT` and run `az login` first.
+The sample reads that variable only when listing, while still prompting for the API key,
+resource endpoint and protocol for inference. CLI authentication or project access errors
+leave manual selection available. Saved settings keep the existing format, and running
+an already configured chat never requires discovery or Azure CLI authentication.
+
 ### Refreshing catalogs
 
 Call `await provider.GetModelsAsync(refresh: true, cancellationToken: cancellationToken)` to query the provider again or rescan local files. Configured cloud catalogs return their original immutable snapshot on refresh. Each provider instance serializes discovery: concurrent initial calls share the first successful discovery, while every explicit refresh performs its own discovery. Ordinary calls return an existing snapshot immediately, even while a refresh runs. Cancellation is checked before returning cached results.
@@ -238,20 +244,57 @@ Applications manage persistence, expiration, and offline availability. The SDK i
 
 ### Azure configuration
 
-Set `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`, or supply explicit connection
-options. Azure has no remote deployment discovery in scope. Supply `Models` when the
-application needs a catalog; populated and explicitly empty catalogs are both supported.
+Azure has independent endpoints and credentials for discovery and inference:
+
+| Configuration | Discovery | Inference |
+| --- | --- | --- |
+| API key and resource endpoint | `NotSupportedException` | API key, no Azure CLI required |
+| Foundry project endpoint only | Azure CLI, no API key required | `InvalidOperationException` when creating a client |
+| Both configurations | Azure CLI | API key |
+| Explicit `Models`, including empty | Configured snapshot, including refresh | Available with inference credentials |
+
+`Endpoint` is the resource base URI, such as `https://your-resource.openai.azure.com/`.
+`FoundryProjectEndpoint` is an absolute HTTPS project URI, such as
+`https://your-resource.services.ai.azure.com/api/projects/your-project`. It rejects
+resource-only URLs, embedded credentials, query strings and fragments. Never put a
+project URI in the inference `Endpoint`.
+
+These examples use explicit options; inference credentials also fall back independently
+to `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`.
 
 ```csharp
 using Microsoft.Extensions.AI;
 using Simulacrum.AI;
 
-using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(
+Uri projectEndpoint = new("https://your-resource.services.ai.azure.com/api/projects/your-project");
+Uri resourceEndpoint = new("https://your-resource.openai.azure.com/");
+
+// Discovery only: install Azure CLI and run az login; no API key is required.
+using IModelProvider discovery = ModelProviderFactory.Default.CreateProvider(
+    Provider.Azure, new CloudProviderOptions { FoundryProjectEndpoint = projectEndpoint });
+IReadOnlyList<ModelInfo> deployments = await discovery.GetModelsAsync();
+
+// Inference only: this never invokes Azure CLI.
+using IModelProvider inference = ModelProviderFactory.Default.CreateProvider(
+    Provider.Azure, new CloudProviderOptions { ApiKey = "your-azure-api-key", Endpoint = resourceEndpoint });
+using IChatClient client = inference.GetChatClient("production-chat");
+
+// Combined: each endpoint retains its own authentication and request routes.
+using IModelProvider combined = ModelProviderFactory.Default.CreateProvider(
+    Provider.Azure, new CloudProviderOptions
+    {
+        FoundryProjectEndpoint = projectEndpoint,
+        ApiKey = "your-azure-api-key", Endpoint = resourceEndpoint,
+        ChatProtocol = ChatProtocol.ChatCompletions
+    });
+
+// A configured catalog takes precedence over discovery, even on refresh.
+using IModelProvider configured = ModelProviderFactory.Default.CreateProvider(
     Provider.Azure,
     new CloudProviderOptions
     {
         ApiKey = "your-azure-api-key",
-        Endpoint = new Uri("https://your-resource.openai.azure.com/"),
+        Endpoint = resourceEndpoint,
         Models =
         [
             new ModelInfo("production-chat")
@@ -260,8 +303,33 @@ using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(
             }
         ]
     });
-using IChatClient client = provider.GetChatClient("another-deployment");
+IReadOnlyList<ModelInfo> configuredModels = await configured.GetModelsAsync();
 ```
+
+Only `CreateProvider(Provider.Azure)` automatically reads `FOUNDRY_PROJECT_ENDPOINT`.
+Explicit options must supply `FoundryProjectEndpoint`; the API-key factory overload also
+keeps its inference-only behavior. Non-Azure providers reject a project endpoint.
+Constructing a discovery-only provider is supported. Creating chat or embedding clients
+requires both inference credentials; a project endpoint does not supply them. Azure
+configurations without a project endpoint retain construction-time credential validation.
+
+Install [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli), run `az login`
+(use `az login --tenant <tenant-id>` when needed), then select the account with
+`az account set --subscription <subscription-id>`. See the
+[local authentication guidance](https://learn.microsoft.com/en-us/dotnet/azure/sdk/authentication-local-development-dev-accounts).
+Your signed-in identity must have permission to read deployments in the project; ask
+an administrator to check a suitable Foundry User (formerly Azure AI User) role at the
+appropriate scope. See [Foundry access control](https://learn.microsoft.com/azure/foundry/concepts/rbac-foundry).
+Only Azure CLI credentials are used for discovery in this release. Authentication starts
+with the first remote listing; configured catalogs bypass it entirely.
+
+All deployment pages are returned in service order. `Id` preserves the exact deployment
+identifier used in requests; `Name` is the underlying model name, falling back to the ID.
+`Publisher` is informational. `Properties` retains `modelVersion`, `connectionName` and
+the immutable raw string dictionary `capabilities` when supplied. Typed operation support,
+protocols, token limits and reasoning remain unknown. See the
+[Foundry SDK guide](https://learn.microsoft.com/en-us/dotnet/api/overview/azure/ai.projects-readme)
+and [deployment listing reference](https://learn.microsoft.com/en-us/azure/foundry/reference/rest/deployments-list).
 
 Supply the resource base endpoint, without an API or deployment path. Responses is the
 default. Set `CloudProviderOptions.ChatProtocol` explicitly for another supported route:
@@ -273,9 +341,18 @@ default. Set `CloudProviderOptions.ChatProtocol` explicitly for another supporte
 | `ChatCompletions` | `openai/v1/chat/completions` |
 
 The requested ID is sent unchanged as the deployment name. Arbitrary deployment IDs work
-with populated, empty, or absent catalogs. An absent catalog makes only `GetModelsAsync`
-throw a descriptive `NotSupportedException`; chat and embeddings remain available.
+with populated, empty, or absent catalogs. Without both a catalog and a project endpoint,
+only `GetModelsAsync` throws a descriptive `NotSupportedException`; configured inference
+remains available. Discovered metadata never selects the protocol or changes the route.
 Embedding requests use `openai/v1/embeddings` regardless of the selected chat protocol.
+
+If discovery cannot find Azure CLI, install it and ensure `az` is on `PATH`. For missing
+or expired sign-in, run `az login` again and verify the tenant and selected account.
+A 401 indicates rejected authentication; a 403 indicates insufficient project access.
+Check the project URI and role assignments with an administrator for a 403. Discovery
+errors preserve the underlying SDK exception in `InnerException`, and cancellation
+propagates unchanged. Existing API-key inference works without Azure CLI or a login;
+this additive feature requires no migration.
 
 ## Streaming and tool results
 

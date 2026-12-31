@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- Added optional Azure Foundry deployment discovery through `CloudProviderOptions.FoundryProjectEndpoint` and Azure CLI authentication (`az login`), suitable for a minor release with no consumer migration. The environment-only factory reads `FOUNDRY_PROJECT_ENDPOINT`. Discovery can run without an API key; API-key inference retains its separate resource endpoint and needs no CLI login.
+- Foundry discovery preserves deployment IDs, model names, publishers, versions, connections, and raw immutable capabilities. Configured catalogs keep precedence, including empty catalogs and refreshes. The Chat sample supports optional Foundry listing with manual fallback and reopens saved chats without discovery.
+
 ## [1.8.0] - 2026-1230
 
 - **Breaking API change.** Renamed `IAIProvider` to `IModelProvider`, `IAIProviderFactory` to `IModelProviderFactory`, and `AIProviderFactory` to `ModelProviderFactory`. Recompile consumers and custom providers.

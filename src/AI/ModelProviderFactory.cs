@@ -46,6 +46,11 @@ public sealed class ModelProviderFactory : IModelProviderFactory
     internal IModelProvider CreateProvider(Provider provider, CloudProviderOptions options, HttpClient? httpClient)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (provider != Provider.Azure && options.FoundryProjectEndpoint is not null)
+        {
+            throw new ArgumentException("FoundryProjectEndpoint is supported only by Azure.", nameof(options));
+        }
+
         return provider switch
         {
             Provider.OpenAI => new OpenAIModelProvider(options, httpClient),
@@ -61,7 +66,7 @@ public sealed class ModelProviderFactory : IModelProviderFactory
 
     /// <summary>
     /// Creates model provider instance.
-    /// Reads API key from environment variable.
+    /// Reads connection settings from environment variables, including FOUNDRY_PROJECT_ENDPOINT for Azure discovery.
     /// </summary>
     /// <param name="provider">Provider type.</param>
     /// <returns>model provider instance.</returns>

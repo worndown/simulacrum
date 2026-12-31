@@ -24,6 +24,8 @@ internal abstract class CloudModelProvider : ModelProvider
     private readonly ChatProtocol chatProtocol;
     private readonly HttpClient? httpClient;
     private readonly bool hasExplicitEndpoint;
+    private readonly string? apiKey;
+    private readonly Uri? endpoint;
 
     /// <summary>
     /// Initializes a cloud model provider.
@@ -66,19 +68,18 @@ internal abstract class CloudModelProvider : ModelProvider
             _ => throw new ArgumentException($"Unknown cloud provider: {type}.")
         };
         
-        this.ApiKey = options.ApiKey
-                      ?? SystemUtil.GetEnvironmentVariableValue(keyVariable)
-                      ?? throw new ArgumentException($"Missing {type} API key.");
+        bool discoveryOnlyAllowed = type == Provider.Azure && options.FoundryProjectEndpoint is not null;
+        this.apiKey = options.ApiKey ?? SystemUtil.GetEnvironmentVariableValue(keyVariable);
 
-        if (string.IsNullOrWhiteSpace(this.ApiKey))
+        if (!discoveryOnlyAllowed && string.IsNullOrWhiteSpace(this.apiKey))
         {
             throw new ArgumentException($"Missing {type} API key.");
         }
         
-        Uri endpoint = options.Endpoint ?? type switch
+        Uri? endpoint = options.Endpoint ?? type switch
         {
             Provider.OpenAI => new Uri("https://api.openai.com/v1/"),
-            Provider.Azure => new Uri(SystemUtil.GetEnvironmentVariableValue("AZURE_OPENAI_ENDPOINT") ?? throw new ArgumentException("Missing Azure endpoint.")),
+            Provider.Azure => SystemUtil.GetEnvironmentVariableValue("AZURE_OPENAI_ENDPOINT") is { } value ? new Uri(value) : null,
             Provider.Anthropic => new Uri("https://api.anthropic.com/"),
             Provider.Google => new Uri("https://generativelanguage.googleapis.com/"),
             Provider.DeepSeek => new Uri("https://api.deepseek.com/"),
@@ -86,7 +87,12 @@ internal abstract class CloudModelProvider : ModelProvider
             _ => throw new ArgumentException($"Unknown cloud provider: {type}.")
         };
 
-        this.Endpoint = new UriBuilder(endpoint) { Path = endpoint.AbsolutePath.TrimEnd('/') + "/" }.Uri;
+        if (!discoveryOnlyAllowed && endpoint is null)
+        {
+            throw new ArgumentException("Missing Azure endpoint.");
+        }
+
+        this.endpoint = endpoint is null ? null : new UriBuilder(endpoint) { Path = endpoint.AbsolutePath.TrimEnd('/') + "/" }.Uri;
         this.httpClient = httpClient;
         this.hasExplicitEndpoint = options.Endpoint is not null;
     }
@@ -94,12 +100,12 @@ internal abstract class CloudModelProvider : ModelProvider
     /// <summary>
     /// Gets the API key used to authenticate with the cloud service.
     /// </summary>
-    protected string ApiKey { get; }
+    protected string ApiKey => !string.IsNullOrWhiteSpace(this.apiKey) ? this.apiKey : throw MissingInferenceConfiguration();
 
     /// <summary>
     /// Gets the endpoint URI.
     /// </summary>
-    protected Uri Endpoint { get; }
+    protected Uri Endpoint => this.endpoint ?? throw MissingInferenceConfiguration();
 
     /// <summary>
     /// Creates a chat adapter without consulting discovery, publisher, or advertised protocols.
@@ -175,6 +181,7 @@ internal abstract class CloudModelProvider : ModelProvider
     private IChatClient CreateChatClient(string modelId, ModelInfo? modelInfo)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
+        this.EnsureInferenceConfigured();
         Uri endpoint = this.GetChatEndpoint();
 
         return this.chatProtocol switch
@@ -218,6 +225,7 @@ internal abstract class CloudModelProvider : ModelProvider
     private IEmbeddingGenerator<string, Embedding<float>> CreateEmbeddingGenerator(string modelId, ModelInfo? modelInfo)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modelId);
+        this.EnsureInferenceConfigured();
         if (this.Type == Provider.Google)
         {
             return new GoogleEmbeddingGenerator(this.CreateGoogleClient(), modelId, modelInfo, this.Endpoint);
@@ -252,6 +260,18 @@ internal abstract class CloudModelProvider : ModelProvider
             throw new NotSupportedException($"Embedding generation is not supported by {this.Type}.");
         }
     }
+
+    private void EnsureInferenceConfigured()
+    {
+        if (string.IsNullOrWhiteSpace(this.apiKey) || this.endpoint is null)
+        {
+            throw MissingInferenceConfiguration();
+        }
+    }
+
+    private static InvalidOperationException MissingInferenceConfiguration() => new(
+        "Azure inference requires an API key and resource endpoint. Supply CloudProviderOptions.ApiKey and Endpoint " +
+        "or AZURE_OPENAI_API_KEY and AZURE_OPENAI_ENDPOINT. FoundryProjectEndpoint enables discovery only.");
 
     /// <summary>
     /// Forwards HTTP requests to the supplied HTTP client while preserving the original request content.

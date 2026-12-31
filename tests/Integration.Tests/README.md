@@ -28,9 +28,24 @@ dotnet test tests/Integration.Tests/Integration.Tests.csproj -c Release --filter
 dotnet test tests/Integration.Tests/Integration.Tests.csproj -c Release --filter "TestCategory=CloudIntegration&TestCategory=ConversationIntegration&Name~gpt-6.1-terra"
 ```
 
-Discovery tests refresh isolated catalogs and report inconclusive results when API keys
-are missing. Cloud execution fixtures use exact IDs without discovery; Azure does not
-enumerate deployments without an explicitly configured catalog. Messages scenarios
+Discovery tests refresh isolated catalogs and report inconclusive results when their
+configuration is missing. For Azure discovery, set `FOUNDRY_PROJECT_ENDPOINT` to an HTTPS
+project endpoint such as `https://resource.services.ai.azure.com/api/projects/project`,
+install Azure CLI, run `az login` and select the correct account with
+`az account set --subscription <subscription-id>`. The signed-in identity needs permission
+to list project deployments; see [Foundry access control](https://learn.microsoft.com/azure/foundry/concepts/rbac-foundry).
+Azure discovery needs no API key, uses a 60-second cancellation timeout, and requires
+at least one model deployment. Missing project configuration is inconclusive; configured
+authentication, authorization and empty-project failures are surfaced. Run it separately:
+
+```powershell
+dotnet test tests/Integration.Tests/Integration.Tests.csproj -c Release --filter "FullyQualifiedName~AzureDiscoveryTests"
+```
+
+`AZURE_OPENAI_ENDPOINT` remains the resource base endpoint for API-key inference, independent
+of the project URI. Cloud execution fixtures use exact IDs without discovery and need no
+Azure CLI installation or login. See [Azure configuration and troubleshooting](../../docs/packages.md#azure-configuration).
+Messages scenarios
 choose a 4,096-token completion budget, and enabled title generation uses an explicit
 1,024-token budget. Client model metadata is optional. The live hosted web search smoke tests
 validate citations when the provider returns them.

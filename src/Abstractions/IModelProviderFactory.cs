@@ -6,7 +6,7 @@
 public interface IModelProviderFactory
 {
     /// <summary>
-    /// Creates model provider instance.
+    /// Creates a provider using environment settings. Azure also reads FOUNDRY_PROJECT_ENDPOINT for discovery.
     /// </summary>
     /// <param name="provider">Provider type.</param>
     /// <returns>model provider instance.</returns>
@@ -23,6 +23,8 @@ public interface IModelProviderFactory
 
     /// <summary>
     /// Creates a cloud provider with explicit connection, chat protocol, and catalog configuration.
+    /// Azure discovery requires an explicit CloudProviderOptions.FoundryProjectEndpoint or Models catalog;
+    /// this overload does not read FOUNDRY_PROJECT_ENDPOINT.
     /// </summary>
     /// <param name="provider">Cloud hosting service.</param>
     /// <param name="options">Cloud provider configuration.</param>

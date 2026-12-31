@@ -26,8 +26,11 @@ foreach (ModelInfo model in models.Where(model => model.Supports(ModelOperations
 `GetModelsAsync()` returns one immutable snapshot of all discovered descriptors.
 Use `model.Supports(ModelOperations.Embeddings) == true` for confirmed embedding support.
 Use `model.Supports(ModelOperations.Chat) != false` for chat candidates, labeling unknown support. Anthropic, DeepSeek, and OpenRouter
-discover no embedding descriptors. Azure uses an explicitly configured catalog
-and supports arbitrary embedding deployment IDs. The first call discovers models;
+discover no embedding descriptors. Azure supports arbitrary embedding deployment IDs
+and can list Foundry deployments or use an explicitly configured catalog. Foundry
+leaves typed embedding support unknown, so a confirmed-support filter excludes those
+deployments; select a known embedding deployment ID or supply a descriptor yourself.
+The first call discovers models;
 subsequent calls reuse the cached snapshot, including empty results. Pass `refresh: true`
 to repeat discovery. Previously returned snapshots remain unchanged, and failed
 or cancelled discovery preserves the previous snapshot.
@@ -48,8 +51,15 @@ The separate `ModelRegistry.OpenAI.AllEmbeddingModels` and
 Individual definitions are available as `ModelRegistry.OpenAI.TextEmbedding3Small`,
 `TextEmbedding3Large`, `TextEmbeddingAda002`, and
 `ModelRegistry.Google.GeminiEmbedding001`. Existing `AllModels` collections remain
-chat-only. Azure catalogs contain the descriptors supplied through
-`CloudProviderOptions.Models`.
+chat-only. Azure catalogs use `CloudProviderOptions.Models` when supplied, including
+empty catalogs, otherwise optional `FoundryProjectEndpoint` discovery. See
+[Azure configuration](packages.md#azure-configuration) for discovery-only, inference-only,
+combined, and configured catalog examples. Discovery uses Azure CLI and a project
+endpoint; embedding generation uses an API key and resource endpoint, appending
+`openai/v1/embeddings`. API-key embeddings require no Azure CLI installation or login.
+Use the exact deployment `Id`, rather than the underlying model `Name`. Foundry raw
+capabilities are retained in `Properties["capabilities"]`; operation support, token
+limits, reasoning and dimensions remain unknown.
 
 OpenAI preserves all valid listed IDs with unknown operation support; it does not enrich
 models from the registry. Google maps `embedContent` and `generateContent` independently.

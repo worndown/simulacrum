@@ -37,6 +37,8 @@ This example sends an exact ID without discovery or registry membership. A named
 
 The [breaking API migration guide](docs/packages.md#migrating-model-consumers) covers `ModelInfo`, nullable capabilities, custom providers, and explicit Azure protocols.
 
+Azure can [discover Foundry deployments](docs/packages.md#azure-configuration) using a separate `CloudProviderOptions.FoundryProjectEndpoint` and Azure CLI (`az login`), without an API key. API-key inference continues to use a resource endpoint and needs no Azure CLI. Existing applications require no migration for this additive discovery feature.
+
 For SQLite persistence, install `Simulacrum.AI.Storage.Sqlite`.
 
 ## Documentation

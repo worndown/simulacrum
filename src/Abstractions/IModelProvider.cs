@@ -10,9 +10,11 @@ namespace Simulacrum.AI;
 /// snapshot on subsequent calls. Request an explicit refresh to repeat discovery. You can create
 /// cloud clients from exact IDs or known model definitions without discovery. Applications control persistence,
 /// expiration, and offline access.
-/// Cloud discovery uses the provider's configured base URI through its SDK or the internal REST client.
-/// A configured cloud catalog replaces remote discovery. Azure requires a configured catalog to list
-/// models; local LLaMA scans GGUF files. Cloud client creation never requires discovery or registry membership.
+/// Cloud discovery uses the provider's configured endpoint through its SDK or the internal REST client.
+/// A configured cloud catalog replaces remote discovery. Azure lists deployments using a separate
+/// Foundry project endpoint and Azure CLI authentication, or a configured catalog; local LLaMA scans GGUF files.
+/// Cloud client creation never requires discovery or registry membership. Azure inference requires an
+/// API key and resource endpoint, independently of discovery configuration.
 /// </remarks>
 public interface IModelProvider : IDisposable
 {

@@ -64,6 +64,21 @@ public sealed class ModelConsumerTests
     }
 
     [TestMethod]
+    public async Task FoundryDiscoveryOnly_WithConfiguredEmptyCatalogRequiresNoApiKeyOrCli()
+    {
+        using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.Azure, new CloudProviderOptions
+        {
+            ApiKey = "", FoundryProjectEndpoint = new Uri("https://foundry.invalid/api/projects/project"), Models = []
+        });
+        IReadOnlyList<ModelInfo> models = await provider.GetModelsAsync();
+        Assert.IsEmpty(models);
+        Assert.AreSame(models, await provider.GetModelsAsync(refresh: true));
+        InvalidOperationException error = Assert.ThrowsExactly<InvalidOperationException>(() => provider.GetChatClient("id"));
+        StringAssert.Contains(error.Message, "API key and resource endpoint");
+        Assert.ThrowsExactly<InvalidOperationException>(() => provider.GetEmbeddingGenerator("id"));
+    }
+
+    [TestMethod]
     public async Task ManualAzure_RequiresNoCatalogAndReturnsOptionalMetadata()
     {
         using IModelProvider provider = ModelProviderFactory.Default.CreateProvider(Provider.Azure, new CloudProviderOptions

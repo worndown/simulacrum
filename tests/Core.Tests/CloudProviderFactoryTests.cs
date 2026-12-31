@@ -171,7 +171,7 @@ public sealed class CloudProviderFactoryTests
     }
 
     [TestMethod]
-    public async Task AzureAbsentCatalog_OnlyDiscoveryIsUnsupportedAndArbitraryDeploymentStillExecutes()
+    public async Task AzureWithoutCatalogOrProject_OnlyDiscoveryIsUnsupportedAndArbitraryDeploymentStillExecutes()
     {
         using ScriptedHttpHandler handler = new((_, _) => Task.FromResult(CloudRequestTests.Success("Responses", false)));
         using HttpClient http = new(handler);
@@ -180,6 +180,7 @@ public sealed class CloudProviderFactoryTests
         {
             NotSupportedException error = await Assert.ThrowsExactlyAsync<NotSupportedException>(() => provider.GetModelsAsync(refresh));
             StringAssert.Contains(error.Message, "CloudProviderOptions.Models");
+            StringAssert.Contains(error.Message, "CloudProviderOptions.FoundryProjectEndpoint");
         }
         using IChatClient client = provider.GetChatClient("arbitrary-deployment");
         await client.GetResponseAsync([new ChatMessage(ChatRole.User, "Hello")]);

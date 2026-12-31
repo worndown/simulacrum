@@ -48,6 +48,47 @@ public sealed class CloudChatTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    [DoNotParallelize]
+    public async Task AzurePicker_UsesProjectEnvironmentAndKeepsManualFallbackAndRestart(bool discoveryFails)
+    {
+        string? previous = Environment.GetEnvironmentVariable("FOUNDRY_PROJECT_ENDPOINT");
+        try
+        {
+            Environment.SetEnvironmentVariable("FOUNDRY_PROJECT_ENDPOINT", "https://foundry.test/api/projects/chat");
+            using GgufTestFiles files = new();
+            using CapturedConsole console = new();
+            SampleProviderFactory factory = new()
+            {
+                CloudModels = [new("discovered-deployment") { Name = "Underlying model" }],
+                DiscoveryFailure = discoveryFails ? new InvalidOperationException("Install Azure CLI and run az login.") : null
+            };
+            ChatSettingsStore store = Store(files);
+            Assert.AreEqual(0, await Run(["config", "--provider", "azure", "--api-key", "secret", "--endpoint", "https://inference.test/",
+                "--chat-protocol", "responses"], store, factory, discoveryFails ? "manual-deployment" : "1"));
+            Assert.AreEqual(1, factory.DiscoveryCalls);
+            CloudProviderOptions discoveryOptions = factory.ConnectionOptions.Single();
+            Assert.AreEqual(new Uri("https://foundry.test/api/projects/chat"), discoveryOptions.FoundryProjectEndpoint);
+            Assert.AreEqual(new Uri("https://inference.test/"), discoveryOptions.Endpoint);
+            ChatSettings saved = (await store.LoadAsync())!;
+            Assert.AreEqual(discoveryFails ? "manual-deployment" : "discovered-deployment", saved.ModelId);
+            if (discoveryFails) StringAssert.Contains(console.Error.ToString(), "manual model or deployment ID");
+
+            Environment.SetEnvironmentVariable("FOUNDRY_PROJECT_ENDPOINT", "invalid-project-that-must-not-be-read");
+            SampleProviderFactory restarted = new() { DiscoveryFailure = new InvalidOperationException("Must not authenticate.") };
+            Assert.AreEqual(0, await Run(["run"], store, restarted, "hello", "/exit"));
+            Assert.AreEqual(0, restarted.DiscoveryCalls);
+            Assert.IsNull(restarted.ConnectionOptions.Single().FoundryProjectEndpoint);
+            Assert.AreEqual(saved.ModelId, restarted.Client.Model!.Id);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("FOUNDRY_PROJECT_ENDPOINT", previous);
+        }
+    }
+
+    [TestMethod]
     public async Task Picker_ConnectsBeforeDiscoveryAndPersistsSelectedDuplicate()
     {
         using GgufTestFiles files = new();
